@@ -9,7 +9,7 @@ Live run: 2026-12-11, about 6:20 PM CT, on the MMIT test server (0.25.0, running
 
 ## Setup
 
-- The ACR 1.0.1 core and device adapters are vendored in `app/certauto/acr`. The source commit is recorded in
+- The ACR 1.0.2 core and device adapters are vendored in `app/certauto/acr`. The source commit is recorded in
   `app/certauto/VENDORED_FROM.md`.
 - A temporary drill user was created in the Network and ISSO groups, then removed.
 - The lab devices were already in the CMDB, with saved read-only API connections from Config backups:

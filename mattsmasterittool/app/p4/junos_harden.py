@@ -1,6 +1,7 @@
 """Juniper Junos hardening checks (SRX / vSRX / MX): read-only detection from 'show configuration | display set' plus suggested fix commands.
-Pure functions: no database, no network, nothing is ever sent to a device. MMIT never applies these fixes; they are copy-only (review, then use
-'commit confirmed 5' and 'commit' yourself). The checks follow public vendor hardening guidance; they are not a licensed benchmark.
+Pure functions: no database, no network, nothing is ever sent to a device. Copy-only review script (or gated NETCONF commit-confirmed apply
+via junos_netconf.py; management-interface ACLs are never suggested or applied). The checks follow public DISA Junos SRX hardening guidance;
+they are not a licensed benchmark.
 
 assess(set_text) -> [{id, title, status Pass|Fail|Unknown, detail, fix [set/delete commands]}]. Unknown = the text is not set-form Junos configuration.
 Secrets (encrypted values, SNMP community strings) are never copied into details or fixes."""
@@ -9,8 +10,13 @@ import re
 BANNER = "Authorized use only. Activity on this system is monitored and recorded."
 WEAK_CIPHERS = ("3des-cbc", "aes128-cbc", "aes192-cbc", "aes256-cbc", "arcfour", "arcfour128", "arcfour256", "blowfish-cbc", "cast128-cbc", "rijndael-cbc@lysator.liu.se")
 STRONG_CIPHERS = ("aes256-gcm@openssh.com", "aes128-gcm@openssh.com", "aes256-ctr", "aes192-ctr", "aes128-ctr")
+WEAK_MACS = ("hmac-md5", "hmac-md5-96", "hmac-sha1", "hmac-sha1-96", "umac-64@openssh.com")
+STRONG_MACS = ("hmac-sha2-256", "hmac-sha2-512")
+WEAK_KEX = ("diffie-hellman-group1-sha1", "diffie-hellman-group14-sha1", "diffie-hellman-group-exchange-sha1")
+STRONG_KEX = ("ecdh-sha2-nistp256", "ecdh-sha2-nistp384", "ecdh-sha2-nistp521", "diffie-hellman-group14-sha256")
 MAX_IDLE_MINUTES = 10  # DISA STIG (Juniper SRX): idle timeout 10 minutes or less
 MAX_LOGIN_TRIES = 3
+MIN_PASSWORD_LEN = 15
 
 
 def active_lines(text):
@@ -105,12 +111,90 @@ def assess(text, idle_limit=None, profile=None):
     if comm: res.append(_r("JUN-10", TITLES[9][1], "Fail", f"{len({t[1] for t in comm})} SNMP v1/v2c community string(s) configured", ["delete snmp community <community>",
         "set snmp v3 usm local-engine user <user> authentication-sha256 authentication-password <auth-password>", "set snmp v3 usm local-engine user <user> privacy-aes128 privacy-password <privacy-password>"]))
     else: res.append(_r("JUN-10", TITLES[9][1], "Pass", "SNMPv3 only" if v3 else "SNMP is not configured"))
+    # 11 Telnet disabled
+    svcs = _under(p, "system services")
+    telnet = any(t[:1] == ["telnet"] for t in svcs)
+    res.append(_r("JUN-11", TITLES[10][1], "Fail" if telnet else "Pass", "Telnet service is enabled" if telnet else "Telnet service is disabled",
+                  ["delete system services telnet"]))
+    # 12 FTP / TFTP disabled
+    ftps = sorted({t[0] for t in svcs if t[:1] in (["ftp"], ["tftp-server"])})
+    res.append(_r("JUN-12", TITLES[11][1], "Fail" if ftps else "Pass",
+                  ("clear-text file transfer enabled: " + ", ".join(ftps)) if ftps else "FTP and TFTP services are disabled",
+                  [f"delete system services {s}" for s in ftps]))
+    # 13 Legacy clear-text services (finger, rlogin, rsh, xnm-clear-text)
+    legacy = sorted({t[0] for t in svcs if t[:1] in (["finger"], ["rlogin"], ["rsh"], ["xnm-clear-text"])})
+    res.append(_r("JUN-13", TITLES[12][1], "Fail" if legacy else "Pass",
+                  ("legacy clear-text service(s) enabled: " + ", ".join(legacy)) if legacy else "finger, rlogin, rsh, and xnm-clear-text are disabled",
+                  [f"delete system services {s}" for s in legacy]))
+    # 14 SSH strong MACs only
+    macs = sorted({m for t in ssh if t[:1] == ["macs"] for m in t[1:] if m not in "[]"})
+    weak_m = [m for m in macs if m in WEAK_MACS]
+    fix14 = ["delete system services ssh macs", "set system services ssh macs [ " + " ".join(STRONG_MACS) + " ]"]
+    if not macs: res.append(_r("JUN-14", TITLES[13][1], "Fail", "no explicit SSH MAC list (platform default may allow HMAC-SHA1)", fix14))
+    elif weak_m: res.append(_r("JUN-14", TITLES[13][1], "Fail", "weak SSH MAC(s) allowed: " + ", ".join(weak_m), fix14))
+    else: res.append(_r("JUN-14", TITLES[13][1], "Pass", "only strong SSH MACs are listed"))
+    # 15 SSH strong key-exchange algorithms only
+    kexs = sorted({k for t in ssh if t[:1] == ["key-exchange"] for k in t[1:] if k not in "[]"})
+    weak_k = [k for k in kexs if k in WEAK_KEX]
+    fix15 = ["delete system services ssh key-exchange", "set system services ssh key-exchange [ " + " ".join(STRONG_KEX) + " ]"]
+    if not kexs: res.append(_r("JUN-15", TITLES[14][1], "Fail", "no explicit SSH key-exchange list (platform default may allow SHA-1 DH groups)", fix15))
+    elif weak_k: res.append(_r("JUN-15", TITLES[14][1], "Fail", "weak SSH key-exchange algorithm(s) allowed: " + ", ".join(weak_k), fix15))
+    else: res.append(_r("JUN-15", TITLES[14][1], "Pass", "only strong SSH key-exchange algorithms are listed"))
+    # 16 SSH connection-limit and rate-limit
+    conn_lim = next((int(t[1]) for t in ssh if len(t) >= 2 and t[0] == "connection-limit" and t[1].isdigit()), None)
+    rate_lim = next((int(t[1]) for t in ssh if len(t) >= 2 and t[0] == "rate-limit" and t[1].isdigit()), None)
+    bad16, fix16 = [], []
+    if conn_lim is None: bad16.append("no SSH connection-limit"); fix16.append("set system services ssh connection-limit 10")
+    if rate_lim is None: bad16.append("no SSH rate-limit"); fix16.append("set system services ssh rate-limit 5")
+    res.append(_r("JUN-16", TITLES[15][1], "Fail" if bad16 else "Pass", "; ".join(bad16) if bad16 else f"SSH connection-limit {conn_lim} and rate-limit {rate_lim}", fix16))
+    # 17 Local password complexity & minimum length
+    pw = _under(p, "system login password")
+    min_len = next((int(t[1]) for t in pw if len(t) >= 2 and t[0] == "minimum-length" and t[1].isdigit()), None)
+    has_csets = any(t[:2] == ["change-type", "character-sets"] for t in pw)
+    bad17, fix17 = [], []
+    if min_len is None or min_len < MIN_PASSWORD_LEN:
+        bad17.append("minimum-length " + ("not set" if min_len is None else f"{min_len} (under {MIN_PASSWORD_LEN})"))
+        fix17.append(f"set system login password minimum-length {MIN_PASSWORD_LEN}")
+    if not has_csets:
+        bad17.append("character-sets complexity not enforced")
+        fix17 += ["set system login password change-type character-sets", "set system login password minimum-changes 4"]
+    res.append(_r("JUN-17", TITLES[16][1], "Fail" if bad17 else "Pass", "; ".join(bad17) if bad17 else f"password minimum-length {min_len} with character-sets complexity", fix17))
+    # 18 Syslog millisecond timestamps and interactive-commands logging
+    sysl = _under(p, "system syslog")
+    has_ms = any(t[:1] == ["time-format"] and "millisecond" in t for t in sysl)
+    has_ic = any("interactive-commands" in t for t in sysl)
+    bad18, fix18 = [], []
+    if not has_ms: bad18.append("syslog time-format millisecond not set"); fix18.append("set system syslog time-format year millisecond")
+    if not has_ic: bad18.append("interactive-commands logging not configured"); fix18.append("set system syslog file interactive-commands interactive-commands any")
+    res.append(_r("JUN-18", TITLES[17][1], "Fail" if bad18 else "Pass", "; ".join(bad18) if bad18 else "millisecond syslog timestamps and interactive-commands logging enabled", fix18))
+    # 19 Console logout-on-disconnect and auxiliary port disabled
+    ports = _under(p, "system ports")
+    has_con_lo = any(t[:2] == ["console", "log-out-on-disconnect"] for t in ports)
+    has_aux_dis = any(t[:2] == ["auxiliary", "disable"] for t in ports)
+    bad19, fix19 = [], []
+    if not has_con_lo: bad19.append("console log-out-on-disconnect not set"); fix19.append("set system ports console log-out-on-disconnect")
+    if not has_aux_dis: bad19.append("auxiliary port not disabled"); fix19.append("set system ports auxiliary disable")
+    res.append(_r("JUN-19", TITLES[18][1], "Fail" if bad19 else "Pass", "; ".join(bad19) if bad19 else "console log-out-on-disconnect set and auxiliary port disabled", fix19))
+    # 20 ICMP redirects, source quench, and SYN-FIN packets dropped
+    sys_top = _under(p, "system")
+    iopt = _under(p, "system internet-options")
+    no_redir = any(t[:1] == ["no-redirects"] for t in sys_top)
+    no_sq = any(t[:1] == ["no-source-quench"] for t in iopt)
+    no_sf = any(t[:1] == ["tcp-drop-synfin-set"] for t in iopt)
+    bad20, fix20 = [], []
+    if not no_redir: bad20.append("no-redirects not set"); fix20.append("set system no-redirects")
+    if not no_sq: bad20.append("no-source-quench not set"); fix20.append("set system internet-options no-source-quench")
+    if not no_sf: bad20.append("tcp-drop-synfin-set not set"); fix20.append("set system internet-options tcp-drop-synfin-set")
+    res.append(_r("JUN-20", TITLES[19][1], "Fail" if bad20 else "Pass", "; ".join(bad20) if bad20 else "ICMP redirects, source quench, and SYN-FIN packets are dropped", fix20))
     return res
 
 
 FIX_NTP = ["set system ntp authentication-key 1 type sha256 value <ntp-key>", "set system ntp trusted-key 1", "set system ntp server <ntp-server> key 1"]
 TITLES = [(1, "SSH root login denied"), (2, "SSH protocol version 2 only"), (3, "SSH strong ciphers only"), (4, "Login retry limits and lockout"), (5, "NTP with authentication"),
-          (6, "Remote syslog host"), (7, "Login banner"), (8, "Idle timeout on every login class"), (9, "Web management HTTP off"), (10, "SNMPv3 only")]
+          (6, "Remote syslog host"), (7, "Login banner"), (8, "Idle timeout on every login class"), (9, "Web management HTTP off"), (10, "SNMPv3 only"),
+          (11, "Telnet service disabled"), (12, "FTP and TFTP services disabled"), (13, "Legacy clear-text services disabled"), (14, "SSH strong MACs only"),
+          (15, "SSH strong key-exchange algorithms only"), (16, "SSH connection and rate limits"), (17, "Password length and complexity"),
+          (18, "Syslog millisecond timestamps and command logging"), (19, "Console logout and auxiliary port disabled"), (20, "ICMP redirects, source quench, and SYN-FIN dropped")]
 
 
 def summary(results):

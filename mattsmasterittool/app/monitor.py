@@ -309,17 +309,31 @@ def poll_asset(a):
         log.exception("recording SNMP poll for asset %s failed: %s", a.get("id"), e)
         return None
 
+def _demo_mode_on():
+    """True only on the hosted public demo (MMIT_DEMO_MODE=1). Builds without the optional demo module are never in demo mode."""
+    try:
+        from .demo_mode import is_demo_mode
+    except ImportError:
+        return False
+    try:
+        return bool(is_demo_mode())
+    except Exception:
+        return False
+
 def sweep():
-    for a in q("SELECT * FROM assets WHERE snmp_v3 IS NOT NULL AND snmp_v3!='' AND demo=0"):
+    # Hosted demo: keep the seeded Up/Warning/Down states; no active SNMP/agentless polling and no stale-agent down sweep.
+    demo = _demo_mode_on()
+    for a in ([] if demo else q("SELECT * FROM assets WHERE snmp_v3 IS NOT NULL AND snmp_v3!='' AND demo=0")):
         poll_asset(a)
     # Also poll assets that only have a tenant SNMPv3 vault profile
-    for a in q("SELECT * FROM assets WHERE (snmp_v3 IS NULL OR snmp_v3='') AND snmp_cred_id IS NOT NULL AND demo=0"):
+    for a in ([] if demo else q("SELECT * FROM assets WHERE (snmp_v3 IS NULL OR snmp_v3='') AND snmp_cred_id IS NOT NULL AND demo=0")):
         poll_asset(a)
     try:
-        from .agentless import poll_all; poll_all()
+        if not demo:
+            from .agentless import poll_all; poll_all()
     except Exception as e: log.exception("agentless: %s", e)
     # agents that stopped reporting for 5 min => down
-    for a in q("SELECT * FROM assets WHERE demo=0 AND status!='down' AND (id IN (SELECT asset_id FROM agents WHERE revoked=0) OR EXISTS(SELECT 1 FROM metrics m WHERE m.asset_id=assets.id AND m.source='agent')) AND last_seen < datetime('now','localtime',?)", (f'-{AGENT_DOWN_MINUTES} minutes',)):
+    for a in ([] if demo else q("SELECT * FROM assets WHERE demo=0 AND status!='down' AND (id IN (SELECT asset_id FROM agents WHERE revoked=0) OR EXISTS(SELECT 1 FROM metrics m WHERE m.asset_id=assets.id AND m.source='agent')) AND last_seen < datetime('now','localtime',?)", (f'-{AGENT_DOWN_MINUTES} minutes',))):
         record(a["id"], "agent-timeout", {"down": True})
     try:
         from .p4 import milestones as _ms

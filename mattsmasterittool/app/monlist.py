@@ -36,6 +36,17 @@ def norm_type(t):
     t = (t or "").strip()
     return _CANON.get(t.lower(), t) if t else "Unknown"
 
+def _demo_mode_on():
+    """Hosted public demo keeps its seeded statuses; builds without the optional demo module are never in demo mode."""
+    try:
+        from .demo_mode import is_demo_mode
+    except ImportError:
+        return False
+    try:
+        return bool(is_demo_mode())
+    except Exception:
+        return False
+
 def saved_label(raw):
     return {"up": "Up", "warn": "Warning", "down": "Down"}.get((raw or "").lower(), "Unknown")
 
@@ -45,7 +56,7 @@ def status_of(raw, last_seen, demo, configured, now=None):
     Demo rows keep their simulated status and the DEMO badge."""
     s = saved_label(raw)
     if not configured and not demo: return "Not monitored"
-    if s in ("Up", "Warning") and configured and not demo and last_seen:
+    if s in ("Up", "Warning") and configured and not demo and last_seen and not _demo_mode_on():
         try:
             age = (now or dt.datetime.now()) - dt.datetime.fromisoformat(str(last_seen))
             if age > dt.timedelta(minutes=STALE_MIN): return "Stale"

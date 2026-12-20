@@ -11,6 +11,7 @@ VENDORS = {
     "ftd": "Cisco FTD",
     "iosxe": "Cisco IOS-XE",
     "fortigate": "FortiGate",
+    "junos": "Juniper Junos (SRX / vSRX)",
     "other": "Generic / Other (vendor-neutral)",
     "mikrotik": "MikroTik",
     "paloalto": "Palo Alto PAN-OS",
@@ -24,9 +25,9 @@ DHS = ("14", "15", "16", "19", "20", "21")
 MODES = ("policy", "route")
 MODE_LABEL = {"policy": "Policy-based (traffic selectors)", "route": "Route-based (tunnel interface)"}
 PSK_PLACEHOLDER = "<PSK>"
-DEFAULT_IFACE = {"ftd": "outside", "iosxe": "GigabitEthernet1", "fortigate": "wan1", "mikrotik": "ether1", "other": "outside",
+DEFAULT_IFACE = {"ftd": "outside", "iosxe": "GigabitEthernet1", "fortigate": "wan1", "junos": "ge-0/0/0.0", "mikrotik": "ether1", "other": "outside",
                  "paloalto": "ethernet1/1", "pfsense": "WAN", "vyos": "eth0"}
-DEFAULT_TUN = {"ftd": "Tunnel1", "iosxe": "Tunnel10", "fortigate": "", "mikrotik": "", "other": "tunnel interface",
+DEFAULT_TUN = {"ftd": "Tunnel1", "iosxe": "Tunnel10", "fortigate": "", "junos": "st0.0", "mikrotik": "", "other": "tunnel interface",
                "paloalto": "tunnel.10", "pfsense": "ipsec1", "vyos": "vti10"}
 
 
@@ -43,7 +44,7 @@ def guess_vendor(asset):
     s = " ".join(str((asset or {}).get(k) or "") for k in ("vendor", "model", "os_version", "name")).lower()
     for keys, v in ((("palo alto", "paloalto", "pan-os", "pa-"), "paloalto"), (("forti",), "fortigate"),
                     (("ftd", "firepower", "threat defense"), "ftd"), (("vyos",), "vyos"), (("mikrotik", "routeros", "chr"), "mikrotik"),
-                    (("pfsense", "netgate"), "pfsense"), (("cisco", "ios-xe", "iosxe", "catalyst", "isr", "asr"), "iosxe")):
+                    (("juniper", "junos", "srx", "vsrx"), "junos"), (("pfsense", "netgate"), "pfsense"), (("cisco", "ios-xe", "iosxe", "catalyst", "isr", "asr"), "iosxe")):
         if any(k in s for k in keys): return v
     return ""
 
@@ -87,6 +88,17 @@ def crypto(t):
     c["dpd_int"] = max(2, min(300, int(re.sub(r"\D", "", str(t.get("dpd_interval") or "")) or 10)))
     c["mode"] = t.get("routing") if t.get("routing") in MODES else "route"
     return c
+
+
+
+def _auth(t, side, peer):
+    """Normalize IKE auth settings: 'psk' (default) or 'certificate' (lab/internal CA, never DC)."""
+    m = (t.get("auth_method") or "psk").strip().lower()
+    is_cert = m in ("cert", "certificate", "rsa-sig", "rsa-signatures", "pki")
+    ca = (t.get("ca_profile") or side.get("ca_profile") or "MMIT-LAB-CA").strip()
+    lcert = (side.get("local_cert") or t.get("local_cert") or f"{safe(side.get('label') or 'local', 20)}-ike-cert").strip()
+    pdn = (peer.get("cert_dn") or t.get("peer_cert_dn") or "").strip()
+    return {"method": "certificate" if is_cert else "psk", "is_cert": is_cert, "ca_profile": ca, "local_cert": lcert, "peer_dn": pdn}
 
 
 def nets(v):
@@ -151,7 +163,15 @@ def render_paloalto(t, side, peer, psk):
     S(f"network interface tunnel units {tif}" + (f" ip {tip.with_prefixlen}" if tip else ""))
     S(f"network virtual-router default interface {tif}")
     S(f"zone {s[:31]}-VPN network layer3 {tif}")
-    S(f"network ike gateway {gw} authentication pre-shared-key key {psk}")
+    au = _auth(t, side, peer)
+    if au["is_cert"]:
+        S(f"network ike gateway {gw} authentication certificate local-certificate certificate-format-hash-and-url no")
+        S(f"network ike gateway {gw} authentication certificate local-certificate name {au['local_cert']}")
+        S(f"network ike gateway {gw} authentication certificate certificate-profile {au['ca_profile']}")
+        if au["peer_dn"]:
+            S(f"network ike gateway {gw} peer-id type dn id \"{au['peer_dn']}\"")
+    else:
+        S(f"network ike gateway {gw} authentication pre-shared-key key {psk}")
     S(f"network ike gateway {gw} protocol version {'ikev2' if c['ikev'] == 2 else 'ikev1'}")
     if c["ikev"] == 2:
         S(f"network ike gateway {gw} protocol ikev2 ike-crypto-profile {ikp}")
@@ -193,7 +213,10 @@ def render_fortigate(t, side, peer, psk):
         "        set peertype any", "        set net-device disable", f"        set proposal {p1}", f"        set dhgrp {c['p1_dh']}",
         f"        set keylife {c['p1_life']}", "        set nattraversal enable", f"        set dpd {'on-idle' if c['dpd'] else 'disable'}"] + (
         [f"        set dpd-retryinterval {c['dpd_int']}"] if c["dpd"] else []) + [
-        f"        set remote-gw {pi}", f"        set psksecret {psk}", "    next", "end", "config vpn ipsec phase2-interface"]
+        f"        set remote-gw {pi}"] + (
+        ['        set authmethod signature', f'        set certificate "{_auth(t, side, peer)["local_cert"]}"',
+         f'        set peer "{_auth(t, side, peer)["ca_profile"]}"'] if _auth(t, side, peer)["is_cert"]
+        else [f"        set psksecret {psk}"]) + ["    next", "end", "config vpn ipsec phase2-interface"]
     pairs = _pairs(side, peer) if c["mode"] == "policy" else []
     for i, sel in enumerate(pairs or [None], 1):
         nm = tun if len(pairs) <= 1 else f"{tun[:12]}-{i}"
@@ -223,12 +246,22 @@ def render_iosxe(t, side, peer, psk):
     esp = f"esp-gcm {bits(c['p2_enc'])}" if is_gcm(c["p2_enc"]) else f"esp-aes {bits(c['p2_enc'])} esp-{c['p2_integ']}-hmac"
     L = [f"! {x[2:]}" for x in header(t, side, peer, "iosxe")] + ["configure terminal"]
     if c["ikev"] == 2:
-        L += [f"crypto ikev2 proposal {s}-PROP", f" encryption {ike_enc}", f" {'prf' if is_gcm(c['p1_enc']) else 'integrity'} {c['p1_integ']}", f" group {c['p1_dh']}", "!",
-              f"crypto ikev2 policy {s}-POL", f" match address local {li}", f" proposal {s}-PROP", "!",
-              f"crypto ikev2 keyring {s}-KR", f" peer {s}-PEER", f"  address {pi}", f"  pre-shared-key {psk}", " !", "!",
-              f"crypto ikev2 profile {s}-PROF", f" match identity remote address {pi} 255.255.255.255", f" identity local address {li}",
-              " authentication remote pre-share", " authentication local pre-share", f" keyring local {s}-KR", f" lifetime {c['p1_life']}"] + (
-              [f" dpd {c['dpd_int']} 3 on-demand"] if c["dpd"] else []) + ["!"]
+        au = _auth(t, side, peer)
+        dpd_line = [f" dpd {c['dpd_int']} 3 on-demand"] if c["dpd"] else []
+        if au["is_cert"]:
+            L += [f"crypto ikev2 proposal {s}-PROP", f" encryption {ike_enc}", f" {'prf' if is_gcm(c['p1_enc']) else 'integrity'} {c['p1_integ']}", f" group {c['p1_dh']}", "!",
+                  f"crypto ikev2 policy {s}-POL", f" match address local {li}", f" proposal {s}-PROP", "!",
+                  f"! Pre-requisite: enroll PKI trustpoint {au['ca_profile']} against the lab CA (never AD/DC) with cert {au['local_cert']}.",
+                  f"crypto ikev2 profile {s}-PROF",
+                  (f" match identity remote any" if not au["peer_dn"] else f" match certificate {au['ca_profile']}-MAP"),
+                  " identity local dn", " authentication remote rsa-sig", " authentication local rsa-sig",
+                  f" pki trustpoint {au['ca_profile']}", f" lifetime {c['p1_life']}"] + dpd_line + ["!"]
+        else:
+            L += [f"crypto ikev2 proposal {s}-PROP", f" encryption {ike_enc}", f" {'prf' if is_gcm(c['p1_enc']) else 'integrity'} {c['p1_integ']}", f" group {c['p1_dh']}", "!",
+                  f"crypto ikev2 policy {s}-POL", f" match address local {li}", f" proposal {s}-PROP", "!",
+                  f"crypto ikev2 keyring {s}-KR", f" peer {s}-PEER", f"  address {pi}", f"  pre-shared-key {psk}", " !", "!",
+                  f"crypto ikev2 profile {s}-PROF", f" match identity remote address {pi} 255.255.255.255", f" identity local address {li}",
+                  " authentication remote pre-share", " authentication local pre-share", f" keyring local {s}-KR", f" lifetime {c['p1_life']}"] + dpd_line + ["!"]
     else:
         enc1 = f"aes {bits(c['p1_enc'])}"
         L += ["! IKEv1 (ISAKMP) cannot use GCM for Phase 1; AES-CBC with the chosen hash is rendered." if is_gcm(c["p1_enc"]) else "!",
@@ -333,7 +366,9 @@ def render_pfsense(t, side, peer, psk):
     L = header(t, side, peer, "pfsense") + ["# pfSense keeps IPsec in config.xml and has no configuration CLI: follow these GUI steps (VPN > IPsec).", "",
          "1. VPN > IPsec > Tunnels > Add P1",
          f"   Key Exchange version: IKEv{c['ikev']}; Internet Protocol: IPv4; Interface: {side.get('iface') or DEFAULT_IFACE['pfsense']}; Remote Gateway: {pi}",
-         f"   Authentication: Mutual PSK; My identifier: My IP address; Peer identifier: Peer IP address; Pre-Shared Key: {psk}",
+         (f"   Authentication: Mutual RSA; My Certificate: {_auth(t, side, peer)['local_cert']}; Peer Certificate Authority: {_auth(t, side, peer)['ca_profile']}; My identifier: Distinguished name; Peer identifier: " + (_auth(t, side, peer)["peer_dn"] or "Distinguished name")
+          if _auth(t, side, peer)["is_cert"]
+          else f"   Authentication: Mutual PSK; My identifier: My IP address; Peer identifier: Peer IP address; Pre-Shared Key: {psk}"),
          f"   Phase 1 proposal: Encryption {enc(c['p1_enc'])}; Hash {c['p1_integ'].upper()}; PRF {c['p1_integ'].upper()}; DH group {c['p1_dh']}; Lifetime {c['p1_life']}",
          f"   NAT Traversal: Auto; Dead Peer Detection: {'enabled, delay ' + str(c['dpd_int']) + ' s, 5 failures' if c['dpd'] else 'disabled'}; Description: {s}", ""]
     if c["mode"] == "route":
@@ -389,7 +424,9 @@ def render_other(t, side, peer, psk):
          f"Peer gateway IP ........ {_ip(peer.get('ip')) or '-'}",
          f"Local IKE ID ........... {side.get('local_id') or _ip(side.get('ip')) or '-'} (IP address)",
          f"Peer IKE ID ............ {peer.get('local_id') or _ip(peer.get('ip')) or '-'} (IP address)",
-         f"Authentication ......... Pre-shared key: {psk}", "",
+         (f"Authentication ......... X.509 certificate (RSA-SIG): local cert {_auth(t, side, peer)['local_cert']}, CA profile {_auth(t, side, peer)['ca_profile']}" + (f", peer DN {_auth(t, side, peer)['peer_dn']}" if _auth(t, side, peer)["peer_dn"] else "")
+          if _auth(t, side, peer)["is_cert"]
+          else f"Authentication ......... Pre-shared key: {psk}"), "",
          "Phase 1 (IKE SA)",
          f"  Encryption ........... {c['p1_enc'].upper()}",
          f"  Integrity / PRF ...... {c['p1_integ'].upper()}" + (" (PRF only with GCM)" if is_gcm(c["p1_enc"]) else ""),
@@ -422,7 +459,90 @@ def render_other(t, side, peer, psk):
     return "\n".join(L) + "\n"
 
 
-RENDER = {"ftd": render_ftd, "iosxe": render_iosxe, "fortigate": render_fortigate, "mikrotik": render_mikrotik, "other": render_other,
+
+
+# ---------------------------------------------------------------- Juniper Junos (SRX / vSRX)
+def render_junos(t, side, peer, psk):
+    """Junos SRX / vSRX set-syntax IPsec config (supports PSK and X.509 certificate-based IKE via lab/internal CA)."""
+    c, s = crypto(t), stem(t)
+    au = _auth(t, side, peer)
+    pi, li = _ip(peer.get("ip")) or "PEER_IP", _ip(side.get("ip")) or "LOCAL_IP"
+    ext_if = side.get("iface") or DEFAULT_IFACE["junos"]
+    tif = side.get("tunnel_if") or DEFAULT_TUN["junos"]
+    ike_prop, ike_pol, ike_gw = f"{s}-IKE-PROP", f"{s}-IKE-POL", f"{s}-GW"
+    ips_prop, ips_pol, vpn = f"{s}-IPSEC-PROP", f"{s}-IPSEC-POL", f"{s}-VPN"
+    j_dh = {"14": "group14", "15": "group15", "16": "group16", "19": "group19", "20": "group20", "21": "group21"}.get(c["p1_dh"], "group14")
+    j_pfs = {"14": "group14", "15": "group15", "16": "group16", "19": "group19", "20": "group20", "21": "group21"}.get(c["p2_pfs"], "group14")
+    j_enc = {"aes-256-gcm": "aes-256-cbc", "aes-128-gcm": "aes-128-cbc", "aes-256-cbc": "aes-256-cbc", "aes-128-cbc": "aes-128-cbc"}[c["p1_enc"]]
+    j_p2_enc = {"aes-256-gcm": "aes-256-gcm", "aes-128-gcm": "aes-128-gcm", "aes-256-cbc": "aes-256-cbc", "aes-128-cbc": "aes-128-cbc"}[c["p2_enc"]]
+    j_auth = {"sha256": "sha-256", "sha384": "sha-384", "sha512": "sha-512"}.get(c["p1_integ"], "sha-256")
+    j_p2_auth = {"sha256": "hmac-sha-256-128", "sha384": "hmac-sha-384-192", "sha512": "hmac-sha-512-256"}.get(c["p2_integ"], "hmac-sha-256-128")
+    L = header(t, side, peer, "junos") + ["# Paste in 'configure' mode, review with 'show | compare', test with 'commit confirmed 5', then 'commit'."]
+    S = lambda x: L.append("set " + x)
+    if au["is_cert"]:
+        L.append(f"# Lab CA prerequisite (never use AD/DC): load CA + local cert first via operational mode:")
+        L.append(f"#   request security pki ca-certificate load ca-profile {au['ca_profile']} filename /var/tmp/{au['ca_profile']}.pem")
+        L.append(f"#   request security pki local-certificate load certificate-id {au['local_cert']} filename /var/tmp/{au['local_cert']}.pem key /var/tmp/{au['local_cert']}.key")
+        S(f"security pki ca-profile {au['ca_profile']} ca-identity {au['ca_profile']}")
+        S(f"security pki ca-profile {au['ca_profile']} revocation-check disable")
+    S(f"security ike proposal {ike_prop} authentication-method {'rsa-signatures' if au['is_cert'] else 'pre-shared-keys'}")
+    S(f"security ike proposal {ike_prop} dh-group {j_dh}")
+    S(f"security ike proposal {ike_prop} authentication-algorithm {j_auth}")
+    S(f"security ike proposal {ike_prop} encryption-algorithm {j_enc}")
+    S(f"security ike proposal {ike_prop} lifetime-seconds {c['p1_life']}")
+    S(f"security ike policy {ike_pol} mode main")
+    S(f"security ike policy {ike_pol} proposals {ike_prop}")
+    if au["is_cert"]:
+        S(f"security ike policy {ike_pol} certificate local-certificate {au['local_cert']}")
+    else:
+        S(f"security ike policy {ike_pol} pre-shared-key ascii-text {psk}")
+    S(f"security ike gateway {ike_gw} ike-policy {ike_pol}")
+    S(f"security ike gateway {ike_gw} address {pi}")
+    S(f"security ike gateway {ike_gw} external-interface {ext_if}")
+    S(f"security ike gateway {ike_gw} version {'v2-only' if c['ikev'] == 2 else 'v1-only'}")
+    if au["is_cert"]:
+        if au["peer_dn"]:
+            S(f'security ike gateway {ike_gw} remote-identity distinguished-name container "{au["peer_dn"]}"')
+        else:
+            S(f"security ike gateway {ike_gw} remote-identity inet {peer.get('local_id') or pi}")
+        S(f"security ike gateway {ike_gw} local-identity distinguished-name")
+    else:
+        S(f"security ike gateway {ike_gw} local-identity inet {side.get('local_id') or li}")
+        S(f"security ike gateway {ike_gw} remote-identity inet {peer.get('local_id') or pi}")
+    if c["dpd"]:
+        S(f"security ike gateway {ike_gw} dead-peer-detection optimized")
+        S(f"security ike gateway {ike_gw} dead-peer-detection interval {c['dpd_int']}")
+        S(f"security ike gateway {ike_gw} dead-peer-detection threshold 5")
+    S(f"security ipsec proposal {ips_prop} protocol esp")
+    S(f"security ipsec proposal {ips_prop} encryption-algorithm {j_p2_enc}")
+    if not is_gcm(c["p2_enc"]):
+        S(f"security ipsec proposal {ips_prop} authentication-algorithm {j_p2_auth}")
+    S(f"security ipsec proposal {ips_prop} lifetime-seconds {c['p2_life']}")
+    S(f"security ipsec policy {ips_pol} perfect-forward-secrecy keys {j_pfs}")
+    S(f"security ipsec policy {ips_pol} proposals {ips_prop}")
+    S(f"security ipsec vpn {vpn} bind-interface {tif}")
+    S(f"security ipsec vpn {vpn} ike gateway {ike_gw}")
+    S(f"security ipsec vpn {vpn} ike ipsec-policy {ips_pol}")
+    S(f"security ipsec vpn {vpn} establish-tunnels immediately")
+    if c["mode"] == "policy":
+        for i, (a, b) in enumerate(_pairs(side, peer), 1):
+            S(f"security ipsec vpn {vpn} traffic-selector TS-{i} local-ip {a}")
+            S(f"security ipsec vpn {vpn} traffic-selector TS-{i} remote-ip {b}")
+    tip, ptip = _cidr(side.get("tunnel_ip")), _cidr(peer.get("tunnel_ip"))
+    unit = tif.split(".")[-1] if "." in tif else "0"
+    if tip:
+        S(f"interfaces st0 unit {unit} family inet address {tip.with_prefixlen}")
+    else:
+        S(f"interfaces st0 unit {unit} family inet")
+    S(f"security zones security-zone vpn interfaces {tif}")
+    for b in peer.get("nets") or []:
+        S(f"routing-options static route {b} next-hop {ptip.ip if ptip and c['mode'] == 'route' else tif}")
+    L.append(f"# Security policies: allow {', '.join(side.get('nets') or ['local nets'])} <-> {', '.join(peer.get('nets') or ['remote nets'])} between trust and vpn zones; allow ike on {ext_if}.")
+    L.append("# Verify: show security ike security-associations | show security ipsec security-associations")
+    return "\n".join(L) + "\n"
+
+
+RENDER = {"ftd": render_ftd, "iosxe": render_iosxe, "fortigate": render_fortigate, "junos": render_junos, "mikrotik": render_mikrotik, "other": render_other,
           "paloalto": render_paloalto, "pfsense": render_pfsense, "vyos": render_vyos}
 
 
@@ -506,7 +626,8 @@ def parse_swanctl(txt, peer_ip):
         if _has_ip(b, peer_ip):
             if "ESTABLISHED" in b and "INSTALLED" in b: return "Up", "IKE SA established, child SA installed"
             return "Down", "IKE SA present but not established / no child SA"
-    return "Unknown", f"no SA to {peer_ip or '?'}"
+    return "Down", f"no SA to {peer_ip or '?'}: the SA list was read and this peer has no IKE SA"
+
 
 
 def parse_ios_sa(txt, peer_ip):

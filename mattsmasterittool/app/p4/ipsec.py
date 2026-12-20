@@ -34,7 +34,7 @@ NEW_COLS = [("mode", "TEXT DEFAULT 'partner'"), ("b_asset_id", "INTEGER"), ("b_v
             ("phase1_auth", "TEXT DEFAULT 'sha256'"), ("phase2_auth", "TEXT DEFAULT 'sha256'"), ("dpd", "INTEGER DEFAULT 1"), ("dpd_interval", "TEXT DEFAULT '10'"),
             ("a_iface", "TEXT"), ("b_iface", "TEXT"), ("a_tunnel_if", "TEXT"), ("b_tunnel_if", "TEXT"), ("a_tunnel_ip", "TEXT"), ("b_tunnel_ip", "TEXT"),
             ("partner_contact_name", "TEXT"), ("partner_contact_email", "TEXT"), ("partner_contact_phone", "TEXT"), ("partner_device", "TEXT"),
-            ("ticket_ref", "TEXT"), ("change_id", "INTEGER"), ("last_status", "TEXT"), ("last_status_detail", "TEXT"), ("last_checked", "TEXT")]
+            ("ticket_ref", "TEXT"), ("change_id", "INTEGER"), ("last_status", "TEXT"), ("last_status_detail", "TEXT"), ("last_checked", "TEXT"), ("auth_method", "TEXT DEFAULT 'psk'"), ("ca_profile", "TEXT"), ("a_cert_name", "TEXT"), ("b_cert_name", "TEXT"), ("a_cert_dn", "TEXT"), ("b_cert_dn", "TEXT")]
 
 STATUSES = ("Active", "Decommissioned", "Down", "Planning", "Waiting on Partner")   # alphabetical
 LEGACY_STATUS = {"Draft": "Planning", "Pending customer": "Waiting on Partner", "Ready": "Planning", "Disabled": "Decommissioned"}
@@ -116,10 +116,12 @@ def sides(t):
     """(side_a, side_b) dicts for the generators. Side B is the second managed device or the external partner."""
     a, b = _asset(t.get("asset_id")), _asset(t.get("b_asset_id")) if t.get("mode") == "managed" else None
     sa = dict(label=(a or {}).get("name") or "Side A", vendor=t.get("vendor") or "other", ip=t.get("local_ip") or "", iface=t.get("a_iface") or "",
-              tunnel_if=t.get("a_tunnel_if") or "", tunnel_ip=t.get("a_tunnel_ip") or "", nets=G.nets(t.get("local_ts")), local_id=t.get("local_id") or "")
+              tunnel_if=t.get("a_tunnel_if") or "", tunnel_ip=t.get("a_tunnel_ip") or "", nets=G.nets(t.get("local_ts")), local_id=t.get("local_id") or "",
+              local_cert=t.get("a_cert_name") or "", cert_dn=t.get("a_cert_dn") or "", ca_profile=t.get("ca_profile") or "")
     blabel = (b or {}).get("name") if b else (t.get("customer_name") or "External partner")
     sb = dict(label=blabel or "Side B", vendor=t.get("b_vendor") or "other", ip=t.get("peer_ip") or "", iface=t.get("b_iface") or "",
-              tunnel_if=t.get("b_tunnel_if") or "", tunnel_ip=t.get("b_tunnel_ip") or "", nets=G.nets(t.get("remote_ts")), local_id=t.get("peer_id") or "")
+              tunnel_if=t.get("b_tunnel_if") or "", tunnel_ip=t.get("b_tunnel_ip") or "", nets=G.nets(t.get("remote_ts")), local_id=t.get("peer_id") or "",
+              local_cert=t.get("b_cert_name") or "", cert_dn=t.get("b_cert_dn") or "", ca_profile=t.get("ca_profile") or "")
     return sa, sb
 
 
@@ -376,7 +378,10 @@ def _norm_fields(f):
         local_ts=", ".join(G.nets(g("local_ts"))), remote_ts=", ".join(G.nets(g("remote_ts"))),
         a_iface=g("a_iface"), b_iface=g("b_iface"), a_tunnel_if=g("a_tunnel_if"), b_tunnel_if=g("b_tunnel_if"), a_tunnel_ip=g("a_tunnel_ip"), b_tunnel_ip=g("b_tunnel_ip"),
         partner_contact_name=g("partner_contact_name"), partner_contact_email=g("partner_contact_email"), partner_contact_phone=g("partner_contact_phone"),
-        partner_device=g("partner_device"), ticket_ref=g("ticket_ref"), notes=g("notes"))
+        partner_device=g("partner_device"), ticket_ref=g("ticket_ref"), notes=g("notes"),
+        auth_method="certificate" if g("auth_method").lower() in ("cert", "certificate", "rsa-sig", "pki") else "psk",
+        ca_profile=g("ca_profile"), a_cert_name=g("a_cert_name"), b_cert_name=g("b_cert_name"),
+        a_cert_dn=g("a_cert_dn"), b_cert_dn=g("b_cert_dn"))
 
 
 def _check_asset(u, aid, oid):

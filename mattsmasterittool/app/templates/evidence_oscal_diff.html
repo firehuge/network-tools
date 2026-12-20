@@ -1,0 +1,164 @@
+{% extends "base.html" %}
+{% block body %}
+<div class="page-head">
+  <div>
+    <h1>OSCAL Assessment-Results Diff</h1>
+    <p class="muted">Compare two OSCAL assessment-results JSON documents to identify remediated controls, regressions, and scope changes.</p>
+  </div>
+  <div class="actions">
+    <a href="/evidence/vault" class="btn btn-secondary">Evidence Vault</a>
+    <a href="/evidence/class-c" class="btn btn-secondary">Guided Capture</a>
+  </div>
+</div>
+
+{% if msg %}
+<div class="msg" role="status">{{ msg }}</div>
+{% endif %}
+
+{% if can_write %}
+<div class="card">
+  <h2>Compare Two OSCAL Assessment-Results Documents</h2>
+  <form method="post" action="/evidence/oscal-diff/compare" enctype="multipart/form-data">
+    <input type="hidden" name="csrf_token" value="{{ csrf_for(request) }}">
+    <div class="form-grid">
+      <label>Comparison Title
+        <input type="text" name="title" value="OSCAL Assessment Results Diff" required>
+      </label>
+      <label>Baseline Label
+        <input type="text" name="baseline_label" value="Baseline" required>
+      </label>
+      <label>Current Label
+        <input type="text" name="current_label" value="Current" required>
+      </label>
+      <label>Baseline JSON File (optional)
+        <input type="file" name="baseline_file" accept=".json,application/json">
+      </label>
+      <label>Current JSON File (optional)
+        <input type="file" name="current_file" accept=".json,application/json">
+      </label>
+    </div>
+    <label>Or Paste Baseline OSCAL JSON
+      <textarea name="baseline_json" rows="4" placeholder='{"assessment-results": {"results": []}}'></textarea>
+    </label>
+    <label>Or Paste Current OSCAL JSON
+      <textarea name="current_json" rows="4" placeholder='{"assessment-results": {"results": []}}'></textarea>
+    </label>
+    <p><button type="submit" class="btn">Run Control Diff</button></p>
+  </form>
+</div>
+{% endif %}
+
+{% if active_diff %}
+<div class="card">
+  <div class="page-head">
+    <div>
+      <h2>{{ active_diff.title }} (#{{ active_diff.id }})</h2>
+      <p class="muted">{{ active_diff.baseline_label }} vs. {{ active_diff.current_label }} — pass rate {{ active_diff.summary.baseline_pass_rate }}% to {{ active_diff.summary.current_pass_rate }}% ({{ active_diff.summary.pass_rate_delta }}%)</p>
+    </div>
+    <div class="actions">
+      <a href="/evidence/oscal-diff/{{ active_diff.id }}.json" class="btn sm btn-secondary">Export JSON</a>
+      <a href="/evidence/oscal-diff/{{ active_diff.id }}.csv" class="btn sm btn-secondary">Export CSV</a>
+    </div>
+  </div>
+
+  <div class="kpi-row">
+    <div class="card kpi">
+      <div class="kpi-label">Newly Passing</div>
+      <div class="kpi-val">{{ active_diff.newly_passing_count }}</div>
+      <div class="muted">Remediations</div>
+    </div>
+    <div class="card kpi">
+      <div class="kpi-label">Newly Failing</div>
+      <div class="kpi-val">{{ active_diff.newly_failing_count }}</div>
+      <div class="muted">Regressions</div>
+    </div>
+    <div class="card kpi">
+      <div class="kpi-label">Unchanged</div>
+      <div class="kpi-val">{{ active_diff.unchanged_count }}</div>
+      <div class="muted">Same status</div>
+    </div>
+    <div class="card kpi">
+      <div class="kpi-label">Added / Removed</div>
+      <div class="kpi-val">{{ active_diff.added_count }} / {{ active_diff.removed_count }}</div>
+      <div class="muted">Scope changes</div>
+    </div>
+  </div>
+
+  <table class="tbl">
+    <thead>
+      <tr>
+        <th>Control ID</th>
+        <th>Title</th>
+        <th>Change</th>
+        <th>Baseline State</th>
+        <th>Current State</th>
+        <th>Notes</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in active_diff.rows %}
+      <tr>
+        <td><code>{{ r.control_id }}</code></td>
+        <td>{{ r.title }}</td>
+        <td>
+          {% if r.change == 'newly_failing' %}
+            <span class="badge err">Regression</span>
+          {% elif r.change == 'newly_passing' %}
+            <span class="badge ok">Remediated</span>
+          {% elif r.change == 'added' %}
+            <span class="badge warn">Added</span>
+          {% elif r.change == 'removed' %}
+            <span class="badge warn">Removed</span>
+          {% else %}
+            <span class="badge">Unchanged</span>
+          {% endif %}
+        </td>
+        <td>{{ r.baseline_state or '-' }}</td>
+        <td>{{ r.current_state or '-' }}</td>
+        <td>{{ r.current_reason or r.baseline_reason or r.description }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+
+<div class="card">
+  <h2>Saved Diff History ({{ diffs|length }})</h2>
+  {% if diffs %}
+  <table class="tbl">
+    <thead>
+      <tr>
+        <th>ID</th>
+        <th>Title</th>
+        <th>Comparison</th>
+        <th>Newly Passing</th>
+        <th>Regressions</th>
+        <th>Added / Removed</th>
+        <th>Created (UTC)</th>
+        <th>Exports</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for d in diffs %}
+      <tr>
+        <td>#{{ d.id }}</td>
+        <td><a href="/evidence/oscal-diff/{{ d.id }}">{{ d.title }}</a></td>
+        <td>{{ d.baseline_label }} vs. {{ d.current_label }}</td>
+        <td>{{ d.newly_passing_count }}</td>
+        <td>{{ d.newly_failing_count }}</td>
+        <td>{{ d.added_count }} / {{ d.removed_count }}</td>
+        <td>{{ d.created_ts }}</td>
+        <td>
+          <a href="/evidence/oscal-diff/{{ d.id }}.json" class="btn sm btn-secondary">JSON</a>
+          <a href="/evidence/oscal-diff/{{ d.id }}.csv" class="btn sm btn-secondary">CSV</a>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No OSCAL assessment diffs saved yet.</p>
+  {% endif %}
+</div>
+{% endblock %}

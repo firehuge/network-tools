@@ -820,6 +820,13 @@ def opp_capture(request: Request, oid: int, msg: str = "", u=Depends(user)):
             {"name": "ptw_low", "label": "Price-to-win low", "value": plan.get("ptw_low") or "", "size": 10}, {"name": "ptw_high", "label": "Price-to-win high", "value": plan.get("ptw_high") or "", "size": 10},
             {"name": "actions", "label": "Actions (one per line)", "type": "textarea", "rows": 2, "value": J("actions")}]}]},
         {"h": "Activity", "table": {"cols": ["When", "Who", "Kind", "Note"], "rows": [[a["ts"], a["who"], a["kind"], a["note"]] for a in q("SELECT * FROM bd_activity WHERE opp_id=? ORDER BY id DESC LIMIT 50", (oid,))]}}]
+    try:
+        from . import intel as _intel
+        _inc = _intel.incumbent_panel_for_opp(o)
+        if _inc:
+            secs.insert(1, _inc)
+    except Exception:
+        pass
     return render(request, "ent_page.html", u, title=f"{o['number']} {o['name']}", tabs=[("/proposals/capture", "Opportunities", False), (f"/proposals/{oid}", "Classic view", False),
                   (f"/proposals/{oid}/capture", "Capture", True)], sections=secs, msg=msg, cards=[], subtitle="Requirements and Pricing tabs arrive with those modules.", beta=True)
 

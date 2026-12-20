@@ -322,5 +322,11 @@
   "match": "exact",
   "kind": "file",
   "reason": "download (CSV, XLSX, PEM, script), no page"
+ },
+ {
+  "path": "/intel/recompetes/export.csv",
+  "match": "exact",
+  "kind": "file",
+  "reason": "Formula-safe CSV export triggered from the Market Intel recompete radar page"
  }
 ]

@@ -60,6 +60,8 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `findings:read` | Findings from scans and checks |
 | `findings:write` | Push scanner findings (bulk) and mark findings fixed or reopened |
 | `grc:read` | RMF systems and OSCAL POA&M |
+| `intel:read` | Market intelligence: awards, recompete radar, entities, and watchlists |
+| `intel:write` | Market intelligence: import awards and manage watchlists |
 | `inventory:read` | Hardware inventory: asset tag, serial, lifecycle, warranty and end-of-life dates |
 | `ipam:read` | Subnets, VLANs and VRFs |
 | `kb:read` | Published self-service knowledge base articles |
@@ -67,6 +69,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `pii:read` | Extra: include personal details (names, usernames, email, phone, free-text notes) |
 | `problems:read` | Problem records (ITIL problem management) |
 | `reports:read` | Customer report snapshots |
+| `reports:write` | Create, update, and delete saved custom reports |
 | `software:read` | Software inventory per device |
 | `tickets:read` | Tickets (no notes or attachments) |
 | `tickets:write` | Create and update tickets and add notes |
@@ -132,6 +135,12 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/edge-eos` | `edge:read` | BOD 26-02 end-of-support edge devices |
 | `GET /api/v1/esign/verify` | `esign:read` | Verify the e-signature chain |
 | `POST /api/v1/events/inbound` | `events:write` | Receive an HMAC-signed inbound event |
+| `GET /api/v1/evidence/artifacts` | `compliance:read` | List evidence vault artifacts |
+| `GET /api/v1/evidence/artifacts/{aid}` | `compliance:read` | Get one evidence vault artifact with links and extracted text |
+| `POST /api/v1/evidence/artifacts/{aid}/verify` | `compliance:read` | Verify SHA-256 integrity of a stored evidence artifact |
+| `GET /api/v1/evidence/class-c` | `compliance:read` | List guided manual evidence capture items |
+| `POST /api/v1/evidence/class-c` | `compliance:write` | Create a guided manual evidence capture item |
+| `GET /api/v1/evidence/class-c/reminders` | `compliance:read` | List Due Soon and Overdue manual evidence renewal reminders |
 | `GET /api/v1/finance` | `finance:read` | Contracts and budgets |
 | `GET /api/v1/findings` | `findings:read` | List findings |
 | `POST /api/v1/findings` | `findings:write` | Push scanner findings (bulk) |
@@ -143,6 +152,12 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/host-firewall/syncs` | `compliance:read` | List host firewall agent sync reports |
 | `GET /api/v1/integrations/jira-pagerduty` | `alerts:read` | List Jira Cloud and PagerDuty connector status (no secrets) |
 | `GET /api/v1/integrations/jira-pagerduty/items` | `alerts:read` | List synced Jira Cloud issues and PagerDuty incidents |
+| `GET /api/v1/intel/awards` | `intel:read` | List market intelligence awards |
+| `POST /api/v1/intel/awards/import` | `intel:write` | Import normalized awards into market intelligence |
+| `GET /api/v1/intel/entities/{uei}` | `intel:read` | Get entity profile and advisory exclusion status |
+| `GET /api/v1/intel/recompetes` | `intel:read` | List expiring recompete awards |
+| `GET /api/v1/intel/watch` | `intel:read` | List market intelligence watchlist entries |
+| `POST /api/v1/intel/watch` | `intel:write` | Add competitor, partner, or agency to watchlist |
 | `GET /api/v1/inventory` | `inventory:read` | Hardware inventory |
 | `GET /api/v1/ipam/subnets` | `ipam:read` | List subnets |
 | `GET /api/v1/kb` | `kb:read` | List knowledge base articles |
@@ -151,14 +166,25 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/netbox/devices` | `inventory:read` | List NetBox devices |
 | `GET /api/v1/netbox/prefixes` | `ipam:read` | List NetBox IPAM prefixes |
 | `GET /api/v1/netbox/sites` | `inventory:read` | List NetBox sites |
+| `GET /api/v1/network/junos/certs` | `inventory:read` | Junos PKI certificates |
 | `GET /api/v1/network/junos/eol` | `inventory:read` | Junos software end-of-support status |
 | `GET /api/v1/network/junos/logs` | `inventory:read` | Collected Junos logs |
+| `GET /api/v1/network/junos/logs/convert` | `inventory:read` | Convert collected Junos logs to CEF, RFC 5424, JSON, or CSV |
 | `GET /api/v1/openapi.json` | signed-in session or any valid token | This document |
+| `GET /api/v1/oscal/diffs` | `compliance:read` | List saved OSCAL assessment-results diffs |
+| `POST /api/v1/oscal/diffs` | `compliance:write` | Compare two OSCAL assessment-results JSON documents |
+| `GET /api/v1/oscal/diffs/{did}` | `compliance:read` | Get one saved OSCAL assessment-results diff with all control rows |
 | `GET /api/v1/pathtrace` | `assets:read` | List saved application path traces |
 | `POST /api/v1/pathtrace/run` | `assets:read` | Run an offline application path trace simulation |
 | `GET /api/v1/pathtrace/{tid}` | `assets:read` | Get one saved path trace with all hops |
 | `POST /api/v1/pathtrace/{tid}/link-service` | `assets:write` | Link traced hops into the service dependency map |
 | `GET /api/v1/problems` | `problems:read` | List problems |
+| `POST /api/v1/report-builder/preview` | `reports:read` | Execute a read-only custom report preview |
+| `GET /api/v1/report-builder/saved` | `reports:read` | List saved custom reports |
+| `POST /api/v1/report-builder/saved` | `reports:write` | Create a saved custom report definition |
+| `DELETE /api/v1/report-builder/saved/{rid}` | `reports:write` | Delete a saved custom report |
+| `GET /api/v1/report-builder/saved/{rid}` | `reports:read` | Get one saved custom report definition |
+| `GET /api/v1/report-builder/schema` | `reports:read` | Get allowlisted report builder entities, columns, safe joins, and operators |
 | `GET /api/v1/reports` | `reports:read` | List customer report snapshots |
 | `GET /api/v1/reports/catalog` | `reports:read` | List the report catalogue |
 | `GET /api/v1/reports/runs` | `reports:read` | List report run history |
@@ -192,8 +218,8 @@ Fields each scope can return. Anything not listed is never returned, including f
 | `certs:read` | alerting, aname, asset_id, cert_role, days, expires, fingerprint, host, id, issuer, key_size, key_type, kind, last_seen, name, not_after, not_before, org_id, port, sans, serial, sig_alg, status, subject, use, where |
 | `changes:read` | approvals.approver, approvals.decision, approvals.group_name, approvals.step, approvals.ts, backout, change_key, change_type, close_code, cycles_detected, description, direct_downstream_count, downstream.criticality, downstream.depth, downstream.id, downstream.name, downstream.path, downstream.site, downstream.type, downstream.via_label, downstream.via_rel, end, id, impact_tier, impacted_assets_count, impacted_services_count, impl_result, max_criticality, max_depth, max_depth_reached, org_id, requester, risk, seeds.criticality, seeds.id, seeds.name, seeds.site, seeds.type, start, status, summary, ticket_id, title, total_downstream_count, transitive_downstream_count, upstream.criticality, upstream.depth, upstream.id, upstream.name, upstream.site, upstream.type, upstream.via_label, upstream.via_rel, upstream_count |
 | `changes:write` | author, backout, change_id, change_key, change_type, close_code, description, end, id, impl_result, kind, org_id, requester, result, risk, source, start, status, summary, ticket_id, title, ts |
-| `compliance:read` | account_id, action, applied_at, approved_by, asset, asset_id, assets, audit_retention_days, audit_retention_floor_days, audit_retention_ok, auditor_note, auditor_usernames, backend, base, change_id, check_id, checked_at, cis_controls, classification_marking, client_note, closed_message, closed_ts, cloud_attested, cloud_note, control_id, counts, coverage_pct, created_by, created_ts, critical_failed, data_class, db_backend, db_backend_encryption, db_backend_ready, db_backend_tls, db_encrypted, db_format, description, detail, direction, disk_encrypted, drift, due_date, effective_status, enabled, ends_at, evidence_artifact_id, evidence_name, evidence_sha256, expected_hash, expires_at, explanation, export_marking, failed, finding_id, finding_label, finding_status, finding_type, finished_at, fips_active, fips_warning, firewall, firewall_asset_id, framework, framework_keys, frameworks, fti_enabled, high_failed, host, host_fw, host_ip, id, impact_level, inventory, inventory_ts, key, licensed, listener, mechanism, mfa_enforced, mfa_enrolled_users, mfa_total_users, mode, nist_controls, org_id, org_name, oscal_version, output, owner, owner_username, passed, poam, port, port_label, protocol, provider, ready, recommended_profile, ref_code, region, remediation, remote_cidr, requested_by, resource_id, rule, ruleset_hash, run_id, scope_asset_ids, scope_id, service, severity, short_title, source, sprs_isolated, standard, started_at, starts_at, status, target_id, ticket_id, title, total_additional, total_checks, total_controls, triggered_by, ts, updated_by, updated_ts, vendor, version, who, window_id |
-| `compliance:write` | auditor_note, client_note, control_id, created_by, created_ts, description, due_date, enabled, evidence_artifact_id, evidence_name, evidence_sha256, id, key, org_id, owner_username, ref_code, status, title, updated_by, updated_ts, window_id |
+| `compliance:read` | account_id, action, actual_sha256, added.baseline_reason, added.baseline_state, added.change, added.control_id, added.current_reason, added.current_state, added.description, added.title, added_count, applied_at, approved_by, artifact_count, artifact_id, assessment_ref, asset, asset_id, assets, attestation_note, attestation_prompt, audit_retention_days, audit_retention_floor_days, audit_retention_ok, auditor_note, auditor_usernames, backend, base, baseline_label, baseline_sha256, cadence_days, change_id, check_id, checked_at, checklist_done, checklist_total, cis_controls, classification_marking, client_note, closed_message, closed_ts, cloud_attested, cloud_note, control_id, counts, coverage_pct, created_by, created_ts, critical_failed, current_label, current_sha256, data_class, days_remaining, db_backend, db_backend_encryption, db_backend_ready, db_backend_tls, db_encrypted, db_format, description, detail, direction, disk_encrypted, drift, due_date, due_soon_days, effective_status, enabled, ends_at, evidence_artifact_id, evidence_name, evidence_sha256, expected_hash, expected_sha256, expires_at, explanation, export_marking, extracted_text, extracted_text_chars, failed, file_kind, filename, finding_id, finding_label, finding_status, finding_type, finished_at, fips_active, fips_warning, firewall, firewall_asset_id, framework, framework_key, framework_keys, frameworks, fti_enabled, high_failed, host, host_fw, host_ip, id, impact_level, inventory, inventory_ts, key, last_captured_ts, licensed, links.assessment_ref, links.control_id, links.framework_key, links.id, links.linked_by, links.linked_ts, listener, mechanism, media_type, mfa_enforced, mfa_enrolled_users, mfa_total_users, mode, newly_failing.baseline_reason, newly_failing.baseline_state, newly_failing.change, newly_failing.control_id, newly_failing.current_reason, newly_failing.current_state, newly_failing.description, newly_failing.title, newly_failing_count, newly_passing.baseline_reason, newly_passing.baseline_state, newly_passing.change, newly_passing.control_id, newly_passing.current_reason, newly_passing.current_state, newly_passing.description, newly_passing.title, newly_passing_count, next_due_ts, nist_controls, notes, ocr_engine, ocr_status, org_id, org_name, oscal_version, output, owner, owner_username, passed, poam, port, port_label, protocol, provider, ready, reason, recommended_profile, ref_code, region, remediation, remote_cidr, removed.baseline_reason, removed.baseline_state, removed.change, removed.control_id, removed.current_reason, removed.current_state, removed.description, removed.title, removed_count, requested_by, resource_id, rows.baseline_reason, rows.baseline_state, rows.change, rows.control_id, rows.current_reason, rows.current_state, rows.description, rows.title, rule, ruleset_hash, run_id, scope_asset_ids, scope_id, service, severity, sha256, short_title, size_bytes, source, sprs_isolated, standard, started_at, starts_at, status, summary, target_id, ticket_id, title, total_additional, total_checks, total_controls, triggered_by, ts, unchanged.baseline_reason, unchanged.baseline_state, unchanged.change, unchanged.control_id, unchanged.current_reason, unchanged.current_state, unchanged.description, unchanged.title, unchanged_count, updated_by, updated_ts, uploaded_by, uploaded_ts, vendor, verified_ok, verified_ts, version, who, window_id |
+| `compliance:write` | added.baseline_reason, added.baseline_state, added.change, added.control_id, added.current_reason, added.current_state, added.description, added.title, added_count, artifact_count, artifact_ids, attestation_note, attestation_prompt, auditor_note, baseline_label, baseline_sha256, cadence_days, checklist.checked, checklist.label, checklist_done, checklist_total, client_note, control_id, created_by, created_ts, current_label, current_sha256, days_remaining, description, due_date, due_soon_days, enabled, evidence_artifact_id, evidence_name, evidence_sha256, framework_key, id, key, last_captured_ts, newly_failing.baseline_reason, newly_failing.baseline_state, newly_failing.change, newly_failing.control_id, newly_failing.current_reason, newly_failing.current_state, newly_failing.description, newly_failing.title, newly_failing_count, newly_passing.baseline_reason, newly_passing.baseline_state, newly_passing.change, newly_passing.control_id, newly_passing.current_reason, newly_passing.current_state, newly_passing.description, newly_passing.title, newly_passing_count, next_due_ts, org_id, owner, owner_username, ref_code, removed.baseline_reason, removed.baseline_state, removed.change, removed.control_id, removed.current_reason, removed.current_state, removed.description, removed.title, removed_count, rows.baseline_reason, rows.baseline_state, rows.change, rows.control_id, rows.current_reason, rows.current_state, rows.description, rows.title, status, summary, title, unchanged.baseline_reason, unchanged.baseline_state, unchanged.change, unchanged.control_id, unchanged.current_reason, unchanged.current_state, unchanged.description, unchanged.title, unchanged_count, updated_by, updated_ts, window_id |
 | `configs:read` | added, alert_id, asset, asset_id, baseline, change_id, change_key, config_text, decided_by, decided_ts, id, note, org_id, prev_id, removed, sha, size, source, status, ts, version_id, who, window_from, window_to |
 | `edge:read` | deadline, done, edge_why, eos, id, model, name, on_list, org_id, os_version, rule, state, type, vendor |
 | `esign:read` | active_alg, algorithms, head, ok, problems.id, problems.problem, records, unverifiable, unverifiable_note |
@@ -202,12 +228,15 @@ Fields each scope can return. Anything not listed is never returned, including f
 | `findings:read` | asset, asset_id, cve, disposition, first_seen, id, last_seen, org_id, port, ref, severity, source, status, title |
 | `findings:write` | asset, asset_id, created, cve, disposition, first_seen, id, ids, last_seen, org_id, port, ref, reopened, severity, source, status, title, updated |
 | `grc:read` | baseline, emass_id, id, impact_a, impact_c, impact_i, kind, name, org_id |
-| `inventory:read` | asset_id, asset_tag, assigned_to, branch, content, criticality, device_count, device_type, end_of_engineering, end_of_support, eol, eosale, eosoftware, eosupport, facility, hostname, hw_eol_date, id, is_virtual, junos_branch, junos_status, life_status, lifecycle_state, lifecycle_status, line_count, log_file, manufacturer, model, name, org_id, os_eol_date, os_version, overall_eol, po_ref, present, primary_ip, region, release_type, remote_id, role, serial, sha256, site, site_name, slug, status, stock_location, support_end, ts, type, updated, vendor, version, warranty_end |
+| `intel:read` | agency_code, agency_path, as_of_date, award_id, awards_count, cage, created_ts, current_end, exclusion_checked_ts, exclusion_detail, exclusion_flag, expiration, fetched_ts, id, kind, label, legal_name, months_left, naics, notes, obligated, org_id, owner, parent_idv, piid, potential_end, potential_value, psc, recipient_name, recipient_uei, ref, registration_status, sb_types, set_aside, source, start_date, total_obligated, total_potential, uei, urgency |
+| `intel:write` | as_of_date, bad_rows, created_ts, id, imported, kind, label, notes, org_id, owner, ref, sha256, source |
+| `inventory:read` | asset_id, asset_tag, assigned_to, branch, ca_profile, cert_id, content, criticality, days_left, device_count, device_type, end_of_engineering, end_of_support, eol, eosale, eosoftware, eosupport, event_count, events, facility, format, hostname, hw_eol_date, id, is_virtual, issuer, junos_branch, junos_status, kind, life_status, lifecycle_state, lifecycle_status, line_count, log_file, log_id, manufacturer, model, name, not_after, org_id, os_eol_date, os_version, overall_eol, po_ref, present, primary_ip, region, release_type, remote_id, role, serial, sha256, site, site_name, slug, status, stock_location, subject, support_end, ts, type, updated, vendor, version, warranty_end |
 | `ipam:read` | cidr, description, gateway, id, org_id, prefix, present, remote_id, role, site, site_name, status, subnet_id, updated, vlan_id, vlan_name, vrf |
 | `kb:read` | created, id, kind, next_review, org_id, owner_group, tags, title, updated |
 | `licenses:read` | devices, installs, metric, named_users, product, prohibited, publisher |
 | `problems:read` | created, fix_change_id, id, kb_article_id, org_id, owner, priority, problem_key, resolved_ts, service_id, status, title, updated |
-| `reports:read` | alert_on_failure, alert_recorded, artifact_available, artifact_hash, audience, category, cdrl_id, created, cron, duration_ms, email, enabled, error_summary, fail_count, finished, fmt, formats, freq, href, html, id, key, last_run, last_status, name, needs_review, next_run, org_id, owner, paused_reason, period_from, period_to, ran_at, report_key, row_count, schedulable, schedule_id, schedule_name, sha256, size, status, tags, title, to_archive, to_email, triggered_by, tz, webhook, who |
+| `reports:read` | alert_on_failure, alert_recorded, artifact_available, artifact_hash, audience, base_entity, category, cdrl_id, created, created_by, cron, description, duration_ms, email, enabled, error_summary, fail_count, finished, fmt, formats, freq, href, html, id, key, last_run, last_status, name, needs_review, next_run, org_id, owner, paused_reason, period_from, period_to, ran_at, report_key, row_count, schedulable, schedule_id, schedule_name, sha256, size, status, tags, title, to_archive, to_email, triggered_by, tz, updated_at, visibility, webhook, who |
+| `reports:write` | deleted, id |
 | `software:read` | asset, asset_id, id, seen, software, source, version |
 | `tickets:read` | asset_id, assignee, change_id, closed, created, description, due, group_name, id, org_id, priority, requester, status, ticket_key, title |
 | `tickets:write` | asset_id, assignee, author, change_id, closed, created, description, due, group_name, id, key, note, org_id, priority, requester, status, ticket_id, ticket_key, title, ts, visibility |

@@ -61,18 +61,36 @@ set system ntp trusted-key 1
 set system ntp server 192.0.2.123 key 1
 set system syslog host 192.0.2.50 any notice
 set snmp v3 usm local-engine user mon authentication-sha256 authentication-password "<enc>"
+set system services ssh macs [ hmac-sha2-256 hmac-sha2-512 ]
+set system services ssh key-exchange [ ecdh-sha2-nistp256 ecdh-sha2-nistp384 diffie-hellman-group14-sha256 ]
+set system services ssh connection-limit 10
+set system services ssh rate-limit 5
+set system login password minimum-length 15
+set system login password change-type character-sets
+set system login password minimum-changes 4
+set system syslog time-format year millisecond
+set system syslog file interactive-commands interactive-commands any
+set system ports console log-out-on-disconnect
+set system ports auxiliary disable
+set system no-redirects
+set system internet-options no-source-quench
+set system internet-options tcp-drop-synfin-set
 """
 def by(res): return {r["id"]: r for r in res}
 
 w = by(H.assess(WEAK))
-assert {k: v["status"] for k, v in w.items()} == {"JUN-01": "Fail", "JUN-02": "Pass", "JUN-03": "Fail", "JUN-04": "Fail", "JUN-05": "Fail", "JUN-06": "Fail", "JUN-07": "Fail",
-                                                  "JUN-08": "Fail", "JUN-09": "Fail", "JUN-10": "Pass"}, {k: v["status"] for k, v in w.items()}
+assert {k: v["status"] for k, v in w.items()} == {
+    "JUN-01": "Fail", "JUN-02": "Pass", "JUN-03": "Fail", "JUN-04": "Fail", "JUN-05": "Fail", "JUN-06": "Fail", "JUN-07": "Fail",
+    "JUN-08": "Fail", "JUN-09": "Fail", "JUN-10": "Pass",
+    "JUN-11": "Pass", "JUN-12": "Pass", "JUN-13": "Pass", "JUN-14": "Fail", "JUN-15": "Fail",
+    "JUN-16": "Fail", "JUN-17": "Fail", "JUN-18": "Fail", "JUN-19": "Fail", "JUN-20": "Fail",
+}, {k: v["status"] for k, v in w.items()}
 ok("weak vSRX-style config: root login, ciphers, retry, NTP, syslog, banner, idle-timeout and web HTTP all flagged; SNMP not configured passes")
 assert "set system services ssh root-login deny" in w["JUN-01"]["fix"] and "delete system services web-management http" in w["JUN-09"]["fix"]
 assert w["JUN-08"]["detail"].startswith("login class(es) without") and "super-user" in w["JUN-08"]["detail"]
 g = by(H.assess(GOOD)); assert all(v["status"] == "Pass" for v in g.values()), {k: v["status"] + v["detail"] for k, v in g.items() if v["status"] != "Pass"}
 assert all(v["fix"] == [] for v in g.values()); ok("hardened config: every check passes and no fixes are suggested")
-assert H.summary(H.assess(WEAK)) == {"Pass": 2, "Fail": 8, "Unknown": 0} and H.summary(H.assess(GOOD))["Pass"] == 10; ok("summary counts")
+assert H.summary(H.assess(WEAK)) == {"Pass": 5, "Fail": 15, "Unknown": 0} and H.summary(H.assess(GOOD))["Pass"] == 20; ok("summary counts")
 
 # individual rules
 def one(extra, i, base=GOOD): return by(H.assess(base + extra))[i]
@@ -128,7 +146,7 @@ assert calls[1:] == ["show configuration | display set | no-more"] and txt.start
 body = netcfg.normalize(txt)
 assert netcfg.incomplete("juniper", body) is None and "set system services ssh root-login allow" in body; ok("netcfg: stored text is accepted as a configuration and keeps the set lines")
 assert netcfg.incomplete("juniper", "Permission denied") and netcfg.incomplete("juniper", "\nerror: syntax error\n"); ok("netcfg: error text is refused, never stored")
-assert netcfg.normalize("svcadmin@vsrx> show configuration | display set | no-more\nset version 1\nsvcadmin@vsrx> \n") == "set version 1\n"; ok("netcfg: echoed command and prompts are dropped (interactive fallback shape)")
+assert netcfg.normalize("netops@vsrx> show configuration | display set | no-more\nset version 1\nnetops@vsrx> \n") == "set version 1\n"; ok("netcfg: echoed command and prompts are dropped (interactive fallback shape)")
 assert by(H.assess(body))["JUN-01"]["status"] == "Fail"; ok("backup text feeds the hardening checks directly (header comment ignored)")
 
 # ---- harden page wiring: Junos assets are recognised through the backup target / CMDB, and the report reads the newest stored backup
@@ -137,5 +155,5 @@ assert harden._is_junos({"id": 901, "name": "edge-jnp", "vendor": "Juniper", "mo
 assert harden._is_junos({"id": 902, "name": "fw1", "vendor": "Palo Alto", "model": "PA-440"}) is False
 assert harden.junos_report(901) is None; ok("junos_report: no backup yet -> None")
 ex("INSERT INTO cfg_versions(asset_id, ts, sha, size, body, source, who) VALUES(?,?,?,?,?,?,?)", (901, now(), "x", len(WEAK), "# MMIT_CMD show configuration | display set | no-more\n" + WEAK, "ssh pull", "t"))
-rep = harden.junos_report(901); assert rep["summary"] == {"Pass": 2, "Fail": 8, "Unknown": 0} and "NOT applied by MMIT" in rep["script"]; ok("junos_report: newest stored backup -> checks, summary, copy-only script")
+rep = harden.junos_report(901); assert rep["summary"] == {"Pass": 5, "Fail": 15, "Unknown": 0} and "NOT applied by MMIT" in rep["script"]; ok("junos_report: newest stored backup -> checks, summary, copy-only script")
 print("ALL JUNOS HARDEN + NETCFG PASS")

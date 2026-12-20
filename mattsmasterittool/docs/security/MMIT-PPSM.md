@@ -1,6 +1,6 @@
 # MMIT Ports, Protocols, and Services Matrix (PPSM)
 
-**Applies to:** Matt's Master IT Tool (MMIT) Public Beta (`0.50.0-beta.1`+)  
+**Applies to:** Matt's Master IT Tool (MMIT) Public Beta (`0.51.0-beta.1`+)  
 **Deployment model:** Offline-first self-hosted web application and API. No telemetry, no phone-home, no required external cloud dependency.
 
 ## 1. Inbound Services (Listening on MMIT Host)
@@ -17,11 +17,12 @@
 
 | Target Category | Protocol / Port | Encryption / Auth | Purpose & Notes |
 |---|---|---|---|
-| Linux / Network Device SSH (RHEL, Rocky, Ubuntu, Cisco IOS-XE, Junos, FortiGate, PAN-OS, pfSense, MikroTik, VyOS, F5) | TCP 22 | SSHv2 (FIPS-compatible ciphers in FIPS mode); key or vault-encrypted password | Read-only compliance collection, config backup, and approval-gated Service Catalog actions |
+| Linux / Network Device SSH & NETCONF (RHEL, Rocky, Ubuntu, Cisco IOS-XE, Junos, FortiGate, PAN-OS, pfSense, MikroTik, VyOS, F5) | TCP 22 (SSH), TCP 830 (Junos/IOS-XE NETCONF) | SSHv2 (FIPS-compatible ciphers in FIPS mode); key or vault-encrypted password | Read-only compliance collection, config backup, and approval-gated Service Catalog actions |
 | Windows WinRM / PQC CA Adapter | TCP 5986 (HTTPS) | TLS + Kerberos/NTLM/Basic (vault-encrypted) | Windows compliance collection and approval-gated internal CA certificate issuance |
 | Network / Security Appliance REST APIs (PAN-OS, FortiGate, F5 BIG-IP, Cisco FTD, pfSense) | TCP 443 (HTTPS) | TLS + API key / token (vault-encrypted) | Inventory, compliance evidence, certificate/config monitoring |
 | Optional External Integrations (ServiceNow, NetBox, Jira Cloud, PagerDuty, AWS, Route 53, Cloudflare, ACME) | TCP 443 (HTTPS) | TLS + scoped API token / IAM / ACME | Disabled unless explicitly configured by an administrator |
 | Outbound Webhooks & Scheduled Report Webhooks | TCP 443 (HTTPS only) | TLS + HMAC-SHA256; strict SSRF defense (`follow_redirects=False`, private/metadata IP block, pinned-IP delivery with SNI) | Event notifications and scheduled report delivery |
+| Market & Competitor Intelligence (optional, user-initiated only) | TCP 443 (HTTPS) | TLS (no key for `api.usaspending.gov`; optional user-supplied API key for `api.sam.gov`); never auto-polled in the background | Recompete Radar, Agency Spend & Entity Profiles (off by default until user clicks Fetch) |
 | Update Check (manual operator click only) | TCP 443 (HTTPS) | TLS + Ed25519 signature verification (`release.json` + `.sig`) | Verifies signed public releases on `github.com/firehuge/network-tools` only when triggered |
 
 ## 3. Data Storage & Cryptography Summary

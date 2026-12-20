@@ -1,6 +1,6 @@
 # MMIT Firewall & Network Port Requirements
 
-**Applies to:** Matt's Master IT Tool (MMIT) Public Beta (`0.50.0-beta.1`+)  
+**Applies to:** Matt's Master IT Tool (MMIT) Public Beta (`0.51.0-beta.1`+)  
 **Audience:** Network engineers, firewall administrators, and ISSOs deploying MMIT into segmented or air-gapped networks.
 
 All ports below use **industry-standard defaults**. Only open the rules needed for the features, agents, and integrations you actually enable — MMIT is offline-first and makes **zero** external connections unless an administrator explicitly configures an integration or clicks **Check for updates**.
@@ -71,6 +71,7 @@ All external integrations are **opt-in and disabled by default**, communicating 
 | **Enterprise SSO (OIDC)** | MMIT -> Identity Provider | **TCP 443** | Okta, Microsoft Entra ID, Keycloak, ADFS (OIDC discovery, JWKS, token exchange) |
 | **Certificate Automation (ACME)** | MMIT -> ACME CA | **TCP 443** | Let's Encrypt or internal ACME CA |
 | **Outbound Webhooks & Report Delivery** | MMIT -> Webhook Target | **TCP 443** | Administrator-configured HTTPS endpoints (SSRF-hardened; HTTP/redirects/private IPs blocked by default) |
+| **Market & Competitor Intelligence** *(optional, user-initiated only)* | MMIT -> Federal Data APIs | **TCP 443** | `api.usaspending.gov` (no key required) and `api.sam.gov` (optional user-supplied API key); never auto-polled in the background |
 | **Signed Update Checks** *(manual click only)* | MMIT -> GitHub | **TCP 443** | `github.com/firehuge/network-tools` (only when an admin clicks **About > Check for updates**) |
 
 ---

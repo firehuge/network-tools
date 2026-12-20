@@ -1,0 +1,299 @@
+{% extends "base.html" %}
+{% block body %}
+<div class="page-head">
+  <div>
+    <h1>Custom Report Builder</h1>
+    <p class="muted">Build ad-hoc tabular reports using allowlisted datasets, safe joins, bounded calculated columns, and parameterized filters. Preview up to 100 rows or export up to 10,000 rows.</p>
+  </div>
+  <div class="actions">
+    <a href="/reports" class="btn btn-secondary">Report Catalogue</a>
+    <a href="/reports/schedules" class="btn btn-secondary">Scheduled Reports</a>
+    {% if saved_report %}
+    <a href="/reports/builder" class="btn btn-secondary">New Report</a>
+    {% endif %}
+  </div>
+</div>
+
+{% if msg %}
+<div class="msg" role="status">{{ msg }}</div>
+{% endif %}
+
+{% if error %}
+<div class="msg" role="alert"><strong>Validation error:</strong> {{ error }}</div>
+{% endif %}
+
+<div class="grid2">
+  <div class="card">
+    <h2>{% if saved_report %}Edit Saved Report: {{ saved_report.name }}{% else %}Configure Report Query{% endif %}</h2>
+
+    <form method="get" action="/reports/builder" class="tbar" aria-label="Choose primary dataset">
+      <label for="entity-select"><strong>1. Base Entity</strong></label>
+      <select id="entity-select" name="entity">
+        {% for ekey, edef in schema.entities.items() %}
+        <option value="{{ ekey }}"{% if ekey == base_entity %} selected{% endif %}>{{ edef.label }} ({{ ekey }})</option>
+        {% endfor %}
+      </select>
+      <button type="submit" class="btn btn-secondary sm">Load Dataset</button>
+    </form>
+
+    <form method="post" action="/reports/builder/preview" id="builder-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_for(request) }}">
+      <input type="hidden" name="base_entity" value="{{ base_entity }}">
+      {% if saved_report %}
+      <input type="hidden" name="report_id" value="{{ saved_report.id }}">
+      {% endif %}
+
+      {% if avail_joins %}
+      <fieldset class="card">
+        <legend><strong>2. Safe Joins (Optional)</strong></legend>
+        {% for j in avail_joins %}
+        <div>
+          <label>
+            <input type="checkbox" name="joins" value="{{ j.key }}"{% if j.key in selected_joins %} checked{% endif %}>
+            {{ j.label }}
+          </label>
+        </div>
+        {% endfor %}
+      </fieldset>
+      {% endif %}
+
+      <fieldset class="card">
+        <legend><strong>3. Columns</strong></legend>
+        <p class="muted small">Pick the columns to display. Leave all unchecked to use the default summary columns.</p>
+        <div class="grid2">
+          {% for c in avail_cols %}
+          <label>
+            <input type="checkbox" name="columns" value="{{ c.key }}"{% if c.key in selected_cols %} checked{% endif %}>
+            {{ c.label }} <span class="muted small">({{ c.type }})</span>
+          </label>
+          {% endfor %}
+        </div>
+      </fieldset>
+
+      <fieldset class="card">
+        <legend><strong>4. Calculated Column (Optional)</strong></legend>
+        <p class="muted small">Bounded expressions: <code>days_until(date_col)</code>, <code>pct(num, denom)</code>, <code>diff(a, b)</code>, <code>coalesce(col, fallback)</code>.</p>
+        <div class="grid2">
+          <div>
+            <label for="calc_name">Column Name</label>
+            <input id="calc_name" name="calc_name" type="text" placeholder="days_to_eol" maxlength="48">
+          </div>
+          <div>
+            <label for="calc_fn">Function</label>
+            <select id="calc_fn" name="calc_fn">
+              <option value="">-- none --</option>
+              {% for cf in schema.calc_functions %}
+              <option value="{{ cf.fn }}">{{ cf.fn }} ({{ cf.description }})</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div>
+            <label for="calc_arg1">First Column</label>
+            <select id="calc_arg1" name="calc_arg1">
+              <option value="">-- select column --</option>
+              {% for c in avail_cols %}
+              <option value="{{ c.key }}">{{ c.label }} ({{ c.key }})</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div>
+            <label for="calc_arg2">Second Column or Literal</label>
+            <input id="calc_arg2" name="calc_arg2" type="text" placeholder="column key or literal" maxlength="120">
+          </div>
+        </div>
+        {% if calc_columns %}
+        <input type="hidden" name="calc_columns_json" value='{{ calc_columns|tojson }}'>
+        <p class="muted small">Active calculated columns: {% for cc in calc_columns %}<code>{{ cc.name }}={{ cc.fn }}({{ cc.args|join(', ') }})</code> {% endfor %}</p>
+        {% endif %}
+      </fieldset>
+
+      <fieldset class="card">
+        <legend><strong>5. Filter &amp; Sort (Parameterized)</strong></legend>
+        <div class="grid2">
+          <div>
+            <label for="filter_column">Filter Column</label>
+            <select id="filter_column" name="filter_column">
+              <option value="">-- none --</option>
+              {% for c in avail_cols %}
+              <option value="{{ c.key }}">{{ c.label }} ({{ c.key }})</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div>
+            <label for="filter_op">Operator</label>
+            <select id="filter_op" name="filter_op">
+              {% for op in schema.operators %}
+              <option value="{{ op }}">{{ op }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div>
+            <label for="filter_value">Value</label>
+            <input id="filter_value" name="filter_value" type="text" placeholder="value (comma-separated for in)" maxlength="500">
+          </div>
+          <div>
+            <label for="sort_column">Sort By</label>
+            <select id="sort_column" name="sort_column">
+              <option value="">-- default --</option>
+              {% for c in avail_cols %}
+              <option value="{{ c.key }}">{{ c.label }}</option>
+              {% endfor %}
+            </select>
+            <select id="sort_dir" name="sort_dir" aria-label="Sort direction">
+              <option value="asc">Ascending</option>
+              <option value="desc">Descending</option>
+            </select>
+          </div>
+        </div>
+        {% if filters %}
+        <input type="hidden" name="filters_json" value='{{ filters|tojson }}'>
+        <p class="muted small">Active filters: {% for f in filters %}<code>{{ f.column }} {{ f.op }} {{ f.value }}</code> {% endfor %}</p>
+        {% endif %}
+        {% if sort %}
+        <input type="hidden" name="sort_json" value='{{ sort|tojson }}'>
+        {% endif %}
+      </fieldset>
+
+      <div class="actions">
+        <button type="submit" class="btn">Run Preview (Max 100 Rows)</button>
+        <button type="submit" formaction="/reports/builder/export" name="fmt" value="csv" class="btn btn-secondary">Export CSV</button>
+        <button type="submit" formaction="/reports/builder/export" name="fmt" value="xlsx" class="btn btn-secondary">Export XLSX</button>
+        <button type="submit" formaction="/reports/builder/export" name="fmt" value="json" class="btn btn-secondary">Export JSON</button>
+        <button type="submit" formaction="/reports/builder/export" name="fmt" value="pdf" class="btn btn-secondary">Export PDF</button>
+      </div>
+
+      <fieldset class="card">
+        <legend><strong>6. Save Report View</strong></legend>
+        <div class="grid2">
+          <div>
+            <label for="rep_name">Report Name</label>
+            <input id="rep_name" name="name" type="text" maxlength="120" value="{{ saved_report.name if saved_report else '' }}" placeholder="Quarterly Expiring Certificates">
+          </div>
+          <div>
+            <label for="rep_vis">Visibility</label>
+            <select id="rep_vis" name="visibility">
+              <option value="private"{% if not saved_report or saved_report.visibility == 'private' %} selected{% endif %}>Private (only me)</option>
+              <option value="role"{% if saved_report and saved_report.visibility == 'role' %} selected{% endif %}>Role-scoped</option>
+              <option value="org"{% if saved_report and saved_report.visibility == 'org' %} selected{% endif %}>Organization-wide</option>
+            </select>
+          </div>
+        </div>
+        <div>
+          <label for="rep_desc">Description</label>
+          <input id="rep_desc" name="description" type="text" maxlength="500" value="{{ saved_report.description if saved_report else '' }}" placeholder="Optional description for teammates and auditors">
+        </div>
+        <div>
+          <span class="small muted">Allowed Roles (for Role-scoped visibility):</span>
+          <div>
+            {% for role in roles %}
+            <label class="pill">
+              <input type="checkbox" name="allowed_roles" value="{{ role }}"{% if saved_report and role in saved_report.allowed_roles %} checked{% endif %}>
+              {{ role }}
+            </label>
+            {% endfor %}
+          </div>
+        </div>
+        <div class="actions">
+          <button type="submit" formaction="/reports/builder/save" class="btn">{% if saved_report %}Update Saved Report{% else %}Save Report{% endif %}</button>
+        </div>
+      </fieldset>
+    </form>
+
+    {% if saved_report %}
+    <div class="card">
+      <h3>Saved Report Actions</h3>
+      <div class="actions">
+        <a href="/reports/builder/{{ saved_report.id }}/export?fmt=csv" class="btn btn-secondary sm">Download CSV</a>
+        <a href="/reports/builder/{{ saved_report.id }}/export?fmt=xlsx" class="btn btn-secondary sm">Download XLSX</a>
+        <a href="/reports/builder/{{ saved_report.id }}/export?fmt=json" class="btn btn-secondary sm">Download JSON</a>
+        <a href="/reports/builder/{{ saved_report.id }}/export?fmt=pdf" class="btn btn-secondary sm">Download PDF</a>
+      </div>
+      <form method="post" action="/reports/builder/{{ saved_report.id }}/schedule" class="tbar">
+        <input type="hidden" name="csrf_token" value="{{ csrf_for(request) }}">
+        <label for="sched_freq">Schedule Delivery</label>
+        <select id="sched_freq" name="freq">
+          <option value="daily">Daily</option>
+          <option value="weekly" selected>Weekly</option>
+          <option value="monthly">Monthly</option>
+        </select>
+        <select id="sched_fmt" name="fmt" aria-label="Schedule format">
+          <option value="csv">CSV</option>
+          <option value="xlsx">XLSX</option>
+          <option value="json">JSON</option>
+          <option value="pdf">PDF</option>
+        </select>
+        <input name="at_time" type="text" value="08:00" maxlength="5" aria-label="Run time UTC">
+        <button type="submit" class="btn btn-secondary sm">Create Schedule</button>
+      </form>
+      <form method="post" action="/reports/builder/{{ saved_report.id }}/delete">
+        <input type="hidden" name="csrf_token" value="{{ csrf_for(request) }}">
+        <button type="submit" class="btn btn-secondary sm">Delete Saved Report</button>
+      </form>
+    </div>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <h2>Saved Custom Reports ({{ saved_list|length }})</h2>
+    {% if saved_list %}
+    <table>
+      <caption class="sr-only">Saved custom reports</caption>
+      <thead>
+        <tr>
+          <th scope="col">Name</th>
+          <th scope="col">Entity</th>
+          <th scope="col">Visibility</th>
+          <th scope="col">Owner</th>
+          <th scope="col">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for sr in saved_list %}
+        <tr>
+          <td><a href="/reports/builder/{{ sr.id }}"><strong>{{ sr.name }}</strong></a>{% if sr.description %}<div class="muted small">{{ sr.description }}</div>{% endif %}</td>
+          <td><code>{{ sr.base_entity }}</code></td>
+          <td><span class="pill">{{ sr.visibility }}</span>{% if sr.visibility == 'role' and sr.allowed_roles %}<div class="muted small">{{ sr.allowed_roles|join(', ') }}</div>{% endif %}</td>
+          <td class="small">{{ sr.created_by }}</td>
+          <td>
+            <a href="/reports/builder/{{ sr.id }}" class="btn btn-secondary sm">Open</a>
+            <a href="/reports/builder/{{ sr.id }}/export?fmt=csv" class="btn btn-secondary sm">CSV</a>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="muted">No saved custom reports yet. Configure a query on the left and save it for yourself, a role, or your organization.</p>
+    {% endif %}
+  </div>
+</div>
+
+{% if preview %}
+<div class="card">
+  <h2>Live Preview ({{ preview.count }} row{{ '' if preview.count == 1 else 's' }}{% if preview.truncated %}, truncated at {{ preview.limit }} &mdash; export for up to 10,000 rows{% endif %})</h2>
+  {% if preview.rows %}
+  <table>
+    <caption class="sr-only">Custom report preview results</caption>
+    <thead>
+      <tr>
+        {% for c in preview.columns %}
+        <th scope="col">{{ c.label }}{% if c.calculated %} <span class="pill">calc</span>{% endif %}</th>
+        {% endfor %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in preview.rows %}
+      <tr>
+        {% for c in preview.columns %}
+        <td>{{ r[c.key] if r[c.key] is not none else '' }}</td>
+        {% endfor %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">Query succeeded with 0 matching rows.</p>
+  {% endif %}
+</div>
+{% endif %}
+{% endblock %}

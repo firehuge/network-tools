@@ -145,8 +145,17 @@
 
 <label>Notes <textarea name="notes" rows="2" cols="80">{{tun.notes or ''}}</textarea></label>
 <fieldset id="cert-auth"><legend>Authentication</legend>
-<label><input type="checkbox" name="auth_method" value="cert"> Certificate (set up on the firewall)</label>
-<p class="muted small">For certificate authentication, set up the certificates on the firewalls themselves. MMIT does not store tunnel certificates; leave the shared key blank.</p>
+<label><input type="checkbox" name="auth_method" value="certificate"{% if tun.auth_method in ("cert", "certificate") %} checked{% endif %}> Certificate (X.509 IKE authentication)</label>
+<div class="row">
+  <label>CA profile <input name="ca_profile" value="{{tun.ca_profile or ''}}" size="18" placeholder="lab-ca"></label>
+  <label>Side A cert name <input name="a_cert_name" value="{{tun.a_cert_name or ''}}" size="20" placeholder="vsrx-ike-cert"></label>
+  <label>Side B cert name <input name="b_cert_name" value="{{tun.b_cert_name or ''}}" size="20" placeholder="peer-ike-cert"></label>
+</div>
+<div class="row">
+  <label>Side A subject DN <input name="a_cert_dn" value="{{tun.a_cert_dn or ''}}" size="34" placeholder="CN=vsrx.example.com"></label>
+  <label>Side B subject DN <input name="b_cert_dn" value="{{tun.b_cert_dn or ''}}" size="34" placeholder="CN=peer.example.com"></label>
+</div>
+<p class="muted small">For certificate authentication, load certificates on each firewall (or push Junos PKI profiles from the Junos NETCONF page) and leave the shared key blank.</p>
 </fieldset>
 
 {% if not basic_split %}

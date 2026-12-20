@@ -222,9 +222,9 @@ try:
 
     # invariants
     from app.p4 import MODULES
-    assert (not os.path.exists(os.path.join(ROOT, "app/p4/iosxe.py")) or "iosxe" in MODULES) and MODULES[MODULES.index("repcatalog") + 1] == "apiread" and MODULES[-1] == "servicenow"
-    assert open(os.path.join(ROOT, "VERSION")).read().strip() == "0.50.0-beta.1"
-    ok("MODULES invariants and VERSION 0.50.0-beta.1")
+    assert "iosxe" in MODULES and MODULES[MODULES.index("repcatalog") + 1] == "apiread" and MODULES[-1] == "servicenow"
+    assert open(os.path.join(ROOT, "VERSION")).read().strip() == "0.51.0-beta.1"
+    ok("MODULES invariants and VERSION 0.51.0-beta.1")
     print("ALL B-87 TESTS PASS")
 finally:
     shutil.rmtree(D, ignore_errors=True)

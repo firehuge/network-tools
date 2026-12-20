@@ -13,8 +13,8 @@ def ok(m): print("PASS", m)
 
 # ---------------------------------------------------------------- generators (pure)
 labels = [G.VENDORS[k] for k in G.VENDOR_ORDER]
-assert labels == sorted(labels, key=str.lower) and "Generic / Other (vendor-neutral)" in labels and len(labels) == 8
-assert set(G.VENDOR_ORDER) == {"ftd", "iosxe", "fortigate", "mikrotik", "other", "paloalto", "pfsense", "vyos"}; ok("vendor list alphabetical, includes Generic / Other (vendor-neutral)")
+assert labels == sorted(labels, key=str.lower) and "Generic / Other (vendor-neutral)" in labels and len(labels) == 9
+assert set(G.VENDOR_ORDER) == {"ftd", "iosxe", "fortigate", "junos", "mikrotik", "other", "paloalto", "pfsense", "vyos"}; ok("vendor list alphabetical, includes Generic / Other (vendor-neutral)")
 k = G.gen_psk(); assert len(k) == 32 and re.fullmatch(r"[A-Za-z0-9]{32}", k) and k != G.gen_psk(); ok("gen_psk: 32 strong random characters")
 assert G.norm_enc("AES256-GCM") == "aes-256-gcm" and G.norm_enc("aes128") == "aes-128-cbc" and G.norm_dh("group20") == "20" and G.norm_integ("SHA-384") == "sha384"
 assert G.nets("10.1.0.5/24, junk ,10.2.0.0/16") == ["10.1.0.0/24", "10.2.0.0/16"]; ok("crypto + subnet normalization")
@@ -26,7 +26,7 @@ T = dict(name="Lab A to B", ike_version="IKEv2", phase1_enc="aes-256-gcm", phase
          phase2_enc="aes-256-cbc", phase2_auth="sha256", phase2_pfs="14", phase2_lifetime="3600", dpd=1, dpd_interval="15")
 SA = dict(label="fw-a", ip="203.0.113.1", nets=["10.1.0.0/24"], tunnel_ip="169.254.10.1/30", iface="", tunnel_if="", local_id="")
 SB = dict(label="fw-b", ip="198.51.100.2", nets=["10.2.0.0/24", "10.3.0.0/24"], tunnel_ip="169.254.10.2/30", iface="", tunnel_if="", local_id="")
-MARK = {"ftd": "Site-to-Site VPN", "iosxe": "crypto ikev2 proposal", "fortigate": "config vpn ipsec phase1-interface", "mikrotik": "/ip ipsec peer add",
+MARK = {"ftd": "Site-to-Site VPN", "iosxe": "crypto ikev2 proposal", "fortigate": "config vpn ipsec phase1-interface", "junos": "set security ike gateway", "mikrotik": "/ip ipsec peer add",
         "other": "VENDOR-NEUTRAL", "paloalto": "set network ike gateway", "pfsense": "VPN > IPsec > Tunnels", "vyos": "set vpn ipsec site-to-site peer"}
 for v in G.VENDOR_ORDER:
     for mode in ("route", "policy"):

@@ -1,0 +1,168 @@
+{% extends "base.html" %}
+{% block body %}
+<div class="page-head">
+  <div>
+    <h1>Guided Manual Evidence Capture</h1>
+    <p class="muted">Structured evidence checklists, attestation prompts, review cadences, and renewal reminders for manual controls.</p>
+  </div>
+  <div class="actions">
+    <a href="/evidence/vault" class="btn btn-secondary">Evidence Vault</a>
+    <a href="/evidence/oscal-diff" class="btn btn-secondary">OSCAL Assessment Diff</a>
+  </div>
+</div>
+
+{% if msg %}
+<div class="msg" role="status">{{ msg }}</div>
+{% endif %}
+
+<div class="kpi-row">
+  <div class="card kpi">
+    <div class="kpi-label">Total Controls</div>
+    <div class="kpi-val">{{ stats.total }}</div>
+    <div class="muted">Tracked manual controls</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Current</div>
+    <div class="kpi-val">{{ stats.current }}</div>
+    <div class="muted">Within renewal window</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Due Soon</div>
+    <div class="kpi-val">{{ stats.due_soon }}</div>
+    <div class="muted">Approaching expiry</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Overdue</div>
+    <div class="kpi-val">{{ stats.overdue }}</div>
+    <div class="muted">Renewal required now</div>
+  </div>
+</div>
+
+{% if reminders %}
+<div class="card">
+  <h2>Renewal Reminder Queue ({{ reminders|length }})</h2>
+  <table class="tbl">
+    <thead>
+      <tr>
+        <th>Control</th>
+        <th>Title</th>
+        <th>Owner</th>
+        <th>Next Due (UTC)</th>
+        <th>Status</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in reminders %}
+      <tr>
+        <td>{{ r.framework_key }} / {{ r.control_id }}</td>
+        <td>{{ r.title }}</td>
+        <td>{{ r.owner }}</td>
+        <td>{{ r.next_due_ts }}</td>
+        <td>
+          {% if r.status == 'Overdue' %}
+            <span class="badge err">Overdue</span>
+          {% else %}
+            <span class="badge warn">Due Soon</span>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+
+{% if can_write %}
+<div class="card">
+  <h2>Create Guided Capture Workflow</h2>
+  <form method="post" action="/evidence/class-c/create">
+    <input type="hidden" name="csrf_token" value="{{ csrf_for(request) }}">
+    <div class="form-grid">
+      <label>Framework
+        <input type="text" name="framework_key" value="nist-800-53" required>
+      </label>
+      <label>Control ID
+        <input type="text" name="control_id" placeholder="PE-2" required>
+      </label>
+      <label>Title
+        <input type="text" name="title" placeholder="Physical access roster review" required>
+      </label>
+      <label>Owner
+        <input type="text" name="owner" placeholder="isso" required>
+      </label>
+      <label>Review Cadence (days)
+        <input type="number" name="cadence_days" value="90" min="1" max="1095" required>
+      </label>
+      <label>Due Soon Window (days)
+        <input type="number" name="due_soon_days" value="14" min="1" max="180" required>
+      </label>
+    </div>
+    <label>Attestation Prompt
+      <textarea name="attestation_prompt" rows="2" placeholder="Describe what the owner must confirm and attach."></textarea>
+    </label>
+    <label>Required Artifact Checklist (one item per line)
+      <textarea name="checklist_text" rows="3" placeholder="Signed visitor log&#10;Badge audit export"></textarea>
+    </label>
+    <p><button type="submit" class="btn">Create Capture Item</button></p>
+  </form>
+</div>
+{% endif %}
+
+<div class="card">
+  <h2>Manual Control Captures ({{ items|length }})</h2>
+  <form method="get" action="/evidence/class-c" class="filter-bar">
+    <label>Status
+      <select name="status">
+        <option value="">All statuses</option>
+        <option value="Current" {% if status_filter == 'Current' %}selected{% endif %}>Current</option>
+        <option value="Due Soon" {% if status_filter == 'Due Soon' %}selected{% endif %}>Due Soon</option>
+        <option value="Overdue" {% if status_filter == 'Overdue' %}selected{% endif %}>Overdue</option>
+      </select>
+    </label>
+    <button type="submit" class="btn">Filter</button>
+    <a href="/evidence/class-c" class="btn btn-secondary">Reset</a>
+  </form>
+
+  {% if items %}
+  {% for item in items %}
+  <div class="card">
+    <h3>{{ item.framework_key }} / {{ item.control_id }} — {{ item.title }}</h3>
+    <p class="muted">Owner: {{ item.owner }} | Cadence: {{ item.cadence_days }} days | Next due: {{ item.next_due_ts }} | Status: <strong>{{ item.status }}</strong> | Linked artifacts: {{ item.artifact_count }}</p>
+    {% if item.attestation_prompt %}
+    <p>{{ item.attestation_prompt }}</p>
+    {% endif %}
+    {% if can_write %}
+    <form method="post" action="/evidence/class-c/{{ item.id }}/record">
+      <input type="hidden" name="csrf_token" value="{{ csrf_for(request) }}">
+      {% if item.checklist %}
+      <fieldset>
+        <legend>Required Checklist</legend>
+        {% for chk in item.checklist %}
+        <label>
+          <input type="checkbox" name="checked" value="{{ chk.label }}" {% if chk.checked %}checked{% endif %}>
+          {{ chk.label }}
+        </label><br>
+        {% endfor %}
+      </fieldset>
+      {% endif %}
+      <label>Attach Vault Artifact
+        <select name="artifact_id">
+          <option value="">None</option>
+          {% for a in artifacts %}
+          <option value="{{ a.id }}">#{{ a.id }} — {{ a.title }} ({{ a.sha256[:12] }})</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>Attestation Note
+        <input type="text" name="attestation_note" value="{{ item.attestation_note }}" placeholder="Reviewed and confirmed current">
+      </label>
+      <p><button type="submit" class="btn sm">Record Capture &amp; Renew</button></p>
+    </form>
+    {% endif %}
+  </div>
+  {% endfor %}
+  {% else %}
+  <p class="muted">No guided capture items match the current filter.</p>
+  {% endif %}
+</div>
+{% endblock %}

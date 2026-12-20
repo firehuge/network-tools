@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% block body %}
+<div class="hd">
+  <div>
+    <h1>Entity Profile: {{ ent.legal_name if ent else uei }}</h1>
+    <p class="muted">UEI: {{ uei }}{% if ent and ent.cage %} | CAGE: {{ ent.cage }}{% endif %}{% if ent %} | Source: {{ ent.source }} (fetched {{ ent.fetched_ts or '-' }}){% endif %}</p>
+  </div>
+  <div class="row tight">
+    <a class="btn sm sec" href="/intel/recompetes">Back to Radar</a>
+  </div>
+</div>
+
+{% if ent and ent.exclusion_flag %}
+<div class="card bad">
+  <strong><span class="pill bad">Active Exclusion Found (Advisory)</span></strong>
+  {{ ent.exclusion_detail or 'Active exclusion record on SAM.gov.' }}
+  Checked: {{ ent.exclusion_checked_ts or '-' }}.
+  Always verify directly on <a href="https://sam.gov/content/exclusions" rel="noopener noreferrer" target="_blank">SAM.gov Exclusions</a>.
+</div>
+{% endif %}
+
+<div class="kpis">
+  <div class="kpi"><div class="k">{{ awards|length }}</div><div class="l">Awards Tracked</div></div>
+  <div class="kpi"><div class="k">{{ total_obligated }}</div><div class="l">Total Obligated</div></div>
+  <div class="kpi"><div class="k">{{ total_potential }}</div><div class="l">Total Ceiling</div></div>
+  <div class="kpi"><div class="k">{{ ent.registration_status if ent else 'Not Cached' }}</div><div class="l">SAM Registration</div></div>
+</div>
+
+<section class="card">
+  <h2>SAM.gov Registration &amp; Exclusion Verification</h2>
+  <table>
+    <tbody>
+      <tr><th>UEI</th><td>{{ uei }}</td></tr>
+      <tr><th>Legal Name</th><td>{{ ent.legal_name if ent else '-' }}</td></tr>
+      <tr><th>CAGE</th><td>{{ ent.cage if ent and ent.cage else '-' }}</td></tr>
+      <tr><th>Registration Status / Expiry</th><td>{{ ent.registration_status if ent else 'Unknown' }} / {{ ent.expiration if ent and ent.expiration else '-' }}</td></tr>
+      <tr><th>Small Business / Socio-Economic</th><td>{{ sb_types|join(', ') if sb_types else '-' }}</td></tr>
+      <tr><th>NAICS Codes</th><td>{{ naics_list|join(', ') if naics_list else '-' }}</td></tr>
+      <tr>
+        <th>Exclusion Status (Advisory)</th>
+        <td>
+          {% if ent and ent.exclusion_flag %}
+          <span class="pill bad">Active Exclusion</span>
+          {% elif ent and ent.exclusion_checked_ts %}
+          <span class="pill ok">No Active Exclusion</span>
+          {% else %}
+          <span class="pill">Unchecked</span>
+          {% endif %}
+          (checked {{ ent.exclusion_checked_ts if ent and ent.exclusion_checked_ts else 'never' }} — <a href="https://sam.gov/content/exclusions" rel="noopener noreferrer" target="_blank">verify on SAM.gov</a>)
+        </td>
+      </tr>
+    </tbody>
+  </table>
+
+  {% if can_check %}
+  <form method="post" action="/intel/entity/{{ uei }}/check-sam" class="row tight">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {% if sam_ok %}
+    <button class="btn sm">Check SAM.gov Entity &amp; Exclusions (7-day cache)</button>
+    <span class="muted">SAM.gov daily budget remaining: {{ sam_left }}</span>
+    {% else %}
+    <button class="btn sm sec" disabled title="SAM.gov API key not configured">Check SAM.gov Entity &amp; Exclusions (Disabled)</button>
+    <span class="muted">Disabled: SAM.gov API key not configured. USAspending and offline award imports continue to work.</span>
+    {% endif %}
+  </form>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Awards Held ({{ agencies|length }} Agencies)</h2>
+  {% if awards %}
+  <table>
+    <thead><tr><th>PIID / Award</th><th>Agency</th><th>NAICS</th><th>Obligated</th><th>Potential</th><th>Potential End</th><th>Source</th></tr></thead>
+    <tbody>
+      {% for a in awards %}
+      <tr>
+        <td>{{ a.piid or a.award_id }}</td>
+        <td><a href="/intel/agency/{{ a.agency_code }}">{{ a.agency_code }}</a></td>
+        <td>{{ a.naics or '-' }}</td>
+        <td>{{ fmt_money(a.obligated) }}</td>
+        <td>{{ fmt_money(a.potential_value) }}</td>
+        <td>{{ a.potential_end or '-' }}</td>
+        <td>{{ a.source }} ({{ a.as_of_date or '-' }})</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No awards recorded for {{ uei }}.</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Teaming &amp; Subcontracting History</h2>
+  {% if teaming %}
+  <table>
+    <thead><tr><th>Contract</th><th>Subcontractor</th><th>SB Type</th><th>Value</th><th>Status</th></tr></thead>
+    <tbody>
+      {% for t in teaming %}
+      <tr>
+        <td>{{ t.contract_name or ('Contract #' ~ t.contract_id) }}</td>
+        <td>{{ t.sub_name }} {% if ent and ent.exclusion_flag %}<span class="pill bad">Excluded</span>{% endif %}</td>
+        <td>{{ t.sb_type or '-' }}</td>
+        <td>{{ fmt_money(t.value) }}</td>
+        <td>{{ t.status }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No subcontracting or teaming agreements on file for {{ uei }}.</p>
+  {% endif %}
+</section>
+{% endblock %}

@@ -15,6 +15,10 @@
     "label": "Users",
     "help": "Add people, give them a role, and turn off accounts that are no longer needed."
   },
+  "/agent-telemetry": {
+    "label": "Agent telemetry",
+    "help": "See listening ports, network interfaces, routes, local accounts, certificates and installed software reported by each server's agent."
+  },
   "/ai/runs": {
     "label": "Automated review runs",
     "help": "See what the optional automated review did, when, and what it suggested."
@@ -423,9 +427,17 @@
     "label": "External ticket sync",
     "help": "Connect MMIT to your outside ticket system so tickets stay in sync between the two."
   },
+  "/intel/agency/{code}": {
+    "label": "Agency intel",
+    "help": "View five-year agency spend by NAICS and PSC, top incumbents, set-aside mix, and related contacts."
+  },
+  "/intel/entity/{uei}": {
+    "label": "Entity profile",
+    "help": "Review an incumbent or teaming partner's awards, registration status, and advisory exclusion check."
+  },
   "/intel/recompetes": {
     "label": "Market intel",
-    "help": "See contracts coming up for recompete, so you can prepare early."
+    "help": "Track incumbent awards, expiring periods of performance, agency spend, and teaming partner eligibility."
   },
   "/ipam": {
     "label": "IP addresses",
@@ -727,6 +739,10 @@
     "label": "Service dependencies",
     "help": "Map dependencies between devices and business services and preview change blast radius before approving changes."
   },
+  "/service-restarter": {
+    "label": "Service restarter",
+    "help": "Ask for a stuck service to be restarted on a server, approve the request, and see the result the agent reported."
+  },
   "/services": {
     "label": "Service list",
     "help": "See the IT services offered, who owns each one, and which devices and tickets belong to it."
@@ -899,13 +915,5 @@
     "label": "Windows computers",
     "help": "Save Windows computer settings as proof, and see which checks failed and why."
   },
-  "_about": "Help lines shown under each page title (plain words). Keyed by route; each label matches app/nav_registry.py.",
-  "/agent-telemetry": {
-    "label": "Agent telemetry",
-    "help": "See listening ports, network interfaces, routes, local accounts, certificates and installed software reported by each server's agent."
-  },
-  "/service-restarter": {
-    "label": "Service restarter",
-    "help": "Ask for a stuck service to be restarted on a server, approve the request, and see the result the agent reported."
-  }
+  "_about": "Help lines shown under each page title (plain words). Keyed by route; each label matches app/nav_registry.py."
 }

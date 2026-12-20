@@ -1,0 +1,135 @@
+{% extends "base.html" %}
+{% block body %}
+<div class="hd">
+  <div>
+    <h1>Agency Intelligence: {{ code }}</h1>
+    <p class="muted">{{ agency_label }}</p>
+  </div>
+  <div class="row tight">
+    <a class="btn sm sec" href="/intel/recompetes?agency={{ code }}">Recompetes for {{ code }}</a>
+    <a class="btn sm sec" href="/intel/recompetes">Back to Radar</a>
+  </div>
+</div>
+
+<div class="grid2">
+  <section class="card">
+    <h2>5-FY Spend by NAICS</h2>
+    {% if naics_rows %}
+    <table>
+      <thead>
+        <tr>
+          <th>NAICS</th>
+          {% for fy in fy_window %}<th>FY{{ fy }}</th>{% endfor %}
+          <th>Total Obligated</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in naics_rows %}
+        <tr>
+          <td><strong>{{ r.naics }}</strong></td>
+          {% for fy in fy_window %}<td>{{ fmt_money(r.by_fy[fy]) }}</td>{% endfor %}
+          <td><strong>{{ fmt_money(r.total) }}</strong></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="muted">No award spend recorded for this agency yet.</p>
+    {% endif %}
+  </section>
+
+  <section class="card">
+    <h2>Top Incumbents &amp; Set-Aside Mix</h2>
+    {% if top_recipients %}
+    <table>
+      <thead><tr><th>Recipient</th><th>Awards</th><th>Obligated</th></tr></thead>
+      <tbody>
+        {% for r in top_recipients %}
+        <tr>
+          <td>{% if r.uei %}<a href="/intel/entity/{{ r.uei }}">{{ r.name }}</a>{% else %}{{ r.name }}{% endif %}</td>
+          <td>{{ r.count }}</td>
+          <td>{{ fmt_money(r.total) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="muted">No recipients on file.</p>
+    {% endif %}
+
+    {% if set_aside_rows %}
+    <h3>Set-Aside Mix</h3>
+    <table>
+      <thead><tr><th>Set-Aside</th><th>Obligated</th></tr></thead>
+      <tbody>
+        {% for sa, amt in set_aside_rows %}
+        <tr><td>{{ sa }}</td><td>{{ fmt_money(amt) }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+  </section>
+</div>
+
+<div class="grid2">
+  <section class="card">
+    <h2>Our Pipeline &amp; Active Contracts</h2>
+    {% if pipeline %}
+    <h3>Capture Pipeline</h3>
+    <table>
+      <thead><tr><th>Number</th><th>Opportunity</th><th>Stage</th><th>Est. Value</th></tr></thead>
+      <tbody>
+        {% for o in pipeline %}
+        <tr>
+          <td><a href="/proposals/{{ o.id }}/capture">{{ o.number }}</a></td>
+          <td>{{ o.name }}</td>
+          <td>{{ o.stage }}</td>
+          <td>{{ fmt_money(o.est_value) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="muted">No open pipeline opportunities linked to {{ code }}.</p>
+    {% endif %}
+
+    {% if contracts %}
+    <h3>Active Contracts</h3>
+    <table>
+      <thead><tr><th>Contract</th><th>Status</th><th>Value</th><th>End</th></tr></thead>
+      <tbody>
+        {% for c in contracts %}
+        <tr><td>{{ c.name }}</td><td>{{ c.status }}</td><td>{{ fmt_money(c.value) }}</td><td>{{ c.end_date or '-' }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+  </section>
+
+  <section class="card">
+    <h2>Agency Contacts &amp; Relationship Notes</h2>
+    {% if contacts %}
+    <table>
+      <thead><tr><th>Contact</th><th>Title</th><th>Org</th><th>Email</th></tr></thead>
+      <tbody>
+        {% for c in contacts %}
+        <tr><td>{{ c.name }}</td><td>{{ c.title or '-' }}</td><td>{{ c.org_name or '-' }}</td><td>{{ c.email or '-' }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="muted">No contacts matched in directory for {{ code }}.</p>
+    {% endif %}
+
+    {% if psc_rows %}
+    <h3>Top PSC Codes</h3>
+    <table>
+      <thead><tr><th>PSC</th><th>Obligated</th></tr></thead>
+      <tbody>
+        {% for p, amt in psc_rows %}<tr><td>{{ p }}</td><td>{{ fmt_money(amt) }}</td></tr>{% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

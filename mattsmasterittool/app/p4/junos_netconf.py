@@ -10,7 +10,7 @@
   explicit rollback (rollback 1, or restore the stored pre-flight backup). Management-interface filter / ACL lines and lines with
   unreplaced <placeholders> are never applied automatically. Every apply, rollback and failure is written to the hash-chained audit log.
 Backups, collected logs and end-of-life snapshots are always scoped to the device's organization (org_id)."""
-import datetime as dt, hashlib, re, socket, time
+import csv, datetime as dt, hashlib, io, json, re, socket, time
 import xml.etree.ElementTree as ET
 
 
@@ -18,7 +18,7 @@ def escape(text):
     return (str(text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
             .replace('"', "&quot;").replace("'", "&apos;"))
 from fastapi import APIRouter, Request, Depends, Form, HTTPException
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, Response, JSONResponse
 from ..db import q, ex, now, conn
 from ..main import user, render, audit
 from ..main_p2 import go
@@ -37,6 +37,9 @@ CREATE INDEX IF NOT EXISTS ix_junos_eol_asset ON junos_eol_snapshots(asset_id, i
 CREATE TABLE IF NOT EXISTS junos_hardening_runs(id INTEGER PRIMARY KEY, org_id INTEGER, asset_id INTEGER NOT NULL, ts TEXT, who TEXT,
   mode TEXT, status TEXT, backup_id INTEGER, commands_count INTEGER, skipped TEXT, diff TEXT, detail TEXT, rollback_status TEXT DEFAULT '');
 CREATE INDEX IF NOT EXISTS ix_junos_runs_asset ON junos_hardening_runs(asset_id, id);
+CREATE TABLE IF NOT EXISTS junos_pki_certs(id INTEGER PRIMARY KEY, org_id INTEGER, asset_id INTEGER NOT NULL, ts TEXT, who TEXT,
+  kind TEXT NOT NULL, cert_id TEXT NOT NULL, subject TEXT, issuer TEXT, not_after TEXT, days_left INTEGER, status TEXT, ca_profile TEXT DEFAULT '');
+CREATE INDEX IF NOT EXISTS ix_junos_pki_asset ON junos_pki_certs(asset_id, id);
 """
 
 DELIM = b"]]>]]>"
@@ -280,6 +283,45 @@ class JunosNetconfClient:
         if not 0 <= rid <= 49: raise ValueError("rollback id must be 0..49")
         self.rpc(f'<load-configuration rollback="{rid}"/>')
         self.rpc("<commit-configuration/>")
+
+    def get_pki_certs(self):
+        """Read-only PKI local and CA certificate inventory via Junos operational RPCs."""
+        out = []
+        for kind, tag in (("local", "get-pki-local-certificate"), ("ca", "get-pki-ca-certificate")):
+            try:
+                reply = self.rpc(f"<{tag}/>")
+            except NetconfError:
+                continue
+            for el in reply.iter():
+                ln = _ln(el.tag)
+                if ln not in ("pkid-x509-certificate-information", "x509-certificate", "ca-certificate", "local-certificate"):
+                    continue
+                cid = _text(el, "certificate-id") or _text(el, "identifier") or _text(el, "ca-profile")
+                if not cid:
+                    continue
+                subj = _text(el, "subject") or _text(el, "subject-name") or _text(el, "recipient")
+                iss = _text(el, "issuer") or _text(el, "issuer-name") or _text(el, "issued-by")
+                na = _text(el, "not-after") or _text(el, "validity-not-after") or _text(el, "expiration-date")
+                cap = _text(el, "ca-profile") or (cid if kind == "ca" else "")
+                out.append({"kind": kind, "cert_id": cid, "subject": subj, "issuer": iss, "not_after": na, "ca_profile": cap})
+        return out
+
+    def load_pki_cert(self, kind, name, filename, key_filename=""):
+        """Operational RPC to load a CA or local X.509 certificate staged under /var/tmp/."""
+        if not _PKI_NAME.match(name or ""):
+            raise ValueError("certificate/profile name must be 1-64 alphanumeric, dot, dash, or underscore characters")
+        if not _PKI_FILE.match(filename or ""):
+            raise ValueError("certificate filename must be under /var/tmp/ with safe characters only")
+        if kind == "ca":
+            return self.rpc(f"<load-pki-ca-certificate><ca-profile>{escape(name)}</ca-profile><filename>{escape(filename)}</filename></load-pki-ca-certificate>")
+        if kind == "local":
+            kf = ""
+            if key_filename:
+                if not _PKI_FILE.match(key_filename):
+                    raise ValueError("key filename must be under /var/tmp/ with safe characters only")
+                kf = f"<key>{escape(key_filename)}</key>"
+            return self.rpc(f"<load-pki-local-certificate><certificate-id>{escape(name)}</certificate-id><filename>{escape(filename)}</filename>{kf}</load-pki-local-certificate>")
+        raise ValueError("kind must be 'ca' or 'local'")
 
 
 def redact_secrets(text):
@@ -602,6 +644,267 @@ def _same_origin(request):
     fwretrieve._same_origin(request)
 
 
+
+# ---------------------------------------------------------------- Junos PKI cert inventory, push & renewal
+_PKI_NAME = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
+_PKI_FILE = re.compile(r"^/var/tmp/[A-Za-z0-9_.-]{1,96}$")
+
+
+def classify_cert_expiry(not_after, today=None, warn_days=30):
+    """Parse Junos certificate not-after timestamp and classify renewal status."""
+    today = today or dt.date.today()
+    s = (not_after or "").strip()
+    if not s:
+        return None, "unknown"
+    parsed = None
+    clean = re.sub(r"\s*(UTC|GMT|Z)$", "", s).strip()
+    for fmt in ("%Y-%m-%d", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M:%S", "%b %d %H:%M:%S %Y", "%b %d %Y"):
+        try:
+            parsed = dt.datetime.strptime(clean[:20].strip(), fmt).date()
+            break
+        except ValueError:
+            continue
+    if parsed is None:
+        # Junos 23.x PKI format: "06- 4-2035 11:04 UTC" (MM-DD-YYYY with optional spaces)
+        jm = re.search(r"\b(\d{1,2})\s*-\s*(\d{1,2})\s*-\s*(\d{4})\b", s)
+        if jm:
+            try:
+                parsed = dt.date(int(jm.group(3)), int(jm.group(1)), int(jm.group(2)))
+            except ValueError:
+                parsed = None
+    if parsed is None:
+        m = re.search(r"(\d{4}-\d{2}-\d{2})", s)
+        if m:
+            parsed = dt.date.fromisoformat(m.group(1))
+    if parsed is None:
+        return None, "unknown"
+    days = (parsed - today).days
+    if days < 0:
+        return days, "expired"
+    if days <= warn_days:
+        return days, "expiring_soon"
+    return days, "valid"
+
+
+def save_pki_certs(aid, certs, who, today=None):
+    org_id = _org(aid)
+    ts = now()
+    ex("DELETE FROM junos_pki_certs WHERE asset_id=?", (aid,))
+    saved = []
+    for c in certs or []:
+        days, st = classify_cert_expiry(c.get("not_after"), today=today)
+        rid = ex(
+            "INSERT INTO junos_pki_certs(org_id, asset_id, ts, who, kind, cert_id, subject, issuer, not_after, days_left, status, ca_profile) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+            (org_id, aid, ts, who, c.get("kind") or "local", c.get("cert_id") or "", redact_secrets(c.get("subject") or ""),
+             redact_secrets(c.get("issuer") or ""), c.get("not_after") or "", days, st, c.get("ca_profile") or ""),
+        )
+        saved.append({"id": rid, "kind": c.get("kind") or "local", "cert_id": c.get("cert_id") or "",
+                      "subject": c.get("subject") or "", "issuer": c.get("issuer") or "",
+                      "not_after": c.get("not_after") or "", "days_left": days, "status": st,
+                      "ca_profile": c.get("ca_profile") or ""})
+    return saved
+
+
+def collect_certs(aid, u, client=None, today=None):
+    """Read-only collection of local and CA PKI certificates from Junos via NETCONF."""
+    who = u["username"] if u else "system"
+    c = client or open_client(aid)
+    try:
+        raw = c.get_pki_certs()
+    finally:
+        if client is None:
+            c.close()
+    saved = save_pki_certs(aid, raw, who, today=today)
+    exp = sum(1 for x in saved if x["status"] in ("expiring_soon", "expired"))
+    _audit(u, f"Junos PKI cert inventory on asset #{aid}: {len(saved)} cert(s), {exp} expiring/expired", aid)
+    return {"certs": saved, "expiring_count": exp}
+
+
+def push_pki_profile(aid, u, ca_profile, cert_id="", ca_filename="", local_filename="", key_filename="",
+                     revocation_disable=True, confirm_minutes=5, client=None, health_check=None):
+    """Push/renew a lab CA profile + optional CA/local certificate load on Junos using commit confirmed + rollback."""
+    who = u["username"] if u else "system"
+    if not _PKI_NAME.match(ca_profile or ""):
+        raise ValueError("ca_profile must be 1-64 alphanumeric, dot, dash, or underscore characters")
+    if cert_id and not _PKI_NAME.match(cert_id):
+        raise ValueError("cert_id must be 1-64 alphanumeric, dot, dash, or underscore characters")
+    cmds = [f"set security pki ca-profile {ca_profile} ca-identity {ca_profile}"]
+    if revocation_disable:
+        cmds.append(f"set security pki ca-profile {ca_profile} revocation-check disable")
+    c = client or open_client(aid)
+    res = {"ok": False, "backup_id": None, "ca_profile": ca_profile, "cert_id": cert_id, "detail": "", "rollback_status": ""}
+    try:
+        bid, _ = preflight_backup(c, aid, who)
+        res["backup_id"] = bid
+        c.lock_candidate()
+        try:
+            c.load_set_commands(cmds)
+            c.commit_check()
+            c.commit_confirmed(confirm_minutes)
+            hc = health_check or _default_health
+            if not hc(c):
+                raise NetconfError("post-commit PKI health check failed")
+            c.commit_confirm()
+        except Exception as e:
+            try:
+                c.discard_changes()
+            except Exception:
+                pass
+            try:
+                c.rollback_and_commit(1)
+                res["rollback_status"] = "rolled back automatically"
+            except Exception:
+                res["rollback_status"] = f"auto-rollback failed; commit confirmed expires in {confirm_minutes} min"
+            res["detail"] = str(e)
+            _run_row(aid, who, "pki_push", "rolled_back", backup_id=bid, cmds=len(cmds), detail=res["detail"], rollback_status=res["rollback_status"])
+            _audit(u, f"Junos PKI push failed on asset #{aid} ({ca_profile}): {res['detail']}", aid, outcome="failure")
+            return res
+        finally:
+            _unlock(c)
+        if ca_filename:
+            c.load_pki_cert("ca", ca_profile, ca_filename)
+        if cert_id and local_filename:
+            c.load_pki_cert("local", cert_id, local_filename, key_filename=key_filename)
+        certs = save_pki_certs(aid, c.get_pki_certs(), who)
+        res["ok"] = True
+        res["certs_count"] = len(certs)
+        res["detail"] = f"configured CA profile {ca_profile}" + (f" and loaded cert {cert_id}" if cert_id and local_filename else "")
+        _run_row(aid, who, "pki_push", "applied", backup_id=bid, cmds=len(cmds), detail=res["detail"])
+        _audit(u, f"Junos PKI push succeeded on asset #{aid}: {res['detail']}", aid)
+        return res
+    finally:
+        if client is None:
+            c.close()
+
+
+# ---------------------------------------------------------------- Junos log parsing & SIEM conversion
+_SYSLOG_RE = re.compile(
+    r"^(?P<ts>[A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?)\s+"
+    r"(?:(?P<host>[A-Za-z0-9_.-]+)\s+)?(?P<proc>[A-Za-z0-9_.-]+)(?:\[(?P<pid>\d+)\])?:\s+(?P<rest>.*)$"
+)
+_KV_RE = re.compile(r'([a-zA-Z0-9_-]+)="([^"]*)"')
+_CSV_DANGER = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _csv_safe(v):
+    s = "" if v is None else str(v)
+    return ("'" + s) if s and s[0] in _CSV_DANGER else s
+
+
+def _cef_hdr(v):
+    return str(v or "").replace("\\", "\\\\").replace("|", "\\|").replace("\n", " ").replace("\r", " ")
+
+
+def _cef_val(v):
+    return str(v or "").replace("\\", "\\\\").replace("=", "\\=").replace("\n", " ").replace("\r", " ")
+
+
+def parse_junos_log_lines(text, hostname=""):
+    """Parse Junos syslog / SRX RT_FLOW / UI_CMDLINE / sshd lines into structured SIEM-ready event dicts (secrets redacted)."""
+    clean = redact_secrets(text or "")
+    events = []
+    for raw in clean.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        m = _SYSLOG_RE.match(line)
+        if m:
+            ts, host, proc, pid, rest = m.group("ts"), m.group("host") or hostname or "junos", m.group("proc"), m.group("pid") or "", m.group("rest")
+        else:
+            ts, host, proc, pid, rest = "", hostname or "junos", "junos", "", line
+        tag = "JUNOS_EVENT"
+        body = rest
+        tm = re.match(r"^([A-Z][A-Z0-9_]{2,48}):\s*(.*)$", rest)
+        if tm:
+            tag, body = tm.group(1), tm.group(2)
+        kv = dict(_KV_RE.findall(body))
+        action = "info"
+        sev = 3
+        if "DENY" in tag or "DROP" in tag or "FAILED" in tag or "REJECT" in tag:
+            action, sev = "deny", 7
+        elif "RT_IDS" in tag or "ATTACK" in tag:
+            action, sev = "alert", 8
+        elif "CREATE" in tag or "ALLOW" in tag or "ACCEPTED" in tag or "COMPLETED" in tag:
+            action, sev = "allow", 3
+        elif "CLOSE" in tag:
+            action, sev = "close", 2
+        src_ip = kv.get("source-address") or kv.get("src-ip") or ""
+        dst_ip = kv.get("destination-address") or kv.get("dst-ip") or ""
+        src_port = kv.get("source-port") or ""
+        dst_port = kv.get("destination-port") or ""
+        proto = kv.get("protocol-id") or kv.get("protocol") or ""
+        src_zone = kv.get("source-zone-name") or ""
+        dst_zone = kv.get("destination-zone-name") or ""
+        policy = kv.get("policy-name") or ""
+        uname = kv.get("username") or ""
+        if not uname:
+            um = re.search(r"User\s+'([^']+)'|for\s+(?:invalid\s+user\s+)?([A-Za-z0-9_.-]+)\s+from", body)
+            if um:
+                uname = um.group(1) or um.group(2) or ""
+        if not src_ip:
+            fm = re.search(r"from\s+(\d{1,3}(?:\.\d{1,3}){3})", body)
+            if fm:
+                src_ip = fm.group(1)
+        events.append({
+            "ts": ts, "host": host or hostname or "junos", "process": proc, "pid": pid,
+            "event_tag": tag, "severity": sev, "action": action,
+            "src_ip": src_ip, "src_port": src_port, "dst_ip": dst_ip, "dst_port": dst_port,
+            "proto": proto, "src_zone": src_zone, "dst_zone": dst_zone,
+            "policy": policy, "user": uname, "message": body[:500],
+        })
+    return events
+
+
+def convert_junos_logs(text, fmt="cef", hostname=""):
+    """Convert raw Junos log text into CEF, RFC 5424 syslog, JSON, or formula-safe CSV."""
+    fmt = (fmt or "cef").strip().lower()
+    if fmt not in ("cef", "rfc5424", "json", "csv"):
+        raise ValueError("format must be one of: cef, rfc5424, json, csv")
+    events = parse_junos_log_lines(text, hostname=hostname)
+    if fmt == "json":
+        return json.dumps(events, indent=2), "application/json", "json", events
+    if fmt == "csv":
+        cols = ["ts", "host", "process", "pid", "event_tag", "severity", "action", "src_ip", "src_port",
+                "dst_ip", "dst_port", "proto", "src_zone", "dst_zone", "policy", "user", "message"]
+        buf = io.StringIO()
+        w = csv.writer(buf)
+        w.writerow(cols)
+        for ev in events:
+            w.writerow([_csv_safe(ev.get(c, "")) for c in cols])
+        return buf.getvalue(), "text/csv; charset=utf-8", "csv", events
+    if fmt == "rfc5424":
+        lines = []
+        for ev in events:
+            pri = 16 * 8 + max(0, min(7, 8 - int(ev["severity"])))
+            ts = ev["ts"] if "T" in ev["ts"] else "-"
+            sd = f'[junos@2636 tag="{ev["event_tag"]}" action="{ev["action"]}"'
+            if ev["src_ip"]:
+                sd += f' src="{ev["src_ip"]}"'
+            if ev["dst_ip"]:
+                sd += f' dst="{ev["dst_ip"]}"'
+            if ev["policy"]:
+                sd += f' policy="{ev["policy"]}"'
+            sd += "]"
+            lines.append(f"<{pri}>1 {ts} {ev['host']} {ev['process']} {ev['pid'] or '-'} {ev['event_tag']} {sd} {ev['message']}")
+        return "\n".join(lines) + ("\n" if lines else ""), "text/plain; charset=utf-8", "log", events
+    lines = []
+    for ev in events:
+        ext = [f"act={_cef_val(ev['action'])}", f"dhost={_cef_val(ev['host'])}", f"dproc={_cef_val(ev['process'])}"]
+        if ev["src_ip"]: ext.append(f"src={_cef_val(ev['src_ip'])}")
+        if ev["src_port"]: ext.append(f"spt={_cef_val(ev['src_port'])}")
+        if ev["dst_ip"]: ext.append(f"dst={_cef_val(ev['dst_ip'])}")
+        if ev["dst_port"]: ext.append(f"dpt={_cef_val(ev['dst_port'])}")
+        if ev["proto"]: ext.append(f"proto={_cef_val(ev['proto'])}")
+        if ev["src_zone"]: ext.append(f"cs1Label=srcZone cs1={_cef_val(ev['src_zone'])}")
+        if ev["dst_zone"]: ext.append(f"cs2Label=dstZone cs2={_cef_val(ev['dst_zone'])}")
+        if ev["policy"]: ext.append(f"cs3Label=policy cs3={_cef_val(ev['policy'])}")
+        if ev["user"]: ext.append(f"suser={_cef_val(ev['user'])}")
+        ext.append(f"msg={_cef_val(ev['message'][:300])}")
+        lines.append(f"CEF:0|Juniper|Junos|1.0|{_cef_hdr(ev['event_tag'])}|{_cef_hdr(ev['event_tag'])}|{int(ev['severity'])}|" + " ".join(ext))
+    return "\n".join(lines) + ("\n" if lines else ""), "text/plain; charset=utf-8", "cef", events
+
+
 @router.get("/netcfg/{aid:int}/junos", response_class=HTMLResponse)
 def junos_page(request: Request, aid: int, msg: str = "", u=Depends(user)):
     a = _guard(u, aid, write=False)
@@ -610,7 +913,8 @@ def junos_page(request: Request, aid: int, msg: str = "", u=Depends(user)):
     eol = q("SELECT * FROM junos_eol_snapshots WHERE asset_id=? ORDER BY id DESC LIMIT 1", (aid,), one=True)
     logs = [dict(r) for r in q("SELECT id, ts, who, log_file, line_count, body FROM junos_logs WHERE asset_id=? ORDER BY id DESC LIMIT 5", (aid,))]
     cmds, skipped = screen_commands(suggested_commands(aid))
-    return render(request, "junos_netconf.html", u, a=a, msg=msg, backups=bks, runs=runs, eol=eol, logs=logs, cmds=cmds, skipped=skipped, safe_logs=SAFE_LOGS)
+    certs = [dict(r) for r in q("SELECT * FROM junos_pki_certs WHERE asset_id=? ORDER BY kind, cert_id", (aid,))]
+    return render(request, "junos_netconf.html", u, a=a, msg=msg, backups=bks, runs=runs, eol=eol, logs=logs, cmds=cmds, skipped=skipped, safe_logs=SAFE_LOGS, certs=certs)
 
 
 def _do(aid, fn, ok_msg):
@@ -717,3 +1021,90 @@ def api_junos_logs(request: Request):
             d["content"] = redact_secrets(r["body"] or "")
             rows.append(d)
     return apiq.listing_py(request, tok, "Junos logs", rows, COLS_LOGS, tuple(c[0] for c in COLS_LOGS))
+
+
+@router.post("/netcfg/{aid:int}/junos/certs/collect")
+def junos_certs_collect(request: Request, aid: int, u=Depends(user)):
+    _same_origin(request); _guard(u, aid, write=True)
+    return _do(aid, lambda: collect_certs(aid, u), lambda r: f"Collected {len(r['certs'])} PKI certificate(s) ({r['expiring_count']} expiring/expired)")
+
+
+@router.post("/netcfg/{aid:int}/junos/certs/push")
+def junos_certs_push(request: Request, aid: int, u=Depends(user), ca_profile: str = Form(""), cert_id: str = Form(""),
+                     ca_filename: str = Form(""), local_filename: str = Form(""), key_filename: str = Form(""),
+                     confirm: str = Form("")):
+    _same_origin(request); _guard(u, aid, write=True)
+    if confirm != "yes":
+        return go(f"/netcfg/{aid}/junos", "Confirm that this pushes the PKI profile to the device")
+    return _do(
+        aid,
+        lambda: push_pki_profile(aid, u, ca_profile.strip(), cert_id=cert_id.strip(),
+                                 ca_filename=ca_filename.strip(), local_filename=local_filename.strip(),
+                                 key_filename=key_filename.strip()),
+        lambda r: ("PKI updated: " if r["ok"] else "PKI update failed: ") + r["detail"] + (f"; {r['rollback_status']}" if r["rollback_status"] else ""),
+    )
+
+
+@router.get("/netcfg/{aid:int}/junos/logs/{log_id:int}/export")
+def junos_log_export(request: Request, aid: int, log_id: int, fmt: str = "cef", u=Depends(user)):
+    a = _guard(u, aid, write=False)
+    row = q("SELECT * FROM junos_logs WHERE id=? AND asset_id=?", (log_id, aid), one=True)
+    if not row:
+        raise HTTPException(404, "Log snapshot not found")
+    try:
+        body, media, ext, _ = convert_junos_logs(row["body"] or "", fmt=fmt, hostname=a.get("name") or "junos")
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    fn = f"junos-asset-{aid}-log-{log_id}.{ext}"
+    return Response(body, media_type=media, headers={"Content-Disposition": f'attachment; filename="{fn}"', "Cache-Control": "no-store"})
+
+
+COLS_LOG_CONVERT = [("format", "Output format: cef, rfc5424, json, or csv"), ("log_id", "Log snapshot number", "int"), ("asset_id", "Device (asset) number", "int"), ("log_file", "Source Junos log filename"), ("event_count", "Parsed event count", "int"), ("content", "Converted log text (secrets redacted)"), ("events", "Structured event list (json format)")]
+COLS_CERTS = [("id", "Record number", "int"), ("asset_id", "Device (asset) number", "int"), ("org_id", "Customer", "int"),
+              ("ts", "Collected at"), ("kind", "local or ca"), ("cert_id", "Certificate or CA profile ID"),
+              ("subject", "Subject DN"), ("issuer", "Issuer DN"), ("not_after", "Expiration timestamp"),
+              ("days_left", "Days until expiry", "int"), ("status", "valid, expiring_soon, expired or unknown"),
+              ("ca_profile", "Associated CA profile")]
+
+
+@router.get("/api/v1/network/junos/certs")
+def api_junos_certs(request: Request):
+    from . import apiq, tenancy as ten
+    tok = ten.api_auth(request, "inventory:read")
+    ids = _allowed(tok); aid = _asset_filter(request, ids)
+    rows = []
+    if ids:
+        allowed = set(ids)
+        if aid:
+            fetched = q("SELECT * FROM junos_pki_certs WHERE org_id IS NOT NULL AND asset_id=? ORDER BY id", (int(aid),))
+        else:
+            fetched = q("SELECT * FROM junos_pki_certs WHERE org_id IS NOT NULL ORDER BY id")
+        rows = [{k: r[k] for k, *_ in COLS_CERTS} for r in fetched if r["org_id"] in allowed]
+    return apiq.listing_py(request, tok, "Junos PKI certificates", rows, COLS_CERTS, tuple(c[0] for c in COLS_CERTS))
+
+
+@router.get("/api/v1/network/junos/logs/convert")
+def api_junos_logs_convert(request: Request):
+    from . import tenancy as ten
+    tok = ten.api_auth(request, "inventory:read")
+    ids = _allowed(tok); aid = _asset_filter(request, ids)
+    fmt = (request.query_params.get("fmt") or "cef").strip().lower()
+    if fmt not in ("cef", "rfc5424", "json", "csv"):
+        raise HTTPException(400, "fmt must be one of: cef, rfc5424, json, csv")
+    lid = request.query_params.get("log_id", "").strip()
+    if lid and not lid.isdigit():
+        raise HTTPException(400, "log_id must be an integer")
+    allowed = set(ids)
+    if lid:
+        rows = q("SELECT * FROM junos_logs WHERE id=? AND org_id IS NOT NULL", (int(lid),))
+    elif aid:
+        rows = q("SELECT * FROM junos_logs WHERE asset_id=? AND org_id IS NOT NULL ORDER BY id DESC LIMIT 1", (int(aid),))
+    else:
+        rows = q("SELECT * FROM junos_logs WHERE org_id IS NOT NULL ORDER BY id DESC LIMIT 1")
+    rows = [r for r in rows if r["org_id"] in allowed]
+    if not rows:
+        return JSONResponse({"format": fmt, "event_count": 0, "content": "", "events": []})
+    r = rows[0]
+    content, _, _, events = convert_junos_logs(r["body"] or "", fmt=fmt)
+    return JSONResponse({"format": fmt, "log_id": r["id"], "asset_id": r["asset_id"], "log_file": r["log_file"],
+                         "event_count": len(events), "content": content, "events": events if fmt == "json" else []})

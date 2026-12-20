@@ -18,5 +18,7 @@
   "/page/{token}"
  ],
  "visible_ids": [],
- "strip_dead_rows": []
+ "strip_dead_rows": [
+  "/settings/webauthn"
+ ]
 }

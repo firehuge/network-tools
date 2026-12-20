@@ -13,7 +13,15 @@
 
 <div class="card"><h2>Collected logs <small class="muted">(secrets redacted)</small></h2>
 {% if not logs %}<p class="muted">No logs collected yet.</p>{% endif %}
-{% for l in logs %}<details><summary>{{l.log_file}} — {{l.line_count}} lines, {{l.ts}} by {{l.who}}</summary><pre>{{l.body}}</pre></details>{% endfor %}</div>
+{% for l in logs %}<details><summary>{{l.log_file}} — {{l.line_count}} lines, {{l.ts}} by {{l.who}}</summary><p class="small">Export converted logs: <a href="/netcfg/{{a.id}}/junos/logs/{{l.id}}/export?fmt=cef">CEF</a> · <a href="/netcfg/{{a.id}}/junos/logs/{{l.id}}/export?fmt=rfc5424">RFC 5424</a> · <a href="/netcfg/{{a.id}}/junos/logs/{{l.id}}/export?fmt=json">JSON</a> · <a href="/netcfg/{{a.id}}/junos/logs/{{l.id}}/export?fmt=csv">CSV</a></p><pre>{{l.body}}</pre></details>{% endfor %}</div>
+
+<div class="card"><h2>PKI certificates and renewal</h2>
+{% if certs %}<table class="tbl"><caption class="sr-only">Junos PKI certificates</caption><thead><tr><th scope="col">Type</th><th scope="col">Certificate ID</th><th scope="col">Subject</th><th scope="col">Issuer</th><th scope="col">Expires</th><th scope="col">Days left</th><th scope="col">Status</th></tr></thead><tbody>
+{% for c in certs %}<tr><td>{{ "CA" if c.kind == "ca" else "Local" }}</td><td><code>{{c.cert_id}}</code></td><td>{{c.subject}}</td><td>{{c.issuer}}</td><td>{{c.not_after or "unknown"}}</td><td>{{ c.days_left if c.days_left is not none else "—" }}</td><td>{{ {"valid":"Valid","expiring_soon":"Expiring soon","expired":"Expired"}.get(c.status, "Unknown") }}</td></tr>{% endfor %}</tbody></table>{% else %}<p class="muted">No PKI certificates collected yet.</p>{% endif %}
+<form method="post" action="/netcfg/{{a.id}}/junos/certs/collect" class="row"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="btn">Collect PKI certificates</button></form>
+<form method="post" action="/netcfg/{{a.id}}/junos/certs/push"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+<div class="row"><label for="jn-cap">CA profile</label> <input id="jn-cap" name="ca_profile" placeholder="lab-ca" required> <label for="jn-cid">Local cert ID</label> <input id="jn-cid" name="cert_id" placeholder="vsrx-ike-cert"> <label for="jn-caf">Staged CA file</label> <input id="jn-caf" name="ca_filename" placeholder="/var/tmp/ca.pem"> <label for="jn-lf">Staged local cert</label> <input id="jn-lf" name="local_filename" placeholder="/var/tmp/local.pem"> <label for="jn-kf">Staged key</label> <input id="jn-kf" name="key_filename" placeholder="/var/tmp/local.key"></div>
+<label><input type="checkbox" name="confirm" value="yes"> I confirm pushing this PKI profile and certificate (commit confirmed 5, automatic rollback on failure)</label> <button class="btn">Push or renew PKI profile</button></form></div>
 
 <div class="card"><h2>Suggested hardening commands</h2>
 {% if cmds %}<pre>{{ cmds | join('\n') }}</pre>{% else %}<p class="muted">No hardening commands to apply (take a configuration backup under Config backup so the checks can run, or everything already passes).</p>{% endif %}
@@ -33,6 +41,6 @@
 
 <div class="card"><h2>History</h2>
 {% if runs %}<table class="tbl"><thead><tr><th scope="col">Run</th><th scope="col">When</th><th scope="col">By</th><th scope="col">Action</th><th scope="col">Result</th><th scope="col">Detail</th><th scope="col">Rollback</th></tr></thead><tbody>
-{% for r in runs %}<tr><td>#{{r.id}}</td><td>{{r.ts}}</td><td>{{r.who}}</td><td>{{ {'dry_run':'Dry run','apply':'Apply','rollback':'Rollback'}.get(r.mode, r.mode) }}</td><td>{{ r.status | replace('_', ' ') }}</td><td>{{r.detail}}{% if r['diff'] %}<details><summary>Candidate changes</summary><pre>{{r['diff']}}</pre></details>{% endif %}</td><td>{{r.rollback_status}}</td></tr>{% endfor %}</tbody></table>
+{% for r in runs %}<tr><td>#{{r.id}}</td><td>{{r.ts}}</td><td>{{r.who}}</td><td>{{ {'dry_run':'Dry run','apply':'Apply','rollback':'Rollback','pki_push':'PKI push'}.get(r.mode, r.mode) }}</td><td>{{ r.status | replace('_', ' ') }}</td><td>{{r.detail}}{% if r['diff'] %}<details><summary>Candidate changes</summary><pre>{{r['diff']}}</pre></details>{% endif %}</td><td>{{r.rollback_status}}</td></tr>{% endfor %}</tbody></table>
 {% else %}<p class="muted">No dry runs, applies or rollbacks yet.</p>{% endif %}</div>
 {% endblock %}

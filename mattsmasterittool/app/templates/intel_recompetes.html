@@ -1,0 +1,205 @@
+{% extends "base.html" %}
+{% block body %}
+<div class="hd">
+  <div>
+    <h1>Market Intelligence &amp; Recompete Radar</h1>
+    <p class="muted">Track incumbent awards, expiring periods of performance, and teaming partner eligibility across agencies.</p>
+  </div>
+  <div class="row tight">
+    <a class="btn sm sec" href="/intel/recompetes/export.csv?naics={{ filters.naics }}&amp;psc={{ filters.psc }}&amp;agency={{ filters.agency }}&amp;source={{ filters.source }}&amp;search={{ filters.search }}&amp;horizon={{ filters.horizon }}&amp;show_all={{ filters.show_all }}">Export CSV</a>
+    <a class="btn sm sec" href="/proposals/capture">Opportunities</a>
+  </div>
+</div>
+
+{% if stale_banner %}
+<div class="card bad">
+  <strong>Data feed warning (stale data shown):</strong> Last {{ stale_banner.source }} fetch failed at {{ stale_banner.ts }} ({{ stale_banner.error_msg }}). Prior cached awards have been preserved.
+</div>
+{% endif %}
+
+<div class="kpis">
+  <div class="kpi"><div class="k">{{ awards|length }}</div><div class="l">Matching Awards ({{ all_count }} total)</div></div>
+  <div class="kpi"><div class="k">{{ imminent_count }}</div><div class="l">Imminent (&lt;= 6 mo)</div></div>
+  <div class="kpi"><div class="k">{{ active_count }}</div><div class="l">Active Capture (6-12 mo)</div></div>
+  <div class="kpi"><div class="k">{{ total_ceiling }}</div><div class="l">Visible Ceiling Value</div></div>
+</div>
+
+<section class="card">
+  <h2>Filter Recompetes</h2>
+  <form method="get" action="/intel/recompetes" class="row tight">
+    <label>Horizon (months)
+      <select name="horizon">
+        {% for h in (6, 12, 18, 24, 36, 60) %}
+        <option value="{{ h }}"{% if filters.horizon == h %} selected{% endif %}>{{ h }} months</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>NAICS <input type="text" name="naics" value="{{ filters.naics }}" size="8" placeholder="541512"></label>
+    <label>PSC <input type="text" name="psc" value="{{ filters.psc }}" size="6" placeholder="D302"></label>
+    <label>Agency <input type="text" name="agency" value="{{ filters.agency }}" size="10" placeholder="DOD"></label>
+    <label>Source
+      <select name="source">
+        <option value="">All sources</option>
+        <option value="usaspending"{% if filters.source == 'usaspending' %} selected{% endif %}>USAspending</option>
+        <option value="sam_ca"{% if filters.source == 'sam_ca' %} selected{% endif %}>SAM Contract Awards</option>
+        <option value="import"{% if filters.source == 'import' %} selected{% endif %}>Offline Import</option>
+      </select>
+    </label>
+    <label>Search <input type="text" name="search" value="{{ filters.search }}" size="16" placeholder="Incumbent, PIID, keyword"></label>
+    <label><input type="checkbox" name="show_all" value="1"{% if filters.show_all %} checked{% endif %}> Include outside horizon</label>
+    <button class="btn sm">Filter</button>
+    <a class="btn sm sec" href="/intel/recompetes">Reset</a>
+  </form>
+</section>
+
+<section class="card">
+  <h2>Expiring Awards &amp; Incumbents</h2>
+  {% if awards %}
+  <div class="twrap">
+  <table>
+    <thead>
+      <tr>
+        <th>PIID / Award</th>
+        <th>Agency</th>
+        <th>Incumbent</th>
+        <th>NAICS / PSC</th>
+        <th>Potential Value</th>
+        <th>Potential End</th>
+        <th>Window</th>
+        <th>Source / As Of</th>
+        <th>Action</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for a in awards %}
+      <tr>
+        <td><strong>{{ a.piid or a.award_id }}</strong>{% if a.description %}<div class="muted">{{ a.description[:90] }}</div>{% endif %}</td>
+        <td><a href="/intel/agency/{{ a.agency_code }}">{{ a.agency_code }}</a><div class="muted">{{ a.agency_path[:48] }}</div></td>
+        <td>
+          {% if a.recipient_uei %}
+          <a href="/intel/entity/{{ a.recipient_uei }}">{{ a.recipient_name or a.recipient_uei }}</a>
+          <div class="muted">{{ a.recipient_uei }}</div>
+          {% else %}
+          {{ a.recipient_name or '-' }}
+          {% endif %}
+          {% if a.recipient_excluded %}<span class="pill bad">Excluded (Advisory)</span>{% endif %}
+        </td>
+        <td>{{ a.naics or '-' }} / {{ a.psc or '-' }}{% if a.set_aside %}<div class="muted">{{ a.set_aside }}</div>{% endif %}</td>
+        <td>{{ fmt_money(a.potential_value) }}<div class="muted">Oblig: {{ fmt_money(a.obligated) }}</div></td>
+        <td>{{ a.potential_end or a.current_end or '-' }}</td>
+        <td>
+          <span class="pill{% if a.months_left is not none and a.months_left <= 6 %} bad{% elif a.months_left is not none and a.months_left <= 12 %} warn{% else %} ok{% endif %}">
+            {{ a.urgency }}{% if a.months_left is not none %} ({{ a.months_left }}m){% endif %}
+          </span>
+        </td>
+        <td>{{ a.source }}<div class="muted">as of {{ a.as_of_date or '-' }}</div></td>
+        <td>
+          {% if can_write %}
+          <form method="post" action="/intel/awards/{{ a.id }}/create-watch">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button class="btn sm">Create Watch</button>
+          </form>
+          {% else %}
+          <span class="muted">Read-only</span>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <p class="muted">No awards match the current recompete filters. Import a USAspending/SAM CSV or JSON file below, or run an on-demand USAspending lookup.</p>
+  {% endif %}
+</section>
+
+{% if can_write %}
+<div class="grid2">
+  <section class="card">
+    <h2>Offline Award Import (CSV / JSON)</h2>
+    <p class="muted">Air-gapped friendly: parses USAspending bulk CSV/JSON or SAM Contract Awards exports through the same normalizer.</p>
+    <form method="post" action="/intel/import" enctype="multipart/form-data" class="row tight">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <label>Source tag
+        <select name="source">
+          <option value="import">Offline Import</option>
+          <option value="usaspending">USAspending Bulk Export</option>
+          <option value="sam_ca">SAM Contract Awards Export</option>
+        </select>
+      </label>
+      <label>File (.csv or .json) <input type="file" name="file" accept=".csv,.json" required></label>
+      <button class="btn sm">Import Awards</button>
+    </form>
+  </section>
+
+  <section class="card">
+    <h2>On-Demand USAspending.gov Fetch</h2>
+    <p class="muted">No API key required. User-initiated only (never runs in the background). Nothing internal is sent out.</p>
+    <form method="post" action="/intel/fetch/usaspending" class="row tight">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <label>NAICS <input type="text" name="naics" size="8" placeholder="541512"></label>
+      <label>Agency <input type="text" name="agency" size="18" placeholder="Department of Defense"></label>
+      <label>Keyword <input type="text" name="keyword" size="14" placeholder="cybersecurity"></label>
+      <label>Max <input type="number" name="limit" value="25" min="1" max="100"></label>
+      <button class="btn sm">Fetch USAspending</button>
+    </form>
+    <p class="muted">
+      {% if sam_ok %}
+      SAM.gov API key configured ({{ sam_left }} daily requests remaining). Entity and exclusion checks are available on each entity profile.
+      {% else %}
+      SAM.gov API key not configured — entity/exclusion live checks are disabled on entity pages, while USAspending and offline imports remain fully operational.
+      {% endif %}
+    </p>
+  </section>
+</div>
+{% endif %}
+
+<section class="card">
+  <h2>Watchlist (Competitors, Partners &amp; Agencies)</h2>
+  {% if watchlist %}
+  <table>
+    <thead><tr><th>Kind</th><th>Reference</th><th>Label</th><th>Notes</th><th>Owner</th><th></th></tr></thead>
+    <tbody>
+      {% for w in watchlist %}
+      <tr>
+        <td>{{ w.kind }}</td>
+        <td>
+          {% if w.kind == 'agency' %}<a href="/intel/agency/{{ w.ref }}">{{ w.ref }}</a>
+          {% elif w.kind in ('competitor', 'partner') %}<a href="/intel/entity/{{ w.ref }}">{{ w.ref }}</a>
+          {% else %}{{ w.ref }}{% endif %}
+        </td>
+        <td>{{ w.label or '-' }}</td>
+        <td>{{ w.notes or '-' }}</td>
+        <td>{{ w.owner or '-' }}</td>
+        <td>
+          {% if can_write %}
+          <form method="post" action="/intel/watch/{{ w.id }}/delete">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button class="btn sm sec">Remove</button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No watchlist entries yet.</p>
+  {% endif %}
+
+  {% if can_write %}
+  <form method="post" action="/intel/watch" class="row tight">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label>Kind
+      <select name="kind">
+        {% for k in watch_kinds %}<option value="{{ k }}">{{ k }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>Ref (UEI or Agency) <input type="text" name="ref" size="16" required></label>
+    <label>Label <input type="text" name="label" size="18"></label>
+    <label>Notes <input type="text" name="notes" size="28"></label>
+    <button class="btn sm">Add to Watchlist</button>
+  </form>
+  {% endif %}
+</section>
+{% endblock %}

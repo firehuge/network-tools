@@ -28,7 +28,10 @@ from . import lifecycle as LC
 from . import servicedep as SD
 from . import exposure as EXP
 from . import pathtrace as PT
+from . import intel as INT
 from . import container_agent as CA
+from . import evidence_auto as EA
+from . import report_builder as RB
 
 MACHINE = "machine endpoint with its own shared token (agents, collectors, device reports); not the integrator API"
 UI = "browser JSON for MMIT's own pages (session sign-in, CSRF); not a stable integration surface"
@@ -157,6 +160,10 @@ PUBLIC = {
                                             desc="Latest Junos software version and end-of-support status (supported, approaching_eol, eol, unknown) collected over NETCONF for each Juniper device the key may see. Optional asset_id filters to one device."),
     ("GET", "/api/v1/network/junos/logs"): _P("listJunosLogs", "Collected Junos logs", "inventory:read", "Inventory", JN.COLS_LOGS,
                                              desc="Junos log files collected over NETCONF (allow-listed log files only), with secrets redacted. Optional asset_id filters to one device."),
+    ("GET", "/api/v1/network/junos/certs"): _P("listJunosPkiCerts", "Junos PKI certificates", "inventory:read", "Inventory", JN.COLS_CERTS,
+                                              desc="Local and CA X.509 certificates collected from Junos devices over NETCONF with expiry status (valid, expiring_soon, expired, unknown). Optional asset_id filters to one device."),
+    ("GET", "/api/v1/network/junos/logs/convert"): _I("convertJunosLogs", "Convert collected Junos logs to CEF, RFC 5424, JSON, or CSV", "inventory:read", "Inventory", JN.COLS_LOG_CONVERT,
+                                                     desc="Converts a collected Junos log snapshot (secrets redacted) into SIEM-ready CEF, RFC 5424 syslog, JSON, or formula-safe CSV. Optional log_id, asset_id, and fmt query parameters."),
     ("GET", "/api/v1/auth/mfa/status"): _I("getAuthMfaStatus", "Get NIST 800-63B-4 password policy and WebAuthn/MFA status (no secrets)", "admin:read", "Security", WA.COLS_MFA_STATUS,
                                            desc="Read-only password policy (NIST SP 800-63B-4 profile, blocklist, history) and WebAuthn/FIDO2 enrollment status. Never returns secrets or credentials."),
     ("GET", "/api/v1/compliance/fti"): _I("getComplianceFtiStatus", "Get IRS Pub 1075 FTI safeguard status for this organization", "compliance:read", "Compliance", crosswalks.COLS_FTI,
@@ -181,6 +188,18 @@ PUBLIC = {
     ("GET", "/api/v1/reports/{rid}"): _I("getReport", "Get one report snapshot", "reports:read", "Reports", R.COLS_REPORTS + [("html", "The report (HTML)")]),
     ("GET", "/api/v1/reports/catalog"): _P("listReportCatalog", "List the report catalogue", "reports:read", "Reports", RC.COLS_CATALOG, desc="Every built-in report that can be scheduled, with its category and tags. Platform-wide reports are not listed."),
     ("GET", "/api/v1/reports/schedules"): _L("listReportSchedules", "List report schedules", "reports:read", "Reports", RC.COLS_SCHED, desc="Schedules of the customers this key may see. Schedules with no organisation are left out."),
+    ("GET", "/api/v1/report-builder/schema"): dict(id="getReportBuilderSchema", kind="object", summary="Get allowlisted report builder entities, columns, safe joins, and operators", scope="reports:read", tag="Reports",
+                                                   desc="Returns the hardcoded allowlist of queryable entities, safe joins, column types, operators, calculated functions, and row limits."),
+    ("GET", "/api/v1/report-builder/saved"): _P("listSavedCustomReports", "List saved custom reports", "reports:read", "Reports", RB.COLS_SAVED_REPORTS,
+                                                desc="Lists tenant-scoped and visibility-scoped saved custom report definitions."),
+    ("GET", "/api/v1/report-builder/saved/{rid}"): dict(id="getSavedCustomReport", kind="object", summary="Get one saved custom report definition", scope="reports:read", tag="Reports",
+                                                        desc="Returns one saved custom report definition if the calling token has organization and visibility access."),
+    ("POST", "/api/v1/report-builder/preview"): dict(id="previewCustomReport", kind="create", summary="Execute a read-only custom report preview", scope="reports:read", tag="Reports", model="ReportPreviewIn", cols=RB.COLS_PREVIEW,
+                                                     desc="Compiles and runs an allowlist-only parameterized report query capped at 100 rows."),
+    ("POST", "/api/v1/report-builder/saved"): dict(id="createSavedCustomReport", kind="create", summary="Create a saved custom report definition", scope="reports:write", tag="Reports", model="SavedReportIn", cols=RB.COLS_SAVED_REPORTS,
+                                                   desc="Validates and saves a tenant-scoped custom report definition with private, role, or org visibility."),
+    ("DELETE", "/api/v1/report-builder/saved/{rid}"): _O("deleteSavedCustomReport", "Delete a saved custom report", "reports:write", "Reports",
+                                                         desc="Deletes a saved custom report owned by the calling API client or an organization administrator."),
     ("GET", "/api/v1/reports/runs"): _P("listReportRuns", "List report run history", "reports:read", "Reports", RC.COLS_RUNS, desc="Runs of the customers this key may see: status, duration, rows, SHA-256 and error summary. Runs with no organisation are left out."),
     ("GET", "/api/v1/vpn-tunnels"): _L("listVpnTunnels", "List IPsec VPN tunnels", "vpn:read", "VPN", R.COLS_VPN,
                                        desc="Pre-shared keys are never returned. partner_contact_* need pii:read."),
@@ -201,6 +220,24 @@ PUBLIC = {
     ("GET", "/api/v1/firewall/exposure-audit"): _P("listExposureAudit", "List perimeter vs. host exposure findings", "compliance:read", "Firewall", EXP.COLS_EXPOSURE,
                                                    desc="Read-only, tenant-scoped cross-check of PAN-OS, FortiGate and Junos perimeter allow rules against server listening ports and host firewall rules. "
                                                         "Filter with finding_type, severity, vendor and asset_id."),
+    ("GET", "/api/v1/evidence/artifacts"): _P("listEvidenceArtifacts", "List evidence vault artifacts", "compliance:read", "Compliance", EA.COLS_ARTIFACTS,
+                                              desc="List tenant-scoped evidence vault artifacts with SHA-256 digests and offline OCR/text extraction status."),
+    ("GET", "/api/v1/evidence/artifacts/{aid}"): dict(id="getEvidenceArtifact", kind="object", summary="Get one evidence vault artifact with links and extracted text", scope="compliance:read", tag="Compliance",
+                                                      desc="Returns artifact metadata, SHA-256 digest, extracted text, and linked controls."),
+    ("POST", "/api/v1/evidence/artifacts/{aid}/verify"): dict(id="verifyEvidenceArtifact", kind="create", summary="Verify SHA-256 integrity of a stored evidence artifact", scope="compliance:read", tag="Compliance", model="ArtifactVerifyIn", cols=(),
+                                                              desc="Re-hashes the stored evidence file on disk and compares against the recorded SHA-256 digest."),
+    ("GET", "/api/v1/evidence/class-c"): _P("listClassCCaptures", "List guided manual evidence capture items", "compliance:read", "Compliance", EA.COLS_CLASS_C,
+                                            desc="List guided manual-control evidence capture workflows with computed Current, Due Soon, and Overdue status."),
+    ("POST", "/api/v1/evidence/class-c"): dict(id="createClassCCapture", kind="create", summary="Create a guided manual evidence capture item", scope="compliance:write", tag="Compliance", model="ClassCCreateIn", cols=EA.COLS_CLASS_C,
+                                               desc="Creates a tenant-scoped manual-control capture workflow with checklist, owner, and review cadence."),
+    ("GET", "/api/v1/evidence/class-c/reminders"): _P("listClassCReminders", "List Due Soon and Overdue manual evidence renewal reminders", "compliance:read", "Compliance", EA.COLS_CLASS_C,
+                                                      desc="Returns manual-control capture items whose renewal status is Overdue or Due Soon, sorted by next_due_ts."),
+    ("GET", "/api/v1/oscal/diffs"): _P("listOscalDiffs", "List saved OSCAL assessment-results diffs", "compliance:read", "Compliance", EA.COLS_OSCAL_DIFFS,
+                                       desc="List saved OSCAL assessment-results control diff summaries for allowed organizations."),
+    ("POST", "/api/v1/oscal/diffs"): dict(id="createOscalDiff", kind="create", summary="Compare two OSCAL assessment-results JSON documents", scope="compliance:write", tag="Compliance", model="OscalDiffIn", cols=EA.COLS_OSCAL_DIFFS,
+                                          desc="Computes and stores a deterministic control-by-control diff (newly passing, regressions, unchanged, added, removed)."),
+    ("GET", "/api/v1/oscal/diffs/{did}"): dict(id="getOscalDiff", kind="object", summary="Get one saved OSCAL assessment-results diff with all control rows", scope="compliance:read", tag="Compliance",
+                                               desc="Returns summary deltas and control-by-control diff buckets for a saved OSCAL assessment-results comparison."),
     ("GET", "/api/v1/pathtrace"): _P("listPathTraces", "List saved application path traces", "assets:read", "Path Tracing", PT.COLS_TRACES,
                                      desc="Lists tenant-scoped saved end-to-end application path traces with verdict, SPOF count, and HA status."),
     ("GET", "/api/v1/pathtrace/{tid}"): dict(id="getPathTrace", kind="object", summary="Get one saved path trace with all hops", scope="assets:read", tag="Path Tracing",
@@ -209,6 +246,20 @@ PUBLIC = {
                                             desc="Read-only offline simulation over cached DNS, firewall, load balancer, and host snapshots (uses documentation IPs such as 198.51.100.10/32 -> 203.0.113.20). Set save=true to store the trace."),
     ("POST", "/api/v1/pathtrace/{tid}/link-service"): dict(id="linkPathTraceToServiceMap", kind="create", summary="Link traced hops into the service dependency map", scope="assets:write", tag="Path Tracing", model="PathTraceLinkIn", cols=PT.COLS_LINK,
                                                            desc="Creates or updates service dependency edges between consecutive asset hops with SPOF/HA redundancy metadata."),
+    ("GET", "/api/v1/intel/awards"): _P("listIntelAwards", "List market intelligence awards", "intel:read", "Market Intelligence", INT.COLS_AWARDS,
+                                        desc="Lists tenant-scoped awards imported from USAspending, SAM Contract Awards, or offline CSV/JSON."),
+    ("GET", "/api/v1/intel/recompetes"): _P("listIntelRecompetes", "List expiring recompete awards", "intel:read", "Market Intelligence", INT.COLS_AWARDS,
+                                            desc="Lists awards expiring within the requested recompete horizon (default 24 months), sorted soonest first."),
+    ("POST", "/api/v1/intel/awards/import"): dict(id="importIntelAwards", kind="create", summary="Import normalized awards into market intelligence", scope="intel:write", tag="Market Intelligence",
+                                                  model="IntelAwardsImportIn", cols=INT.COLS_IMPORT_RESULT,
+                                                  desc="Upserts one or more normalized award records into tenant-scoped market intelligence. Requires Idempotency-Key."),
+    ("GET", "/api/v1/intel/entities/{uei}"): _I("getIntelEntity", "Get entity profile and advisory exclusion status", "intel:read", "Market Intelligence", INT.COLS_ENTITY,
+                                                desc="Returns cached SAM.gov registration metadata, advisory exclusion status, and award totals for a UEI."),
+    ("GET", "/api/v1/intel/watch"): _P("listIntelWatch", "List market intelligence watchlist entries", "intel:read", "Market Intelligence", INT.COLS_WATCH,
+                                       desc="Lists watched competitors, teaming partners, and agencies for this organization."),
+    ("POST", "/api/v1/intel/watch"): dict(id="createIntelWatch", kind="create", summary="Add competitor, partner, or agency to watchlist", scope="intel:write", tag="Market Intelligence",
+                                          model="IntelWatchIn", cols=INT.COLS_WATCH,
+                                          desc="Adds or updates a competitor, teaming partner, or agency on the market intelligence watchlist. Requires Idempotency-Key."),
     ("GET", "/api/v1/token"): dict(id="getToken", kind="whoami", summary="Describe the calling token", scope=None, tag="Auth", auth=True,
                                     desc="Any valid token. Shows the customer, scopes, expiry, allowed addresses and the rate limit."),
     ("GET", "/api/v1/openapi.json"): dict(id="getOpenapi", kind="doc", summary="This document", scope=None, tag="Docs", auth=True,
@@ -245,6 +296,12 @@ _EXTRA_TREES = {
     ("GET", "/api/v1/token"): {k: True for k in ("allow_ips", "client_id", "expires_in", "kind", "name", "org_id", "rate_limit_per_minute", "scopes")},
     ("POST", "/api/v1/tickets"): {k: True for k in ("created", "due", "group_name", "id", "key", "org_id", "priority", "status", "title")},
     ("DELETE", "/api/v1/dependencies/{dep_id}"): {"deleted": True, "id": True},
+    ("GET", "/api/v1/report-builder/schema"): True,
+    ("GET", "/api/v1/report-builder/saved/{rid}"): True,
+    ("POST", "/api/v1/report-builder/preview"): True,
+    ("POST", "/api/v1/report-builder/saved"): True,
+    ("DELETE", "/api/v1/report-builder/saved/{rid}"): {"deleted": True, "id": True},
+
     ("GET", "/api/v1/dependencies/blast-radius"): {
         "seeds": {"id": True, "name": True, "site": True, "type": True, "criticality": True},
         "upstream": {"id": True, "name": True, "site": True, "type": True, "depth": True, "criticality": True, "via_rel": True, "via_label": True},
@@ -254,9 +311,17 @@ _EXTRA_TREES = {
         "max_criticality": True, "impact_tier": True, "max_depth": True, "max_depth_reached": True,
         "cycles_detected": True, "summary": True,
     },
+    ("GET", "/api/v1/evidence/artifacts/{aid}"): {**{c[0]: True for c in EA.COLS_ARTIFACTS}, "extracted_text": True, "links": {"id": True, "framework_key": True, "control_id": True, "assessment_ref": True, "linked_by": True, "linked_ts": True}},
+    ("POST", "/api/v1/evidence/artifacts/{aid}/verify"): {"artifact_id": True, "org_id": True, "expected_sha256": True, "actual_sha256": True, "verified_ok": True, "reason": True, "verified_ts": True},
+    ("POST", "/api/v1/evidence/class-c"): {**{c[0]: True for c in EA.COLS_CLASS_C}, "checklist": {"label": True, "checked": True}, "artifact_ids": True},
+    ("POST", "/api/v1/oscal/diffs"): {**{c[0]: True for c in EA.COLS_OSCAL_DIFFS}, "summary": True, "newly_passing": {"control_id": True, "title": True, "change": True, "baseline_state": True, "current_state": True, "baseline_reason": True, "current_reason": True, "description": True}, "newly_failing": {"control_id": True, "title": True, "change": True, "baseline_state": True, "current_state": True, "baseline_reason": True, "current_reason": True, "description": True}, "unchanged": {"control_id": True, "title": True, "change": True, "baseline_state": True, "current_state": True, "baseline_reason": True, "current_reason": True, "description": True}, "added": {"control_id": True, "title": True, "change": True, "baseline_state": True, "current_state": True, "baseline_reason": True, "current_reason": True, "description": True}, "removed": {"control_id": True, "title": True, "change": True, "baseline_state": True, "current_state": True, "baseline_reason": True, "current_reason": True, "description": True}, "rows": {"control_id": True, "title": True, "change": True, "baseline_state": True, "current_state": True, "baseline_reason": True, "current_reason": True, "description": True}},
+    ("GET", "/api/v1/oscal/diffs/{did}"): {**{c[0]: True for c in EA.COLS_OSCAL_DIFFS}, "summary": True, "newly_passing": {"control_id": True, "title": True, "change": True, "baseline_state": True, "current_state": True, "baseline_reason": True, "current_reason": True, "description": True}, "newly_failing": {"control_id": True, "title": True, "change": True, "baseline_state": True, "current_state": True, "baseline_reason": True, "current_reason": True, "description": True}, "unchanged": {"control_id": True, "title": True, "change": True, "baseline_state": True, "current_state": True, "baseline_reason": True, "current_reason": True, "description": True}, "added": {"control_id": True, "title": True, "change": True, "baseline_state": True, "current_state": True, "baseline_reason": True, "current_reason": True, "description": True}, "removed": {"control_id": True, "title": True, "change": True, "baseline_state": True, "current_state": True, "baseline_reason": True, "current_reason": True, "description": True}, "rows": {"control_id": True, "title": True, "change": True, "baseline_state": True, "current_state": True, "baseline_reason": True, "current_reason": True, "description": True}},
     ("GET", "/api/v1/pathtrace/{tid}"): {**{c[0]: True for c in PT.COLS_TRACES}, "summary": True, "hops": {"hop_order": True, "stage": True, "stage_label": True, "asset_id": True, "device_name": True, "input_tuple": True, "translated_tuple": True, "verdict": True, "matched_rule": True, "redundancy": True, "redundancy_label": True, "evidence": True}},
     ("POST", "/api/v1/pathtrace/run"): {**{c[0]: True for c in PT.COLS_TRACES}, "summary": True, "hops": {"hop_order": True, "stage": True, "stage_label": True, "asset_id": True, "device_name": True, "input_tuple": True, "translated_tuple": True, "verdict": True, "matched_rule": True, "redundancy": True, "redundancy_label": True, "evidence": True}},
     ("POST", "/api/v1/pathtrace/{tid}/link-service"): {"trace_id": True, "created_edges": True, "updated_edges": True, "edges": {"id": True, "source_id": True, "target_id": True, "redundancy": True, "action": True}},
+    ("POST", "/api/v1/intel/awards/import"): {c[0]: True for c in INT.COLS_IMPORT_RESULT},
+    ("GET", "/api/v1/intel/entities/{uei}"): {**{c[0]: True for c in INT.COLS_ENTITY}, "sb_types": True, "naics": True, "awards_count": True, "total_obligated": True, "total_potential": True},
+    ("POST", "/api/v1/intel/watch"): {c[0]: True for c in INT.COLS_WATCH},
     ("GET", "/api/v1/changes/{cid}/blast-radius"): {
         "seeds": {"id": True, "name": True, "site": True, "type": True, "criticality": True},
         "upstream": {"id": True, "name": True, "site": True, "type": True, "depth": True, "criticality": True, "via_rel": True, "via_label": True},
@@ -338,7 +403,7 @@ def _props(cols):
 
 PAGED = ("keyset", "list", "list_py", "paged_object")   # every collection kind: limit default DEFAULT_PAGE, at most MAX_PAGE
 SINGLE = ("create", "doc", "item", "oauth", "object", "update", "whoami")   # one record or one document, nothing to page
-SINGLE_OBJECTS = {("GET", "/api/v1/esign/verify"), ("GET", "/api/v1/systems/{sid}/poam"), ("DELETE", "/api/v1/dependencies/{dep_id}"), ("GET", "/api/v1/dependencies/blast-radius"), ("GET", "/api/v1/changes/{cid}/blast-radius"), ("GET", "/api/v1/pathtrace/{tid}")}   # 'object' kinds allowed: each is one document
+SINGLE_OBJECTS = {("GET", "/api/v1/esign/verify"), ("GET", "/api/v1/systems/{sid}/poam"), ("DELETE", "/api/v1/dependencies/{dep_id}"), ("GET", "/api/v1/dependencies/blast-radius"), ("GET", "/api/v1/changes/{cid}/blast-radius"), ("GET", "/api/v1/pathtrace/{tid}"), ("GET", "/api/v1/evidence/artifacts/{aid}"), ("GET", "/api/v1/oscal/diffs/{did}"), ("GET", "/api/v1/report-builder/schema"), ("GET", "/api/v1/report-builder/saved/{rid}"), ("DELETE", "/api/v1/report-builder/saved/{rid}")}   # 'object' kinds allowed: each is one document
 
 def _limit_param():
     return {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": apiq.MAX_PAGE, "default": apiq.DEFAULT_PAGE},
@@ -393,10 +458,10 @@ def _op(method, path, m, op):
     elif k == "item":
         out["responses"] = {"200": {"description": "The record", "headers": ok_hdr, "content": {"application/json": {"schema": {"type": "object", "properties": _props(m["cols"])}}}}, "304": {"description": "Not modified"}}
     elif k == "create":
-        _MODS = {"TicketIn": apiq.TicketIn, "AssetIn": apiq.AssetIn, "InboundEventIn": inbound_webhooks.InboundEventIn,
+        _MODS = {"TicketIn": apiq.TicketIn, "IntelAwardsImportIn": INT.IntelAwardsImportIn, "IntelWatchIn": INT.IntelWatchIn, "AssetIn": apiq.AssetIn, "InboundEventIn": inbound_webhooks.InboundEventIn,
                  "TicketPatchIn": apiwrite.TicketPatchIn, "TicketNoteIn": apiwrite.TicketNoteIn,
                  "ChangeIn": apiwrite.ChangeIn, "ChangePatchIn": apiwrite.ChangePatchIn, "ChangeEvidenceIn": apiwrite.ChangeEvidenceIn,
-                 "AssetPatchIn": apiwrite.AssetPatchIn, "FindingsBulkIn": apiwrite.FindingsBulkIn, "FindingPatchIn": apiwrite.FindingPatchIn, "CatalogOrderIn": catfulfill.CatalogOrderIn, "CatalogExecuteIn": catfulfill.CatalogExecuteIn, "PbcCreateIn": auditview.PbcCreateIn, "DependencyIn": SD.DependencyIn, "PathTraceRunIn": PT.PathTraceRunIn, "PathTraceLinkIn": PT.PathTraceLinkIn}
+                 "AssetPatchIn": apiwrite.AssetPatchIn, "FindingsBulkIn": apiwrite.FindingsBulkIn, "FindingPatchIn": apiwrite.FindingPatchIn, "CatalogOrderIn": catfulfill.CatalogOrderIn, "CatalogExecuteIn": catfulfill.CatalogExecuteIn, "PbcCreateIn": auditview.PbcCreateIn, "DependencyIn": SD.DependencyIn, "PathTraceRunIn": PT.PathTraceRunIn, "PathTraceLinkIn": PT.PathTraceLinkIn, "ArtifactVerifyIn": EA.ArtifactVerifyIn, "ClassCCreateIn": EA.ClassCCreateIn, "OscalDiffIn": EA.OscalDiffIn, "ReportPreviewIn": RB.ReportPreviewIn, "SavedReportIn": RB.SavedReportIn}
         mod = _MODS[m["model"]].model_json_schema()
         if m.get("hmac"):
             ps.append({"name": "X-MMIT-Signature", "in": "header", "required": True, "schema": {"type": "string"},

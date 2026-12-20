@@ -1,0 +1,132 @@
+{% extends "base.html" %}
+{% block body %}
+<div class="page-head">
+  <div>
+    <h1>Evidence Vault</h1>
+    <p class="muted">Upload screenshots, PDFs, or plain-text evidence with SHA-256 chain of custody, offline local text extraction, and control linking.</p>
+  </div>
+  <div class="actions">
+    <a href="/evidence/class-c" class="btn btn-secondary">Guided Capture</a>
+    <a href="/evidence/oscal-diff" class="btn btn-secondary">OSCAL Assessment Diff</a>
+  </div>
+</div>
+
+{% if msg %}
+<div class="msg" role="status">{{ msg }}</div>
+{% endif %}
+
+<div class="kpi-row">
+  <div class="card kpi">
+    <div class="kpi-label">Stored Artifacts</div>
+    <div class="kpi-val">{{ stats.total }}</div>
+    <div class="muted">Tenant-scoped vault</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">SHA-256 Verified</div>
+    <div class="kpi-val">{{ stats.verified }}</div>
+    <div class="muted">Intact on disk</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Text Extracted</div>
+    <div class="kpi-val">{{ stats.ocr_ok }}</div>
+    <div class="muted">Offline local OCR / PDF</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Control-Linked</div>
+    <div class="kpi-val">{{ stats.linked }}</div>
+    <div class="muted">Mapped to controls</div>
+  </div>
+</div>
+
+{% if can_write %}
+<div class="card">
+  <h2>Upload Evidence Artifact</h2>
+  <form method="post" action="/evidence/vault/upload" enctype="multipart/form-data">
+    <input type="hidden" name="csrf_token" value="{{ csrf_for(request) }}">
+    <div class="form-grid">
+      <label>Evidence File (PNG, JPEG, WebP, PDF, or TXT; max 16 MiB)
+        <input type="file" name="file" required>
+      </label>
+      <label>Title
+        <input type="text" name="title" placeholder="e.g. Firewall console screenshot">
+      </label>
+      <label>Framework
+        <input type="text" name="framework_key" placeholder="nist-800-53">
+      </label>
+      <label>Control ID
+        <input type="text" name="control_id" placeholder="AC-2">
+      </label>
+      <label>Assessment Reference
+        <input type="text" name="assessment_ref" placeholder="Q4-2026-ATO">
+      </label>
+      <label>Custody Notes
+        <input type="text" name="notes" placeholder="Optional context for auditors">
+      </label>
+    </div>
+    <p><button type="submit" class="btn">Upload &amp; Hash Artifact</button></p>
+  </form>
+</div>
+{% endif %}
+
+<div class="card">
+  <h2>Stored Evidence Artifacts ({{ artifacts|length }})</h2>
+  <form method="get" action="/evidence/vault" class="filter-bar">
+    <label>Framework <input type="text" name="framework" value="{{ filters.framework }}" placeholder="nist-800-53"></label>
+    <label>Control <input type="text" name="control" value="{{ filters.control }}" placeholder="AC-2"></label>
+    <button type="submit" class="btn">Filter</button>
+    <a href="/evidence/vault" class="btn btn-secondary">Reset</a>
+  </form>
+
+  {% if artifacts %}
+  <table class="tbl">
+    <thead>
+      <tr>
+        <th>ID</th>
+        <th>Title &amp; File</th>
+        <th>Control</th>
+        <th>SHA-256</th>
+        <th>Local Extraction</th>
+        <th>Integrity</th>
+        <th>Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for a in artifacts %}
+      <tr>
+        <td>#{{ a.id }}</td>
+        <td>
+          <strong>{{ a.title }}</strong><br>
+          <span class="muted small">{{ a.filename }} ({{ a.file_kind|upper }}, {{ a.size_bytes }} bytes)</span>
+        </td>
+        <td>
+          {% if a.control_id %}
+            <span>{{ a.framework_key }} / {{ a.control_id }}</span>
+          {% else %}
+            <span class="muted">Unlinked</span>
+          {% endif %}
+        </td>
+        <td><code>{{ a.sha256[:16] }}...</code></td>
+        <td>{{ a.ocr_engine }} ({{ a.ocr_status }}, {{ a.extracted_text_chars }} chars)</td>
+        <td>
+          {% if a.verified_ok %}
+            <span class="badge ok">Verified</span>
+          {% else %}
+            <span class="badge err">Mismatch</span>
+          {% endif %}
+        </td>
+        <td>
+          <a href="/evidence/vault/{{ a.id }}/download" class="btn sm btn-secondary">Download</a>
+          <form method="post" action="/evidence/vault/{{ a.id }}/verify" class="inline-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_for(request) }}">
+            <button type="submit" class="btn sm">Verify SHA-256</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No evidence artifacts uploaded yet for this customer.</p>
+  {% endif %}
+</div>
+{% endblock %}

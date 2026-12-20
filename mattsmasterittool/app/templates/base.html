@@ -31,6 +31,7 @@ document.addEventListener('submit',function(e){var f=e.target;if(!f||f.dataset.n
 
 function cp(b){const t=b.parentElement.querySelector('pre').innerText;navigator.clipboard.writeText(t).then(()=>{b.innerText='Copied ✔';setTimeout(()=>b.innerText='Copy',1500)})}</script>
 </head><body>
+{% if demo_mode_on is defined and demo_mode_on() %}<div class="demo-banner noprint" role="status"><strong>Public Demo Mode</strong> · Dummy data resets hourly · Outbound actions &amp; credential edits disabled</div>{% endif %}
 {% set navp = request.url.path %}
 {% set ICONS = {
  "itsm":'<path d="M4 6h16M4 12h16M4 18h10"/>',

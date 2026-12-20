@@ -25,6 +25,12 @@ from .tzlocal import DisplayTZMiddleware
 app.add_middleware(DisplayTZMiddleware)
 app.add_middleware(sec.SecurityHeadersMiddleware)
 app.add_middleware(sec.CSRFMiddleware)
+try:
+    from . import demo_mode as _demo   # opt-in public demo gate (MMIT_DEMO_MODE=1); inert otherwise
+except ImportError:   # public builds ship without the hosted-demo module
+    _demo = None
+if _demo is not None:
+    app.add_middleware(_demo.DemoGuardMiddleware)   # outside CSRF: demo guardrails refuse before any body is buffered
 app.add_middleware(sec.SessionIdleMiddleware)
 from .sessionsign import Sha256SessionMiddleware   # HMAC-SHA-256 cookie signer; old SHA-1 cookies accepted for one session lifetime (B-20)
 app.add_middleware(Sha256SessionMiddleware, secret_key=open(secret_file).read().strip(), data_dir=DATA_DIR, max_age=72 * 3600,
@@ -272,7 +278,7 @@ def _login_ctx(request, error=None):
     try: csrf = sec.ensure_csrf(request.session)
     except Exception: csrf = ""
     return {"error": error, "theme": request.cookies.get("theme", "system"), "sso": _sso_opts(), "ent_oidc": _ent_oidc_opts(), "webauthn_enabled": _webauthn_enabled(), "csrf_token": csrf,
-            "needs_setup": not q("SELECT 1 FROM users LIMIT 1")}
+            "needs_setup": not q("SELECT 1 FROM users LIMIT 1"), "demo": _demo.login_context() if _demo is not None else None}
 
 def _is_html_form_request(request: Request) -> bool:
     path = request.url.path or "/"
@@ -1460,6 +1466,11 @@ app.include_router(_p3)
 # Phase 4 modules (app/p4/*)
 from . import p4 as _p4
 _p4.register(app, T)
+if _demo is not None:
+    app.include_router(_demo.router)   # POST /demo/enter (404 unless MMIT_DEMO_MODE=1)
+    T.env.globals["demo_mode_on"] = _demo.is_demo_mode
+else:
+    T.env.globals["demo_mode_on"] = lambda: False
 
 def _iter_routes(routes, prefix=""):
     for r in routes:
