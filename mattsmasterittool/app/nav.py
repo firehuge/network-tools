@@ -16,7 +16,7 @@ CUSTOMER_MENU = {"/portal", "/tickets", "/catalog", "/kb", "/changes", "/calenda
 # Server-side allow-list for customer accounts (users whose only role is Customer).
 # Everything else is IT-staff only and answers with the friendly 403, whatever the method.
 CUSTOMER_ALLOW = ("/", "/portal", "/search", "/tickets", "/catalog", "/kb", "/changes", "/calendar", "/statuspage", "/contacts",
-                  "/health", "/about", "/legal", "/logout", "/login", "/theme", "/settings/mfa", "/banner", "/me/timezone", "/me/password", "/me/security-keys", "/me/webauthn", "/me/sessions", "/lock", "/status", "/status.json", "/page", "/contacts.csv",
+                  "/health", "/about", "/legal", "/logout", "/login", "/theme", "/settings/mfa", "/banner", "/me/timezone", "/me/password", "/me/security-keys", "/me/webauthn", "/me/sessions", "/lock", "/session/lock", "/status", "/status.json", "/page", "/contacts.csv",
                   "/api/search/quick", "/api/ui", "/api/activity", "/preview/exit", "/home/start-here")
 CUSTOMER_TENANT_ADMIN_ALLOW = ("/reports/customer", "/orgs", "/admin/users")
 
@@ -40,7 +40,7 @@ BUSINESS_PAGES = ("/", "/home/start-here", "/about", "/legal", "/health", "/stat
                   # Business-role routes for E-01 / E-06 / E-07 / E-11 (pages not on main yet; each page keeps its own role checks,
                   # e.g. global-admin-only feed run / search settings, Finance-only /time/codes)
                   "/time", "/finance/budget", "/finance/rules", "/finance/requests", "/finance/attachments", "/approvals/delegations",
-                  "/proposals/capture", "/proposals/feed", "/proposals/searches", "/proposals/vehicles", "/proposals/forecasts", "/intel",
+                  "/proposals/capture", "/proposals/feed", "/proposals/searches", "/proposals/vehicles", "/proposals/forecasts", "/intel", "/exec", "/persona",
                   "/contracts/new", "/contracts/clauses", "/contracts/vehicles",
                   # Supply-chain pages for the E-00 business groups (E-08 Executive affirmation, E-09 FSO, E-11 Contracts / FSO waivers);
                   # each page keeps its own role checks, so other business groups still get 403 there
@@ -87,6 +87,9 @@ def can_see(u, groups):
     if groups is None: return True
     if groups == "platform": return False
     if groups == "tenant_admin": return bool(u.get("tenant_admin_orgs") or u.get("is_tenant_admin"))
+    if groups == "staff":
+        from .p4 import entroles
+        return entroles.staff(u)
     if "tenant_admin" in groups and _tenant_admin(u): return True
     return bool(set(groups) & set(u.get("group_list") or []))
 

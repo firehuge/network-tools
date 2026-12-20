@@ -169,8 +169,11 @@ def parse_csv(text):
     return rules, {}, {}, {}
 
 def detect_format(text):
-    t = text.lstrip()
-    if t.startswith("<"): return "pan-xml"
+    t = text.lstrip("\ufeff").lstrip()
+    if t.startswith("<"):
+        if "<pfsense" in t[:4096].lower():
+            return "pfsense"
+        return "pan-xml"
     if re.search(r"^\s*config firewall policy", text, re.M): return "fortigate"
     if re.search(r"rulebase security rules", text): return "pan-set"
     if re.match(r"[\w\" ]+,", t.splitlines()[0] if t else ""): return "csv"

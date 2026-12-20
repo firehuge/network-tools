@@ -1,0 +1,25 @@
+# MMIT hardened nginx site (custom HTTPS port + TLS profile + security headers)
+# Rendered by install/hardened-install.sh: @@HTTPS_PORT@@ @@APP_PORT@@ @@TLS_PROFILE@@
+map $uri $mmit_login_key { default ""; ~^/login(/mfa)?/?$ $binary_remote_addr; }
+limit_req_zone $mmit_login_key zone=mmit_login:10m rate=20r/m;
+limit_req_status 429;
+server {
+  listen @@HTTPS_PORT@@ ssl default_server;
+  listen [::]:@@HTTPS_PORT@@ ssl default_server;
+  ssl_certificate /etc/ssl/mmit/mmit.crt; ssl_certificate_key /etc/ssl/mmit/mmit.key;
+  # TLS version / cipher profile: @@TLS_PROFILE@@ (install/tls/@@TLS_PROFILE@@.conf)
+  include /etc/nginx/mmit-tls.conf;
+  client_max_body_size 50m;
+  server_tokens off;
+  ssl_session_timeout 10m;
+  # Hardened response headers. The app sends most of these itself; "always" also covers nginx-generated error pages.
+  add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+  add_header X-Content-Type-Options "nosniff" always;
+  add_header X-Frame-Options "DENY" always;
+  add_header Referrer-Policy "same-origin" always;
+  include /etc/nginx/mmit-cac-ssl.conf;
+  location / { limit_req zone=mmit_login burst=10 nodelay; proxy_pass http://127.0.0.1:@@APP_PORT@@; proxy_set_header Host $host; proxy_set_header X-Forwarded-Proto https; proxy_set_header X-Forwarded-For $remote_addr; proxy_read_timeout 300;
+    proxy_hide_header X-Powered-By;
+    proxy_set_header X-SSL-Client-Verify $ssl_client_verify; proxy_set_header X-SSL-Client-S-DN $ssl_client_s_dn; proxy_set_header X-SSL-Client-Cert $ssl_client_escaped_cert;
+    include /etc/nginx/mmit-proxy-key.conf; }
+}

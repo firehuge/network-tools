@@ -126,6 +126,12 @@
   "reason": "sign-in, sign-out and first-run flow"
  },
  {
+  "path": "/session/lock",
+  "match": "exact",
+  "kind": "auth",
+  "reason": "Idle-lock unlock screen alias (same as /lock)"
+ },
+ {
   "path": "/reset/",
   "match": "prefix",
   "kind": "auth",

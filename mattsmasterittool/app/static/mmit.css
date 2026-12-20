@@ -790,3 +790,23 @@ html,body{overflow-x:clip}
 .pt-evidence { margin: 6px 0 0; padding: 8px; border-radius: 4px; background: var(--bg, #f8fafc); font-size: 11px; max-height: 200px; overflow: auto; }
 .pt-spof-warn { border-left: 4px solid #dc2626; }
 .pt-ha-info { border-left: 4px solid #2563eb; }
+
+/* Executive & Persona Dashboards + Board Pack */
+.exec-grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 1rem; margin-bottom: 1rem; }
+.exec-kpi-link { text-decoration: none; color: inherit; display: block; }
+.exec-kpi-link:hover { border-color: var(--accent, #2563eb); }
+.exec-persona-tabs { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 1rem; }
+.exec-tile-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1rem; }
+.exec-tile { display: flex; flex-direction: column; justify-content: space-between; gap: 0.5rem; }
+.exec-tile-pinned { border-left: 4px solid var(--accent, #2563eb); }
+.exec-tile-hidden { opacity: 0.65; }
+.exec-tile-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.exec-tile-title { font-weight: 600; text-decoration: none; color: inherit; }
+.exec-tile-metric { font-size: 1.75rem; font-weight: 700; text-decoration: none; color: inherit; line-height: 1.2; }
+.exec-tile-actions { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; margin-top: auto; }
+.exec-inline-form { display: inline; margin: 0; }
+.exec-pack-meta { margin-bottom: 1rem; padding: 0.5rem 0.75rem; border: 1px solid var(--border, #cbd5e1); border-radius: 6px; font-size: 0.9rem; }
+@media print {
+  .exec-no-print, nav, aside, header { display: none !important; }
+  .exec-print-sheet { box-shadow: none; border: none; padding: 0; }
+}

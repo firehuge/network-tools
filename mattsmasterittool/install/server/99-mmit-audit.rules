@@ -1,0 +1,11 @@
+## MMIT hardened host baseline: auditd watch rules (install to /etc/audit/rules.d/99-mmit-audit.rules)
+## Load with: augenrules --load   (or restart auditd). Watches MMIT data, configuration, TLS and service files.
+-w /opt/mmit/data -p wa -k mmit_data
+-w /etc/mmit -p wa -k mmit_config
+-w /etc/ssl/mmit -p wa -k mmit_tls
+-w /etc/nginx/sites-available/mmit -p wa -k mmit_nginx
+-w /etc/nginx/conf.d/mmit.conf -p wa -k mmit_nginx
+-w /etc/nginx/mmit-tls.conf -p wa -k mmit_nginx
+-w /etc/systemd/system/mmit.service -p wa -k mmit_service
+-w /etc/systemd/system/mmit.service.d -p wa -k mmit_service
+-w /etc/sysctl.d/99-mmit-stig.conf -p wa -k mmit_service

@@ -3,19 +3,20 @@
 <h1>{{ 'Session controls' if admin else 'My sessions' }}</h1>
 {% if not admin %}
 <div class="card"><h3>Last sign-in</h3>
-<p>{% if prev.ts %}Before this one: <b>{{ prev.ts }}</b>{% if prev.ip %} from <code>{{ prev.ip }}</code>{% endif %}.{% else %}This is your first recorded sign-in.{% endif %}
+<p>{% if prev.ts %}Before this one: <b>{{ prev.ts }}</b>{% if prev.ip %} from <code>{{ prev.ip }}</code>{% endif %}{% if prev.fails %}; <b>{{ prev.fails }}</b> failed attempt(s) since then{% endif %}.{% else %}This is your first recorded sign-in.{% endif %}
 This session: {{ cur.ts }}{% if cur.ip %} from <code>{{ cur.ip }}</code>{% endif %}. If a sign-in is not yours, end that session below and change your password.</p>
 <form method="post" action="/lock/now" class="inl"><input type="hidden" name="csrf_token" value="{{ csrf_token or '' }}"><button class="btn">Lock this session now</button></form></div>
 {% else %}
-<p class="muted">Limits are enforced when a session starts: the oldest sessions of an account end first, so a forgotten browser never blocks the owner. A non-zero role limit replaces the value above it. The lock hides the screen after idle time and asks for the password again without signing out; the sign-out after {{ idle }} idle minutes still applies (set the lock shorter than that). A compliance profile can set these too.</p>
+<p class="muted">Limits are enforced when a session starts: either evicting the oldest session (default) or rejecting new sign-ins once the limit is reached. A non-zero role limit or timeout replaces the global value (global idle sign-out: {{ idle }} minutes; global absolute lifetime: {{ abs_hours }} hours). The lock hides the screen after idle time and asks for the password again without signing out. A compliance profile can set these too.</p>
 <form class="card" method="post" action="/settings/sessions"><input type="hidden" name="csrf_token" value="{{ csrf_token or '' }}">
 <table><tr><th scope="col">Setting</th><th scope="col">Value</th></tr>
+<tr><th scope="row"><label for="f_session_limit_policy">When concurrent-session limit is reached</label></th><td><select id="f_session_limit_policy" name="session_limit_policy"><option value="evict"{% if limit_policy != 'reject' %} selected{% endif %}>Evict oldest active session (default)</option><option value="reject"{% if limit_policy == 'reject' %} selected{% endif %}>Reject new sign-in</option></select>{% if policy_gov %} governed by {{policy_gov}}{% endif %}</td></tr>
 {% for k, lab, lo, hi, v, gov in fields %}<tr><th scope="row"><label for="f_{{k}}">{{lab}}</label></th><td><input id="f_{{k}}" name="{{k}}" type="number" min="{{lo}}" max="{{hi}}" value="{{v}}">{% if gov %} governed by {{gov}}{% endif %}</td></tr>{% endfor %}</table>
 <p><button class="btn">Save</button></p></form>
 {% endif %}
 <div class="card"><h3>{{ 'Active sessions' if not admin else 'Active sessions (all accounts)' }}</h3>
-{% if rows %}<table><tr>{% if admin %}<th scope="col">Account</th>{% endif %}<th scope="col">Started</th><th scope="col">Last seen</th><th scope="col">Address</th><th scope="col">Browser</th><th scope="col">State</th><th scope="col"></th></tr>
-{% for r in rows %}<tr>{% if admin %}<td>{{ r.user }}</td>{% endif %}<td>{{ r.since }}</td><td>{{ r.seen }}</td><td><code>{{ r.ip }}</code></td><td>{{ r.ua }}</td><td>{{ r.state }}{% if r.current %} (this session){% endif %}</td>
+{% if rows %}<table><tr>{% if admin %}<th scope="col">Account</th><th scope="col">Role</th>{% endif %}<th scope="col">Started</th><th scope="col">Last seen</th><th scope="col">Address</th><th scope="col">Browser</th><th scope="col">State</th><th scope="col"></th></tr>
+{% for r in rows %}<tr>{% if admin %}<td>{{ r.user }}</td><td>{{ r.role }}</td>{% endif %}<td>{{ r.since }}</td><td>{{ r.seen }}</td><td><code>{{ r.ip }}</code></td><td>{{ r.ua }}</td><td>{{ r.state }}{% if r.current %} (this session){% endif %}</td>
 <td>{% if not r.current or admin %}<form method="post" action="{{ '/settings/sessions/end' if admin else '/me/sessions/end' }}" class="inl" data-confirm="End this session?"><input type="hidden" name="csrf_token" value="{{ csrf_token or '' }}"><input type="hidden" name="ref" value="{{ r.ref }}"><button class="btn s">End</button></form>{% endif %}</td></tr>{% endfor %}</table>
 {% if not admin and rows|length > 1 %}<form method="post" action="/me/sessions/end-others" class="inl"><input type="hidden" name="csrf_token" value="{{ csrf_token or '' }}"><button class="btn">End all other sessions</button></form>{% endif %}
 {% else %}<p class="muted">None recorded.</p>{% endif %}</div>

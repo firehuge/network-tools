@@ -460,3 +460,33 @@ def test_api_v1_endpoints_and_tenant_isolation(app_env):
     assert client.get(f"/api/v1/oscal/diffs/{did}", headers=h1_ro).status_code == 200
     assert client.get(f"/api/v1/oscal/diffs/{did}", headers=h2_rw).status_code == 404
     assert client.get("/api/v1/oscal/diffs", headers=h1_ro).status_code == 200
+
+
+def test_oscal_diff_export_routes(app_env):
+    client = app_env["client"]
+    h1_rw = {"Authorization": f"Bearer {app_env['tok_org1_rw']}"}
+    diff_body = {
+        "title": "Export Route Diff",
+        "baseline_label": "Baseline",
+        "current_label": "Current",
+        "baseline_doc": _oscal_ar([("AU-2", "Event Logging", "not-satisfied", "Open")]),
+        "current_doc": _oscal_ar([("AU-2", "Event Logging", "satisfied", "Closed")]),
+    }
+    r_diff = client.post("/api/v1/oscal/diffs", json=diff_body, headers=h1_rw)
+    assert r_diff.status_code == 201, r_diff.text
+    did = r_diff.json()["id"]
+
+    _login(client, "auditor_a")
+    r_html = client.get(f"/evidence/oscal-diff/{did}")
+    assert r_html.status_code == 200
+    assert "Export Route Diff" in r_html.text
+
+    r_json = client.get(f"/evidence/oscal-diff/{did}.json")
+    assert r_json.status_code == 200, r_json.text
+    assert r_json.json()["id"] == did
+    assert r_json.json()["newly_passing_count"] == 1
+
+    r_csv = client.get(f"/evidence/oscal-diff/{did}.csv")
+    assert r_csv.status_code == 200, r_csv.text
+    assert "text/csv" in r_csv.headers.get("content-type", "")
+    assert "AU-2" in r_csv.text

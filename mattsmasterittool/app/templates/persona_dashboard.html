@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block body %}
+<div class="hd">
+  <div>
+    <h1>{{ meta.title }}</h1>
+    <p class="muted">{{ meta.subtitle }}</p>
+  </div>
+  <div class="row tight">
+    {% if can_exec %}
+    <a class="btn sm" href="/exec">Executive Dashboard</a>
+    {% endif %}
+    {% if hidden_count > 0 %}
+      {% if show_hidden %}
+      <a class="btn sm sec" href="/persona/{{ persona }}">Hide hidden tiles</a>
+      {% else %}
+      <a class="btn sm sec" href="/persona/{{ persona }}?show_hidden=1">Show hidden ({{ hidden_count }})</a>
+      {% endif %}
+    {% endif %}
+  </div>
+</div>
+
+{% if allowed_personas|length > 1 %}
+<nav class="exec-persona-tabs" aria-label="Role views">
+  {% for pk, plabel in allowed_personas %}
+  <a class="btn sm {% if pk == persona %}{% else %}sec{% endif %}" href="/persona/{{ pk }}">{{ plabel }}</a>
+  {% endfor %}
+</nav>
+{% endif %}
+
+<div class="exec-tile-grid">
+  {% for t in tiles %}
+  <article class="card exec-tile{% if t.pinned %} exec-tile-pinned{% endif %}{% if t.hidden %} exec-tile-hidden{% endif %}">
+    <div class="exec-tile-head">
+      <a class="exec-tile-title" href="{{ t.href }}">{{ t.label }}</a>
+      {% if t.pinned %}<span class="pill">Pinned</span>{% endif %}
+      {% if t.hidden %}<span class="pill">Hidden</span>{% endif %}
+    </div>
+    <a class="exec-tile-metric" href="{{ t.href }}">{{ t.metric }}</a>
+    <p class="muted small">{{ t.description }}</p>
+    <div class="exec-tile-actions">
+      <a class="btn sm sec" href="{{ t.href }}">Open list</a>
+      <form method="post" action="/persona/tiles/pref" class="exec-inline-form">
+        <input type="hidden" name="persona" value="{{ persona }}">
+        <input type="hidden" name="tile_key" value="{{ t.key }}">
+        <input type="hidden" name="action" value="{{ 'unpin' if t.pinned else 'pin' }}">
+        <button class="btn sm sec" type="submit">{{ 'Unpin' if t.pinned else 'Pin' }}</button>
+      </form>
+      <form method="post" action="/persona/tiles/pref" class="exec-inline-form">
+        <input type="hidden" name="persona" value="{{ persona }}">
+        <input type="hidden" name="tile_key" value="{{ t.key }}">
+        <input type="hidden" name="action" value="{{ 'show' if t.hidden else 'hide' }}">
+        <button class="btn sm sec" type="submit">{{ 'Show' if t.hidden else 'Hide' }}</button>
+      </form>
+    </div>
+  </article>
+  {% endfor %}
+</div>
+{% endblock %}

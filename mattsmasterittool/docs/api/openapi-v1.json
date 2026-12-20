@@ -217,6 +217,7 @@
           "clientCredentials": {
             "scopes": {
               "admin:read": "Authentication and enterprise SSO status (no secrets)",
+              "admin:write": "Update authentication and session security policy settings",
               "alerts:read": "Alerts (monitoring and security) with state and timing",
               "assets:read": "Devices (assets): name, type, vendor, model, OS, address, site, status",
               "assets:write": "Create and update assets (allow-listed fields)",
@@ -233,6 +234,8 @@
               "edge:read": "BOD 26-02 end-of-support edge devices",
               "esign:read": "E-signature chain verification",
               "events:write": "Send HMAC-signed inbound events (create an alert or incident)",
+              "exec:read": "Executive KPIs, persona dashboards, and board pack snapshots",
+              "exec:write": "Create board pack snapshots and update persona tile preferences",
               "finance:read": "Contracts and budgets",
               "findings:read": "Findings from scans and checks",
               "findings:write": "Push scanner findings (bulk) and mark findings fixed or reopened",
@@ -2431,6 +2434,419 @@
           }
         ],
         "summary": "Get NIST 800-63B-4 password policy and WebAuthn/MFA status (no secrets)",
+        "tags": [
+          "Security"
+        ]
+      }
+    },
+    "/api/v1/auth/sessions/policy": {
+      "get": {
+        "description": "Read-only session control policy including concurrent-session limits, eviction vs reject policy, and per-role idle lock and absolute timeouts.",
+        "operationId": "getAuthSessionPolicy",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "global_absolute_hours": {
+                      "description": "Global absolute session timeout in hours",
+                      "type": "string"
+                    },
+                    "global_idle_minutes": {
+                      "description": "Global idle sign-out timeout in minutes",
+                      "type": "string"
+                    },
+                    "session_abs_minutes_admin": {
+                      "description": "Absolute session timeout in minutes for platform administrators (0 = inherit global)",
+                      "type": "string"
+                    },
+                    "session_abs_minutes_tenant_admin": {
+                      "description": "Absolute session timeout in minutes for tenant administrators (0 = inherit global)",
+                      "type": "string"
+                    },
+                    "session_abs_minutes_user": {
+                      "description": "Absolute session timeout in minutes for standard users (0 = inherit global)",
+                      "type": "string"
+                    },
+                    "session_concurrent_max": {
+                      "description": "Global concurrent sessions per account (0 = unlimited)",
+                      "type": "string"
+                    },
+                    "session_limit_admin": {
+                      "description": "Concurrent limit for platform administrators (0 = inherit global)",
+                      "type": "string"
+                    },
+                    "session_limit_policy": {
+                      "description": "Action when concurrent-session limit is reached: evict or reject",
+                      "type": "string"
+                    },
+                    "session_limit_tenant_admin": {
+                      "description": "Concurrent limit for tenant administrators (0 = inherit global)",
+                      "type": "string"
+                    },
+                    "session_limit_user": {
+                      "description": "Concurrent limit for standard users (0 = inherit global)",
+                      "type": "string"
+                    },
+                    "session_lock_minutes": {
+                      "description": "Global idle lock timeout in minutes (0 = disabled)",
+                      "type": "string"
+                    },
+                    "session_lock_minutes_admin": {
+                      "description": "Idle lock timeout in minutes for platform administrators (0 = inherit global)",
+                      "type": "string"
+                    },
+                    "session_lock_minutes_tenant_admin": {
+                      "description": "Idle lock timeout in minutes for tenant administrators (0 = inherit global)",
+                      "type": "string"
+                    },
+                    "session_lock_minutes_user": {
+                      "description": "Idle lock timeout in minutes for standard users (0 = inherit global)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "admin:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Get concurrent-session and per-role timeout policy",
+        "tags": [
+          "Security"
+        ]
+      },
+      "put": {
+        "description": "Update session limit policy (evict or reject), per-role concurrent session limits, and per-role idle lock and absolute session timeouts.",
+        "operationId": "updateAuthSessionPolicy",
+        "parameters": [
+          {
+            "description": "Current ETag from GET (quoted 32-hex). Returns 428 if missing or 412 if the record changed.",
+            "in": "header",
+            "name": "If-Match",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "session_abs_minutes_admin": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  },
+                  "session_abs_minutes_tenant_admin": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  },
+                  "session_abs_minutes_user": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  },
+                  "session_concurrent_max": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  },
+                  "session_limit_admin": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  },
+                  "session_limit_policy": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  },
+                  "session_limit_tenant_admin": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  },
+                  "session_limit_user": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  },
+                  "session_lock_minutes": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  },
+                  "session_lock_minutes_admin": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  },
+                  "session_lock_minutes_tenant_admin": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  },
+                  "session_lock_minutes_user": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "global_absolute_hours": {
+                      "description": "Global absolute session timeout in hours",
+                      "type": "string"
+                    },
+                    "global_idle_minutes": {
+                      "description": "Global idle sign-out timeout in minutes",
+                      "type": "string"
+                    },
+                    "session_abs_minutes_admin": {
+                      "description": "Absolute session timeout in minutes for platform administrators (0 = inherit global)",
+                      "type": "string"
+                    },
+                    "session_abs_minutes_tenant_admin": {
+                      "description": "Absolute session timeout in minutes for tenant administrators (0 = inherit global)",
+                      "type": "string"
+                    },
+                    "session_abs_minutes_user": {
+                      "description": "Absolute session timeout in minutes for standard users (0 = inherit global)",
+                      "type": "string"
+                    },
+                    "session_concurrent_max": {
+                      "description": "Global concurrent sessions per account (0 = unlimited)",
+                      "type": "string"
+                    },
+                    "session_limit_admin": {
+                      "description": "Concurrent limit for platform administrators (0 = inherit global)",
+                      "type": "string"
+                    },
+                    "session_limit_policy": {
+                      "description": "Action when concurrent-session limit is reached: evict or reject",
+                      "type": "string"
+                    },
+                    "session_limit_tenant_admin": {
+                      "description": "Concurrent limit for tenant administrators (0 = inherit global)",
+                      "type": "string"
+                    },
+                    "session_limit_user": {
+                      "description": "Concurrent limit for standard users (0 = inherit global)",
+                      "type": "string"
+                    },
+                    "session_lock_minutes": {
+                      "description": "Global idle lock timeout in minutes (0 = disabled)",
+                      "type": "string"
+                    },
+                    "session_lock_minutes_admin": {
+                      "description": "Idle lock timeout in minutes for platform administrators (0 = inherit global)",
+                      "type": "string"
+                    },
+                    "session_lock_minutes_tenant_admin": {
+                      "description": "Idle lock timeout in minutes for tenant administrators (0 = inherit global)",
+                      "type": "string"
+                    },
+                    "session_lock_minutes_user": {
+                      "description": "Idle lock timeout in minutes for standard users (0 = inherit global)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Updated record with its new ETag.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "428": {
+            "$ref": "#/components/responses/PreconditionRequired"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "admin:write"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Update concurrent-session and per-role timeout policy",
         "tags": [
           "Security"
         ]
@@ -15162,6 +15578,1097 @@
         "summary": "List Due Soon and Overdue manual evidence renewal reminders",
         "tags": [
           "Compliance"
+        ]
+      }
+    },
+    "/api/v1/exec/board-packs": {
+      "get": {
+        "description": "List tenant-scoped immutable executive board pack snapshots with SHA-256 digests.",
+        "operationId": "listExecBoardPacks",
+        "parameters": [
+          {
+            "description": "Page size: 100 by default, at most 1000 (larger values are reduced to 1000).",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "1-based page.",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Keywords across every column: words are ANDed, \"quoted phrase\", -word excludes.",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Column, or -column for descending; up to 3, comma separated. Default id ascending.",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Board pack ID (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Organization ID (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_org_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Reporting quarter (e.g. 2026-Q4) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_quarter",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Board pack title (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_title",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Canonical snapshot SHA-256 digest (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_sha256",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Created by (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_created_by",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Created timestamp (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_created_ts",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "count": {
+                      "description": "Rows in this page",
+                      "type": "integer"
+                    },
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "created_by": {
+                            "description": "Created by",
+                            "type": "string"
+                          },
+                          "created_ts": {
+                            "description": "Created timestamp",
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "Board pack ID",
+                            "type": "string"
+                          },
+                          "org_id": {
+                            "description": "Organization ID",
+                            "type": "string"
+                          },
+                          "quarter": {
+                            "description": "Reporting quarter (e.g. 2026-Q4)",
+                            "type": "string"
+                          },
+                          "sha256": {
+                            "description": "Canonical snapshot SHA-256 digest",
+                            "type": "string"
+                          },
+                          "title": {
+                            "description": "Board pack title",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next_after_id": {
+                      "description": "Pass as after_id for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "next_page": {
+                      "description": "Pass as page for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "total": {
+                      "description": "Rows matching the filters, all pages",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "count"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of rows. The Link header (rel=next) carries the next page's URL.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Link": {
+                "description": "rel=next URL when more rows follow",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-Total-Count": {
+                "description": "Same as total",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matched ETag)"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "exec:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List quarterly executive board pack snapshots",
+        "tags": [
+          "Executive"
+        ]
+      },
+      "post": {
+        "description": "Capture an immutable SHA-256 verified executive board pack snapshot. Supports Idempotency-Key.",
+        "operationId": "createExecBoardPack",
+        "parameters": [
+          {
+            "description": "Unique per create. Repeating the same request with the same key returns the first answer (Idempotent-Replayed: true) and creates nothing; keys last 24 hours.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "org_id": {
+                    "anyOf": [
+                      {
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Organization ID (defaults to token customer)"
+                  },
+                  "quarter": {
+                    "anyOf": [
+                      {
+                        "maxLength": 16,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Reporting quarter (e.g. 2026-Q4)"
+                  },
+                  "title": {
+                    "anyOf": [
+                      {
+                        "maxLength": 160,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Board pack title"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "created_by": {
+                      "description": "Created by",
+                      "type": "string"
+                    },
+                    "created_ts": {
+                      "description": "Created timestamp",
+                      "type": "string"
+                    },
+                    "id": {
+                      "description": "Board pack ID",
+                      "type": "string"
+                    },
+                    "org_id": {
+                      "description": "Organization ID",
+                      "type": "string"
+                    },
+                    "quarter": {
+                      "description": "Reporting quarter (e.g. 2026-Q4)",
+                      "type": "string"
+                    },
+                    "sha256": {
+                      "description": "Canonical snapshot SHA-256 digest",
+                      "type": "string"
+                    },
+                    "title": {
+                      "description": "Board pack title",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Created. Location points at the new record.",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true when this is a stored answer for a repeated key",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "exec:write"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create a quarterly executive board pack snapshot",
+        "tags": [
+          "Executive"
+        ]
+      }
+    },
+    "/api/v1/exec/board-packs/{pack_id}": {
+      "get": {
+        "description": "Returns board pack metadata, SHA-256 digest, and the canonical KPI payload.",
+        "operationId": "getExecBoardPack",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pack_id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "exec:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Get one executive board pack snapshot with full payload",
+        "tags": [
+          "Executive"
+        ]
+      }
+    },
+    "/api/v1/exec/personas/{persona}": {
+      "get": {
+        "description": "Returns clickable tiles with live counts and pin/hide preferences for the requested staff persona.",
+        "operationId": "getPersonaDashboard",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "persona",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "exec:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Get live role-tailored persona dashboard tiles",
+        "tags": [
+          "Executive"
+        ]
+      }
+    },
+    "/api/v1/exec/summary": {
+      "get": {
+        "description": "Tenant-scoped executive summary covering weighted pipeline, book-to-bill, funded/unfunded backlog, revenue run-rate, planning margin, department utilization, compliance posture, risks, service health, budget rollup, and 4-quarter trend.",
+        "operationId": "getExecSummary",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "exec:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Get executive dashboard KPI summary",
+        "tags": [
+          "Executive"
+        ]
+      }
+    },
+    "/api/v1/exec/tile-prefs": {
+      "get": {
+        "description": "List tenant-scoped user pin/hide preferences for persona dashboard tiles.",
+        "operationId": "listExecTilePrefs",
+        "parameters": [
+          {
+            "description": "Page size: 100 by default, at most 1000 (larger values are reduced to 1000).",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "1-based page.",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Keywords across every column: words are ANDed, \"quoted phrase\", -word excludes.",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Column, or -column for descending; up to 3, comma separated. Default id ascending.",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Preference ID (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Username (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_username",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Organization ID (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_org_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Persona key (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_persona",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Tile key (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_tile_key",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Pinned flag (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_pinned",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Hidden flag (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_hidden",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Display order (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_sort_order",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Last updated timestamp (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_updated_ts",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "count": {
+                      "description": "Rows in this page",
+                      "type": "integer"
+                    },
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "hidden": {
+                            "description": "Hidden flag",
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "Preference ID",
+                            "type": "string"
+                          },
+                          "org_id": {
+                            "description": "Organization ID",
+                            "type": "string"
+                          },
+                          "persona": {
+                            "description": "Persona key",
+                            "type": "string"
+                          },
+                          "pinned": {
+                            "description": "Pinned flag",
+                            "type": "string"
+                          },
+                          "sort_order": {
+                            "description": "Display order",
+                            "type": "string"
+                          },
+                          "tile_key": {
+                            "description": "Tile key",
+                            "type": "string"
+                          },
+                          "updated_ts": {
+                            "description": "Last updated timestamp",
+                            "type": "string"
+                          },
+                          "username": {
+                            "description": "Username",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next_after_id": {
+                      "description": "Pass as after_id for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "next_page": {
+                      "description": "Pass as page for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "total": {
+                      "description": "Rows matching the filters, all pages",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "count"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of rows. The Link header (rel=next) carries the next page's URL.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Link": {
+                "description": "rel=next URL when more rows follow",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-Total-Count": {
+                "description": "Same as total",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matched ETag)"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "exec:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List saved persona tile preferences",
+        "tags": [
+          "Executive"
+        ]
+      },
+      "post": {
+        "description": "Pin or hide a tile for a persona. Supports Idempotency-Key.",
+        "operationId": "saveExecTilePref",
+        "parameters": [
+          {
+            "description": "Unique per create. Repeating the same request with the same key returns the first answer (Idempotent-Replayed: true) and creates nothing; keys last 24 hours.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "hidden": {
+                    "default": false,
+                    "description": "Hide tile from default view",
+                    "type": "boolean"
+                  },
+                  "org_id": {
+                    "anyOf": [
+                      {
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Organization ID (defaults to token customer)"
+                  },
+                  "persona": {
+                    "description": "Persona key (e.g. executive, bd, finance)",
+                    "maxLength": 32,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "pinned": {
+                    "default": false,
+                    "description": "Pin tile to top",
+                    "type": "boolean"
+                  },
+                  "sort_order": {
+                    "default": 100,
+                    "description": "Display sort order",
+                    "maximum": 10000,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "tile_key": {
+                    "description": "Tile identifier",
+                    "maxLength": 64,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "persona",
+                  "tile_key"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "hidden": {
+                      "description": "Hidden flag",
+                      "type": "string"
+                    },
+                    "id": {
+                      "description": "Preference ID",
+                      "type": "string"
+                    },
+                    "org_id": {
+                      "description": "Organization ID",
+                      "type": "string"
+                    },
+                    "persona": {
+                      "description": "Persona key",
+                      "type": "string"
+                    },
+                    "pinned": {
+                      "description": "Pinned flag",
+                      "type": "string"
+                    },
+                    "sort_order": {
+                      "description": "Display order",
+                      "type": "string"
+                    },
+                    "tile_key": {
+                      "description": "Tile key",
+                      "type": "string"
+                    },
+                    "updated_ts": {
+                      "description": "Last updated timestamp",
+                      "type": "string"
+                    },
+                    "username": {
+                      "description": "Username",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Created. Location points at the new record.",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true when this is a stored answer for a repeated key",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "exec:write"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Save a persona tile pin/hide preference",
+        "tags": [
+          "Executive"
         ]
       }
     },
@@ -30349,6 +31856,9 @@
     },
     {
       "name": "Events"
+    },
+    {
+      "name": "Executive"
     },
     {
       "name": "Finance"

@@ -314,6 +314,7 @@ def _vendor_of(fmt: str, vendor_hint: str = "") -> str:
     if f.startswith("pan"): return "panos"
     if f == "fortigate": return "fortigate"
     if f == "junos": return "junos"
+    if f == "pfsense" or "pfsense" in v or "netgate" in v: return "pfsense"
     if any(x in v for x in ("palo", "pan")): return "panos"
     if "forti" in v: return "fortigate"
     if any(x in v for x in ("juniper", "junos", "srx")): return "junos"

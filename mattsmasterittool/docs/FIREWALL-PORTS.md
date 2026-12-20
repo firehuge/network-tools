@@ -1,6 +1,6 @@
 # MMIT Firewall & Network Port Requirements
 
-**Applies to:** Matt's Master IT Tool (MMIT) Public Beta (`0.51.0-beta.1`+)  
+**Applies to:** Matt's Master IT Tool (MMIT) Public Beta (`0.52.0-beta.1`+)  
 **Audience:** Network engineers, firewall administrators, and ISSOs deploying MMIT into segmented or air-gapped networks.
 
 All ports below use **industry-standard defaults**. Only open the rules needed for the features, agents, and integrations you actually enable — MMIT is offline-first and makes **zero** external connections unless an administrator explicitly configures an integration or clicks **Check for updates**.

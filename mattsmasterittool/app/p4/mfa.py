@@ -8,7 +8,7 @@ from __future__ import annotations
 import io, json, secrets, hashlib
 from fastapi import APIRouter, Request, Form, Depends, HTTPException
 from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
-from ..db import q, ex, checkpw, conn
+from ..db import q, ex, checkpw, conn, now
 from ..main import user, render, audit, T
 from .. import security as sec
 
@@ -23,6 +23,10 @@ def migrate():
             c.execute("ALTER TABLE users ADD COLUMN totp_enabled INTEGER DEFAULT 0")
         if "totp_recovery" not in cols:
             c.execute("ALTER TABLE users ADD COLUMN totp_recovery TEXT")
+        if "mfa_optout_ack_at" not in cols:
+            c.execute("ALTER TABLE users ADD COLUMN mfa_optout_ack_at TEXT")
+        if "mfa_optout_reason" not in cols:
+            c.execute("ALTER TABLE users ADD COLUMN mfa_optout_reason TEXT")
         ocols = {r[1] for r in c.execute("PRAGMA table_info(orgs)")}
         if ocols and "require_mfa" not in ocols:
             c.execute("ALTER TABLE orgs ADD COLUMN require_mfa INTEGER DEFAULT 0")
@@ -68,7 +72,12 @@ def user_needs_mfa_enroll(u) -> bool:
     """Tenant or the administrator policy requires MFA and this account has not opted in yet. Does not flip totp_enabled."""
     if not u or user_has_totp(u): return False
     from . import pwpolicy   # B-06: a profile or organization parameter can also require MFA (break-glass and the last administrator are exempt)
-    if not (tenant_requires_mfa(u) or admin_mfa_required(u) or pwpolicy.profile_requires_mfa(u)): return False
+    t_req = tenant_requires_mfa(u)
+    p_req = pwpolicy.profile_requires_mfa(u)
+    a_req = admin_mfa_required(u)
+    if not (t_req or a_req or p_req): return False
+    if a_req and not t_req and not p_req and u.get("mfa_optout_ack_at"):
+        return False
     return not user_has_second_factor(u)   # a registered security key satisfies the requirement
 
 def mfa_enroll_path(path: str) -> bool:
@@ -137,13 +146,36 @@ def verify_recovery(u, code: str) -> bool:
 @router.get("/settings/mfa", response_class=HTMLResponse)
 def mfa_page(request: Request, u=Depends(user)):
     migrate()
-    row = q("SELECT totp_enabled, totp_secret, totp_recovery FROM users WHERE id=?", (u["id"],), one=True) or {}
+    row = q("SELECT totp_enabled, totp_secret, totp_recovery, mfa_optout_ack_at, mfa_optout_reason FROM users WHERE id=?", (u["id"],), one=True) or {}
     enabled = bool(row.get("totp_enabled") and row.get("totp_secret"))
     pending = request.session.get("mfa_setup_secret")
     recovery_once = request.session.pop("mfa_recovery_once", None)
-    required = tenant_requires_mfa(u) or admin_mfa_required(u)
+    t_req = tenant_requires_mfa(u)
+    a_req = admin_mfa_required(u)
+    required = t_req or a_req
+    can_optout = a_req and not t_req and not enabled
     return render(request, "mfa.html", u, enabled=enabled, pending=pending,
-                  recovery_once=recovery_once, msg=request.query_params.get("msg"), required=required)
+                  recovery_once=recovery_once, msg=request.query_params.get("msg"), required=required,
+                  can_optout=can_optout, optout_at=row.get("mfa_optout_ack_at") or "", optout_reason=row.get("mfa_optout_reason") or "")
+
+@router.post("/settings/mfa/optout")
+def mfa_optout_ack(request: Request, u=Depends(user), ack: str = Form(""), reason: str = Form("")):
+    migrate()
+    if not admin_mfa_required(u) or tenant_requires_mfa(u):
+        return _go("/settings/mfa", "MFA opt-out is only available when administrator MFA is required without a tenant mandate")
+    if ack != "1":
+        return _go("/settings/mfa", "Tick the risk acknowledgment box to record an MFA opt-out")
+    why = (reason or "").strip()[:200]
+    ex("UPDATE users SET mfa_optout_ack_at=?, mfa_optout_reason=? WHERE id=?", (now(), why, u["id"]))
+    audit(u, "admin MFA opt-out acknowledged" + (f": {why}" if why else ""))
+    return _go("/settings/mfa", "Administrator MFA opt-out recorded and audited. Enroll MFA whenever you are ready.")
+
+@router.post("/settings/mfa/optout/clear")
+def mfa_optout_clear(request: Request, u=Depends(user)):
+    migrate()
+    ex("UPDATE users SET mfa_optout_ack_at=NULL, mfa_optout_reason=NULL WHERE id=?", (u["id"],))
+    audit(u, "admin MFA opt-out cleared")
+    return _go("/settings/mfa", "MFA opt-out cleared")
 
 @router.post("/settings/mfa/start")
 def mfa_start(request: Request, u=Depends(user)):
@@ -245,6 +277,12 @@ def mfa_login_post(request: Request, code: str = Form(...)):
     if not (verify_totp_once(u, code) or verify_recovery(u, code)):
         ag.register_failure(request, u["username"], "mfa_bad_code")
         return _mfa_page(request, "Invalid code", 401)
+    from . import sessions as _ss_lim
+    _rej, _lim = _ss_lim.would_reject(u["id"], u)
+    if _rej:
+        ag.log_event("LOGIN_REJECTED_LIMIT", request, u["username"], limit=_lim)
+        audit(u, f"session rejected: concurrent-session limit ({_lim}) reached for {u['username']} (policy=reject)")
+        return _mfa_page(request, "Maximum concurrent sessions reached for this account. Sign out of another session first.", 403)
     return RedirectResponse(finish_login(request, u, "totp"), 303)
 
 def finish_login(request, u, how="totp", json_ok=False) -> str:

@@ -396,7 +396,16 @@ def session_problem(session) -> str | None:
     lt = session.get(LOGIN_TS_KEY)
     if lt is None:
         session[LOGIN_TS_KEY] = lt = now
-    if now - float(lt) > absolute_secs():
+    abs_s = absolute_secs()
+    try:
+        from .p4 import sessions as _ss
+        with conn() as c:
+            ur = c.execute("SELECT id, username, platform_admin, groups FROM users WHERE id=?", (uid,)).fetchone()
+        if ur:
+            abs_s = _ss.absolute_secs_for({"id": ur[0], "username": ur[1], "platform_admin": ur[2], "groups": ur[3]})
+    except Exception:
+        pass
+    if now - float(lt) > abs_s:
         return "absolute"
     try:
         with conn() as c:

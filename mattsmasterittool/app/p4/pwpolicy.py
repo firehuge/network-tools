@@ -217,8 +217,11 @@ def static_check(pw, pol, username="", has_mfa=False, explicit_only=False, email
         if comp == "four_classes" and not all(re.search(p, pw) for p in (r"[a-z]", r"[A-Z]", r"[0-9]", r"[^A-Za-z0-9]")):
             return "Password must include a lowercase letter, an uppercase letter, a digit and a symbol"
     if rule("blocklist"):
-        low = pw.lower()
-        if low in blocklist():
+        low = pw.strip().lower()
+        bl = blocklist()
+        base = re.sub(r"[0-9!@#$%^&*._-]+$", "", low)
+        hit = (low in bl) or (len(base) >= 6 and base in bl)
+        if hit:
             _audit_pw_event(audit_user, "password rejected: matched breached-password blocklist", "auth.password.rejected_breached")
             return "That password is on the list of commonly used passwords; choose another"
         for tok in _context_tokens(username, email):

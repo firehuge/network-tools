@@ -52,14 +52,14 @@ ok("Super Admin template sets platform_admin; other templates never do")
 # ---- section matrix: 200 exactly when allowed, else 403
 from app.p4 import rbac
 rows, mx = rbac.matrix()
-SKIP = {"/logs"}  # heavy page; covered by e2e_nav
+SKIP = {"/logs", "/ai/runs"}  # /logs heavy (covered by e2e_nav); /ai/runs intentionally 404 when optional AI module is off
 bad = []
 for k, un in users.items():
     c = S(un, P); c.follow_redirects = True
     for _sec, h, _l, _g in rows:
         if h in SKIP: continue
         allow = mx[k][h]
-        if h.startswith(("/settings", "/setup", "/orgs", "/diagnostics", "/itsm/sla", "/cmdb/sync", "/netcfg/exports", "/apidocs")) and k != "msp_super_admin": allow = False
+        if h.startswith(("/settings", "/setup", "/orgs", "/diagnostics", "/itsm/sla", "/cmdb/sync", "/netcfg/exports", "/apidocs")) and h not in rbac.SELF_SERVICE and k != "msp_super_admin": allow = False
         s = c.get(h).status_code
         if allow and s != 200: bad.append((k, h, s, "expected 200"))
         if not allow and s not in (401, 403): bad.append((k, h, s, "expected 403"))

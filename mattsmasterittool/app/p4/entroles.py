@@ -38,6 +38,7 @@ def staff(u):
     """Provider-side staff (or a global administrator). Customer-side accounts are never staff."""
     if is_admin(u): return True
     if not u or is_customer(u): return False
+    if u.get("rbac_side") in ("msp", "customer"): return u["rbac_side"] == "msp"
     try:
         from . import tenancy
         return bool(tenancy._rbac_side(u["username"])[0])

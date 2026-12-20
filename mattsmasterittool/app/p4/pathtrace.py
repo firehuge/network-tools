@@ -460,10 +460,21 @@ def _eval_firewall_assets(
         if not asset:
             continue
         evaluated_assets.add(aid)
+        addrs, groups, svcs = {}, {}, {}
         try:
-            rules = json.loads(fa.get("rules") or "[]")
+            raw_blob = json.loads(fa.get("rules") or "[]")
         except Exception:
+            raw_blob = []
+        if isinstance(raw_blob, dict):
+            rules = raw_blob.get("rules") or []
+            addrs = raw_blob.get("addrs") or {}
+            groups = raw_blob.get("groups") or {}
+            svcs = raw_blob.get("svcs") or {}
+        elif isinstance(raw_blob, list):
+            rules = raw_blob
+        else:
             rules = []
+        from . import fwrules as _FW
         ha_state = _detect_asset_ha(asset, org_assets)
         matched = None
         for r in rules:
@@ -471,14 +482,20 @@ def _eval_firewall_assets(
                 continue
             if r.get("enabled") is False:
                 continue
-            if not _ip_matches_expr(src_cidr, r.get("src", "any")):
+            src_raw = r.get("src", "any")
+            src_expr = _FW._resolve(src_raw if isinstance(src_raw, list) else [src_raw], addrs, groups) if (addrs or groups) else src_raw
+            if not _ip_matches_expr(src_cidr, src_expr):
                 continue
             # Match against either pre-NAT or post-NAT destination (PAN-OS uses pre-NAT dst, FortiGate/Junos/pfSense vary)
-            dst_expr = r.get("dst", "any")
+            dst_raw = r.get("dst", "any")
+            dst_expr = _FW._resolve(dst_raw if isinstance(dst_raw, list) else [dst_raw], addrs, groups) if (addrs or groups) else dst_raw
             dst_ok = _ip_matches_expr(pre_nat_ip, dst_expr) or _ip_matches_expr(post_nat_ip, dst_expr)
             if not dst_ok:
                 continue
-            svc_expr = r.get("svc", r.get("port", "any"))
+            svc_raw = r.get("svc", r.get("port", "any"))
+            if (fa.get("fmt") or "").lower().startswith("pan") and isinstance(svc_raw, list) and all(str(s).lower() == "application-default" for s in svc_raw):
+                svc_raw = r.get("app") or ["any"]
+            svc_expr = _FW._resolve(svc_raw if isinstance(svc_raw, list) else [svc_raw], svcs, groups) if (svcs or groups) else svc_raw
             port_ok = _port_matches_expr(protocol, pre_nat_port, svc_expr) or _port_matches_expr(
                 protocol, post_nat_port, svc_expr
             )

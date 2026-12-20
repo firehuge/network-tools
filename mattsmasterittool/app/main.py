@@ -417,6 +417,12 @@ def login(request: Request, username: str = Form(...), password: str = Form(...)
         ag.new_session(request, mfa_uid=u["id"], mfa_ts=__import__("time").time())
         ag.log_event("LOGIN_PASSWORD_OK", request, un, next="mfa")
         return RedirectResponse("/login/mfa", 303)
+    from .p4 import sessions as _ss_lim
+    _rej, _lim = _ss_lim.would_reject(u["id"], u)
+    if _rej:
+        ag.log_event("LOGIN_REJECTED_LIMIT", request, un, limit=_lim)
+        audit(u, f"session rejected: concurrent-session limit ({_lim}) reached for {u['username']} (policy=reject)")
+        return T.TemplateResponse(request, "login.html", _login_ctx(request, "Maximum concurrent sessions reached for this account. Sign out of another session first."), status_code=403)
     ag.register_success(request, un)
     ag.new_session(request, uid=u["id"])   # fresh session id and login time; nothing from the pre-login cookie survives
     bind_session(request, u["id"])   # rbac-msp: tie the fresh session to the user's current access version

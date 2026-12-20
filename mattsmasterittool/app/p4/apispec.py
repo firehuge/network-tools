@@ -23,6 +23,7 @@ from . import jirapd
 from . import netbox as NB
 from . import oidc as OIDC
 from . import webauthn as WA
+from . import sessions as SESS
 from . import junos_netconf as JN
 from . import lifecycle as LC
 from . import servicedep as SD
@@ -32,6 +33,7 @@ from . import intel as INT
 from . import container_agent as CA
 from . import evidence_auto as EA
 from . import report_builder as RB
+from . import execdash as EXD
 
 MACHINE = "machine endpoint with its own shared token (agents, collectors, device reports); not the integrator API"
 UI = "browser JSON for MMIT's own pages (session sign-in, CSRF); not a stable integration surface"
@@ -166,6 +168,10 @@ PUBLIC = {
                                                      desc="Converts a collected Junos log snapshot (secrets redacted) into SIEM-ready CEF, RFC 5424 syslog, JSON, or formula-safe CSV. Optional log_id, asset_id, and fmt query parameters."),
     ("GET", "/api/v1/auth/mfa/status"): _I("getAuthMfaStatus", "Get NIST 800-63B-4 password policy and WebAuthn/MFA status (no secrets)", "admin:read", "Security", WA.COLS_MFA_STATUS,
                                            desc="Read-only password policy (NIST SP 800-63B-4 profile, blocklist, history) and WebAuthn/FIDO2 enrollment status. Never returns secrets or credentials."),
+    ("GET", "/api/v1/auth/sessions/policy"): _I("getAuthSessionPolicy", "Get concurrent-session and per-role timeout policy", "admin:read", "Security", SESS.COLS_SESSION_POLICY,
+                                                desc="Read-only session control policy including concurrent-session limits, eviction vs reject policy, and per-role idle lock and absolute timeouts."),
+    ("PUT", "/api/v1/auth/sessions/policy"): dict(id="updateAuthSessionPolicy", kind="update", summary="Update concurrent-session and per-role timeout policy", scope="admin:write", tag="Security", model="SessionPolicyUpdateIn", cols=SESS.COLS_SESSION_POLICY,
+                                                  desc="Update session limit policy (evict or reject), per-role concurrent session limits, and per-role idle lock and absolute session timeouts."),
     ("GET", "/api/v1/compliance/fti"): _I("getComplianceFtiStatus", "Get IRS Pub 1075 FTI safeguard status for this organization", "compliance:read", "Compliance", crosswalks.COLS_FTI,
                                           desc="Returns data_class, mandatory MFA status, FIPS posture warning, 7-year audit retention compliance, and export marking."),
         ("GET", "/api/v1/compliance"): _P("listCompliance", "Control status per device", "compliance:read", "Compliance", R.COLS_COMPLIANCE,
@@ -260,6 +266,20 @@ PUBLIC = {
     ("POST", "/api/v1/intel/watch"): dict(id="createIntelWatch", kind="create", summary="Add competitor, partner, or agency to watchlist", scope="intel:write", tag="Market Intelligence",
                                           model="IntelWatchIn", cols=INT.COLS_WATCH,
                                           desc="Adds or updates a competitor, teaming partner, or agency on the market intelligence watchlist. Requires Idempotency-Key."),
+    ("GET", "/api/v1/exec/summary"): dict(id="getExecSummary", kind="object", summary="Get executive dashboard KPI summary", scope="exec:read", tag="Executive",
+                                          desc="Tenant-scoped executive summary covering weighted pipeline, book-to-bill, funded/unfunded backlog, revenue run-rate, planning margin, department utilization, compliance posture, risks, service health, budget rollup, and 4-quarter trend."),
+    ("GET", "/api/v1/exec/personas/{persona}"): dict(id="getPersonaDashboard", kind="object", summary="Get live role-tailored persona dashboard tiles", scope="exec:read", tag="Executive",
+                                                     desc="Returns clickable tiles with live counts and pin/hide preferences for the requested staff persona."),
+    ("GET", "/api/v1/exec/tile-prefs"): _P("listExecTilePrefs", "List saved persona tile preferences", "exec:read", "Executive", EXD.COLS_TILE_PREFS,
+                                           desc="List tenant-scoped user pin/hide preferences for persona dashboard tiles."),
+    ("POST", "/api/v1/exec/tile-prefs"): dict(id="saveExecTilePref", kind="create", summary="Save a persona tile pin/hide preference", scope="exec:write", tag="Executive",
+                                              model="TilePrefIn", cols=EXD.COLS_TILE_PREFS, desc="Pin or hide a tile for a persona. Supports Idempotency-Key."),
+    ("GET", "/api/v1/exec/board-packs"): _P("listExecBoardPacks", "List quarterly executive board pack snapshots", "exec:read", "Executive", EXD.COLS_BOARD_PACKS,
+                                            desc="List tenant-scoped immutable executive board pack snapshots with SHA-256 digests."),
+    ("POST", "/api/v1/exec/board-packs"): dict(id="createExecBoardPack", kind="create", summary="Create a quarterly executive board pack snapshot", scope="exec:write", tag="Executive",
+                                               model="BoardPackCreateIn", cols=EXD.COLS_BOARD_PACKS, desc="Capture an immutable SHA-256 verified executive board pack snapshot. Supports Idempotency-Key."),
+    ("GET", "/api/v1/exec/board-packs/{pack_id}"): dict(id="getExecBoardPack", kind="object", summary="Get one executive board pack snapshot with full payload", scope="exec:read", tag="Executive",
+                                                        desc="Returns board pack metadata, SHA-256 digest, and the canonical KPI payload."),
     ("GET", "/api/v1/token"): dict(id="getToken", kind="whoami", summary="Describe the calling token", scope=None, tag="Auth", auth=True,
                                     desc="Any valid token. Shows the customer, scopes, expiry, allowed addresses and the rate limit."),
     ("GET", "/api/v1/openapi.json"): dict(id="getOpenapi", kind="doc", summary="This document", scope=None, tag="Docs", auth=True,
@@ -322,6 +342,11 @@ _EXTRA_TREES = {
     ("POST", "/api/v1/intel/awards/import"): {c[0]: True for c in INT.COLS_IMPORT_RESULT},
     ("GET", "/api/v1/intel/entities/{uei}"): {**{c[0]: True for c in INT.COLS_ENTITY}, "sb_types": True, "naics": True, "awards_count": True, "total_obligated": True, "total_potential": True},
     ("POST", "/api/v1/intel/watch"): {c[0]: True for c in INT.COLS_WATCH},
+    ("GET", "/api/v1/exec/summary"): {"as_of": True, "quarter": True, "org_id": True, "headlines": True, "pipeline_by_stage": True, "backlog_by_customer_type": True, "utilization_by_dept": True, "decisions_waiting": True, "top_risks": True, "service_health": True, "budget": True, "trend_4q": True},
+    ("GET", "/api/v1/exec/personas/{persona}"): {"persona": True, "title": True, "subtitle": True, "org_id": True, "tiles": True},
+    ("POST", "/api/v1/exec/tile-prefs"): {c[0]: True for c in EXD.COLS_TILE_PREFS},
+    ("POST", "/api/v1/exec/board-packs"): {c[0]: True for c in EXD.COLS_BOARD_PACKS},
+    ("GET", "/api/v1/exec/board-packs/{pack_id}"): {**{c[0]: True for c in EXD.COLS_BOARD_PACKS}, "payload": True},
     ("GET", "/api/v1/changes/{cid}/blast-radius"): {
         "seeds": {"id": True, "name": True, "site": True, "type": True, "criticality": True},
         "upstream": {"id": True, "name": True, "site": True, "type": True, "depth": True, "criticality": True, "via_rel": True, "via_label": True},
@@ -403,7 +428,7 @@ def _props(cols):
 
 PAGED = ("keyset", "list", "list_py", "paged_object")   # every collection kind: limit default DEFAULT_PAGE, at most MAX_PAGE
 SINGLE = ("create", "doc", "item", "oauth", "object", "update", "whoami")   # one record or one document, nothing to page
-SINGLE_OBJECTS = {("GET", "/api/v1/esign/verify"), ("GET", "/api/v1/systems/{sid}/poam"), ("DELETE", "/api/v1/dependencies/{dep_id}"), ("GET", "/api/v1/dependencies/blast-radius"), ("GET", "/api/v1/changes/{cid}/blast-radius"), ("GET", "/api/v1/pathtrace/{tid}"), ("GET", "/api/v1/evidence/artifacts/{aid}"), ("GET", "/api/v1/oscal/diffs/{did}"), ("GET", "/api/v1/report-builder/schema"), ("GET", "/api/v1/report-builder/saved/{rid}"), ("DELETE", "/api/v1/report-builder/saved/{rid}")}   # 'object' kinds allowed: each is one document
+SINGLE_OBJECTS = {("GET", "/api/v1/esign/verify"), ("GET", "/api/v1/systems/{sid}/poam"), ("DELETE", "/api/v1/dependencies/{dep_id}"), ("GET", "/api/v1/dependencies/blast-radius"), ("GET", "/api/v1/changes/{cid}/blast-radius"), ("GET", "/api/v1/pathtrace/{tid}"), ("GET", "/api/v1/evidence/artifacts/{aid}"), ("GET", "/api/v1/oscal/diffs/{did}"), ("GET", "/api/v1/report-builder/schema"), ("GET", "/api/v1/report-builder/saved/{rid}"), ("DELETE", "/api/v1/report-builder/saved/{rid}"), ("GET", "/api/v1/exec/summary"), ("GET", "/api/v1/exec/personas/{persona}"), ("GET", "/api/v1/exec/board-packs/{pack_id}")}   # 'object' kinds allowed: each is one document
 
 def _limit_param():
     return {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": apiq.MAX_PAGE, "default": apiq.DEFAULT_PAGE},
@@ -458,7 +483,8 @@ def _op(method, path, m, op):
     elif k == "item":
         out["responses"] = {"200": {"description": "The record", "headers": ok_hdr, "content": {"application/json": {"schema": {"type": "object", "properties": _props(m["cols"])}}}}, "304": {"description": "Not modified"}}
     elif k == "create":
-        _MODS = {"TicketIn": apiq.TicketIn, "IntelAwardsImportIn": INT.IntelAwardsImportIn, "IntelWatchIn": INT.IntelWatchIn, "AssetIn": apiq.AssetIn, "InboundEventIn": inbound_webhooks.InboundEventIn,
+        _MODS = {"TicketIn": apiq.TicketIn, "IntelAwardsImportIn": INT.IntelAwardsImportIn, "IntelWatchIn": INT.IntelWatchIn,
+         "TilePrefIn": EXD.TilePrefIn, "BoardPackCreateIn": EXD.BoardPackCreateIn, "AssetIn": apiq.AssetIn, "InboundEventIn": inbound_webhooks.InboundEventIn,
                  "TicketPatchIn": apiwrite.TicketPatchIn, "TicketNoteIn": apiwrite.TicketNoteIn,
                  "ChangeIn": apiwrite.ChangeIn, "ChangePatchIn": apiwrite.ChangePatchIn, "ChangeEvidenceIn": apiwrite.ChangeEvidenceIn,
                  "AssetPatchIn": apiwrite.AssetPatchIn, "FindingsBulkIn": apiwrite.FindingsBulkIn, "FindingPatchIn": apiwrite.FindingPatchIn, "CatalogOrderIn": catfulfill.CatalogOrderIn, "CatalogExecuteIn": catfulfill.CatalogExecuteIn, "PbcCreateIn": auditview.PbcCreateIn, "DependencyIn": SD.DependencyIn, "PathTraceRunIn": PT.PathTraceRunIn, "PathTraceLinkIn": PT.PathTraceLinkIn, "ArtifactVerifyIn": EA.ArtifactVerifyIn, "ClassCCreateIn": EA.ClassCCreateIn, "OscalDiffIn": EA.OscalDiffIn, "ReportPreviewIn": RB.ReportPreviewIn, "SavedReportIn": RB.SavedReportIn}
@@ -477,7 +503,7 @@ def _op(method, path, m, op):
                                     "content": {"application/json": {"schema": {"type": "object", "properties": _props(m["cols"])}}}}}
     elif k == "update":
         _MODS = {"TicketPatchIn": apiwrite.TicketPatchIn, "ChangePatchIn": apiwrite.ChangePatchIn,
-                 "AssetPatchIn": apiwrite.AssetPatchIn, "FindingPatchIn": apiwrite.FindingPatchIn, "CatalogVisibilityIn": catfulfill.CatalogVisibilityIn, "CrosswalkToggleIn": crosswalks.CrosswalkToggleIn}
+                 "AssetPatchIn": apiwrite.AssetPatchIn, "FindingPatchIn": apiwrite.FindingPatchIn, "CatalogVisibilityIn": catfulfill.CatalogVisibilityIn, "CrosswalkToggleIn": crosswalks.CrosswalkToggleIn, "SessionPolicyUpdateIn": SESS.SessionPolicyUpdateIn}
         mod = _MODS[m["model"]].model_json_schema()
         mod.pop("title", None)
         for v in mod.get("properties", {}).values(): v.pop("title", None)

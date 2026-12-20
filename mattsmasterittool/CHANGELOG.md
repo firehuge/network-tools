@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 0.52.0-beta.1 - 2026-12-20 (Public Beta)
+
+- **Executive & Persona Dashboards + Quarterly Board Pack:** Role-tailored executive overview (`/exec`), persona workspaces (`/persona`), and printable/exportable Quarterly Board Pack (`/exec/board-pack`) aggregating KPIs, SLA/ticket trends, risk & compliance posture, and spend/renewal rollups, with scoped `/api/v1/exec/*` endpoints (simulated / automated tests).
+- **Session Hardening & NIST 800-63B-4 MFA Policy:** Added concurrent-session `reject` policy, per-role idle and absolute session timeouts, `/session/lock` screen-lock flow, and opt-out NIST SP 800-63B-4 MFA enforcement controls with `/api/v1/` parity (simulated / automated tests).
+- **Hardened Host Installer Profile:** Added `install/hardened-install.sh` / `install/install.sh --hardened` (systemd sandboxing drop-in, sysctl STIG baseline, auditd rules, hardened nginx reverse-proxy template) and `scripts/hardened_host_evidence.py` for OpenSCAP/permission evidence bundles (`docs/HARDENED-INSTALL.md`; dry-run & automated tests).
+- **Parser, Route & RBAC Fixes:** Registered OSCAL diff `.json`/`.csv` export routes ahead of `{did:int}`; fixed UTF-8 BOM PAN-OS XML parsing, pfSense config auto-detection, and dict `fw_analyses` unpacking in exposure cross-check and path tracing; aligned projects CSV BOM handling and RBAC matrix checks.
+- **Docs & Security:** Updated `README.md`, `docs/TESTING-MATRIX.md`, `docs/FIREWALL-PORTS.md`, and `docs/security/MMIT-PPSM.md`. Hosted demo mode and held-back modules are stripped from public builds. FIPS: tested on Rocky 9 FIPS; Rocky 10 untested.
+
 ## 0.51.0-beta.1 - 2026-12-19 (Public Beta)
 
 - **Audit Evidence Automation:** Evidence Vault (`/evidence/vault`) with SHA-256 integrity hashing and offline OCR/text indexing, Guided Manual-Control Capture workflows (`/evidence/capture`) for procedural and interview controls, OSCAL `assessment-results` diffing (`/evidence/oscal-diff`), and scoped `/api/v1/evidence/*` endpoints (simulated / automated tests).

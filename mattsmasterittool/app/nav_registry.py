@@ -120,7 +120,7 @@ PAGES = (
     Page('/change/models', 'Standard changes', 'itsm', 'changes', roles=None),
     Page('/change/policy', 'Change rules', 'itsm', 'changes', roles=None),
     Page('/change/metrics', 'Change reports', 'itsm', 'changes', roles=None),
-    Page('/service-map', 'Service dependencies', 'itsm', 'changes', roles=('Network', 'Server', 'ISSO')),
+    Page('/service-map', 'Service dependencies', 'itsm', 'changes', roles=('Network', 'Server', 'ISSO', 'Admin', 'Auditor', 'PM', 'Help Desk')),
     # Knowledge
     Page('/kb', 'Knowledge base', 'itsm', 'knowledge', roles=None),
     # On-call
@@ -246,6 +246,7 @@ PAGES = (
     Page('/contracts/clauses', 'Clause library', 'biz', 'contracts', roles=('Contracts', 'Executive', 'Finance', 'PM')),
     Page('/contracts/vehicles', 'Contract vehicles', 'biz', 'contracts', roles=('Contracts', 'Executive', 'Finance', 'PM'), kind='redirect', reason='the register lives at /proposals/vehicles (one home)'),
     # Finance
+    Page('/exec', 'Executive dashboard', 'biz', 'finance', roles=('Executive',)),
     Page('/finance', 'Overview', 'biz', 'finance', roles=None),
     Page('/finance/budget', 'Budget', 'biz', 'finance', roles=('Executive', 'Finance')),
     Page('/finance/capital', 'Capital budget', 'biz', 'finance', roles=('Finance', 'Admin', 'PM', 'Auditor', 'Network', 'Server', 'ISSO')),
@@ -254,13 +255,13 @@ PAGES = (
     Page('/finance/sb-goals', 'Small-business goals', 'biz', 'finance', roles=None, kind='planned', reason='planned module, page not built yet'),
     # Purchasing
     Page('/finance/procurement', 'Purchase requests', 'biz', 'purchasing', roles=('Finance', 'Admin', 'PM', 'Auditor', 'Network', 'Server', 'ISSO', 'Help Desk')),
-    Page('/approvals/delegations', 'Approval delegations', 'biz', 'purchasing', roles=None),
+    Page('/approvals/delegations', 'Approval delegations', 'biz', 'purchasing', roles='staff'),
     Page('/supply-chain', 'Supply-chain screening', 'biz', 'purchasing', roles=('Auditor', 'Contracts', 'Executive', 'FSO', 'ISSO', 'PM'), cross_link_from=('contractor_security',)),
     # Time
-    Page('/time', 'My timesheet', 'biz', 'time', roles=None),
+    Page('/time', 'My timesheet', 'biz', 'time', roles='staff'),
     Page('/time/approve', 'Approvals', 'biz', 'time', roles=('Finance', 'TimeApprover')),
     Page('/time/codes', 'Charge codes', 'biz', 'time', roles=('Finance',)),
-    Page('/time/reports', 'Time reports', 'biz', 'time', roles=None),
+    Page('/time/reports', 'Time reports', 'biz', 'time', roles='staff'),
     # Projects
     Page('/projects', 'Projects', 'biz', 'projects', roles=None),
     Page('/projects/templates', 'Templates', 'biz', 'projects', roles=None),
@@ -308,10 +309,13 @@ PAGES = (
     # User menu
     Page('/about', 'About MMIT', 'top', 'user_menu', roles=None),
     Page('/legal', 'Legal notice', 'top', 'user_menu', roles=None),
+    Page('/persona', 'Role dashboard', 'top', 'user_menu', roles='staff'),
     Page('/settings/mfa', 'My sign-in security', 'top', 'user_menu', roles=None),
 )
 
 HIDDEN = (
+    Page('/exec/board-pack/{pack_id}', 'Board pack', None, None, roles=('Executive',), kind='detail', parent='/exec', reason='Quarterly printable board pack snapshot opened from Executive dashboard'),
+    Page('/persona/{persona}', 'Role view', None, None, roles='staff', kind='detail', parent='/persona', reason='Role-specific persona dashboard tiles opened from Role dashboard'),
     Page('/intel', 'Market intel', None, None, roles=('BD', 'Executive', 'Proposal', 'Contracts'), kind='detail', parent='/intel/recompetes', reason='Redirects to Market intel recompete radar (/intel/recompetes)'),
     Page('/intel/agency/{code}', 'Agency intel', None, None, roles=('BD', 'Executive', 'Proposal'), kind='detail', parent='/intel/recompetes', reason='Agency spend and incumbent detail linked from Market intel'),
     Page('/intel/entity/{uei}', 'Entity profile', None, None, roles=('BD', 'Executive', 'Proposal', 'Contracts'), kind='detail', parent='/intel/recompetes', reason='Competitor and teaming partner profile linked from Market intel and contracts'),

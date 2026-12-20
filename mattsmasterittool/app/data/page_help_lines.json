@@ -339,6 +339,14 @@
     "label": "Out of date",
     "help": "See devices whose saved settings are too old to count as proof, and refresh them."
   },
+  "/exec": {
+    "label": "Executive dashboard",
+    "help": "See company-wide pipeline, backlog, revenue run-rate, utilization, compliance posture, and quarterly board packs."
+  },
+  "/exec/board-pack/{pack_id}": {
+    "label": "Board pack",
+    "help": "Review and export an immutable, SHA-256 verified quarterly executive board pack snapshot."
+  },
   "/export-control": {
     "label": "Export and clearances",
     "help": "Flag export-controlled items and check that only approved people can access them."
@@ -622,6 +630,14 @@
   "/people/org-chart": {
     "label": "Org chart",
     "help": "See who reports to whom across the organization."
+  },
+  "/persona": {
+    "label": "Role dashboard",
+    "help": "See live role-tailored tiles for your work and pin or hide tiles to match your routine."
+  },
+  "/persona/{persona}": {
+    "label": "Role view",
+    "help": "See live tiles for a specific staff role and manage your pinned or hidden tiles."
   },
   "/poam": {
     "label": "Old action tracker",

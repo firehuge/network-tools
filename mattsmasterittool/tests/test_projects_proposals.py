@@ -106,7 +106,7 @@ def test_projects_proposals():
     ok("stage gate e-signed (wrong password refused; pmgate in the hash-chained ledger) and task auto-Done")
     # ---- reports + customer portal acceptance
     for aud in ("pm", "engineering", "customer", "finance"): assert C["pp_pm"].get(f"/projects/{pid}/report/{aud}").status_code == 200, aud
-    assert C["pp_net"].get(f"/projects/{pid}/report/finance").status_code == 403 and C["pp_pm"].get(f"/projects/{pid}/report/pm?fmt=csv").text.startswith("WBS")
+    assert C["pp_net"].get(f"/projects/{pid}/report/finance").status_code == 403 and C["pp_pm"].get(f"/projects/{pid}/report/pm?fmt=csv").text.lstrip("\ufeff").startswith("WBS")
     assert C["pp_cust"].get(f"/projects/{pid}").status_code == 403 and C["pp_cust"].get(f"/portal/projects/{pid}").status_code == 404
     P("pp_pm", f"/projects/{pid}/edit", name="FW refresh A", status="Active", phase="Executing", customer_visible="1")
     acc = next(t for t in ts if "acceptance" in t["name"].lower()); assert q("SELECT customer_signoff FROM pm_gates WHERE task_id=?", (acc["id"],), one=True)["customer_signoff"] == 1

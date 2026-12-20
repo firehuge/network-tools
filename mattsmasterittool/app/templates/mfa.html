@@ -2,7 +2,8 @@
 <div class="card u-765d57b5">
 <h1>Multi-factor authentication (TOTP)</h1>
 <p class="muted">Optional unless your organization turns on <b>Require MFA</b>. Off by default for every tenant; existing accounts are never auto-enrolled.</p>
-{% if required and not enabled %}<div class="msg u-cd910768">Your organization requires multi-factor authentication. Set up an authenticator app to continue.</div>{% endif %}
+{% if required and not enabled and not optout_at %}<div class="msg u-cd910768">Your organization requires multi-factor authentication. Set up an authenticator app to continue.</div>{% endif %}
+{% if optout_at and not enabled %}<div class="msg u-cd910768">Administrator MFA opt-out acknowledged on {{ optout_at[:19] }}{% if optout_reason %} ({{ optout_reason }}){% endif %}. Multi-factor authentication is strongly recommended for administrator accounts.</div>{% endif %}
 {% if required and enabled %}<p class="muted">Your organization requires MFA, so it cannot be disabled while that setting is on.</p>{% endif %}
 <p class="small">Prefer a hardware key or passkey? <a href="/me/security-keys">Register a security key</a>; it counts as multi-factor authentication too.</p>
 {% if msg %}<div class="msg">{{ msg }}</div>{% endif %}
@@ -35,6 +36,22 @@
 <form method="post" action="/settings/mfa/start">
 <input type="hidden" name="csrf_token" value="{{ csrf_token or '' }}">
 <p><button class="btn">Set up authenticator app</button></p>
+</form>
+{% endif %}
+{% if can_optout and not optout_at %}
+<hr>
+<h3>Temporary administrator opt-out</h3>
+<p class="muted">Administrator accounts should enroll MFA. If you cannot enroll right now, you may record an audited risk acknowledgment.</p>
+<form method="post" action="/settings/mfa/optout">
+<input type="hidden" name="csrf_token" value="{{ csrf_token or '' }}">
+<label><input type="checkbox" name="ack" value="1" required> I understand the security risk of signing in without MFA as an administrator</label>
+<label for="mfa_optout_reason">Reason (optional)</label><input id="mfa_optout_reason" name="reason" maxlength="200" placeholder="e.g. hardware key in transit">
+<p><button class="btn sec">Acknowledge &amp; continue without MFA</button></p>
+</form>
+{% elif optout_at and not enabled %}
+<form method="post" action="/settings/mfa/optout/clear" class="inl">
+<input type="hidden" name="csrf_token" value="{{ csrf_token or '' }}">
+<button class="btn sec">Clear opt-out</button>
 </form>
 {% endif %}
 <p><a href="/settings">← Settings</a></p>

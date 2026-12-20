@@ -1,0 +1,222 @@
+{% extends "base.html" %}
+{% block body %}
+<div class="hd">
+  <div>
+    <h1>Executive Dashboard</h1>
+    <p class="muted">Company-wide pipeline, backlog, revenue run-rate, utilization, compliance posture, and service health as of {{ summary.as_of }} ({{ summary.quarter }}).</p>
+  </div>
+  <div class="row tight">
+    <a class="btn sm sec" href="/persona/executive">Role tiles</a>
+    <a class="btn sm sec" href="/finance/budget">Budget detail</a>
+  </div>
+</div>
+
+{% if orgs|length > 1 %}
+<section class="card">
+  <form method="get" action="/exec" class="row tight">
+    <label>Scope
+      <select name="org_id">
+        <option value="0"{% if selected_org == 0 %} selected{% endif %}>All authorized customers</option>
+        {% for o in orgs %}
+        <option value="{{ o.id }}"{% if selected_org == o.id %} selected{% endif %}>{{ o.name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <button class="btn sm" type="submit">Apply</button>
+  </form>
+</section>
+{% endif %}
+
+{% set h = summary.headlines %}
+<div class="kpis">
+  <a class="kpi exec-kpi-link" href="/proposals/capture">
+    <div class="k">{{ money(h.weighted_pipeline) }}</div>
+    <div class="l">Weighted Pipeline ({{ h.active_opportunities }} active)</div>
+    <div class="muted small">Book-to-Bill (TTM): {{ h.book_to_bill if h.book_to_bill is not none else 'N/A' }}</div>
+  </a>
+  <a class="kpi exec-kpi-link" href="/contracts">
+    <div class="k">{{ money(h.total_backlog) }}</div>
+    <div class="l">Total Backlog ({{ h.active_contracts }} contracts)</div>
+    <div class="muted small">Funded {{ money(h.funded_backlog) }} · Unfunded {{ money(h.unfunded_backlog) }}</div>
+  </a>
+  <a class="kpi exec-kpi-link" href="/finance/budget">
+    <div class="k">{{ money(h.revenue_run_rate) }}</div>
+    <div class="l">Revenue Run-Rate (Annualized)</div>
+    <div class="muted small">Planning margin: {{ pct(h.margin_pct) }} (not GAAP)</div>
+  </a>
+  <a class="kpi exec-kpi-link" href="/time/reports">
+    <div class="k">{{ pct(h.utilization_pct) }}</div>
+    <div class="l">Utilization (Trailing 30d)</div>
+    <div class="muted small">{{ summary.utilization_by_dept|length }} departments reporting</div>
+  </a>
+  <a class="kpi exec-kpi-link" href="/sprs">
+    <div class="k">{{ h.sprs_score if h.sprs_score is not none else 'Unscored' }}</div>
+    <div class="l">SPRS Score · {{ h.open_poam }} Open POA&amp;M</div>
+    <div class="muted small">ConMon: {{ h.conmon_status }} · Overdue 7012: {{ h.overdue_7012 }}</div>
+  </a>
+</div>
+
+<p class="muted small">{{ h.margin_note }}</p>
+
+<div class="exec-grid-2">
+  <section class="card">
+    <h2>Decisions Waiting</h2>
+    <table class="tbl">
+      <thead><tr><th>Decision</th><th>Count</th><th>Action</th></tr></thead>
+      <tbody>
+        <tr><td>Pending Bid Gates</td><td>{{ summary.decisions_waiting.bid_gates }}</td><td><a href="/proposals/capture">Review gates</a></td></tr>
+        <tr><td>Purchase Approvals ({{ money(summary.decisions_waiting.purchase_approvals_value) }})</td><td>{{ summary.decisions_waiting.purchase_approvals }}</td><td><a href="/finance/procurement">Review requests</a></td></tr>
+        <tr><td>Contract Options Due (90d)</td><td>{{ summary.decisions_waiting.contract_options_90d }}</td><td><a href="/contracts">Review options</a></td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="card">
+    <h2>Budget: Planned vs. Committed vs. Actual</h2>
+    <table class="tbl">
+      <thead><tr><th>Measure</th><th>Amount</th></tr></thead>
+      <tbody>
+        <tr><td>Planned</td><td>{{ money_exact(summary.budget.planned) }}</td></tr>
+        <tr><td>Committed</td><td>{{ money_exact(summary.budget.committed) }}</td></tr>
+        <tr><td>Actual</td><td>{{ money_exact(summary.budget.actual) }}</td></tr>
+        <tr><td><strong>Remaining</strong></td><td><strong>{{ money_exact(summary.budget.remaining) }}</strong></td></tr>
+      </tbody>
+    </table>
+    <p class="small"><a href="/finance/budget">Open full budget ledger ({{ summary.budget.line_count }} lines)</a></p>
+  </section>
+</div>
+
+<div class="exec-grid-2">
+  <section class="card">
+    <h2>Top Risks &amp; Expirations</h2>
+    <div class="row tight">
+      <a class="pill" href="/projects">High RAID: {{ summary.top_risks.high_raid_count }}</a>
+      <a class="pill" href="/contracts">Run-outs (60d): {{ summary.top_risks.contract_runouts_count }}</a>
+      <a class="pill" href="/intel/recompetes">Recompetes (12m): {{ summary.top_risks.recompetes_12m_count }}</a>
+      <a class="pill" href="/certs">Certs expiring (60d): {{ h.expiring_certs_60d }}</a>
+    </div>
+    {% if summary.top_risks.high_raid %}
+    <table class="tbl">
+      <thead><tr><th>Type</th><th>Title</th><th>Score</th><th>Due</th></tr></thead>
+      <tbody>
+        {% for r in summary.top_risks.high_raid[:5] %}
+        <tr><td>{{ r.kind }}</td><td><a href="/projects/{{ r.project_id }}">{{ r.title }}</a></td><td>{{ r.score }}</td><td>{{ r.due or '-' }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="muted small">No high-severity open RAID items.</p>
+    {% endif %}
+  </section>
+
+  <section class="card">
+    <h2>Service Health &amp; Compliance Detail</h2>
+    <table class="tbl">
+      <thead><tr><th>Indicator</th><th>Value</th><th>Link</th></tr></thead>
+      <tbody>
+        <tr><td>SLA Met Rate</td><td>{{ pct(summary.service_health.sla_met_pct) }}</td><td><a href="/tickets">Tickets</a></td></tr>
+        <tr><td>Open Tickets (P1 / P2)</td><td>{{ summary.service_health.open_tickets }} ({{ summary.service_health.open_p1_p2 }})</td><td><a href="/tickets">Queue</a></td></tr>
+        <tr><td>Mean Time to Resolve</td><td>{{ (summary.service_health.mttr_hours ~ ' hrs') if summary.service_health.mttr_hours is not none else 'N/A' }}</td><td><a href="/tickets">History</a></td></tr>
+        <tr><td>Affirmation Due</td><td>{{ h.affirmation_due or 'None scheduled' }}</td><td><a href="/cmmc">CMMC</a></td></tr>
+        <tr><td>Open Export / Clearance Reviews</td><td>{{ h.open_export_reviews }}</td><td><a href="/export-control">Export control</a></td></tr>
+      </tbody>
+    </table>
+  </section>
+</div>
+
+<div class="exec-grid-2">
+  <section class="card">
+    <h2>Pipeline by Stage</h2>
+    {% if summary.pipeline_by_stage %}
+    <table class="tbl">
+      <thead><tr><th>Stage</th><th>Count</th><th>Unweighted</th><th>Weighted</th></tr></thead>
+      <tbody>
+        {% for s in summary.pipeline_by_stage %}
+        <tr><td>{{ s.stage }}</td><td>{{ s.count }}</td><td>{{ money_exact(s.unweighted) }}</td><td>{{ money_exact(s.weighted) }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="muted small">No active pipeline opportunities.</p>
+    {% endif %}
+  </section>
+
+  <section class="card">
+    <h2>Backlog by Customer Type</h2>
+    <table class="tbl">
+      <thead><tr><th>Customer Type</th><th>Contracts</th><th>Funded</th><th>Unfunded</th><th>Total</th></tr></thead>
+      <tbody>
+        {% for b in summary.backlog_by_customer_type %}
+        <tr><td>{{ b.customer_type }}</td><td>{{ b.contracts }}</td><td>{{ money_exact(b.funded_backlog) }}</td><td>{{ money_exact(b.unfunded_backlog) }}</td><td>{{ money_exact(b.total_backlog) }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </section>
+</div>
+
+<div class="exec-grid-2">
+  <section class="card">
+    <h2>4-Quarter Trend</h2>
+    <table class="tbl">
+      <thead><tr><th>Quarter</th><th>Awards Won</th><th>Revenue / Burn</th></tr></thead>
+      <tbody>
+        {% for tr in summary.trend_4q %}
+        <tr><td>{{ tr.quarter }}</td><td>{{ money_exact(tr.awards_won) }}</td><td>{{ money_exact(tr.revenue_burn) }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </section>
+
+  <section class="card">
+    <h2>Utilization by Department (30d)</h2>
+    {% if summary.utilization_by_dept %}
+    <table class="tbl">
+      <thead><tr><th>Department</th><th>Direct Hours</th><th>Total Hours</th><th>Utilization</th></tr></thead>
+      <tbody>
+        {% for d in summary.utilization_by_dept %}
+        <tr><td>{{ d.department }}</td><td>{{ d.direct_hours }}</td><td>{{ d.total_hours }}</td><td>{{ pct(d.utilization_pct) }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="muted small">No timesheet entries recorded in the trailing 30 days.</p>
+    {% endif %}
+  </section>
+</div>
+
+<section class="card">
+  <h2>Quarterly Board Pack</h2>
+  <p class="muted small">Capture an immutable, SHA-256 verified snapshot for offline HTML, PDF, CSV, or JSON distribution.</p>
+  <form method="post" action="/exec/board-pack/create" class="row tight">
+    <input type="hidden" name="org_id" value="{{ selected_org }}">
+    <label>Quarter <input type="text" name="quarter" value="{{ default_quarter }}" size="10" required></label>
+    <label>Title <input type="text" name="title" placeholder="Executive Board Pack - {{ default_quarter }}" size="32"></label>
+    <button class="btn" type="submit">Generate Board Pack Snapshot</button>
+  </form>
+
+  {% if packs %}
+  <table class="tbl">
+    <thead><tr><th>#</th><th>Quarter</th><th>Title</th><th>SHA-256</th><th>Created</th><th>Exports</th></tr></thead>
+    <tbody>
+      {% for p in packs %}
+      <tr>
+        <td><a href="/exec/board-pack/{{ p.id }}">#{{ p.id }}</a></td>
+        <td>{{ p.quarter }}</td>
+        <td><a href="/exec/board-pack/{{ p.id }}">{{ p.title }}</a></td>
+        <td><code>{{ p.sha256[:16] }}</code></td>
+        <td>{{ p.created_ts }}</td>
+        <td>
+          <a class="btn sm sec" href="/exec/board-pack/{{ p.id }}">HTML</a>
+          <a class="btn sm sec" href="/exec/board-pack/{{ p.id }}.pdf">PDF</a>
+          <a class="btn sm sec" href="/exec/board-pack/{{ p.id }}.csv">CSV</a>
+          <a class="btn sm sec" href="/exec/board-pack/{{ p.id }}.json">JSON</a>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted small">No board pack snapshots generated yet.</p>
+  {% endif %}
+</section>
+{% endblock %}

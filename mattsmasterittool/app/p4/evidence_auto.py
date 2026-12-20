@@ -1430,7 +1430,35 @@ async def ui_oscal_diff_compare(
     return RedirectResponse(f"/evidence/oscal-diff/{saved['id']}", 303)
 
 
-@router.get("/evidence/oscal-diff/{did}", response_class=HTMLResponse)
+@router.get("/evidence/oscal-diff/{did:int}.json")
+def ui_oscal_diff_json(did: int, u=Depends(user)):
+    require(u, *VIEW_ROLES)
+    allowed = _user_allowed_orgs(u)
+    rec = get_oscal_diff(did, allowed)
+    if not rec:
+        raise HTTPException(404, "OSCAL diff not found")
+    return JSONResponse(rec)
+
+
+@router.get("/evidence/oscal-diff/{did:int}.csv")
+def ui_oscal_diff_csv(did: int, u=Depends(user)):
+    require(u, *VIEW_ROLES)
+    allowed = _user_allowed_orgs(u)
+    rec = get_oscal_diff(did, allowed)
+    if not rec:
+        raise HTTPException(404, "OSCAL diff not found")
+    csv_body = oscal_diff_to_csv(rec)
+    return Response(
+        content=csv_body,
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="oscal-diff-{did}.csv"',
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@router.get("/evidence/oscal-diff/{did:int}", response_class=HTMLResponse)
 def ui_oscal_diff_detail(request: Request, did: int, u=Depends(user)):
     require(u, *VIEW_ROLES)
     allowed = _user_allowed_orgs(u)
@@ -1446,34 +1474,6 @@ def ui_oscal_diff_detail(request: Request, did: int, u=Depends(user)):
         active_diff=rec,
         can_write=_can_write(u),
         msg="",
-    )
-
-
-@router.get("/evidence/oscal-diff/{did}.json")
-def ui_oscal_diff_json(did: int, u=Depends(user)):
-    require(u, *VIEW_ROLES)
-    allowed = _user_allowed_orgs(u)
-    rec = get_oscal_diff(did, allowed)
-    if not rec:
-        raise HTTPException(404, "OSCAL diff not found")
-    return JSONResponse(rec)
-
-
-@router.get("/evidence/oscal-diff/{did}.csv")
-def ui_oscal_diff_csv(did: int, u=Depends(user)):
-    require(u, *VIEW_ROLES)
-    allowed = _user_allowed_orgs(u)
-    rec = get_oscal_diff(did, allowed)
-    if not rec:
-        raise HTTPException(404, "OSCAL diff not found")
-    csv_body = oscal_diff_to_csv(rec)
-    return Response(
-        content=csv_body,
-        media_type="text/csv; charset=utf-8",
-        headers={
-            "Content-Disposition": f'attachment; filename="oscal-diff-{did}.csv"',
-            "X-Content-Type-Options": "nosniff",
-        },
     )
 
 

@@ -223,7 +223,7 @@ def matrix():
     out = {}
     for k, n, side, g, role, scope, pa, aud, _d in TEMPLATES:
         fake = {"username": f"tpl:{k}", "group_list": canon_groups(g), "is_platform_admin": bool(pa), "is_admin": bool(pa),
-                "is_tenant_admin": role == "tenant_admin", "tenant_admin_orgs": [1] if role == "tenant_admin" else []}
+                "is_tenant_admin": role == "tenant_admin", "tenant_admin_orgs": [1] if role == "tenant_admin" else [], "rbac_side": side}
         out[k] = {h: allowed(fake, h) for _s, h, _l, _g in rows}
     return rows, out
 

@@ -40,6 +40,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | Scope | What it reads or does |
 |---|---|
 | `admin:read` | Authentication and enterprise SSO status (no secrets) |
+| `admin:write` | Update authentication and session security policy settings |
 | `alerts:read` | Alerts (monitoring and security) with state and timing |
 | `assets:read` | Devices (assets): name, type, vendor, model, OS, address, site, status |
 | `assets:write` | Create and update assets (allow-listed fields) |
@@ -56,6 +57,8 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `edge:read` | BOD 26-02 end-of-support edge devices |
 | `esign:read` | E-signature chain verification |
 | `events:write` | Send HMAC-signed inbound events (create an alert or incident) |
+| `exec:read` | Executive KPIs, persona dashboards, and board pack snapshots |
+| `exec:write` | Create board pack snapshots and update persona tile preferences |
 | `finance:read` | Contracts and budgets |
 | `findings:read` | Findings from scans and checks |
 | `findings:write` | Push scanner findings (bulk) and mark findings fixed or reopened |
@@ -86,6 +89,8 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/audit` | `audit:read` | Audit log of this customer's people |
 | `GET /api/v1/audit/tokens` | `audit:read` | API token-use audit report |
 | `GET /api/v1/auth/mfa/status` | `admin:read` | Get NIST 800-63B-4 password policy and WebAuthn/MFA status (no secrets) |
+| `GET /api/v1/auth/sessions/policy` | `admin:read` | Get concurrent-session and per-role timeout policy |
+| `PUT /api/v1/auth/sessions/policy` | `admin:write` | Update concurrent-session and per-role timeout policy |
 | `GET /api/v1/auth/sso/status` | `admin:read` | Get enterprise OIDC SSO and mTLS authentication status (no secrets) |
 | `GET /api/v1/catalog` | `catalog:read` | List service catalog items for this organization |
 | `GET /api/v1/catalog/fulfillments` | `catalog:read` | List service catalog fulfillment records |
@@ -141,6 +146,13 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/evidence/class-c` | `compliance:read` | List guided manual evidence capture items |
 | `POST /api/v1/evidence/class-c` | `compliance:write` | Create a guided manual evidence capture item |
 | `GET /api/v1/evidence/class-c/reminders` | `compliance:read` | List Due Soon and Overdue manual evidence renewal reminders |
+| `GET /api/v1/exec/board-packs` | `exec:read` | List quarterly executive board pack snapshots |
+| `POST /api/v1/exec/board-packs` | `exec:write` | Create a quarterly executive board pack snapshot |
+| `GET /api/v1/exec/board-packs/{pack_id}` | `exec:read` | Get one executive board pack snapshot with full payload |
+| `GET /api/v1/exec/personas/{persona}` | `exec:read` | Get live role-tailored persona dashboard tiles |
+| `GET /api/v1/exec/summary` | `exec:read` | Get executive dashboard KPI summary |
+| `GET /api/v1/exec/tile-prefs` | `exec:read` | List saved persona tile preferences |
+| `POST /api/v1/exec/tile-prefs` | `exec:write` | Save a persona tile pin/hide preference |
 | `GET /api/v1/finance` | `finance:read` | Contracts and budgets |
 | `GET /api/v1/findings` | `findings:read` | List findings |
 | `POST /api/v1/findings` | `findings:write` | Push scanner findings (bulk) |
@@ -208,7 +220,8 @@ Fields each scope can return. Anything not listed is never returned, including f
 
 | Scope | Fields |
 |---|---|
-| `admin:read` | blocklist_count, client_id_configured, client_secret_configured, groups_claim, history_count, issuer_url, min_len_mfa, min_len_single_factor, mtls_enabled, nist_63b4_enabled, oidc_enabled, provider_name, require_sso_standard_users, trusted_proxy_cidr_count, trusted_proxy_configured, webauthn_enabled, webauthn_enrolled_count |
+| `admin:read` | blocklist_count, client_id_configured, client_secret_configured, global_absolute_hours, global_idle_minutes, groups_claim, history_count, issuer_url, min_len_mfa, min_len_single_factor, mtls_enabled, nist_63b4_enabled, oidc_enabled, provider_name, require_sso_standard_users, session_abs_minutes_admin, session_abs_minutes_tenant_admin, session_abs_minutes_user, session_concurrent_max, session_limit_admin, session_limit_policy, session_limit_tenant_admin, session_limit_user, session_lock_minutes, session_lock_minutes_admin, session_lock_minutes_tenant_admin, session_lock_minutes_user, trusted_proxy_cidr_count, trusted_proxy_configured, webauthn_enabled, webauthn_enrolled_count |
+| `admin:write` | global_absolute_hours, global_idle_minutes, session_abs_minutes_admin, session_abs_minutes_tenant_admin, session_abs_minutes_user, session_concurrent_max, session_limit_admin, session_limit_policy, session_limit_tenant_admin, session_limit_user, session_lock_minutes, session_lock_minutes_admin, session_lock_minutes_tenant_admin, session_lock_minutes_user |
 | `alerts:read` | acked_by, acked_ts, alerts_on, asset_id, assigned_to, assignee, base_url, conn_id, enabled, external_key, id, kind, last_sync_msg, last_sync_ts, last_test_msg, last_test_ok, last_test_ts, message, org_id, poll_minutes, priority, project_key, repeat_count, resolved_ts, routing_key_set, secret_set, service_or_project, severity, snooze_until, status, synced_at, ticket_id, title, ts, updated_remote, url |
 | `assets:read` | cluster_name, container_name, created_at, created_by, created_ts, criticality, cycles_detected, dest_fqdn, dest_ip, dest_port, direct_downstream_count, downstream.criticality, downstream.depth, downstream.id, downstream.name, downstream.path, downstream.site, downstream.type, downstream.via_label, downstream.via_rel, env_keys, exposed_ports, findings, findings_count, has_ha, health_probes, hops.asset_id, hops.device_name, hops.evidence, hops.hop_order, hops.input_tuple, hops.matched_rule, hops.redundancy, hops.redundancy_label, hops.stage, hops.stage_label, hops.translated_tuple, hops.verdict, host_asset_id, hostname, id, image, image_digest, impact_tier, impacted_assets_count, impacted_services_count, ip, last_changed, last_seen, mac, max_criticality, max_depth, max_depth_reached, mode, model, name, namespace, network_mode, notes, org_id, os_version, owner_group, pod_ip, pod_name, privileged, protocol, rel_label, rel_type, restart_count, run_as_root, runtime, sbom_summary, scrubbed_env_count, security_flags, seeds.criticality, seeds.id, seeds.name, seeds.site, seeds.type, serial, site, source_cidr, source_id, source_name, source_type, spof_count, state, status, summary, target_id, target_name, target_type, tenant_id, tls_certs, total_downstream_count, transitive_downstream_count, type, upstream.criticality, upstream.depth, upstream.id, upstream.name, upstream.site, upstream.type, upstream.via_label, upstream.via_rel, upstream_count, vendor |
 | `assets:write` | created_by, created_edges, created_ts, criticality, deleted, edges.action, edges.id, edges.redundancy, edges.source_id, edges.target_id, hostname, id, ip, last_changed, last_seen, mac, model, name, notes, org_id, os_version, owner_group, rel_label, rel_type, serial, site, source_id, source_name, source_type, status, target_id, target_name, target_type, trace_id, type, updated_edges, vendor |
@@ -224,6 +237,8 @@ Fields each scope can return. Anything not listed is never returned, including f
 | `edge:read` | deadline, done, edge_why, eos, id, model, name, on_list, org_id, os_version, rule, state, type, vendor |
 | `esign:read` | active_alg, algorithms, head, ok, problems.id, problems.problem, records, unverifiable, unverifiable_note |
 | `events:write` | action, alert_id, asset_id, event_type, id, org_id, received_at, severity, source, ticket_id, ticket_key, title, webhook_id |
+| `exec:read` | as_of, backlog_by_customer_type, budget, created_by, created_ts, decisions_waiting, headlines, hidden, id, org_id, payload, persona, pinned, pipeline_by_stage, quarter, service_health, sha256, sort_order, subtitle, tile_key, tiles, title, top_risks, trend_4q, updated_ts, username, utilization_by_dept |
+| `exec:write` | created_by, created_ts, hidden, id, org_id, persona, pinned, quarter, sha256, sort_order, tile_key, title, updated_ts, username |
 | `finance:read` | budgets.amount, budgets.category, budgets.fy, budgets.org_id, contracts.asset_id, contracts.category, contracts.cost, contracts.id, contracts.kind, contracts.name, contracts.org_id, contracts.owner, contracts.renewal_date, contracts.start, contracts.tbm_pool, contracts.tbm_solution, contracts.tbm_tower, contracts.vendor, limit, page, total_budgets, total_contracts |
 | `findings:read` | asset, asset_id, cve, disposition, first_seen, id, last_seen, org_id, port, ref, severity, source, status, title |
 | `findings:write` | asset, asset_id, created, cve, disposition, first_seen, id, ids, last_seen, org_id, port, ref, reopened, severity, source, status, title, updated |

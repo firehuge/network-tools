@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% block body %}
+<div class="hd exec-no-print">
+  <div>
+    <h1>{{ pack.title }}</h1>
+    <p class="muted">Quarter: {{ pack.quarter }} · As of {{ summary.as_of }} · Created by {{ pack.created_by }} ({{ pack.created_ts }})</p>
+  </div>
+  <div class="row tight">
+    <a class="btn sm" href="/exec/board-pack/{{ pack.id }}.pdf">Download PDF</a>
+    <a class="btn sm sec" href="/exec/board-pack/{{ pack.id }}.csv">Export CSV</a>
+    <a class="btn sm sec" href="/exec/board-pack/{{ pack.id }}.json">JSON</a>
+    <a class="btn sm sec" href="/exec">Back to Executive Dashboard</a>
+  </div>
+</div>
+
+<section class="card exec-print-sheet">
+  <div class="exec-pack-meta">
+    <strong>Snapshot Integrity (SHA-256):</strong> <code>{{ pack.sha256 }}</code>
+  </div>
+
+  {% set h = summary.headlines %}
+  <h2>Headline Performance</h2>
+  <div class="kpis">
+    <div class="kpi"><div class="k">{{ money(h.weighted_pipeline) }}</div><div class="l">Weighted Pipeline</div></div>
+    <div class="kpi"><div class="k">{{ money(h.total_backlog) }}</div><div class="l">Total Backlog</div></div>
+    <div class="kpi"><div class="k">{{ money(h.revenue_run_rate) }}</div><div class="l">Revenue Run-Rate</div></div>
+    <div class="kpi"><div class="k">{{ pct(h.utilization_pct) }}</div><div class="l">Utilization (30d)</div></div>
+    <div class="kpi"><div class="k">{{ h.sprs_score if h.sprs_score is not none else 'N/A' }}</div><div class="l">SPRS · {{ h.open_poam }} POA&amp;M</div></div>
+  </div>
+  <p class="muted small">{{ h.margin_note }}</p>
+
+  <h2>4-Quarter Trend</h2>
+  <table class="tbl">
+    <thead><tr><th>Quarter</th><th>Awards Won</th><th>Revenue / Burn</th></tr></thead>
+    <tbody>
+      {% for tr in summary.trend_4q %}
+      <tr><td>{{ tr.quarter }}</td><td>{{ money_exact(tr.awards_won) }}</td><td>{{ money_exact(tr.revenue_burn) }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <h2>Pipeline by Stage</h2>
+  {% if summary.pipeline_by_stage %}
+  <table class="tbl">
+    <thead><tr><th>Stage</th><th>Count</th><th>Unweighted</th><th>Weighted</th></tr></thead>
+    <tbody>
+      {% for s in summary.pipeline_by_stage %}
+      <tr><td>{{ s.stage }}</td><td>{{ s.count }}</td><td>{{ money_exact(s.unweighted) }}</td><td>{{ money_exact(s.weighted) }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted small">No active pipeline opportunities in this snapshot.</p>
+  {% endif %}
+
+  <h2>Backlog by Customer Type</h2>
+  <table class="tbl">
+    <thead><tr><th>Customer Type</th><th>Contracts</th><th>Funded Backlog</th><th>Unfunded Backlog</th><th>Total Backlog</th></tr></thead>
+    <tbody>
+      {% for b in summary.backlog_by_customer_type %}
+      <tr><td>{{ b.customer_type }}</td><td>{{ b.contracts }}</td><td>{{ money_exact(b.funded_backlog) }}</td><td>{{ money_exact(b.unfunded_backlog) }}</td><td>{{ money_exact(b.total_backlog) }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <h2>Budget &amp; Compliance Summary</h2>
+  <table class="tbl">
+    <thead><tr><th>Area</th><th>Summary</th></tr></thead>
+    <tbody>
+      <tr><td>Budget</td><td>Planned {{ money_exact(summary.budget.planned) }} · Committed {{ money_exact(summary.budget.committed) }} · Actual {{ money_exact(summary.budget.actual) }} · Remaining {{ money_exact(summary.budget.remaining) }}</td></tr>
+      <tr><td>Compliance</td><td>SPRS {{ h.sprs_score if h.sprs_score is not none else 'Unscored' }} · Affirmation due {{ h.affirmation_due or 'N/A' }} · Open POA&amp;M {{ h.open_poam }} · ConMon {{ h.conmon_status }} · Overdue 7012 clocks {{ h.overdue_7012 }}</td></tr>
+      <tr><td>Top Risks</td><td>High RAID: {{ summary.top_risks.high_raid_count }} · Contracts ending (60d): {{ summary.top_risks.contract_runouts_count }} · Recompetes (12m): {{ summary.top_risks.recompetes_12m_count }}</td></tr>
+      <tr><td>Service Health</td><td>SLA Met {{ pct(summary.service_health.sla_met_pct) }} · Open Tickets {{ summary.service_health.open_tickets }} (P1/P2: {{ summary.service_health.open_p1_p2 }})</td></tr>
+    </tbody>
+  </table>
+</section>
+{% endblock %}

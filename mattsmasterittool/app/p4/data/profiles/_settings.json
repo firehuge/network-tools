@@ -205,6 +205,36 @@
    "owner": "app/p4/signin.py",
    "available": true
   },
+  "session_abs_minutes_admin": {
+   "type": "int",
+   "min": 0,
+   "max": 4320,
+   "scope": [
+    "platform"
+   ],
+   "available": true,
+   "owner": "app/p4/sessions.py"
+  },
+  "session_abs_minutes_tenant_admin": {
+   "type": "int",
+   "min": 0,
+   "max": 4320,
+   "scope": [
+    "platform"
+   ],
+   "available": true,
+   "owner": "app/p4/sessions.py"
+  },
+  "session_abs_minutes_user": {
+   "type": "int",
+   "min": 0,
+   "max": 4320,
+   "scope": [
+    "platform"
+   ],
+   "available": true,
+   "owner": "app/p4/sessions.py"
+  },
   "session_concurrent_max": {
    "type": "int",
    "min": 0,
@@ -224,6 +254,18 @@
    ],
    "owner": "app/p4/sessions.py",
    "available": true
+  },
+  "session_limit_policy": {
+   "type": "enum",
+   "values": [
+    "evict",
+    "reject"
+   ],
+   "scope": [
+    "platform"
+   ],
+   "available": true,
+   "owner": "app/p4/sessions.py"
   },
   "session_limit_tenant_admin": {
    "type": "int",
@@ -254,6 +296,36 @@
    ],
    "owner": "app/p4/sessions.py",
    "available": true
+  },
+  "session_lock_minutes_admin": {
+   "type": "int",
+   "min": 0,
+   "max": 1440,
+   "scope": [
+    "platform"
+   ],
+   "available": true,
+   "owner": "app/p4/sessions.py"
+  },
+  "session_lock_minutes_tenant_admin": {
+   "type": "int",
+   "min": 0,
+   "max": 1440,
+   "scope": [
+    "platform"
+   ],
+   "available": true,
+   "owner": "app/p4/sessions.py"
+  },
+  "session_lock_minutes_user": {
+   "type": "int",
+   "min": 0,
+   "max": 1440,
+   "scope": [
+    "platform"
+   ],
+   "available": true,
+   "owner": "app/p4/sessions.py"
   },
   "syslog_retention_days": {
    "type": "int",
