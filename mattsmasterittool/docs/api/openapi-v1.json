@@ -35965,6 +35965,804 @@
         ]
       }
     },
+    "/api/v1/network/policy-diff": {
+      "get": {
+        "description": "Returns organization-scoped firewall policy diff and pre-flight change impact simulation runs (verdict, rule diff counts, newly exposed admin/internet ports, N-07 hygiene regressions, risk delta) plus a summary rollup. Supports optional vendor, verdict, org_id, and q query parameters.",
+        "operationId": "listNetworkPolicyDiffs",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "vendor",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "verdict",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "org_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Page size: 100 by default, at most 1000 (larger values are reduced to 1000).",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "1-based page.",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Keywords across every column: words are ANDed, \"quoted phrase\", -word excludes.",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Column, or -column for descending; up to 3, comma separated. Default id ascending.",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Unique pre-flight policy diff run identifier (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_run_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Organization ID (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_org_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Optional firewall asset ID when comparing stored cfg_versions (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_asset_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Firewall device name (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_device_name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Vendor key: panos, fortigate, junos, pfsense, ftd (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_vendor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Human-readable vendor name (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_vendor_label",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Optional change ticket or run label (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_label",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Pre-flight change verdict: pass, warn, or block (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_verdict",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Number of rules in the baseline configuration (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_baseline_rule_count",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Number of rules in the candidate configuration (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_candidate_rule_count",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Number of rules added in candidate (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_added_count",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Number of rules removed in candidate (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_removed_count",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Number of rules modified between baseline and candidate (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_modified_count",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Number of rules unchanged (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_unchanged_count",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Count of newly exposed internet or admin ports (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_new_exposures_count",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Count of previously exposed ports closed by candidate (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_resolved_exposures_count",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Count of newly introduced N-07 rule-hygiene regressions (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_new_regressions_count",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Count of N-07 rule-hygiene findings resolved by candidate (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_resolved_regressions_count",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Deterministic baseline policy risk score (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_baseline_risk_score",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Deterministic candidate policy risk score (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_candidate_risk_score",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Candidate risk score minus baseline risk score (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_risk_delta",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on SHA-256 digest of baseline config input (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_baseline_sha256",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on SHA-256 digest of candidate config input (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_candidate_sha256",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on User or API token that ran the simulation (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_actor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Origin of the run: ui or api (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_source",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on UTC timestamp when the simulation was recorded (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_created_at",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "count": {
+                      "description": "Rows in this page",
+                      "type": "integer"
+                    },
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "actor": {
+                            "description": "User or API token that ran the simulation",
+                            "type": "string"
+                          },
+                          "added_count": {
+                            "description": "Number of rules added in candidate",
+                            "type": "string"
+                          },
+                          "asset_id": {
+                            "description": "Optional firewall asset ID when comparing stored cfg_versions",
+                            "type": "string"
+                          },
+                          "baseline_risk_score": {
+                            "description": "Deterministic baseline policy risk score",
+                            "type": "string"
+                          },
+                          "baseline_rule_count": {
+                            "description": "Number of rules in the baseline configuration",
+                            "type": "string"
+                          },
+                          "baseline_sha256": {
+                            "description": "SHA-256 digest of baseline config input",
+                            "type": "string"
+                          },
+                          "candidate_risk_score": {
+                            "description": "Deterministic candidate policy risk score",
+                            "type": "string"
+                          },
+                          "candidate_rule_count": {
+                            "description": "Number of rules in the candidate configuration",
+                            "type": "string"
+                          },
+                          "candidate_sha256": {
+                            "description": "SHA-256 digest of candidate config input",
+                            "type": "string"
+                          },
+                          "created_at": {
+                            "description": "UTC timestamp when the simulation was recorded",
+                            "type": "string"
+                          },
+                          "device_name": {
+                            "description": "Firewall device name",
+                            "type": "string"
+                          },
+                          "label": {
+                            "description": "Optional change ticket or run label",
+                            "type": "string"
+                          },
+                          "modified_count": {
+                            "description": "Number of rules modified between baseline and candidate",
+                            "type": "string"
+                          },
+                          "new_exposures_count": {
+                            "description": "Count of newly exposed internet or admin ports",
+                            "type": "string"
+                          },
+                          "new_regressions_count": {
+                            "description": "Count of newly introduced N-07 rule-hygiene regressions",
+                            "type": "string"
+                          },
+                          "org_id": {
+                            "description": "Organization ID",
+                            "type": "string"
+                          },
+                          "removed_count": {
+                            "description": "Number of rules removed in candidate",
+                            "type": "string"
+                          },
+                          "resolved_exposures_count": {
+                            "description": "Count of previously exposed ports closed by candidate",
+                            "type": "string"
+                          },
+                          "resolved_regressions_count": {
+                            "description": "Count of N-07 rule-hygiene findings resolved by candidate",
+                            "type": "string"
+                          },
+                          "risk_delta": {
+                            "description": "Candidate risk score minus baseline risk score",
+                            "type": "string"
+                          },
+                          "run_id": {
+                            "description": "Unique pre-flight policy diff run identifier",
+                            "type": "string"
+                          },
+                          "source": {
+                            "description": "Origin of the run: ui or api",
+                            "type": "string"
+                          },
+                          "unchanged_count": {
+                            "description": "Number of rules unchanged",
+                            "type": "string"
+                          },
+                          "vendor": {
+                            "description": "Vendor key: panos, fortigate, junos, pfsense, ftd",
+                            "type": "string"
+                          },
+                          "vendor_label": {
+                            "description": "Human-readable vendor name",
+                            "type": "string"
+                          },
+                          "verdict": {
+                            "description": "Pre-flight change verdict: pass, warn, or block",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next_after_id": {
+                      "description": "Pass as after_id for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "next_page": {
+                      "description": "Pass as page for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "total": {
+                      "description": "Rows matching the filters, all pages",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "count"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of rows. The Link header (rel=next) carries the next page's URL.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Link": {
+                "description": "rel=next URL when more rows follow",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-Total-Count": {
+                "description": "Same as total",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matched ETag)"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List firewall policy diff and pre-flight simulation runs",
+        "tags": [
+          "Firewall"
+        ]
+      },
+      "post": {
+        "description": "Compares a baseline and candidate firewall configuration (pasted PAN-OS, FortiGate, Juniper Junos, pfSense, or Cisco FTD configs, or two stored cfg_versions of an org-scoped firewall asset) and reports added/removed/modified rules, newly exposed internet/admin ports, newly introduced and resolved N-07 rule-hygiene regressions, deterministic risk delta, and pre-flight verdict (pass|warn|block). Supports Idempotency-Key.",
+        "operationId": "runNetworkPolicyDiff",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "org_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Unique per create. Repeating the same request with the same key returns the first answer (Idempotent-Replayed: true) and creates nothing; keys last 24 hours.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "asset_id": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Optional org-scoped firewall asset ID to compare stored cfg_versions"
+                  },
+                  "baseline_config": {
+                    "default": "",
+                    "description": "Baseline firewall configuration text",
+                    "type": "string"
+                  },
+                  "baseline_version_id": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Optional baseline cfg_versions.id (defaults to previous version)"
+                  },
+                  "candidate_config": {
+                    "default": "",
+                    "description": "Candidate firewall configuration text",
+                    "type": "string"
+                  },
+                  "candidate_version_id": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Optional candidate cfg_versions.id (defaults to latest version)"
+                  },
+                  "device_name": {
+                    "default": "",
+                    "description": "Optional firewall hostname or label",
+                    "type": "string"
+                  },
+                  "label": {
+                    "default": "",
+                    "description": "Optional change ticket or scenario label",
+                    "type": "string"
+                  },
+                  "org_id": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Target organization ID (must be allowed for token)"
+                  },
+                  "vendor": {
+                    "default": "",
+                    "description": "Vendor key (panos, fortigate, junos, pfsense, ftd) or empty to auto-detect",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "actor": {
+                      "description": "User or API token that ran the simulation",
+                      "type": "string"
+                    },
+                    "added_count": {
+                      "description": "Number of rules added in candidate",
+                      "type": "string"
+                    },
+                    "asset_id": {
+                      "description": "Optional firewall asset ID when comparing stored cfg_versions",
+                      "type": "string"
+                    },
+                    "baseline_risk_score": {
+                      "description": "Deterministic baseline policy risk score",
+                      "type": "string"
+                    },
+                    "baseline_rule_count": {
+                      "description": "Number of rules in the baseline configuration",
+                      "type": "string"
+                    },
+                    "baseline_sha256": {
+                      "description": "SHA-256 digest of baseline config input",
+                      "type": "string"
+                    },
+                    "candidate_risk_score": {
+                      "description": "Deterministic candidate policy risk score",
+                      "type": "string"
+                    },
+                    "candidate_rule_count": {
+                      "description": "Number of rules in the candidate configuration",
+                      "type": "string"
+                    },
+                    "candidate_sha256": {
+                      "description": "SHA-256 digest of candidate config input",
+                      "type": "string"
+                    },
+                    "created_at": {
+                      "description": "UTC timestamp when the simulation was recorded",
+                      "type": "string"
+                    },
+                    "device_name": {
+                      "description": "Firewall device name",
+                      "type": "string"
+                    },
+                    "label": {
+                      "description": "Optional change ticket or run label",
+                      "type": "string"
+                    },
+                    "modified_count": {
+                      "description": "Number of rules modified between baseline and candidate",
+                      "type": "string"
+                    },
+                    "new_exposures_count": {
+                      "description": "Count of newly exposed internet or admin ports",
+                      "type": "string"
+                    },
+                    "new_regressions_count": {
+                      "description": "Count of newly introduced N-07 rule-hygiene regressions",
+                      "type": "string"
+                    },
+                    "org_id": {
+                      "description": "Organization ID",
+                      "type": "string"
+                    },
+                    "removed_count": {
+                      "description": "Number of rules removed in candidate",
+                      "type": "string"
+                    },
+                    "resolved_exposures_count": {
+                      "description": "Count of previously exposed ports closed by candidate",
+                      "type": "string"
+                    },
+                    "resolved_regressions_count": {
+                      "description": "Count of N-07 rule-hygiene findings resolved by candidate",
+                      "type": "string"
+                    },
+                    "risk_delta": {
+                      "description": "Candidate risk score minus baseline risk score",
+                      "type": "string"
+                    },
+                    "run_id": {
+                      "description": "Unique pre-flight policy diff run identifier",
+                      "type": "string"
+                    },
+                    "source": {
+                      "description": "Origin of the run: ui or api",
+                      "type": "string"
+                    },
+                    "unchanged_count": {
+                      "description": "Number of rules unchanged",
+                      "type": "string"
+                    },
+                    "vendor": {
+                      "description": "Vendor key: panos, fortigate, junos, pfsense, ftd",
+                      "type": "string"
+                    },
+                    "vendor_label": {
+                      "description": "Human-readable vendor name",
+                      "type": "string"
+                    },
+                    "verdict": {
+                      "description": "Pre-flight change verdict: pass, warn, or block",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Created. Location points at the new record.",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true when this is a stored answer for a repeated key",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:write"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Run a firewall policy diff and pre-flight change impact simulation",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/rule-hygiene": {
       "get": {
         "description": "Deterministic, tenant-scoped firewall rule hygiene findings across PAN-OS, FortiGate, Juniper Junos, pfSense, and Cisco FTD (shadowed, redundant, disabled/stale, overly permissive any-any, exposed admin ports 22/23/80/3389, missing logging, missing descriptions). Filter with vendor, finding_type, severity, org_id, and q.",
@@ -37806,6 +38604,414 @@
         "summary": "Link traced hops into the service dependency map",
         "tags": [
           "Path Tracing"
+        ]
+      }
+    },
+    "/api/v1/portfolio/summary": {
+      "get": {
+        "description": "Per-tenant ConMon readiness score/status, overdue POA&Ms & SLA breaches, open High/Critical findings, CP-9 restore health, and expiring contracts/licenses strictly across the token's authorized organizations. Filter with org_id, status, expiring_days, and q.",
+        "operationId": "listPortfolioSummary",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "org_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Exact match on status (older filter, kept for v1)",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "expiring_days",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Page size: 100 by default, at most 1000 (larger values are reduced to 1000).",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "1-based page.",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Keywords across every column: words are ANDed, \"quoted phrase\", -word excludes.",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Column, or -column for descending; up to 3, comma separated. Default id ascending.",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on int (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_org_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on text (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_org_name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on int (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_readiness_score",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on text (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_readiness_status",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on int (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_open_poams",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on int (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_overdue_poams",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on int (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_sla_breached_count",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on int (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_open_critical_findings",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on int (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_open_high_findings",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on int (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_open_high_critical_findings",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on text (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_cp9_latest_status",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on bool (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_cp9_schedule_enabled",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on int (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_cp9_total_runs",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on int (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_cp9_passing_runs",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on int (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_cp9_failing_runs",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on int (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_expiring_contracts_count",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on int (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_expiring_licenses_count",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on int (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_expiring_total",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "count": {
+                      "description": "Rows in this page",
+                      "type": "integer"
+                    },
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "cp9_failing_runs": {
+                            "description": "int",
+                            "type": "string"
+                          },
+                          "cp9_latest_status": {
+                            "description": "text",
+                            "type": "string"
+                          },
+                          "cp9_passing_runs": {
+                            "description": "int",
+                            "type": "string"
+                          },
+                          "cp9_schedule_enabled": {
+                            "description": "bool",
+                            "type": "string"
+                          },
+                          "cp9_total_runs": {
+                            "description": "int",
+                            "type": "string"
+                          },
+                          "expiring_contracts_count": {
+                            "description": "int",
+                            "type": "string"
+                          },
+                          "expiring_licenses_count": {
+                            "description": "int",
+                            "type": "string"
+                          },
+                          "expiring_total": {
+                            "description": "int",
+                            "type": "string"
+                          },
+                          "open_critical_findings": {
+                            "description": "int",
+                            "type": "string"
+                          },
+                          "open_high_critical_findings": {
+                            "description": "int",
+                            "type": "string"
+                          },
+                          "open_high_findings": {
+                            "description": "int",
+                            "type": "string"
+                          },
+                          "open_poams": {
+                            "description": "int",
+                            "type": "string"
+                          },
+                          "org_id": {
+                            "description": "int",
+                            "type": "string"
+                          },
+                          "org_name": {
+                            "description": "text",
+                            "type": "string"
+                          },
+                          "overdue_poams": {
+                            "description": "int",
+                            "type": "string"
+                          },
+                          "readiness_score": {
+                            "description": "int",
+                            "type": "string"
+                          },
+                          "readiness_status": {
+                            "description": "text",
+                            "type": "string"
+                          },
+                          "sla_breached_count": {
+                            "description": "int",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next_after_id": {
+                      "description": "Pass as after_id for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "next_page": {
+                      "description": "Pass as page for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "total": {
+                      "description": "Rows matching the filters, all pages",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "count"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of rows. The Link header (rel=next) carries the next page's URL.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Link": {
+                "description": "rel=next URL when more rows follow",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-Total-Count": {
+                "description": "Same as total",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matched ETag)"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List multi-org MSP / executive portfolio rollup",
+        "tags": [
+          "Compliance"
         ]
       }
     },
@@ -44213,6 +45419,507 @@
         "summary": "Get host database and storage encryption-at-rest posture",
         "tags": [
           "Compliance"
+        ]
+      }
+    },
+    "/api/v1/security/kev-priority": {
+      "get": {
+        "description": "Deterministic, tenant-scoped CISA Known Exploited Vulnerabilities (KEV) prioritization correlating vs_findings, asset_cves, and SBOM components against BOD 22-01 due dates, ransomware campaign use, and asset criticality. Supports optional priority, due_state, ransomware, org_id, and q query parameters.",
+        "operationId": "listSecurityKevPriority",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "priority",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "due_state",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "ransomware",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "org_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Page size: 100 by default, at most 1000 (larger values are reduced to 1000).",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "1-based page.",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Keywords across every column: words are ANDed, \"quoted phrase\", -word excludes.",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Column, or -column for descending; up to 3, comma separated. Default id ascending.",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Deterministic deduplication key for POA&M linkage (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_source_key",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Organization ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_org_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on CISA KEV CVE identifier (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_cve_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Risk-based priority bucket (P0-Overdue, P1-Immediate, P2-Urgent, P3-Scheduled) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_priority",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Deterministic composite risk score (0-100) (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_risk_score",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on CISA BOD 22-01 KEV remediation due date (YYYY-MM-DD) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_due_date",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Due date urgency state (overdue, due_soon, upcoming, unknown) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_due_state",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Days remaining until KEV due date (negative when overdue) (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_days_to_due",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Known ransomware campaign use status (Known or Unknown) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_known_ransomware_use",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on KEV vendor or project name (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_vendor_project",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on KEV affected product name (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_product",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on KEV vulnerability title (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_vulnerability_name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on CISA required remediation action (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_required_action",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Correlated inventory source (vs_findings, asset_cves, sbom_comps) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_source_type",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Correlated asset ID when applicable (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_asset_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Affected asset or SBOM product name (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_asset_name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Normalized asset criticality (critical, high, medium, low) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_asset_criticality",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Affected software package or component name (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_package_name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Installed package version (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_installed_version",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Fixed package version when available (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_fixed_version",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on CVSS base score (num). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_cvss",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Normalized finding severity (critical, high, medium, low) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_severity",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Whether this KEV finding is already linked to an active POA&M item (bool). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_poam_promoted",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Linked POA&M item ID when promoted (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_poam_id",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "count": {
+                      "description": "Rows in this page",
+                      "type": "integer"
+                    },
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "asset_criticality": {
+                            "description": "Normalized asset criticality (critical, high, medium, low)",
+                            "type": "string"
+                          },
+                          "asset_id": {
+                            "description": "Correlated asset ID when applicable",
+                            "type": "integer"
+                          },
+                          "asset_name": {
+                            "description": "Affected asset or SBOM product name",
+                            "type": "string"
+                          },
+                          "cve_id": {
+                            "description": "CISA KEV CVE identifier",
+                            "type": "string"
+                          },
+                          "cvss": {
+                            "description": "CVSS base score",
+                            "type": "number"
+                          },
+                          "days_to_due": {
+                            "description": "Days remaining until KEV due date (negative when overdue)",
+                            "type": "integer"
+                          },
+                          "due_date": {
+                            "description": "CISA BOD 22-01 KEV remediation due date (YYYY-MM-DD)",
+                            "type": "string"
+                          },
+                          "due_state": {
+                            "description": "Due date urgency state (overdue, due_soon, upcoming, unknown)",
+                            "type": "string"
+                          },
+                          "fixed_version": {
+                            "description": "Fixed package version when available",
+                            "type": "string"
+                          },
+                          "installed_version": {
+                            "description": "Installed package version",
+                            "type": "string"
+                          },
+                          "known_ransomware_use": {
+                            "description": "Known ransomware campaign use status (Known or Unknown)",
+                            "type": "string"
+                          },
+                          "org_id": {
+                            "description": "Organization ID",
+                            "type": "integer"
+                          },
+                          "package_name": {
+                            "description": "Affected software package or component name",
+                            "type": "string"
+                          },
+                          "poam_id": {
+                            "description": "Linked POA&M item ID when promoted",
+                            "type": "integer"
+                          },
+                          "poam_promoted": {
+                            "description": "Whether this KEV finding is already linked to an active POA&M item",
+                            "type": "boolean"
+                          },
+                          "priority": {
+                            "description": "Risk-based priority bucket (P0-Overdue, P1-Immediate, P2-Urgent, P3-Scheduled)",
+                            "type": "string"
+                          },
+                          "product": {
+                            "description": "KEV affected product name",
+                            "type": "string"
+                          },
+                          "required_action": {
+                            "description": "CISA required remediation action",
+                            "type": "string"
+                          },
+                          "risk_score": {
+                            "description": "Deterministic composite risk score (0-100)",
+                            "type": "integer"
+                          },
+                          "severity": {
+                            "description": "Normalized finding severity (critical, high, medium, low)",
+                            "type": "string"
+                          },
+                          "source_key": {
+                            "description": "Deterministic deduplication key for POA&M linkage",
+                            "type": "string"
+                          },
+                          "source_type": {
+                            "description": "Correlated inventory source (vs_findings, asset_cves, sbom_comps)",
+                            "type": "string"
+                          },
+                          "vendor_project": {
+                            "description": "KEV vendor or project name",
+                            "type": "string"
+                          },
+                          "vulnerability_name": {
+                            "description": "KEV vulnerability title",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next_after_id": {
+                      "description": "Pass as after_id for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "next_page": {
+                      "description": "Pass as page for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "total": {
+                      "description": "Rows matching the filters, all pages",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "count"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of rows. The Link header (rel=next) carries the next page's URL.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Link": {
+                "description": "rel=next URL when more rows follow",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-Total-Count": {
+                "description": "Same as total",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matched ETag)"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "vulns:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List CISA KEV risk-based prioritized vulnerabilities",
+        "tags": [
+          "Vulnerabilities"
         ]
       }
     },

@@ -1,0 +1,132 @@
+{% extends "base.html" %}
+{% block title %}Multi-Org Portfolio Rollup{% endblock %}
+{% block body %}
+<div class="row between">
+  <div>
+    <h1>Multi-Org Portfolio Rollup</h1>
+    <p class="muted">Cross-tenant ConMon readiness, overdue POA&amp;Ms, open High/Critical findings, CP-9 restore health, and expiring contracts/licenses across your authorized organizations as of {{ summary.as_of }}.</p>
+  </div>
+  <div class="row tight">
+    <a class="btn sm sec" href="/exec">Executive Dashboard</a>
+    <a class="btn sm sec" href="/portfolio/export.csv?org_id={{ selected_org }}&amp;status={{ filter_status }}&amp;expiring_days={{ filter_expiring_days }}&amp;q={{ filter_q|urlencode }}">Export CSV</a>
+    <a class="btn sm sec" href="/portfolio/export.json?org_id={{ selected_org }}&amp;status={{ filter_status }}&amp;expiring_days={{ filter_expiring_days }}&amp;q={{ filter_q|urlencode }}">Export JSON</a>
+    <a class="btn sm" href="/portfolio/export.pdf?org_id={{ selected_org }}&amp;status={{ filter_status }}&amp;expiring_days={{ filter_expiring_days }}&amp;q={{ filter_q|urlencode }}">Export PDF</a>
+  </div>
+</div>
+
+<div class="kpi-grid">
+  <div class="card kpi">
+    <div class="kpi-label">Authorized Organizations</div>
+    <div class="kpi-value">{{ summary.visible_orgs }}</div>
+    <div class="muted">{{ summary.ready_orgs }} ready &middot; {{ summary.attention_required_orgs }} attention &middot; {{ summary.not_ready_orgs }} not ready</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Average ConMon Readiness</div>
+    <div class="kpi-value">{{ summary.avg_readiness_score }} / 100</div>
+    <div class="muted">Across {{ summary.visible_orgs }} visible org(s)</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Overdue POA&amp;Ms</div>
+    <div class="kpi-value">{{ summary.total_overdue_poams }}</div>
+    <div class="muted">{{ summary.total_open_poams }} open &middot; {{ summary.total_sla_breached }} SLA breached</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Open High / Critical Findings</div>
+    <div class="kpi-value">{{ summary.total_open_high_critical_findings }}</div>
+    <div class="muted">{{ summary.total_open_critical_findings }} critical &middot; {{ summary.total_open_high_findings }} high</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Failing CP-9 Restore Orgs</div>
+    <div class="kpi-value">{{ summary.failing_cp9_orgs }}</div>
+    <div class="muted">Organizations with failed backup restore tests</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Expiring Contracts &amp; Licenses</div>
+    <div class="kpi-value">{{ summary.total_expiring_contracts_licenses }}</div>
+    <div class="muted">{{ summary.total_expiring_contracts }} contracts &middot; {{ summary.total_expiring_licenses }} licenses (&le; {{ summary.expiring_days }}d)</div>
+  </div>
+</div>
+
+<div class="card">
+  <h2>Filter Portfolio</h2>
+  <form method="get" action="/portfolio" class="row tight">
+    <label>Organization
+      <select name="org_id">
+        <option value="0"{% if selected_org == 0 %} selected{% endif %}>All authorized organizations ({{ authorized_orgs|length }})</option>
+        {% for o in authorized_orgs %}
+        <option value="{{ o.id }}"{% if selected_org == o.id %} selected{% endif %}>{{ o.name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Readiness status
+      <select name="status">
+        <option value=""{% if not filter_status %} selected{% endif %}>All statuses</option>
+        <option value="attention_required"{% if filter_status == 'attention_required' %} selected{% endif %}>Attention required</option>
+        <option value="not_ready"{% if filter_status == 'not_ready' %} selected{% endif %}>Not ready</option>
+        <option value="ready"{% if filter_status == 'ready' %} selected{% endif %}>Ready</option>
+      </select>
+    </label>
+    <label>Expiring horizon (days)
+      <input type="number" name="expiring_days" min="1" max="365" value="{{ filter_expiring_days }}">
+    </label>
+    <label>Search
+      <input type="search" name="q" value="{{ filter_q }}" placeholder="Organization or status">
+    </label>
+    <button class="btn sm" type="submit">Apply</button>
+    <a class="btn sm sec" href="/portfolio">Reset</a>
+  </form>
+</div>
+
+<div class="card">
+  <h2>Per-Organization Portfolio Posture</h2>
+  {% if items %}
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Organization</th>
+        <th scope="col">ConMon Score</th>
+        <th scope="col">Status</th>
+        <th scope="col">Overdue POA&amp;Ms</th>
+        <th scope="col">Open High / Crit Findings</th>
+        <th scope="col">CP-9 Restore Health</th>
+        <th scope="col">Expiring Contracts</th>
+        <th scope="col">Expiring Licenses</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in items %}
+      <tr>
+        <td><strong>{{ r.org_name }}</strong></td>
+        <td>{{ r.readiness_score }} / 100</td>
+        <td>
+          {% if r.readiness_status == 'ready' %}
+            <span class="badge ok">Ready</span>
+          {% elif r.readiness_status == 'not_ready' %}
+            <span class="badge err">Not ready</span>
+          {% else %}
+            <span class="badge warn">Attention required</span>
+          {% endif %}
+        </td>
+        <td>{{ r.overdue_poams }} <span class="muted">({{ r.open_poams }} open, {{ r.sla_breached_count }} breached)</span></td>
+        <td>{{ r.open_high_critical_findings }} <span class="muted">({{ r.open_critical_findings }} crit / {{ r.open_high_findings }} high)</span></td>
+        <td>
+          {% if r.cp9_latest_status in ('pass', 'passed', 'ok') %}
+            <span class="badge ok">Passed</span>
+          {% elif r.cp9_latest_status in ('fail', 'failed', 'error') %}
+            <span class="badge err">Failed</span>
+          {% else %}
+            <span class="badge">{{ r.cp9_latest_status }}</span>
+          {% endif %}
+          <span class="muted">{{ r.cp9_passing_runs }} pass / {{ r.cp9_failing_runs }} fail{% if r.cp9_schedule_enabled %} &middot; scheduled{% endif %}</span>
+        </td>
+        <td>{{ r.expiring_contracts_count }}</td>
+        <td>{{ r.expiring_licenses_count }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No authorized organizations matched the current portfolio filters.</p>
+  {% endif %}
+</div>
+{% endblock %}

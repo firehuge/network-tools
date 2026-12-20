@@ -42,9 +42,11 @@ from . import propcontent as PCL
 from . import pricing as PRC
 from . import aieval as AIE
 from . import enterprise_connectors as EC
-from . import itil_iso20k as ITIL20K, cloud_posture as CLDPOST, backup_verify as BKVER, auto_evidence as AUTOEV, integrations_hub as IHUB, conmon as CONMON, audit_bundle as AUDBND
+from . import itil_iso20k as ITIL20K, cloud_posture as CLDPOST, backup_verify as BKVER, auto_evidence as AUTOEV, integrations_hub as IHUB, conmon as CONMON, audit_bundle as AUDBND, portfolio as PORTF
 from . import itential as IT
 from . import rule_hygiene as RHYG
+from . import kev_priority as KEVPRIO
+from . import policy_diff as PDIFF
 
 MACHINE = "machine endpoint with its own shared token (agents, collectors, device reports); not the integrator API"
 UI = "browser JSON for MMIT's own pages (session sign-in, CSRF); not a stable integration surface"
@@ -285,10 +287,19 @@ PUBLIC = {
     ("GET", "/api/v1/firewall/exposure-audit"): _P("listExposureAudit", "List perimeter vs. host exposure findings", "compliance:read", "Firewall", EXP.COLS_EXPOSURE,
                                                    desc="Read-only, tenant-scoped cross-check of PAN-OS, FortiGate and Junos perimeter allow rules against server listening ports and host firewall rules. "
                                                         "Filter with finding_type, severity, vendor and asset_id."),
+    ("GET", "/api/v1/portfolio/summary"): _P("listPortfolioSummary", "List multi-org MSP / executive portfolio rollup", "compliance:read", "Compliance", PORTF.COLS_PORTFOLIO,
+                                             desc="Per-tenant ConMon readiness score/status, overdue POA&Ms & SLA breaches, open High/Critical findings, CP-9 restore health, and expiring contracts/licenses strictly across the token's authorized organizations. Filter with org_id, status, expiring_days, and q."),
+    ("GET", "/api/v1/security/kev-priority"): _P("listSecurityKevPriority", "List CISA KEV risk-based prioritized vulnerabilities", "vulns:read", "Vulnerabilities", KEVPRIO.COLS_KEV_PRIORITY,
+                                                 desc="Deterministic, tenant-scoped CISA Known Exploited Vulnerabilities (KEV) prioritization correlating vs_findings, asset_cves, and SBOM components against BOD 22-01 due dates, ransomware campaign use, and asset criticality. Supports optional priority, due_state, ransomware, org_id, and q query parameters."),
     ("GET", "/api/v1/network/rule-hygiene"): _P("listNetworkRuleHygiene", "List cross-vendor firewall rule hygiene findings", "compliance:read", "Firewall", RHYG.COLS_RULE_HYGIENE,
                                                 desc="Deterministic, tenant-scoped firewall rule hygiene findings across PAN-OS, FortiGate, Juniper Junos, pfSense, and Cisco FTD "
                                                      "(shadowed, redundant, disabled/stale, overly permissive any-any, exposed admin ports 22/23/80/3389, missing logging, missing descriptions). "
                                                      "Filter with vendor, finding_type, severity, org_id, and q."),
+    ("GET", "/api/v1/network/policy-diff"): _P("listNetworkPolicyDiffs", "List firewall policy diff and pre-flight simulation runs", "compliance:read", "Firewall", PDIFF.COLS_POLICY_DIFF,
+                                               desc="Returns organization-scoped firewall policy diff and pre-flight change impact simulation runs (verdict, rule diff counts, newly exposed admin/internet ports, N-07 hygiene regressions, risk delta) plus a summary rollup. Supports optional vendor, verdict, org_id, and q query parameters."),
+    ("POST", "/api/v1/network/policy-diff"): dict(id="runNetworkPolicyDiff", kind="create", summary="Run a firewall policy diff and pre-flight change impact simulation", scope="compliance:write", tag="Firewall",
+                                                  model="PolicyDiffIn", cols=PDIFF.COLS_POLICY_DIFF,
+                                                  desc="Compares a baseline and candidate firewall configuration (pasted PAN-OS, FortiGate, Juniper Junos, pfSense, or Cisco FTD configs, or two stored cfg_versions of an org-scoped firewall asset) and reports added/removed/modified rules, newly exposed internet/admin ports, newly introduced and resolved N-07 rule-hygiene regressions, deterministic risk delta, and pre-flight verdict (pass|warn|block). Supports Idempotency-Key."),
     ("GET", "/api/v1/evidence/artifacts"): _P("listEvidenceArtifacts", "List evidence vault artifacts", "compliance:read", "Compliance", EA.COLS_ARTIFACTS,
                                               desc="List tenant-scoped evidence vault artifacts with SHA-256 digests and offline OCR/text extraction status."),
     ("GET", "/api/v1/evidence/artifacts/{aid}"): dict(id="getEvidenceArtifact", kind="object", summary="Get one evidence vault artifact with links and extracted text", scope="compliance:read", tag="Compliance",
@@ -482,7 +493,16 @@ _EXTRA_TREES = {
     ("GET", "/api/v1/compliance/crosswalks/{key}"): True,
     ("GET", "/api/v1/compliance/overlays"): {"items": {**{c[0]: True for c in crosswalks.COLS_OVERLAY}, "counts": True}, **_ENV},
     ("GET", "/api/v1/integrations/health"): {"items": {c[0]: True for c in IHUB.COLS_INTEGRATION_HEALTH}, "summary": True, **_ENV},
+    ("GET", "/api/v1/portfolio/summary"): {"items": {c[0]: True for c in PORTF.COLS_PORTFOLIO}, "summary": True, **_ENV},
     ("GET", "/api/v1/network/rule-hygiene"): {"items": {c[0]: True for c in RHYG.COLS_RULE_HYGIENE}, "summary": True, **_ENV},
+    ("GET", "/api/v1/security/kev-priority"): {"items": {c[0]: True for c in KEVPRIO.COLS_KEV_PRIORITY}, "summary": True, **_ENV},
+    ("GET", "/api/v1/network/policy-diff"): {"items": {c[0]: True for c in PDIFF.COLS_POLICY_DIFF}, "summary": True, **_ENV},
+    ("POST", "/api/v1/network/policy-diff"): {
+        **{c[0]: True for c in PDIFF.COLS_POLICY_DIFF},
+        "summary": True, "rule_diff": True, "newly_exposed_ports": True,
+        "resolved_exposures": True, "hygiene_regressions": True,
+        "hygiene_resolved": True, "idempotent_replay": True,
+    },
     ("GET", "/api/v1/integrations/jira-pagerduty"): {"items": {c[0]: True for c in jirapd.COLS_CONN}, **_ENV},
     ("GET", "/api/v1/integrations/jira-pagerduty/items"): {"items": {c[0]: True for c in jirapd.COLS_ITEM}, **_ENV},
     ("GET", "/api/v1/integrations/chatops-itsm/targets"): {"items": {c[0]: True for c in CIT.COLS_TARGET}, **_ENV},
@@ -734,7 +754,7 @@ def _op(method, path, m, op):
          "TilePrefIn": EXD.TilePrefIn, "BoardPackCreateIn": EXD.BoardPackCreateIn, "AssetIn": apiq.AssetIn, "InboundEventIn": inbound_webhooks.InboundEventIn, "ItentialTriggerIn": IT.ItentialTriggerIn, "ItentialCallbackIn": IT.ItentialCallbackIn,
                  "TicketPatchIn": apiwrite.TicketPatchIn, "TicketNoteIn": apiwrite.TicketNoteIn,
                  "ChangeIn": apiwrite.ChangeIn, "ChangePatchIn": apiwrite.ChangePatchIn, "ChangeEvidenceIn": apiwrite.ChangeEvidenceIn,
-                 "AssetPatchIn": apiwrite.AssetPatchIn, "FindingsBulkIn": apiwrite.FindingsBulkIn, "FindingPatchIn": apiwrite.FindingPatchIn, "CatalogOrderIn": catfulfill.CatalogOrderIn, "CatalogExecuteIn": catfulfill.CatalogExecuteIn, "PbcCreateIn": auditview.PbcCreateIn, "DependencyIn": SD.DependencyIn, "PathTraceRunIn": PT.PathTraceRunIn, "PathTraceLinkIn": PT.PathTraceLinkIn, "ArtifactVerifyIn": EA.ArtifactVerifyIn, "ClassCCreateIn": EA.ClassCCreateIn, "OscalDiffIn": EA.OscalDiffIn, "ReportPreviewIn": RB.ReportPreviewIn, "SavedReportIn": RB.SavedReportIn, "ShredRequestIn": RFP.ShredRequestIn, "RequirementCreateIn": RFP.RequirementCreateIn, "OutlineCreateIn": RFP.OutlineCreateIn, "ReviewCreateIn": RFP.ReviewCreateIn, "LibItemIn": PCL.LibItemIn, "PastPerfIn": PCL.PastPerfIn, "KeyPersonnelIn": PCL.KeyPersonnelIn, "RateSetIn": PRC.RateSetIn, "LcatIn": PRC.LcatIn, "LcatBenchmarkIn": PRC.LcatBenchmarkIn, "LaborLineIn": PRC.LaborLineIn, "OdcLineIn": PRC.OdcLineIn, "TeamingIn": PRC.TeamingIn, "AuditBundleIn": AUDBND.AuditBundleIn, "AgencyChecklistImportIn": AGCHK.AgencyChecklistImportIn, "ConmonPromotePoamIn": CONMON.ConmonPromotePoamIn}
+                 "AssetPatchIn": apiwrite.AssetPatchIn, "FindingsBulkIn": apiwrite.FindingsBulkIn, "FindingPatchIn": apiwrite.FindingPatchIn, "CatalogOrderIn": catfulfill.CatalogOrderIn, "CatalogExecuteIn": catfulfill.CatalogExecuteIn, "PbcCreateIn": auditview.PbcCreateIn, "DependencyIn": SD.DependencyIn, "PathTraceRunIn": PT.PathTraceRunIn, "PathTraceLinkIn": PT.PathTraceLinkIn, "ArtifactVerifyIn": EA.ArtifactVerifyIn, "ClassCCreateIn": EA.ClassCCreateIn, "OscalDiffIn": EA.OscalDiffIn, "ReportPreviewIn": RB.ReportPreviewIn, "SavedReportIn": RB.SavedReportIn, "ShredRequestIn": RFP.ShredRequestIn, "RequirementCreateIn": RFP.RequirementCreateIn, "OutlineCreateIn": RFP.OutlineCreateIn, "ReviewCreateIn": RFP.ReviewCreateIn, "LibItemIn": PCL.LibItemIn, "PastPerfIn": PCL.PastPerfIn, "KeyPersonnelIn": PCL.KeyPersonnelIn, "RateSetIn": PRC.RateSetIn, "LcatIn": PRC.LcatIn, "LcatBenchmarkIn": PRC.LcatBenchmarkIn, "LaborLineIn": PRC.LaborLineIn, "OdcLineIn": PRC.OdcLineIn, "TeamingIn": PRC.TeamingIn, "AuditBundleIn": AUDBND.AuditBundleIn, "AgencyChecklistImportIn": AGCHK.AgencyChecklistImportIn, "ConmonPromotePoamIn": CONMON.ConmonPromotePoamIn, "PolicyDiffIn": PDIFF.PolicyDiffIn}
         mod = _MODS[m["model"]].model_json_schema()
         if m.get("hmac"):
             ps.append({"name": "X-MMIT-Signature", "in": "header", "required": True, "schema": {"type": "string"},

@@ -1,0 +1,210 @@
+{% extends "base.html" %}{% block body %}
+<h1>CISA KEV Risk-Based Vulnerability Prioritization</h1>
+<p class="muted">Offline-first CISA Known Exploited Vulnerabilities (KEV) prioritization for <strong>{{ summary.org_name }}</strong> as of <code>{{ summary.as_of }}</code>. Correlates vulnerability scan findings, host CVE records, and SBOM components against CISA BOD 22-01 due dates, ransomware campaign status, and asset criticality.</p>
+{% if msg %}
+<div class="card"><strong>{{ msg }}</strong></div>
+{% endif %}
+
+<div class="kpi-grid">
+  <div class="card kpi">
+    <div class="kpi-label">KEV Catalog Loaded</div>
+    <div class="kpi-value">{{ summary.catalog_entries }}</div>
+    <div class="muted">Version: <code>{{ summary.catalog_version }}</code></div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Matched Org Findings</div>
+    <div class="kpi-value">{{ summary.total_matched }}</div>
+    <div class="muted">{{ summary.unpromoted_count }} unpromoted</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Overdue KEVs (P0)</div>
+    <div class="kpi-value">{{ summary.overdue_count }}</div>
+    <div class="muted">{{ summary.due_soon_count }} due within 7 days</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Ransomware-Linked KEVs</div>
+    <div class="kpi-value">{{ summary.ransomware_count }}</div>
+    <div class="muted">Known campaign use</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Promoted to POA&amp;M</div>
+    <div class="kpi-value">{{ summary.promoted_count }}</div>
+    <div class="muted">ConMon SLA: Critical {{ sla_policy.critical_days }}d / High {{ sla_policy.high_days }}d</div>
+  </div>
+</div>
+
+{% if can_manage %}
+<div class="card">
+  <h2>Offline-First CISA KEV Catalog Importer</h2>
+  <p class="muted">Upload an official CISA KEV JSON catalog file directly for air-gapped or offline environments (10 MiB max, SHA-256 recorded). Optional live feed sync is disabled by default and restricted to official CISA HTTPS endpoints.</p>
+  <form method="post" action="/security/kev-priority/import" enctype="multipart/form-data" class="row">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label for="kev_json_file">CISA KEV JSON File</label>
+    <input id="kev_json_file" type="file" name="file" accept=".json,application/json" required>
+    <button type="submit" class="btn">Import KEV Catalog</button>
+  </form>
+  <h3>Optional Live Feed Settings (Off by Default)</h3>
+  <form method="post" action="/security/kev-priority/feed-config" class="row">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label for="kev_live_enabled">
+      <input id="kev_live_enabled" type="checkbox" name="live_feed_enabled" value="1"{% if feed_cfg.live_feed_enabled %} checked{% endif %}>
+      Enable opt-in live CISA KEV HTTPS feed
+    </label>
+    <label for="kev_feed_url">Allowlisted Feed URL</label>
+    <input id="kev_feed_url" type="url" name="feed_url" value="{{ feed_cfg.feed_url }}">
+    <button type="submit" class="btn sec">Save Feed Policy</button>
+  </form>
+  {% if feed_cfg.live_feed_enabled %}
+  <form method="post" action="/security/kev-priority/sync" class="row">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit" class="btn">Sync Live CISA KEV Feed Now</button>
+  </form>
+  {% endif %}
+</div>
+{% endif %}
+
+<div class="card">
+  <h2>Prioritized KEV Findings ({{ items | length }})</h2>
+  <div class="row">
+    <form method="get" action="/security/kev-priority" class="row">
+      <label for="filter_priority">Priority</label>
+      <select id="filter_priority" name="priority">
+        <option value="">All priorities</option>
+        <option value="P0-Overdue"{% if filter_priority == "P0-Overdue" %} selected{% endif %}>P0-Overdue</option>
+        <option value="P1-Immediate"{% if filter_priority == "P1-Immediate" %} selected{% endif %}>P1-Immediate</option>
+        <option value="P2-Urgent"{% if filter_priority == "P2-Urgent" %} selected{% endif %}>P2-Urgent</option>
+        <option value="P3-Scheduled"{% if filter_priority == "P3-Scheduled" %} selected{% endif %}>P3-Scheduled</option>
+      </select>
+      <label for="filter_due_state">Due State</label>
+      <select id="filter_due_state" name="due_state">
+        <option value="">All due states</option>
+        <option value="due_soon"{% if filter_due_state == "due_soon" %} selected{% endif %}>Due soon (&le; 7d)</option>
+        <option value="overdue"{% if filter_due_state == "overdue" %} selected{% endif %}>Overdue</option>
+        <option value="unknown"{% if filter_due_state == "unknown" %} selected{% endif %}>Unknown</option>
+        <option value="upcoming"{% if filter_due_state == "upcoming" %} selected{% endif %}>Upcoming</option>
+      </select>
+      <label for="filter_ransomware">Ransomware</label>
+      <select id="filter_ransomware" name="ransomware">
+        <option value="">All</option>
+        <option value="known"{% if filter_ransomware == "known" %} selected{% endif %}>Known</option>
+        <option value="unknown"{% if filter_ransomware == "unknown" %} selected{% endif %}>Unknown</option>
+      </select>
+      <label for="filter_q">Search</label>
+      <input id="filter_q" type="text" name="q" value="{{ filter_q }}" placeholder="CVE, asset, product...">
+      <button type="submit" class="btn">Filter</button>
+    </form>
+    <a class="btn sm sec" href="/security/kev-priority">Reset</a>
+    <a class="btn" href="/security/kev-priority/export.csv?priority={{ filter_priority }}&amp;due_state={{ filter_due_state }}&amp;ransomware={{ filter_ransomware }}&amp;q={{ filter_q | urlencode }}">Export CSV</a>
+    <a class="btn" href="/security/kev-priority/export.json?priority={{ filter_priority }}&amp;due_state={{ filter_due_state }}&amp;ransomware={{ filter_ransomware }}&amp;q={{ filter_q | urlencode }}">Export JSON</a>
+    {% if can_manage and summary.unpromoted_count > 0 %}
+    <form method="post" action="/security/kev-priority/promote">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button type="submit" class="btn primary">Promote All Unpromoted KEVs to POA&amp;M</button>
+    </form>
+    {% endif %}
+  </div>
+
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Priority</th>
+        <th scope="col">Score</th>
+        <th scope="col">CVE</th>
+        <th scope="col">KEV Due Date</th>
+        <th scope="col">Ransomware</th>
+        <th scope="col">Asset / Product</th>
+        <th scope="col">Criticality</th>
+        <th scope="col">Package / Source</th>
+        <th scope="col">POA&amp;M</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for item in items %}
+      <tr>
+        <td>
+          {% if item.priority == "P0-Overdue" %}
+          <span class="badge bad">{{ item.priority }}</span>
+          {% elif item.priority == "P1-Immediate" %}
+          <span class="badge warn">{{ item.priority }}</span>
+          {% else %}
+          <span class="badge">{{ item.priority }}</span>
+          {% endif %}
+        </td>
+        <td>{{ item.risk_score }}</td>
+        <td>
+          <code>{{ item.cve_id }}</code>
+          <div class="muted">{{ item.vulnerability_name }}</div>
+        </td>
+        <td>
+          <code>{{ item.due_date or "N/A" }}</code>
+          <div class="muted">{{ item.due_state }}{% if item.days_to_due is not none %} ({{ item.days_to_due }}d){% endif %}</div>
+        </td>
+        <td>
+          {% if item.known_ransomware_use == "Known" %}
+          <span class="badge bad">Known</span>
+          {% else %}
+          <span class="muted">Unknown</span>
+          {% endif %}
+        </td>
+        <td>
+          <strong>{{ item.asset_name }}</strong>
+          <div class="muted">{{ item.vendor_project }} {{ item.product }}</div>
+        </td>
+        <td>{{ item.asset_criticality | title }}</td>
+        <td>
+          {{ item.package_name or "-" }}{% if item.installed_version %} <code>{{ item.installed_version }}</code>{% endif %}
+          <div class="muted">{{ item.source_type }}</div>
+        </td>
+        <td>
+          {% if item.poam_promoted %}
+          <span class="badge ok">POA&amp;M #{{ item.poam_id }}</span>
+          {% elif can_manage %}
+          <form method="post" action="/security/kev-priority/promote">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="source_key" value="{{ item.source_key }}">
+            <button type="submit" class="btn sm">Promote to POA&amp;M</button>
+          </form>
+          {% else %}
+          <span class="muted">Not promoted</span>
+          {% endif %}
+        </td>
+      </tr>
+      {% else %}
+      <tr>
+        <td colspan="9" class="muted">No matched CISA KEV findings for this organization. Import a CISA KEV JSON catalog above to correlate open vulnerabilities.</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+{% if import_runs %}
+<div class="card">
+  <h2>Recent Catalog Import Provenance</h2>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Imported At</th>
+        <th scope="col">Source</th>
+        <th scope="col">Catalog Version</th>
+        <th scope="col">Entries</th>
+        <th scope="col">SHA-256</th>
+        <th scope="col">Actor</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for run in import_runs %}
+      <tr>
+        <td><code>{{ run.created_at }}</code></td>
+        <td>{{ run.source }}</td>
+        <td><code>{{ run.catalog_version }}</code></td>
+        <td>{{ run.entry_count }}</td>
+        <td><code>{{ run.sha256[:16] }}</code></td>
+        <td>{{ run.actor }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+{% endblock %}

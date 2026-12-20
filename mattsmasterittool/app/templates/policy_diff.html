@@ -1,0 +1,247 @@
+{% extends "base.html" %}{% block body %}
+<h1>Firewall Policy Diff &amp; Pre-Flight Change Impact Simulator</h1>
+<p class="muted">Compare a baseline and candidate firewall configuration across Palo Alto PAN-OS, Fortinet FortiGate, Juniper Junos, pfSense, and Cisco FTD before deployment. Detects added, removed, and modified rules, newly exposed internet/admin ports, N-07 rule-hygiene regressions, and pre-flight risk delta. <a href="/network/rule-hygiene">Rule hygiene</a> &middot; <a href="/fwrules">Firewall rules</a></p>
+
+{% if err %}
+<div class="card">
+  <strong>Simulation error:</strong> {{ err }}
+</div>
+{% endif %}
+
+<div class="kpi-grid">
+  <div class="card kpi">
+    <div class="kpi-label">Simulations Recorded</div>
+    <div class="kpi-value">{{ summary.total_runs }}</div>
+    <div class="muted">{{ summary.by_verdict.block }} block &middot; {{ summary.by_verdict.warn }} warn &middot; {{ summary.by_verdict.pass }} pass</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Newly Exposed Ports (Total)</div>
+    <div class="kpi-value">{{ summary.total_new_exposures }}</div>
+    <div class="muted">Across filtered org runs</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">New Hygiene Regressions (Total)</div>
+    <div class="kpi-value">{{ summary.total_new_regressions }}</div>
+    <div class="muted">N-07 regressions detected pre-flight</div>
+  </div>
+</div>
+
+<div class="card">
+  <h2>Run Pre-Flight Policy Diff</h2>
+  <form method="post" action="/network/policy-diff">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="row">
+      <label for="pd_vendor">Vendor</label>
+      <select id="pd_vendor" name="vendor">
+        <option value="">Auto-detect</option>
+        <option value="ftd">Cisco FTD</option>
+        <option value="fortigate">Fortinet FortiGate</option>
+        <option value="junos">Juniper Junos</option>
+        <option value="panos">Palo Alto PAN-OS</option>
+        <option value="pfsense">pfSense</option>
+      </select>
+      <label for="pd_device">Device name</label>
+      <input id="pd_device" name="device_name" type="text" placeholder="edge-fw-01">
+      <label for="pd_label">Change ticket / label</label>
+      <input id="pd_label" name="label" type="text" placeholder="CHG-2026-0412">
+      {% if diffable_assets %}
+      <label for="pd_asset">Or compare saved asset versions</label>
+      <select id="pd_asset" name="asset_id">
+        <option value="">None (use pasted configs)</option>
+        {% for a in diffable_assets %}
+        <option value="{{ a.id }}">{{ a.name }} ({{ a.vendor or 'auto' }}, {{ a.version_count }} versions)</option>
+        {% endfor %}
+      </select>
+      {% endif %}
+    </div>
+    <div>
+      <label for="pd_baseline">Baseline configuration</label>
+      <textarea id="pd_baseline" name="baseline_config" rows="6" placeholder="Paste baseline PAN-OS XML/set, FortiGate CLI, Junos, pfSense config.xml, or Cisco FTD JSON..."></textarea>
+    </div>
+    <div>
+      <label for="pd_candidate">Candidate configuration</label>
+      <textarea id="pd_candidate" name="candidate_config" rows="6" placeholder="Paste candidate firewall configuration..."></textarea>
+    </div>
+    <button type="submit">Run Pre-Flight Simulation</button>
+  </form>
+</div>
+
+{% if selected_run %}
+<div class="card">
+  <h2>Pre-Flight Report: <code>{{ selected_run.run_id }}</code> ({{ selected_run.device_name }} &middot; {{ selected_run.vendor_label }})</h2>
+  <p>
+    <strong>Verdict:</strong> <code>{{ selected_run.verdict | upper }}</code> &middot;
+    <strong>Risk Delta:</strong> <code>{% if selected_run.risk_delta > 0 %}+{% endif %}{{ selected_run.risk_delta }}</code> ({{ selected_run.baseline_risk_score }} &rarr; {{ selected_run.candidate_risk_score }}) &middot;
+    <strong>Rules:</strong> {{ selected_run.baseline_rule_count }} &rarr; {{ selected_run.candidate_rule_count }} (+{{ selected_run.added_count }} / -{{ selected_run.removed_count }} / ~{{ selected_run.modified_count }}) &middot;
+    <a href="/network/policy-diff/export.csv?run_id={{ selected_run.run_id }}">Export CSV</a> &middot;
+    <a href="/network/policy-diff/export.json?run_id={{ selected_run.run_id }}">Export JSON</a>
+  </p>
+
+  <h3>Newly Exposed Internet / Admin Ports ({{ selected_run.newly_exposed_ports | length }})</h3>
+  {% if selected_run.newly_exposed_ports %}
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Severity</th>
+        <th scope="col">Rule</th>
+        <th scope="col">Exposure Type</th>
+        <th scope="col">Port / Service</th>
+        <th scope="col">Detail</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for e in selected_run.newly_exposed_ports %}
+      <tr>
+        <td><code>{{ e.severity }}</code></td>
+        <td>{{ e.rule_name }} (#{{ e.rule_position }})</td>
+        <td><code>{{ e.exposure_type }}</code></td>
+        <td>{% if e.port %}{{ e.port }} ({{ e.service_label }}){% else %}{{ e.service_label }}{% endif %}</td>
+        <td>{{ e.detail }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No newly exposed internet or admin ports detected.</p>
+  {% endif %}
+
+  <h3>Newly Introduced N-07 Rule-Hygiene Regressions ({{ selected_run.hygiene_regressions | length }})</h3>
+  {% if selected_run.hygiene_regressions %}
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Severity</th>
+        <th scope="col">Finding Type</th>
+        <th scope="col">Rule</th>
+        <th scope="col">Detail</th>
+        <th scope="col">Remediation</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for f in selected_run.hygiene_regressions %}
+      <tr>
+        <td><code>{{ f.severity }}</code></td>
+        <td>{{ f.finding_label }}</td>
+        <td>{{ f.rule_name }} (#{{ f.rule_position }})</td>
+        <td>{{ f.detail }}</td>
+        <td>{{ f.remediation }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No new N-07 rule-hygiene regressions introduced.</p>
+  {% endif %}
+
+  <h3>Rule-by-Rule Diff (+{{ selected_run.added_count }} Added / -{{ selected_run.removed_count }} Removed / ~{{ selected_run.modified_count }} Modified)</h3>
+  {% if selected_run.rule_diff.added or selected_run.rule_diff.removed or selected_run.rule_diff.modified %}
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Change</th>
+        <th scope="col">Rule</th>
+        <th scope="col">Action</th>
+        <th scope="col">Position</th>
+        <th scope="col">Details</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for item in selected_run.rule_diff.added %}
+      <tr>
+        <td><code>added</code></td>
+        <td>{{ item.rule_name }}</td>
+        <td>{{ item.action }}</td>
+        <td>#{{ item.candidate_position }}</td>
+        <td>New rule ({{ 'enabled' if item.enabled else 'disabled' }})</td>
+      </tr>
+      {% endfor %}
+      {% for item in selected_run.rule_diff.removed %}
+      <tr>
+        <td><code>removed</code></td>
+        <td>{{ item.rule_name }}</td>
+        <td>{{ item.action }}</td>
+        <td>#{{ item.baseline_position }}</td>
+        <td>Removed from candidate</td>
+      </tr>
+      {% endfor %}
+      {% for item in selected_run.rule_diff.modified %}
+      <tr>
+        <td><code>modified</code></td>
+        <td>{{ item.rule_name }}</td>
+        <td>{{ item.action }}</td>
+        <td>#{{ item.baseline_position }} &rarr; #{{ item.candidate_position }}</td>
+        <td>{% for ch in item.changes %}<code>{{ ch.field }}</code>: {{ ch.before }} &rarr; {{ ch.after }}{% if not loop.last %}; {% endif %}{% endfor %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">Baseline and candidate rulebases are identical.</p>
+  {% endif %}
+</div>
+{% endif %}
+
+<div class="card">
+  <h2>Recent Pre-Flight Simulations ({{ runs | length }})</h2>
+  <form method="get" action="/network/policy-diff">
+    <label for="f_vendor">Vendor</label>
+    <select id="f_vendor" name="vendor">
+      <option value=""{% if not f_vendor %} selected{% endif %}>All</option>
+      <option value="ftd"{% if f_vendor == "ftd" %} selected{% endif %}>Cisco FTD</option>
+      <option value="fortigate"{% if f_vendor == "fortigate" %} selected{% endif %}>Fortinet FortiGate</option>
+      <option value="junos"{% if f_vendor == "junos" %} selected{% endif %}>Juniper Junos</option>
+      <option value="panos"{% if f_vendor == "panos" %} selected{% endif %}>Palo Alto PAN-OS</option>
+      <option value="pfsense"{% if f_vendor == "pfsense" %} selected{% endif %}>pfSense</option>
+    </select>
+    <label for="f_verdict">Verdict</label>
+    <select id="f_verdict" name="verdict">
+      <option value=""{% if not f_verdict %} selected{% endif %}>All</option>
+      <option value="block"{% if f_verdict == "block" %} selected{% endif %}>Block</option>
+      <option value="pass"{% if f_verdict == "pass" %} selected{% endif %}>Pass</option>
+      <option value="warn"{% if f_verdict == "warn" %} selected{% endif %}>Warn</option>
+    </select>
+    <label for="f_q">Search</label>
+    <input id="f_q" name="q" type="text" value="{{ f_q }}" placeholder="Device, run ID, ticket...">
+    <button type="submit">Filter</button>
+    <a href="/network/policy-diff/export.csv?vendor={{ f_vendor }}&verdict={{ f_verdict }}&q={{ f_q }}">Export CSV</a> &middot;
+    <a href="/network/policy-diff/export.json?vendor={{ f_vendor }}&verdict={{ f_verdict }}&q={{ f_q }}">Export JSON</a>
+  </form>
+
+  {% if runs %}
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Run ID</th>
+        <th scope="col">Device</th>
+        <th scope="col">Vendor</th>
+        <th scope="col">Label</th>
+        <th scope="col">Verdict</th>
+        <th scope="col">Diff (+/-/&#126;)</th>
+        <th scope="col">New Exposures</th>
+        <th scope="col">Regressions</th>
+        <th scope="col">Risk Delta</th>
+        <th scope="col">Created</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in runs %}
+      <tr>
+        <td><a href="/network/policy-diff?run_id={{ r.run_id }}"><code>{{ r.run_id }}</code></a></td>
+        <td>{{ r.device_name }}</td>
+        <td>{{ r.vendor_label }}</td>
+        <td>{{ r.label }}</td>
+        <td><code>{{ r.verdict }}</code></td>
+        <td>+{{ r.added_count }} / -{{ r.removed_count }} / ~{{ r.modified_count }}</td>
+        <td>{{ r.new_exposures_count }}</td>
+        <td>{{ r.new_regressions_count }}</td>
+        <td>{% if r.risk_delta > 0 %}+{% endif %}{{ r.risk_delta }}</td>
+        <td>{{ r.created_at }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No pre-flight policy diff simulations recorded yet for this organization.</p>
+  {% endif %}
+</div>
+{% endblock %}

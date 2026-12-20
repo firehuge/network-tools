@@ -695,6 +695,10 @@
     "label": "Project status",
     "help": "Customers: see the status of your projects."
   },
+  "/portfolio": {
+    "label": "Portfolio rollup",
+    "help": "Compare ConMon readiness, overdue POA&Ms, open High/Critical findings, CP-9 restore health, and expiring contracts or licenses across authorized organizations."
+  },
   "/ports": {
     "label": "Switch ports",
     "help": "See which device is plugged into each switch port, and find free ports."

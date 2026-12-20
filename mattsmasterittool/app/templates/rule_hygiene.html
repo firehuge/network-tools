@@ -1,5 +1,6 @@
 {% extends "base.html" %}{% block body %}
 <h1>Cross-Vendor Firewall Rule Hygiene Analyzer</h1>
+<p class="muted"><a href="/network/policy-diff">Pre-flight policy diff simulator</a> &middot; <a href="/fwrules">Firewall rules</a></p>
 <p class="muted">Deterministic read-only firewall rule hygiene across Palo Alto PAN-OS, Fortinet FortiGate, Juniper Junos, pfSense, and Cisco FTD for <strong>{{ summary.org_name }}</strong> as of <code>{{ summary.as_of }}</code>. Detects shadowed, redundant/duplicate, disabled/stale, overly permissive <code>any -&gt; any</code>, exposed admin-port (<code>22</code>/<code>23</code>/<code>80</code>/<code>3389</code>), missing logging, and missing description findings.</p>
 
 <div class="kpi-grid">

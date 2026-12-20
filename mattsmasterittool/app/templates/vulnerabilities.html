@@ -3,6 +3,7 @@
 {% if msg %}<div class="msg">{{msg}}</div>{% endif %}
 <form method="get" class="row card" id="vu-filter"><label>Status <select name="status">{% for s in ['Open','Patch Scheduled','Patched','Risk Accepted','False Positive'] %}<option {{'selected' if s==status}}>{{s}}</option>{% endfor %}<option value="" {{'selected' if not status}}>Any</option></select></label> <button class="btn sm">Show</button>
 {% if can_open(u, "/vuln-due") %}<a class="btn sm" href="/vuln-due">Due dates (BOD 26-04)</a>{% endif %}
+{% if can_open(u, "/security/kev-priority") %}<a class="btn sm" href="/security/kev-priority">CISA KEV Priority</a>{% endif %}
 {% if view == 'vuln' %}<span class="muted small">{{kev_total}} actively exploited vulnerabilities (KEV) in the database.</span>{% endif %}</form>
 {% if view == 'vuln' %}
 <form method="post" action="/vulns/sync-kev" class="row"><input type="hidden" name="csrf_token" value="{{csrf_token}}"><button class="btn sec sm">Update the actively exploited list (KEV)</button></form>

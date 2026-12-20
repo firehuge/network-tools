@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 0.57.0-beta.1 - 2026-12-20 (Public Beta)
+
+### Added
+- **Multi-Org MSP / Executive Portfolio Rollup (`/portfolio`, `GET /api/v1/portfolio/summary`):** Strict platform-admin and executive rollup aggregating per-tenant ConMon readiness scores, overdue POA&Ms & SLA breaches, open High/Critical findings, CP-9 backup restore health, and expiring contracts/licenses strictly across `apiq.allowed_orgs` (zero cross-tenant leakage to single-org users), with formula-safe `.csv`, `.json`, and offline ReportLab `.pdf` exports.
+- **CISA KEV Risk-Based Vulnerability Prioritization (`/security/kev-priority`, `GET /api/v1/security/kev-priority`):** Offline-first CISA KEV JSON catalog importer (10 MiB bounded upload, SHA-256 provenance, idempotent upserts) plus an optional SSRF-safe live feed (disabled by default, allowlisted HTTPS only), deterministic org-scoped correlation across `vs_findings`, `asset_cves`, and SBOM inventory (`P0-Overdue` through `P3-Scheduled`), 1-click promotion into `poam_items` via the ConMon SLA engine (`min(kev_due_date, sla_due_date)`), and formula-safe `.csv`/`.json` exports.
+- **Firewall Policy Diff & Pre-Flight Change Impact Simulator (N-08, `/network/policy-diff`, `GET/POST /api/v1/network/policy-diff`):** Deterministic baseline-vs-candidate rule diff (`added`/`removed`/`modified` with field-level before/after diffs) across PAN-OS, FortiGate, Juniper Junos, pfSense, and Cisco FTD (pasted configs or stored `cfg_versions`), reporting newly exposed internet/admin ports (`22`/`23`/`80`/`3389`, `any -> any`), newly introduced and resolved N-07 rule-hygiene regressions, deterministic risk score delta, and pre-flight verdict (`pass`/`warn`/`block`), with formula-safe `.csv`/`.json` exports.
+
+### Notes
+- **FIPS:** Tested on Rocky 9 FIPS; Rocky 10 untested.
+- **Release channel:** Public Beta (`RELEASE_CHANNEL = "Public Beta"`).
+
 ## 0.56.0-beta.1 - 2026-12-20 (Public Beta)
 
 ### Added
