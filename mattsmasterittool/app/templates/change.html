@@ -75,7 +75,7 @@
 <div class="f"><label>What we learned / follow-ups</label><textarea name="pir_notes" rows="2" required></textarea></div></div><button class="btn sm">Record review</button></form>{% endif %}
 {% else %}<p class="muted">{{ 'Required after closure.' if chg_pir_needed(c) else 'Available after closure.' }}</p>{% endif %}</div></section>
 <section class="tab" id="tab-cis"><div class="card"><h2>🧩 Affected CMDB items</h2>
-<table><tr><th>Kind</th><th>Item</th><th>Type / detail</th><th>Site</th><th>Owner</th><th>Criticality</th><th></th></tr>
+<table><tr><th scope="col">Kind</th><th scope="col">Item</th><th scope="col">Type / detail</th><th scope="col">Site</th><th scope="col">Owner</th><th scope="col">Criticality</th><th scope="col"></th></tr>
 {% for a in it.asset %}<tr><td>asset</td><td><a href="/assets/{{a.id}}">{{a.name}}</a> <small class="muted">{{a.ip or ''}}</small></td><td>{{a.type}}</td><td>{{a.site or ''}}</td><td>{{a.owner_group or ''}}</td><td><span class="pill {{'red' if a.crit=='High' else 'yellow' if a.crit=='Medium' else 'grey'}}">{{a.crit}}</span></td>
 <td><form method="post" action="/changes/{{c.id}}/items/remove"><input type="hidden" name="kind" value="asset"><input type="hidden" name="ref_id" value="{{a.id}}"><button class="btn sec sm">✕</button></form></td></tr>{% endfor %}
 {% for x in it.circuit %}<tr><td>circuit</td><td>{{x.carrier}} {{x.circuit_id}}</td><td>{{x.ctype or ''}}</td><td>{{x.a_site or ''}} ↔ {{x.z_site or ''}}</td><td><small>{{x.support_phone or ''}}</small></td><td></td><td><form method="post" action="/changes/{{c.id}}/items/remove"><input type="hidden" name="kind" value="circuit"><input type="hidden" name="ref_id" value="{{x.id}}"><button class="btn sec sm">✕</button></form></td></tr>{% endfor %}
@@ -141,5 +141,5 @@ Services <select name="services" multiple size="4">{% for x in apps %}<option va
 </div>
 {% endif %}
 </section>
-<section class="tab" id="tab-history"><div class="card"><table class="dense"><tr><th>When</th><th>Who</th><th>What</th></tr>{% for h in rec_history('change', c.id) %}<tr><td class="muted">{{h.ts}}</td><td>{{h.who}}</td><td>{{h.action}}</td></tr>{% else %}<tr><td colspan="3">No history.</td></tr>{% endfor %}</table></div></section>
+<section class="tab" id="tab-history"><div class="card"><table class="dense"><tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">What</th></tr>{% for h in rec_history('change', c.id) %}<tr><td class="muted">{{h.ts}}</td><td>{{h.who}}</td><td>{{h.action}}</td></tr>{% else %}<tr><td colspan="3">No history.</td></tr>{% endfor %}</table></div></section>
 {% endblock %}

@@ -17,10 +17,10 @@ REGISTRY: dict = {}
 CATEGORY_OF = {"assets": "Assets", "eol_budget": "Finance", "vulnerabilities": "Security", "tickets": "ITSM", "changes": "ITSM", "compliance": "Compliance", "findings": "Security",
                "scan_jobs": "Security", "ticket_notes": "ITSM", "change_assets": "ITSM", "ticket_changes": "ITSM", "finding_links": "Security", "alerts": "Monitoring", "audit": "Security",
                "ipam_subnets": "Assets", "ipam_ips": "Assets", "certs": "Assets", "contracts": "Finance", "budget": "Finance", "eol_forecast": "Finance", "poam": "Compliance",
-               "ansible_jobs": "Monitoring", "cloud_resources": "Finance", "cloud_costs": "Finance", "cloud_recs": "Finance", "circuits": "Assets", "vendor_cases": "ITSM", "projects": "Projects"}
+               "ansible_jobs": "Monitoring", "cloud_resources": "Finance", "cloud_costs": "Finance", "cloud_recs": "Finance", "circuits": "Assets", "vendor_cases": "ITSM", "projects": "Projects", "licenses": "Finance", "people": "People"}
 TAGS = {"audit": ("800-53:AU-2", "800-53:AU-6"), "vulnerabilities": ("800-53:RA-5", "800-53:SI-2"), "findings": ("800-53:RA-5", "800-53:CA-7"), "poam": ("800-53:CA-5",),
         "compliance": ("800-53:CA-2", "800-53:CM-6"), "assets": ("800-53:CM-8",), "changes": ("800-53:CM-3", "ISO20000-1:8.5"), "tickets": ("ISO20000-1:8.6",),
-        "alerts": ("800-53:SI-4", "CSF:DE.CM"), "certs": ("800-53:SC-17",), "scan_jobs": ("800-53:RA-5",)}
+        "alerts": ("800-53:SI-4", "CSF:DE.CM"), "certs": ("800-53:SC-17",), "scan_jobs": ("800-53:RA-5",), "licenses": ("ISO19770-1",), "contracts": ("ISO20000-1:8.3",), "projects": ("PMBOK",)}
 
 @dataclass(frozen=True)
 class ReportDef:

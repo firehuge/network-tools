@@ -8,7 +8,9 @@
 <tr><th scope="row">Reasoning</th><td>{{prop.reasoning}}</td></tr>
 <tr><th scope="row">Quotes</th><td>{% for c in cites %}<blockquote class="small">"{{c.quote}}" <a href="/evidence/{{c.artifact_id}}?hl={{c.start}}-{{c.end}}#quote">artifact #{{c.artifact_id}}, line {{c.line}}</a> ({{c.supports}})</blockquote>{% else %}none{% endfor %}</td></tr>
 <tr><th scope="row">Missing evidence</th><td>{% for m in prop.missing_evidence or [] %}{{m}}<br>{% else %}none listed{% endfor %}</td></tr>
-<tr><th scope="row">Confidence</th><td>{{prop.confidence}} <small class="muted">(information only; never used to approve or order work)</small></td></tr></table>{% endif %}
-<p class="small">Model {{run.model}} ({{run.model_digest or 'unknown'}}), template {{run.template_version}}, requested by {{run.requested_by}} {{run.ts}}{% if run.licensed_omitted %}; licensed control text was not sent{% endif %}. Prompt SHA-256 {{(run.prompt_sha or '')[:16]}}.</p>
+<tr><th scope="row">Confidence</th><td>{{prop.confidence}} <small class="muted">(information only; never used to approve or order work)</small></td></tr>
+{% if rsum %}<tr><th scope="row">Redacted before egress</th><td>{% for k, v in rsum.items() %}{{k}}: {{v}}{% if not loop.last %}, {% endif %}{% endfor %}</td></tr>{% endif %}
+</table>{% endif %}
+<p class="small">Model {{run.model}} ({{run.model_digest or 'unknown'}}), template {{run.template_version}}, requested by {{run.requested_by}} {{run.ts}}{% if run.licensed_omitted %}; licensed control text was not sent{% endif %}. Prompt SHA-256 {{(run.prompt_sha or '')[:16]}}. Advisory only &mdash; compliance verdicts and attestations require human e-signature in the UI.</p>
 {% if run.state == 'proposed' and res and not res.signoff_by %}<p>Approve or reject with your e-signature on the <a href="{{back}}?asset_id={{run.asset_id}}">evidence page</a> (a person other than the requester signs).</p>{% endif %}
 {% endblock %}

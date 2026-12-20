@@ -551,7 +551,7 @@ async def library_upload(u=Depends(user), what: str = Form(...), file: UploadFil
     else: raise HTTPException(400)
     tid = _bg(f"Upload import ({what}): {fn}", f, u["username"]); return go("/library", f"Importing {fn} in background (task #{tid})")
 
-@router.get("/library/{fid}", response_class=HTMLResponse)
+@router.get("/library/{fid:int}", response_class=HTMLResponse)
 def framework_page(fid: int, request: Request, qs: str = "", sev: str = "", msg: str = "", cls: str = "", state: str = "", u=Depends(user)):
     f = q("SELECT * FROM frameworks WHERE id=?", (fid,), one=True)
     if not f: raise HTTPException(404)

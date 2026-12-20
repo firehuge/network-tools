@@ -60,7 +60,7 @@ Alert types (instances in brackets). Same seeded instance and the same admin ses
 |---|---|---|
 | Unauthenticated baseline | 0 High, **2 Medium** (CSP script-src and style-src unsafe-inline), 1 Low, 4 Info | 0 High, **0 Medium**, 1 Low, 4 Info |
 | Authenticated spider + active scan, High | **1**: "SQL Injection" on the `back` field of POST /alerts/{id}/action (false positive: the handler only accepts /alerts paths; the same field exposed the real open redirect, finding 10) | **0** |
-| Medium | **4**: Absence of Anti-CSRF Tokens (5), CSP unsafe-inline script (5) and style (5), CSP header not set (5) | **2**: Absence of Anti-CSRF Tokens (1296, false positive: script adds the token on load, server rejects tokenless POSTs); CSP header not set (577, on 403 refusals from the CSRF layer to ZAP's tokenless POSTs; **fixed afterwards** and covered by a test, not re-scanned) |
+| Medium | **4**: Absence of Anti-CSRF Tokens (5), CSP unsafe-inline script (5) and style (5), CSP header not set (5) | **2**: Absence of Anti-CSRF Tokens (1296, false positive: script adds the token on load, server rejects tokenless POSTs); CSP header not set (577, on 403 refusals from the CSRF layer to ZAP's tokenless POSTs; **fixed afterwards** in <commit> and covered by a test, not re-scanned) |
 | Low | **5**: Application Error Disclosure (43) and Debug Error Messages (31) from the empty-table PDF 500s, cookie without HttpOnly (the readable CSRF cookie), Private IP Disclosure (312), Unix timestamp (3) | **3**: cookie without HttpOnly (1360, the CSRF double-submit cookie by design), Private IP Disclosure (78, seeded demo addresses), Unix timestamp (3) |
 | Info | 7 | 7 |
 

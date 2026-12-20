@@ -1,6 +1,6 @@
 {% extends "base.html" %}{% block body %}{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
 <h1>Device models</h1><p class="muted">Pick a model when placing a device in a rack and its size, power and ports fill in automatically. <a href="/dcim">Back to Racks</a> · <a href="/dcim/pdus">PDU polling</a></p>
-<table><tr><th>Manufacturer</th><th>Model</th><th>Kind</th><th>U</th><th>Depth</th><th>Typical W</th><th>Ports</th><th></th></tr>
+<table><tr><th scope="col">Manufacturer</th><th scope="col">Model</th><th scope="col">Kind</th><th scope="col">U</th><th scope="col">Depth</th><th scope="col">Typical W</th><th scope="col">Ports</th><th scope="col"></th></tr>
 {% for m in models %}<tr><td>{{m.manufacturer}}</td><td>{{m.model}}</td><td>{{m.kind}}</td><td>{{m.u_size}}</td><td>{{m.depth}}</td><td>{{m.power_w|int}}</td><td>{{m.ports}}</td>
 <td>{% if can_edit %}<form method="post" action="/dcim/library/{{m.id}}/delete"><button class="btn sec sm">Delete</button></form>{% endif %}</td></tr>{% endfor %}</table>
 {% if can_edit %}<div class="card"><h3>Add / update a model</h3><form method="post" action="/dcim/library" class="row"><input name="manufacturer" placeholder="Manufacturer" required><input name="model" placeholder="Model" required>

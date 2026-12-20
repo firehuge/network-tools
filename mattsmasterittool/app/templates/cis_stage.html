@@ -12,7 +12,7 @@
 <label>Name <input name="name_{{i}}" value="{{p.name}}" size="45"></label><label>Device type (auto-assign to matching assets) <select name="device_type_{{i}}">{% for d in dtypes %}<option value="{{d}}" {% if d == p.device_type %}selected{% endif %}>{{d or '(none — assign manually)'}}</option>{% endfor %}</select></label>
 <label><input type="checkbox" name="skip_{{i}}"> skip</label></div>
 {% if prior.get(p.fname) %}<p class="muted">Already in the library: {% for f in prior[p.fname] %}<a href="/library/{{f.id}}">{{f.name}} v{{f.version}} ({{f.n}})</a> {% endfor %}</p>{% endif %}
-<details><summary>First 25 recommendations</summary><table><tr><th>#</th><th>Title</th><th>Profile</th><th>Type</th><th>CIS Controls</th><th>Audit</th></tr>
+<details><summary>First 25 recommendations</summary><table><tr><th scope="col">#</th><th scope="col">Title</th><th scope="col">Profile</th><th scope="col">Type</th><th scope="col">CIS Controls</th><th scope="col">Audit</th></tr>
 {% for r in p.recs[:25] %}<tr><td>{{r.number}}</td><td>{{r.title}}</td><td>{{r.level}}</td><td>{{r.assessment}}</td><td><small>{% for c in r.cis_controls %}{{c.version}} {{c.id}} {% endfor %}</small></td><td><small>{{(r.audit or '')[:120]}}</small></td></tr>{% endfor %}</table></details>
 {% elif p.kind == 'table' %}<h2>📊 {{p.fname}} — {{p.rows|length - 1}} rows</h2>
 <div class="row"><label>Product <input name="product_{{i}}" value="{{p.fname.rsplit('.',1)[0]}}"></label><label>Version <input name="version_{{i}}" value="1.0.0" size="8"></label>

@@ -69,7 +69,7 @@
 
 <h2>Records not assigned to any customer yet</h2>
 <p class="muted">Shared by all global administrators until you assign them. Read-only here.</p>
-<table><tr><th>Area</th><th>Records</th></tr>
+<table><tr><th scope="col">Area</th><th scope="col">Records</th></tr>
 {% for c in counts %}<tr><td>{{c.label}}</td><td>{{c.count}}</td></tr>{% endfor %}
 </table>
 {% endblock %}

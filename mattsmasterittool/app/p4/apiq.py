@@ -639,13 +639,36 @@ def api_token_info(request: Request):
             "rate_limit_per_minute": rate_per_min()}
 
 @router.api_route("/api/v{ver:int}/{rest:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"], include_in_schema=False)
-def api_unknown(ver: int, rest: str):
+def api_unknown(ver: int, rest: str, request: Request):
     if ver != int(API_VERSION): raise ApiError(404, "unsupported_version", f"API version v{ver} does not exist; this server speaks v{API_VERSION}", {"X-API-Supported-Versions": API_VERSION})
+    allowed = _allowed_methods(request.url.path)
+    if allowed and request.method not in allowed:   # the path exists, but not for this method: 405, not a misleading 404
+        raise ApiError(405, "method_not_allowed", f"Method {request.method} is not allowed on this endpoint; use {', '.join(sorted(allowed))}", {"Allow": ", ".join(sorted(allowed))})
     raise ApiError(404, "not_found", "No such endpoint")
 
+_PATH_METHODS: list = [None]
+
+def _allowed_methods(path: str) -> set:
+    """Methods any real /api route accepts on this path (empty when no route matches the path at all)."""
+    from . import apispec
+    if _PATH_METHODS[0] is None:
+        out = []
+        for c in apispec._contexts():
+            p = c.path or ""
+            if not p.startswith("/api/") or "{ver:int}" in p: continue
+            rx = getattr(c, "path_regex", None) or getattr(c.original_route, "path_regex", None)
+            if rx is not None: out.append((rx, set(c.methods or set())))
+        _PATH_METHODS[0] = out
+    found: set = set()
+    for rx, ms in _PATH_METHODS[0]:
+        if rx.match(path): found |= ms
+    if "GET" in found: found.add("HEAD")
+    return found - {"OPTIONS"} if found else found
+
 # ---------------------------------------------------------------- middleware: request id, version, rate-limit headers, error envelope, ETag, request log
+_PLAIN_ERRORS = {400: "Bad request", 401: "Unauthorized", 403: "Forbidden", 404: "Not found", 405: "Method not allowed", 413: "Payload too large", 429: "Too many requests"}
 DEPRECATED: dict = {}      # path prefix -> {"sunset": "Wed, 01 Jul 2027 00:00:00 GMT", "link": "/docs/api#..."}; documented in docs/api/README.md
-_RID_RX = re.compile(r"^[A-Za-z0-9._\-]{8,64}$")
+_RID_RX = re.compile(r"^[A-Za-z0-9._\-]{1,64}$")   # a client-sent X-Request-Id is echoed only if it is 1-64 safe characters (no spaces, CR/LF or markup)
 
 def _is_api(path): return path.startswith("/api/v") or path == "/oauth/token"
 
@@ -716,7 +739,20 @@ class ApiQualityMiddleware:
             chunks.append(m.get("body", b""))
             if m.get("more_body"): return
             await self._finish(scope, send, start[0], b"".join(chunks), rid, hdrs, t0)
-        await self.app(scope, receive, cap)
+        try:
+            await self.app(scope, receive, cap)
+        except Exception:
+            # An unhandled error is turned into the 500 page/JSON by ServerErrorMiddleware, which sits outside every user middleware,
+            # so that answer would leave without the API headers or envelope. Answer it here instead: same generic body, plus the envelope.
+            if start: raise
+            import logging
+            logging.getLogger("mmit").exception("unhandled API error request_id=%s %s %s", rid, scope.get("method"), path)
+            body = json.dumps({"detail": "Internal Server Error", "error": {"code": "internal_error", "message": "Internal Server Error", "status": 500, "request_id": rid},
+                               "request_id": rid}, separators=(",", ":")).encode()
+            await send({"type": "http.response.start", "status": 500, "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode()),
+                                                                                (b"x-api-version", API_VERSION.encode()), (b"x-request-id", rid.encode("latin-1"))]})
+            await send({"type": "http.response.body", "body": body})
+            self._log(scope, 500, t0, rid)
 
     async def _finish(self, scope, send, start, body, rid, req_hdrs, t0):
         status = start["status"]; path = scope["path"]; method = scope["method"]; st = scope.get("state", {})
@@ -732,13 +768,22 @@ class ApiQualityMiddleware:
         for pre, d in DEPRECATED.items():
             if path.startswith(pre):
                 put("Deprecation", "true"); put("Sunset", d["sunset"])
-                if d.get("link"): put("Link", f'<{d["link"]}>; rel="deprecation"')
+                links = []
+                if d.get("successor"): links.append(f'<{d["successor"]}>; rel="successor-version"')
+                if d.get("link"): links.append(f'<{d["link"]}>; rel="deprecation"')
+                if links: put("Link", ", ".join(links))
+        if status >= 400 and path.startswith("/api/v") and "json" not in ctype and "text/event-stream" not in ctype:
+            # A refusal written as HTML/plain text by an outer guard (for example the CSRF check on a write without a bearer token) still gets the JSON envelope.
+            det = _PLAIN_ERRORS.get(status, "Request failed")
+            if status == 403 and b"CSRF" in body: det = "CSRF validation failed"
+            body = json.dumps({"detail": det}, separators=(",", ":")).encode(); ctype = "application/json"
+            h = [(k, v) for k, v in h if k.lower() != b"content-type"] + [(b"content-type", b"application/json")]
         if status >= 400 and path != "/oauth/token" and "json" in ctype:
             try: d = json.loads(body)
             except ValueError: d = None
             if isinstance(d, dict) and "detail" in d and not isinstance(d.get("error"), dict):
                 det = d["detail"]; msg = det if isinstance(det, str) else "Request validation failed"
-                err = {"code": code or _DEFAULT_CODES.get(status) or ("server_error" if status >= 500 else "error"), "message": msg, "status": status, "request_id": rid}
+                err = {"code": code or _DEFAULT_CODES.get(status) or ("internal_error" if status >= 500 else "error"), "message": msg, "status": status, "request_id": rid}
                 if isinstance(det, list): err["details"] = [{"loc": x.get("loc"), "msg": x.get("msg"), "type": x.get("type")} if isinstance(x, dict) else x for x in det]
                 d["error"] = err; d["request_id"] = rid; body = json.dumps(d, separators=(",", ":")).encode()
         tk = st.get("api_tok")

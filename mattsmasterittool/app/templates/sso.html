@@ -23,5 +23,5 @@
 <label>Default groups for new SCIM users</label><input name="scim_default_groups" value="{{c.scim_default_groups}}"><label><input type="checkbox" name="scim_allow_admin" {{'checked' if c.scim_allow_admin=='on'}}> Allow SCIM to assign Admin</label></div>
 <p><button class="btn">Save</button></p></form>
 <form method="post" action="/settings/sso/scim-token"><button class="btn sec">Generate new SCIM token</button></form>
-<div class="card"><h3>CAC links</h3><table><tr><th>User</th><th>Source</th><th>Active</th><th>EDIPI</th></tr>{% for x in users %}<tr><td>{{x.username}}</td><td>{{x.source}}</td><td>{{'yes' if x.active else 'no'}}</td><td><form method="post" action="/users/{{x.id}}/cac" class="row"><input name="edipi" value="{{x.cac_id or ''}}" size="12" placeholder="10 digits"><button class="btn sm">Save</button></form></td></tr>{% endfor %}</table></div>
+<div class="card"><h3>CAC links</h3><table><tr><th scope="col">User</th><th scope="col">Source</th><th scope="col">Active</th><th scope="col">EDIPI</th></tr>{% for x in users %}<tr><td>{{x.username}}</td><td>{{x.source}}</td><td>{{'yes' if x.active else 'no'}}</td><td><form method="post" action="/users/{{x.id}}/cac" class="row"><input name="edipi" value="{{x.cac_id or ''}}" size="12" placeholder="10 digits"><button class="btn sm">Save</button></form></td></tr>{% endfor %}</table></div>
 {% endblock %}

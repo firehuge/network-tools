@@ -5,7 +5,7 @@
 {% if msg %}<div class="msg">{{msg}}</div>{% endif %}
 <p class="muted">Admins only. Copies the latest stored config of every device ({{devices}} with backups) off this server to <b>FTP / FTPS</b>, <b>Git</b> or <b>SFTP</b>, in a top-down folder tree:
 <code>&lt;base prefix&gt;/&lt;site&gt;/&lt;vendor&gt;/&lt;device&gt;/YYYY/MM/DD/&lt;device&gt;_&lt;date-time&gt;_v&lt;version&gt;.cfg</code> plus <code>…/&lt;device&gt;/latest.cfg</code> (Git history of latest.cfg shows every change). Unchanged devices are skipped, so a repeat sync uploads nothing and makes no empty commit. Nothing runs until you click <b>Sync now</b>; schedules are <b>off by default</b>, never run when MMIT starts and skip a missed time. Passwords, tokens and keys are stored encrypted and never shown again.</p>
-<table class="dense"><tr><th>Label</th><th>Type</th><th>Target</th><th>Base prefix</th><th>Auth</th><th>Last test</th><th>Schedule</th><th></th></tr>
+<table class="dense"><tr><th scope="col">Label</th><th scope="col">Type</th><th scope="col">Target</th><th scope="col">Base prefix</th><th scope="col">Auth</th><th scope="col">Last test</th><th scope="col">Schedule</th><th scope="col"></th></tr>
 {% for d in dests %}<tr>
 <td>{{d.label}} {% if not d.enabled %}<span class="pill grey">disabled</span>{% endif %}{% if d.busy %} <span class="pill blue">exporting…</span>{% endif %}</td>
 <td>{{ kinds[d.kind] }}{% if d.kind == 'ftp' %} <small>({{ 'explicit TLS' if d.tls_mode == 'explicit' else 'plain FTP — unencrypted' }})</small>{% endif %}</td>
@@ -56,7 +56,7 @@
 <p><button class="btn">{{ 'Save changes' if ed else 'Save destination' }}</button>{% if ed %} <a class="btn sec" href="/netcfg/exports">Cancel</a>{% endif %}</p></form></div>
 <script nonce="{{ csp_nonce() }}">(function(){var s=document.getElementById('xkind');if(!s)return;function f(){var k=s.value;document.querySelectorAll('#dest-form .x-ftp,#dest-form .x-git,#dest-form .x-sftp').forEach(function(e){e.style.display=e.classList.contains('x-'+k)?'':'none'})}s.addEventListener('change',f);f()})()</script>
 
-<div class="card"><h2>Run history</h2><table class="dense"><tr><th>Run</th><th>Destination</th><th>Trigger</th><th>Who</th><th>Started</th><th>Status</th><th>Exported</th><th>Unchanged</th><th>Skipped</th><th>Errors</th><th>ms</th><th>Commit</th><th>Error summary</th></tr>
+<div class="card"><h2>Run history</h2><table class="dense"><tr><th scope="col">Run</th><th scope="col">Destination</th><th scope="col">Trigger</th><th scope="col">Who</th><th scope="col">Started</th><th scope="col">Status</th><th scope="col">Exported</th><th scope="col">Unchanged</th><th scope="col">Skipped</th><th scope="col">Errors</th><th scope="col">ms</th><th scope="col">Commit</th><th scope="col">Error summary</th></tr>
 {% for r in runs %}<tr {% if r.id == cur %}class="hl"{% endif %}><td>#{{r.id}}</td><td>{{r.dest_label}}</td><td>{{r.trigger}}</td><td>{{r.who}}</td><td>{{r.started}}</td><td>{{r.status}}</td><td>{{r.exported}}</td><td>{{r.unchanged}}</td><td>{{r.skipped}}</td><td>{{r.errors}}</td><td>{{r.duration_ms or ''}}</td><td><code>{{r.commit_id or ''}}</code></td><td><small>{{r.error_summary or ''}}</small></td></tr>
 {% else %}<tr><td colspan="13" class="muted">No export runs yet.</td></tr>{% endfor %}</table></div>
 {% if running %}<script nonce="{{ csp_nonce() }}">setTimeout(function(){location.reload()},3000)</script>{% endif %}

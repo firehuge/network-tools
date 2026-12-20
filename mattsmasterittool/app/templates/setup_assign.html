@@ -5,7 +5,7 @@
 <p class="row"><a class="btn sm sec" href="/setup/customer">← Customer setup</a></p>
 
 <h2>Unassigned counts</h2>
-<table><tr><th>Module</th><th>NULL / unassigned</th><th></th></tr>
+<table><tr><th scope="col">Module</th><th scope="col">NULL / unassigned</th><th scope="col"></th></tr>
 {% for c in counts %}
 <tr><td>{{c.label}}</td><td>{{c.count}}</td>
 <td>{% if c.assignable is defined and not c.assignable %}<span class="muted">not assignable here</span>
@@ -37,7 +37,7 @@
 <h2 class="u-d462248a">Dry-run preview — nothing changed yet</h2>
 <p>Batch <code>#{{preview.batch_id}}</code> → customer <b>{{preview.org_name}}</b> (org #{{preview.org_id}}): <b>{{preview.count}}</b> row(s) in <code>{{preview.module}}</code>.</p>
 {% if preview.notes %}<ul>{% for n in preview.notes %}<li>{{n}}</li>{% endfor %}</ul>{% endif %}
-<table><tr><th>Table</th><th>Row</th><th>From</th><th>To</th></tr>
+<table><tr><th scope="col">Table</th><th scope="col">Row</th><th scope="col">From</th><th scope="col">To</th></tr>
 {% for i in preview.items %}<tr><td>{{i.table}}</td><td>{{i.pk}}</td><td>NULL</td><td>{{i.new}}</td></tr>{% endfor %}
 </table>
 <form method="post" action="/setup/assign/confirm" data-confirm="Assign exactly these rows?">
@@ -48,7 +48,7 @@
 {% endif %}
 
 <h2>Recent assignment batches</h2>
-<table><tr><th>#</th><th>When</th><th>Org</th><th>Who</th><th>Dry-run</th><th>Undone</th><th>Summary</th><th></th></tr>
+<table><tr><th scope="col">#</th><th scope="col">When</th><th scope="col">Org</th><th scope="col">Who</th><th scope="col">Dry-run</th><th scope="col">Undone</th><th scope="col">Summary</th><th scope="col"></th></tr>
 {% for b in batches %}
 <tr><td>{{b.id}}</td><td><small>{{b.ts}}</small></td><td>{{b.org_id}}</td><td>{{b.actor}}</td>
 <td>{{'yes' if b.dry_run else 'no'}}</td><td>{{'yes' if b.undone else 'no'}}</td>

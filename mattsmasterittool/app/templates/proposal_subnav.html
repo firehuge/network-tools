@@ -1,0 +1,20 @@
+<div class="hd">
+  <div>
+    <h1>{{ o.number }} &mdash; {{ o.name }}</h1>
+    <p class="muted">Stage: {{ o.stage }} {% if o.customer_name %}&middot; Customer: {{ o.customer_name }}{% endif %}</p>
+  </div>
+  <div class="row tight">
+    <a class="btn sm sec" href="/proposals/{{ o.id }}">Opportunity Overview</a>
+    <a class="btn sm sec" href="/library">Content Library</a>
+  </div>
+</div>
+<div class="tabs">
+  <a href="/proposals/{{ o.id }}/shred"{% if active_sub == 'shred' %} class="on"{% endif %}>RFP Shred</a>
+  <a href="/proposals/{{ o.id }}/matrix"{% if active_sub == 'matrix' %} class="on"{% endif %}>Compliance Matrix</a>
+  <a href="/proposals/{{ o.id }}/outline"{% if active_sub == 'outline' %} class="on"{% endif %}>Outline</a>
+  <a href="/proposals/{{ o.id }}/price"{% if active_sub == 'price' %} class="on"{% endif %}>Pricing &amp; BOE</a>
+  <a href="/proposals/{{ o.id }}/reviews"{% if active_sub == 'reviews' %} class="on"{% endif %}>Color-Team Reviews</a>
+  <a href="/proposals/{{ o.id }}/qa"{% if active_sub == 'qa' %} class="on"{% endif %}>Q&amp;A Log</a>
+  <a href="/proposals/{{ o.id }}/key-personnel"{% if active_sub == 'key_personnel' %} class="on"{% endif %}>Key Personnel</a>
+  <a href="/proposals/{{ o.id }}/submit"{% if active_sub == 'submit' %} class="on"{% endif %}>Submit</a>
+</div>

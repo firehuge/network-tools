@@ -1,5 +1,5 @@
 {% extends "base.html" %}{% block body %}<h1>FSO records: US-person status</h1>{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
 <p class="muted">FSO only. Stored encrypted; never shown to anyone else, never in an export or API. Level and status only: no SSN, no date of birth, no investigation details.</p>
-<table><tr><th>User</th><th>US person</th><th>Authorization on file</th><th></th></tr>{% for r in rows %}<tr><form method="post" action="/export-control/people"><td>{{r.username}}<input type="hidden" name="username" value="{{r.username}}"></td>
+<table><tr><th scope="col">User</th><th scope="col">US person</th><th scope="col">Authorization on file</th><th scope="col"></th></tr>{% for r in rows %}<tr><form method="post" action="/export-control/people"><td>{{r.username}}<input type="hidden" name="username" value="{{r.username}}"></td>
 <td><select name="us_person"><option value=""></option><option {{'selected' if r.p and r.p.us_person=='yes'}} value="yes">yes</option><option {{'selected' if r.p and r.p.us_person=='no'}} value="no">no</option></select></td>
 <td><input name="authorization" value="{{r.p.authorization if r.p else ''}}" placeholder="license or exemption reference"></td><td><button>Save</button></td></form></tr>{% endfor %}</table>{% endblock %}

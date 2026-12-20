@@ -1,0 +1,225 @@
+{% extends "base.html" %}
+{% block body %}
+{% include "proposal_subnav.html" %}
+
+{% if msg %}<div class="card ok">{{ msg }}</div>{% endif %}
+
+<section class="card">
+  <div class="hd">
+    <div>
+      <h2>Price Summary &mdash; {{ summary.model.name }} ({{ summary.model.contract_type }})</h2>
+      <p class="muted">
+        Status: <strong>{{ summary.model.status }}</strong>
+        {% if summary.model.approved_by %} &middot; Approved by {{ summary.model.approved_by }} (e-sign #{{ summary.model.esign_id }}){% endif %}
+        {% if not include_rates %} &middot; <em>Totals-only view (rate columns restricted to Pricing and Executive roles)</em>{% endif %}
+      </p>
+    </div>
+    <div class="row tight">
+      {% if include_rates %}
+      <a class="btn sm" href="/proposals/{{ o.id }}/price/export.xlsx">Export Price Volume (XLSX)</a>
+      <a class="btn sm sec" href="/proposals/{{ o.id }}/price/export.csv">Export Labor (CSV)</a>
+      {% endif %}
+      <a class="btn sm sec" href="/proposals/{{ o.id }}/price/boe.csv">Export BOE Report (CSV)</a>
+    </div>
+  </div>
+
+  <div class="grid4">
+    <div class="kpi"><div class="muted">Grand Total</div><strong>$ {{ summary.totals.grand_total }}</strong></div>
+    <div class="kpi"><div class="muted">Labor Total ({{ summary.totals.hours }} hrs)</div><strong>$ {{ summary.totals.labor }}</strong></div>
+    <div class="kpi"><div class="muted">ODCs &amp; Materials</div><strong>$ {{ summary.totals.odc }}</strong></div>
+    <div class="kpi">
+      <div class="muted">Price-to-Win ({{ summary.ptw.status }})</div>
+      <strong>{% if summary.ptw.low or summary.ptw.high %}$ {{ summary.ptw.low or '0.00' }} &ndash; $ {{ summary.ptw.high or '0.00' }}{% else %}Not set{% endif %}</strong>
+    </div>
+  </div>
+
+  {% if include_rates and summary.rate_set %}
+  <p class="muted">
+    Active Rate Set: <strong>{{ summary.rate_set.name }}</strong> &mdash;
+    Fringe {{ summary.rate_set.fringe_pct }}% &middot; Overhead {{ summary.rate_set.overhead_pct }}% &middot;
+    G&amp;A {{ summary.rate_set.ga_pct }}% &middot; Fee {{ summary.rate_set.fee_pct }}% &middot;
+    Escalation {{ summary.rate_set.escalation_pct }}%/yr &middot;
+    Effective Margin: <strong>{{ summary.totals.margin_pct }}%</strong> ($ {{ summary.totals.fee }})
+  </p>
+  {% endif %}
+  {% if include_rates and summary.p75_warnings %}
+  <div class="card bad"><strong>Benchmark Warning:</strong> {{ summary.p75_warnings }} labor line(s) exceed the GSA CALC+ 75th percentile ceiling rate.</div>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Totals by Performance Period</h2>
+  <table class="dense">
+    <tr><th scope="col">Period</th><th scope="col">Hours</th><th scope="col">Labor Total</th><th scope="col">ODC &amp; Materials</th><th scope="col">Period Total</th></tr>
+    {% for pt in summary.period_totals %}
+    <tr>
+      <td><strong>{{ pt.key }}</strong></td>
+      <td>{{ pt.hours }}</td>
+      <td>$ {{ pt.labor }}</td>
+      <td>$ {{ pt.odc }}</td>
+      <td><strong>$ {{ pt.total }}</strong></td>
+    </tr>
+    {% endfor %}
+  </table>
+</section>
+
+<section class="card">
+  <h2>Totals by CLIN</h2>
+  <table class="dense">
+    <tr><th scope="col">CLIN</th><th scope="col">Hours</th><th scope="col">Labor Total</th><th scope="col">ODC &amp; Materials</th><th scope="col">CLIN Total</th></tr>
+    {% for ct in summary.clin_totals %}
+    <tr>
+      <td><strong>{{ ct.clin }}</strong></td>
+      <td>{{ ct.hours }}</td>
+      <td>$ {{ ct.labor }}</td>
+      <td>$ {{ ct.odc }}</td>
+      <td><strong>$ {{ ct.total }}</strong></td>
+    </tr>
+    {% else %}
+    <tr><td colspan="5" class="muted">No priced lines yet.</td></tr>
+    {% endfor %}
+  </table>
+</section>
+
+<section class="card">
+  <h2>Labor Grid &amp; Basis of Estimate ({{ summary.labor|length }})</h2>
+  <table class="dense">
+    <tr>
+      <th scope="col">CLIN</th><th scope="col">WBS</th><th scope="col">LCAT</th><th scope="col">Period</th><th scope="col">Pool</th><th scope="col">Hours</th>
+      {% if include_rates %}<th scope="col">Direct Rate</th><th scope="col">Loaded Rate</th>{% endif %}
+      <th scope="col">Extended Total</th><th scope="col">BOE Method</th><th scope="col">BOE Narrative</th>
+      {% if can_write %}<th scope="col"></th>{% endif %}
+    </tr>
+    {% for ln in summary.labor %}
+    <tr>
+      <td>{{ ln.clin }}</td>
+      <td>{{ ln.wbs }}</td>
+      <td><strong>{{ ln.lcat_name }}</strong></td>
+      <td>{{ ln.period }}</td>
+      <td>{{ ln.pool }}</td>
+      <td>{{ ln.hours }}</td>
+      {% if include_rates %}
+      <td>$ {{ ln.direct_rate }}</td>
+      <td>$ {{ ln.loaded_rate }}{% if ln.above_p75 %} <span class="badge bad">Above P75</span>{% endif %}</td>
+      {% endif %}
+      <td><strong>$ {{ ln.extended_total }}</strong></td>
+      <td>{{ ln.boe_method }}</td>
+      <td>{{ ln.boe_text or '—' }}</td>
+      {% if can_write %}
+      <td>
+        <form method="post" action="/proposals/{{ o.id }}/price/labor/{{ ln.id }}/delete">
+          <button class="btn sm sec">Remove</button>
+        </form>
+      </td>
+      {% endif %}
+    </tr>
+    {% else %}
+    <tr><td colspan="12" class="muted">No labor lines added yet.</td></tr>
+    {% endfor %}
+  </table>
+</section>
+
+<section class="card">
+  <h2>ODCs &amp; Rolled-in Hardware Materials ({{ summary.odcs|length }})</h2>
+  <table class="dense">
+    <tr><th scope="col">CLIN</th><th scope="col">Kind</th><th scope="col">Description</th><th scope="col">Period</th><th scope="col">Amount</th><th scope="col">BOE / Source</th>{% if can_write %}<th scope="col"></th>{% endif %}</tr>
+    {% for od in summary.odcs %}
+    <tr>
+      <td>{{ od.clin }}</td>
+      <td>{{ od.kind }}</td>
+      <td>{{ od.description }}</td>
+      <td>{{ od.period }}</td>
+      <td><strong>$ {{ od.amount }}</strong></td>
+      <td>{{ od.boe_text or od.source_ref or '—' }}</td>
+      {% if can_write %}
+      <td>
+        {% if od.id %}
+        <form method="post" action="/proposals/{{ o.id }}/price/odc/{{ od.id }}/delete">
+          <button class="btn sm sec">Remove</button>
+        </form>
+        {% else %}
+        <span class="muted">BOM</span>
+        {% endif %}
+      </td>
+      {% endif %}
+    </tr>
+    {% else %}
+    <tr><td colspan="7" class="muted">No ODCs or BOM materials on this opportunity.</td></tr>
+    {% endfor %}
+  </table>
+</section>
+
+{% if can_write %}
+<section class="card">
+  <h2>Configure Price Model</h2>
+  <form method="post" action="/proposals/{{ o.id }}/price/model" class="grid2">
+    <label>Model Name <input name="name" value="{{ summary.model.name }}" required></label>
+    <label>Contract Type
+      <select name="contract_type">{% for ct in contract_types %}<option value="{{ ct }}"{% if summary.model.contract_type == ct %} selected{% endif %}>{{ ct }}</option>{% endfor %}</select>
+    </label>
+    <label>Rate Set
+      <select name="rate_set_id">
+        <option value="">None (direct rates only)</option>
+        {% for rs in rate_sets %}<option value="{{ rs.id }}"{% if summary.model.rate_set_id == rs.id %} selected{% endif %}>{{ rs.name }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>Option Years <input type="number" name="option_years" value="{{ (summary.periods|length) - 1 }}" min="0" max="9"></label>
+    <div><button class="btn sm">Update Model</button></div>
+  </form>
+</section>
+
+<section class="card">
+  <h2>Add Labor Line</h2>
+  <form method="post" action="/proposals/{{ o.id }}/price/labor" class="grid2">
+    <label>CLIN <input name="clin" value="0001" required></label>
+    <label>WBS <input name="wbs" value="1.1" required></label>
+    <label>LCAT
+      <select name="lcat_id" required>{% for lc in lcats %}<option value="{{ lc.id }}">{{ lc.name }} ($ {{ lc.direct_rate_low }}-$ {{ lc.direct_rate_high }})</option>{% endfor %}</select>
+    </label>
+    <label>Period
+      <select name="period">{% for p in summary.periods %}<option value="{{ p.key }}">{{ p.label }}</option>{% endfor %}</select>
+    </label>
+    <label>Pool
+      <select name="pool">{% for pl in pools %}<option value="{{ pl }}">{{ pl }}</option>{% endfor %}</select>
+    </label>
+    <label>Hours <input name="hours" value="1920" required></label>
+    <label>Direct Hourly Rate ($) <input name="direct_rate" value="50.00" required></label>
+    <label>BOE Method
+      <select name="boe_method">{% for bm in boe_methods %}<option value="{{ bm }}">{{ bm }}</option>{% endfor %}</select>
+    </label>
+    <label>Source Reference <input name="source_ref" placeholder="Prior task order actuals"></label>
+    <label>BOE Narrative <input name="boe_text" placeholder="Basis of estimate rationale"></label>
+    <div><button class="btn sm">Add Labor Line</button></div>
+  </form>
+</section>
+
+<section class="card">
+  <h2>Add ODC Line</h2>
+  <form method="post" action="/proposals/{{ o.id }}/price/odc" class="grid2">
+    <label>CLIN <input name="clin" value="0002" required></label>
+    <label>Kind
+      <select name="kind">{% for k in odc_kinds %}<option value="{{ k }}">{{ k }}</option>{% endfor %}</select>
+    </label>
+    <label>Period
+      <select name="period">{% for p in summary.periods %}<option value="{{ p.key }}">{{ p.label }}</option>{% endfor %}</select>
+    </label>
+    <label>Amount ($) <input name="amount" value="5000.00" required></label>
+    <label>Description <input name="description" required></label>
+    <label>BOE Narrative <input name="boe_text"></label>
+    <div><button class="btn sm">Add ODC</button></div>
+  </form>
+</section>
+{% endif %}
+
+{% if can_approve %}
+<section class="card">
+  <h2>Executive Final Price Sign-Off</h2>
+  <p class="muted">Requires password re-authentication and separation of duties from the pricer ({{ summary.model.priced_by or 'unassigned' }}).</p>
+  <form method="post" action="/proposals/{{ o.id }}/price/approve" class="row tight">
+    <input type="password" name="password" placeholder="Executive password" required>
+    <input name="comment" placeholder="Approval rationale">
+    <button class="btn sm">Approve &amp; E-Sign Final Price</button>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

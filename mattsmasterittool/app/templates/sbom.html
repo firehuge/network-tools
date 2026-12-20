@@ -4,7 +4,7 @@
 <div class="card"><a href="/api/sbom/summary?org={{filter_org}}">JSON</a>{% if can_edit %} · <form class="u-cccfa456" method="post" action="/sbom/rematch"><button>Re-match vulns</button></form>
 <form class="u-cccfa456" method="post" action="/sbom/check"><button>Run check &amp; alert</button></form>{% endif %}</div>
 <h2>Vendor risk</h2>
-<table><tr><th>Vendor</th><th>Score</th><th>Tier</th><th>Criticality</th><th>Data</th><th>Attestation</th><th>Assessed / due</th><th>Flags</th></tr>
+<table><tr><th scope="col">Vendor</th><th scope="col">Score</th><th scope="col">Tier</th><th scope="col">Criticality</th><th scope="col">Data</th><th scope="col">Attestation</th><th scope="col">Assessed / due</th><th scope="col">Flags</th></tr>
 {% for v in risk %}<tr><td><b>{{v.name}}</b>{% if v.org_id %} <span class="muted">[org {{v.org_id}}]</span>{% endif %}</td><td>{{v.score}}</td><td class="{{ 'c-err' if v.tier=='High' else 'c-warn' if v.tier=='Medium' else 'c-ok' }}">{{v.tier}}</td>
 <td>{{v.criticality or 2}}</td><td>{{v.data_access or 'none'}}</td><td>{{v.cert or '—'}} {{v.cert_expiry or ''}}</td><td>{{v.last_assessed or '—'}} / {{v.next_due or '—'}}</td><td>{{ v.flags|join('; ') }}</td></tr>
 {% if can_edit %}<tr><td colspan="8"><details><summary>Edit</summary><form method="post" action="/sbom/vendor/{{v.id}}"><select name="org_id" {% if not u.is_platform_admin %}required{% endif %}>{% if u.is_platform_admin %}<option value="">(global/legacy)</option>{% endif %}{% for o in worgs %}<option value="{{o.id}}" {% if (v is defined and v.org_id == o.id) or filter_org == o.id %}selected{% endif %}>{{o.name}}</option>{% endfor %}</select>
@@ -17,7 +17,7 @@
 <select name="vendor_id"><option value="">no vendor</option>{% for v in vendors %}<option value="{{v.id}}">{{v.name}}</option>{% endfor %}</select><input type="file" name="file" required><button>Upload</button></form>{% endif %}
 {% for d in docs %}<div class="card"><b>{{d.product}}</b> {{d.version}} · {{d.fmt}} · {{d.vendor or 'no vendor'}} · {{d.n}} components · <b class="{{ 'c-err' if d.crit else '' }}">{{d.vulns|length}} vulns ({{d.crit}} critical)</b> · {{d.uploaded}}
 {% if can_edit %}<form class="u-cccfa456" method="post" action="/sbom/{{d.id}}/delete"><button>×</button></form>{% endif %}
-{% if d.vulns %}<table><tr><th>Vuln</th><th>CVSS</th><th>Component</th><th>Summary</th></tr>{% for x in d.vulns %}<tr><td>{{x.id}} {{x.cves|join(' ')}}</td><td>{{x.cvss}}</td><td>{{x.comp}} {{x.ver}}</td><td>{{x.summary}}</td></tr>{% endfor %}</table>{% endif %}
+{% if d.vulns %}<table><tr><th scope="col">Vuln</th><th scope="col">CVSS</th><th scope="col">Component</th><th scope="col">Summary</th></tr>{% for x in d.vulns %}<tr><td>{{x.id}} {{x.cves|join(' ')}}</td><td>{{x.cvss}}</td><td>{{x.comp}} {{x.ver}}</td><td>{{x.summary}}</td></tr>{% endfor %}</table>{% endif %}
 <details><summary>Components</summary><table>{% for c in d.comps %}<tr><td>{{c.name}}</td><td>{{c.version}}</td><td class="muted">{{c.purl}}</td><td>{{c.license}}</td></tr>{% endfor %}</table></details></div>
 {% else %}<p class="muted">No SBOMs uploaded.</p>{% endfor %}
 {% endblock %}

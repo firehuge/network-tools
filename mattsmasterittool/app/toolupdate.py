@@ -590,7 +590,7 @@ def render_html(result: dict) -> str:
     for r in result.get("newer", []) or []:
         tag = " (pre-release)" if r.get("prerelease") else ""
         out.append(f"<details open><summary>Release notes: {e(r['title'])}{e(tag)}</summary>"
-                   f"<pre class='upd-notes' style='white-space:pre-wrap'>{e(r.get('notes') or '(no notes)')}</pre>"
+                   f"<pre class='upd-notes'>{e(r.get('notes') or '(no notes)')}</pre>"
                    f"<p><a href='{e(r['url'])}' rel='noopener noreferrer' target='_blank'>Open on GitHub</a></p></details>")
     v = result.get("verified")
     if v:

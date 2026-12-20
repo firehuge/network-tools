@@ -22,7 +22,7 @@
 
 <h2>Restart jobs</h2>
 <table class="stack">
-  <tr><th>ID</th><th>Host</th><th>Service</th><th>Reason / Ticket</th><th>Status</th><th>Requested by</th><th>Approved / Rejected</th><th>Pre &rarr; Post (Exit)</th><th>Action</th></tr>
+  <tr><th scope="col">ID</th><th scope="col">Host</th><th scope="col">Service</th><th scope="col">Reason / Ticket</th><th scope="col">Status</th><th scope="col">Requested by</th><th scope="col">Approved / Rejected</th><th scope="col">Pre &rarr; Post (Exit)</th><th scope="col">Action</th></tr>
   {% for j in jobs %}
   <tr>
     <td>#{{j.id}}</td>
@@ -50,7 +50,7 @@
 <h2>Per-host service allowlist</h2>
 <p class="muted">Protected services denylisted by default: {% for d in denylist_sample %}<code>{{d}}</code> {% endfor %}.</p>
 <table class="stack">
-  <tr><th>Host</th><th>Service</th><th>Platform</th><th>Notes</th><th>Added by</th><th></th></tr>
+  <tr><th scope="col">Host</th><th scope="col">Service</th><th scope="col">Platform</th><th scope="col">Notes</th><th scope="col">Added by</th><th scope="col"></th></tr>
   {% for al in allowlist %}
   <tr>
     <td>{{al.asset_name}}</td>

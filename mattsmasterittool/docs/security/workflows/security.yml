@@ -49,6 +49,19 @@ jobs:
           PY
       - name: Bandit gate (fail on findings not in the reviewed baseline)
         run: bandit -r app scripts -ll -ii -b "$BANDIT_BASELINE"
+      - name: B-50 CSP, bounded uploads, zero-#nosec and dependency hygiene gate
+        run: |
+          python - <<'PY'
+          import pathlib, re
+          bad = [str(p) for p in pathlib.Path("app").rglob("*.py") if re.search(r"#\s*nosec\b", p.read_text(errors="replace"))]
+          bad += [str(p) for p in pathlib.Path("scripts").rglob("*.py") if re.search(r"#\s*nosec\b", p.read_text(errors="replace"))]
+          assert not bad, f"Unexpected #nosec directives: {bad}"
+          reqs = [l.strip() for l in pathlib.Path("install/requirements.txt").read_text().splitlines() if l.strip() and not l.strip().startswith("#")]
+          unpinned = [r for r in reqs if not re.search(r"(>=|==|~=|<=|>|<)", r)]
+          assert not unpinned, f"Unconstrained requirements: {unpinned}"
+          print(f"B-50 hygiene OK: 0 #nosec, {len(reqs)} constrained requirements")
+          PY
+          python tests/test_b50_csp_uploads_sast.py
       - name: Semgrep (p/python + p/owasp-top-ten, ERROR severity fails)
         run: |
           semgrep scan --config p/python --config p/owasp-top-ten --metrics=off --json --output security-reports/semgrep-report.json || true

@@ -1,6 +1,6 @@
 # MMIT Ports, Protocols, and Services Matrix (PPSM)
 
-**Applies to:** Matt's Master IT Tool (MMIT) Public Beta (`0.52.0-beta.1`+)  
+**Applies to:** Matt's Master IT Tool (MMIT) Public Beta (`0.53.0-beta.1`+)  
 **Deployment model:** Offline-first self-hosted web application and API. No telemetry, no phone-home, no required external cloud dependency.
 
 ## 1. Inbound Services (Listening on MMIT Host)
@@ -22,6 +22,8 @@
 | Network / Security Appliance REST APIs (PAN-OS, FortiGate, F5 BIG-IP, Cisco FTD, pfSense) | TCP 443 (HTTPS) | TLS + API key / token (vault-encrypted) | Inventory, compliance evidence, certificate/config monitoring |
 | Optional External Integrations (ServiceNow, NetBox, Jira Cloud, PagerDuty, AWS, Route 53, Cloudflare, ACME) | TCP 443 (HTTPS) | TLS + scoped API token / IAM / ACME | Disabled unless explicitly configured by an administrator |
 | Outbound Webhooks & Scheduled Report Webhooks | TCP 443 (HTTPS only) | TLS + HMAC-SHA256; strict SSRF defense (`follow_redirects=False`, private/metadata IP block, pinned-IP delivery with SNI) | Event notifications and scheduled report delivery |
+| AI Compliance Evaluator (optional, B-23, off by default) | TCP 11434 (loopback Ollama) or TCP 443 (HTTPS BYO LLM) | Loopback only for local Ollama; TLS + vault-encrypted API key + SSRF defense + pre-egress redaction for BYO endpoint | Admin kill-switch gated compliance evaluation (`/api/v1/ai/*`); disabled by default |
+| GSA CALC+ Rate Benchmarking (optional, E-05, user-initiated only) | TCP 443 (HTTPS) | TLS + SSRF defense (`calc.gsa.gov`); never auto-polled in the background | Labor category rate benchmarking for Pricing & BOE (off by default until user clicks Fetch) |
 | Market & Competitor Intelligence (optional, user-initiated only) | TCP 443 (HTTPS) | TLS (no key for `api.usaspending.gov`; optional user-supplied API key for `api.sam.gov`); never auto-polled in the background | Recompete Radar, Agency Spend & Entity Profiles (off by default until user clicks Fetch) |
 | Update Check (manual operator click only) | TCP 443 (HTTPS) | TLS + Ed25519 signature verification (`release.json` + `.sig`) | Verifies signed public releases on `github.com/firehuge/network-tools` only when triggered |
 

@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block body %}
+{% include "proposal_subnav.html" %}
+
+<section class="card">
+  <h2>Government Q&amp;A Log ({{ questions|length }})</h2>
+  <table class="dense">
+    <tr><th scope="col">#</th><th scope="col">Linked Req</th><th scope="col">Question</th><th scope="col">Answer &amp; Integrity</th><th scope="col">Impact</th>{% if can_write %}<th scope="col">Record Answer</th>{% endif %}</tr>
+    {% for item in questions %}
+    <tr>
+      <td>{{ item.number }}</td>
+      <td>{{ item.req_ref or '—' }}</td>
+      <td>{{ item.question }}</td>
+      <td>
+        <div>{{ item.answer or 'Pending' }}</div>
+        {% if item.answer_sha256 %}<code class="muted">SHA-256: {{ item.answer_sha256[:16] }}</code>{% endif %}
+      </td>
+      <td>{{ item.impact_note or '' }}</td>
+      {% if can_write %}
+      <td>
+        <form method="post" action="/proposals/{{ o.id }}/qa/{{ item.id }}/answer" enctype="multipart/form-data" class="row tight">
+          <input name="answer" value="{{ item.answer or '' }}" placeholder="Official answer" required>
+          <input name="impact_note" value="{{ item.impact_note or '' }}" placeholder="Impact note">
+          <button class="btn sm sec">Save</button>
+        </form>
+      </td>
+      {% endif %}
+    </tr>
+    {% else %}
+    <tr><td colspan="6" class="muted">No Q&amp;A items recorded yet.</td></tr>
+    {% endfor %}
+  </table>
+</section>
+
+{% if can_write %}
+<section class="card">
+  <h2>Submit Question</h2>
+  <form method="post" action="/proposals/{{ o.id }}/qa" class="grid2">
+    <label>Question # <input name="number" placeholder="Q-001"></label>
+    <label>Linked Requirement
+      <select name="req_id"><option value="">(optional)</option>{% for r in reqs %}<option value="{{ r.id }}">{{ r.ref }} ({{ r.section }})</option>{% endfor %}</select>
+    </label>
+    <label>Question <textarea name="question" rows="2" required></textarea></label>
+    <div><button class="btn sm">Log Question</button></div>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

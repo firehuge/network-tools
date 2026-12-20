@@ -345,7 +345,12 @@ def page(request: Request, org: int = 0, u=Depends(user)):
     require(u, *VIEW); v = _view(u, org); pos = position(v, tenant=not u.get("is_platform_admin"))
     tot = {"exposure": round(sum(p["exposure"] for p in pos), 2), "shelfware": round(sum(p["shelfware"] for p in pos), 2),
            "under": sum(1 for p in pos if p["status"] == "Under-licensed"), "prohib": sum(1 for p in pos if p["prohibited"] and p["devices"])}
-    return render(request, "licenses.html", u, msg=request.query_params.get("msg"), pos=pos, tot=tot, um=unmanaged(v, 50), metrics=METRICS,
+    from .. import listview
+    LIC_COLS = [("name", "Product"), ("publisher", "Publisher"), ("metric", "Metric", "enum", METRICS),
+                ("entitled", "Entitled", "int"), ("consumed", "Consumed", "int"), ("delta", "Delta", "int"),
+                ("status", "Status"), ("exposure", "Exposure", "money"), ("shelfware", "Shelfware", "money")]
+    L = listview.build_py(request, pos, LIC_COLS, "name", "asc", me=u["username"], keep_keys=("org",))
+    return render(request, "licenses.html", u, msg=request.query_params.get("msg"), L=L, pos=L["rows"], tot=tot, um=unmanaged(v, 50), metrics=METRICS,
                   contracts=q("SELECT id, name, vendor FROM contracts ORDER BY name") if u.get("is_platform_admin") else [],
                   inv_n=len(_data(v)["inv"]), orgs=_orgs_for(u), worgs=_orgs_for(u, write=True), filter_org=org, can_edit=_can_edit(u))
 

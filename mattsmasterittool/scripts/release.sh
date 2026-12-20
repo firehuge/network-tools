@@ -21,6 +21,27 @@ if [ -f tests/test_b84_ci_security.py ]; then
 else
   echo "tests/test_b84_ci_security.py is missing: B-84 CI security gate cannot run" >&2; exit 1
 fi
+# API contract: the committed docs/api/openapi-v1.json must be exactly what app/p4/apispec.py generates (fail fast on drift).
+API_PY="${MMIT_PYTHON:-python3}"
+if ! "$API_PY" -c "import fastapi" >/dev/null 2>&1; then
+  for c in .venv/bin/python venv/bin/python; do
+    if [ -x "$c" ] && "$c" -c "import fastapi" >/dev/null 2>&1; then API_PY="$c"; break; fi
+  done
+fi
+if ! "$API_PY" -c "import fastapi" >/dev/null 2>&1; then
+  echo "no Python with the app dependencies found to check docs/api/openapi-v1.json (set MMIT_PYTHON)" >&2; exit 1
+fi
+API_TMP=$(mktemp -d "${TMPDIR:-/tmp}/mmit-openapi.XXXXXX")
+if ! ITOPS_DB="$API_TMP/t.db" DATA_DIR="$API_TMP" ITOPS_POLLER=0 ITOPS_SCANNER=0 ITOPS_RUNNER=0 ITOPS_P4=0 "$API_PY" -m app.p4.apispec > "$API_TMP/openapi-v1.json" 2>"$API_TMP/err"; then
+  cat "$API_TMP/err" >&2; rm -rf "$API_TMP"; echo "could not generate the OpenAPI document: fix before release" >&2; exit 1
+fi
+if ! cmp -s "$API_TMP/openapi-v1.json" docs/api/openapi-v1.json; then
+  rm -rf "$API_TMP"; echo "docs/api/openapi-v1.json is out of sync with app/p4/apispec.py: run  python -m app.p4.apispec --write  and commit" >&2; exit 1
+fi
+rm -rf "$API_TMP"
+if ! "$API_PY" -c 'import json,sys; s=json.load(open("docs/api/openapi-v1.json")); sys.exit(0 if {"ErrorEnvelope","ErrorDetail"} <= set(s["components"]["schemas"]) else 1)'; then
+  echo "docs/api/openapi-v1.json lacks the ErrorEnvelope/ErrorDetail schemas" >&2; exit 1
+fi
 OUT="${MMIT_RELEASE_OUT_DIR:-dist/release/$VERSION}"; rm -rf "$OUT"; mkdir -p "$OUT"
 SHA=$(git rev-parse --short HEAD); DATE=$(git log -1 --format=%cs)
 STAGE=$(mktemp -d "${TMPDIR:-/tmp}/mmit-rel-stage.XXXXXX"); trap 'rm -rf "$STAGE"' EXIT
@@ -67,6 +88,8 @@ python3 scripts/strip_held_modules.py "$D"
 mkdir -p "$D/data"; echo "$SHA" > "$D/data/DEPLOYED_COMMIT"; echo "$DATE" > "$D/data/BUILD_DATE"
 tar -C "$STAGE" --owner=0 --group=0 --sort=name -czf "$OUT/mmit-src-$VERSION.tar.gz" "mmit-src-$VERSION"
 cp install/keys/mmit-release-ed25519.pub "$OUT/"
+# The API contract ships as its own signed release asset.
+cp docs/api/openapi-v1.json "$OUT/mmit-openapi-v1-$VERSION.json"
 python3 scripts/gen_sbom.py --output "$OUT/mmit-$VERSION.cdx.json" --version "$VERSION" --git-sha "$SHA" --build-date "$DATE" --dep-check
 RELEASE_KEY_PASSFILE="${MMIT_RELEASE_KEY_PASSFILE:-}" python3 scripts/sign_sums.py sign --key "$MMIT_RELEASE_KEY" "$OUT/mmit-$VERSION.cdx.json"
 python3 scripts/sign_sums.py verify --pubfile install/keys/mmit-release-ed25519.pub "$OUT/mmit-$VERSION.cdx.json" "$OUT/mmit-$VERSION.cdx.json.sig"

@@ -92,9 +92,9 @@ def public_status():
     if not comps and not incs:
         banner = "No public status published"
         worst = 0
-    out = [f"<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width'><meta http-equiv='refresh' content='60'><title>{title}</title>",
-           __import__("app.security", fromlist=["x"]).style_tag() + "body{font-family:system-ui,sans-serif;max-width:820px;margin:2em auto;padding:0 1em;color:#1f2328}.b{padding:1em;border-radius:8px;color:#fff;font-weight:600}.c{display:flex;justify-content:space-between;border-bottom:1px solid #ddd;padding:.6em 0}.i{border:1px solid #ddd;border-radius:8px;padding:1em;margin:1em 0}small{color:#666}</style>",
-           f"<link rel='alternate' type='application/rss+xml' href='/status/rss'></head><body><h1>{title}</h1><div class='b' style='background:{list(PILL.values())[worst]}'>{banner}</div>"]
+    out = [f"<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width'><meta http-equiv='refresh' content='60'><title>{title}</title>",
+           __import__("app.security", fromlist=["x"]).style_tag() + "body{font-family:system-ui,sans-serif;max-width:820px;margin:2em auto;padding:0 1em;color:#1f2328}.b{padding:1em;border-radius:8px;color:#fff;font-weight:600}.bg-0{background:#1a7f37}.bg-1{background:#b08800}.bg-2{background:#d1580b}.bg-3{background:#cf222e}.bg-4{background:#0969da}.st-0{color:#1a7f37}.st-1{color:#b08800}.st-2{color:#d1580b}.st-3{color:#cf222e}.st-4{color:#0969da}.st-u{color:#666}.c{display:flex;justify-content:space-between;border-bottom:1px solid #ddd;padding:.6em 0}.i{border:1px solid #ddd;border-radius:8px;padding:1em;margin:1em 0}small{color:#666}</style>",
+           f"<link rel='alternate' type='application/rss+xml' href='/status/rss'></head><body><h1>{title}</h1><div class='b bg-{worst}'>{banner}</div>"]
     if not comps and not incs:
         out.append("<p><small>Status components and incidents are private by default. Nothing is shown here until an operator intentionally marks them public.</small></p>")
     for i in [i for i in incs if i["status"] not in ("Resolved", "Completed")]:
@@ -103,7 +103,8 @@ def public_status():
     grp = None
     for c in comps:
         if c["grp"] != grp: grp = c["grp"]; out.append(f"<h3>{e(grp or '')}</h3>")
-        out.append(f"<div class='c'><span>{e(c['name'])}</span><span style='color:{PILL.get(c['status'], '#666')}'>{e(c['status'])}</span></div>")
+        st_cls = f"st-{CSTAT.index(c['status'])}" if c['status'] in CSTAT else "st-u"
+        out.append(f"<div class='c'><span>{e(c['name'])}</span><span class='{st_cls}'>{e(c['status'])}</span></div>")
     past = [i for i in incs if i["status"] in ("Resolved", "Completed")]
     if past:
         out.append("<h2>Past incidents</h2>")

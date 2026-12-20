@@ -5,13 +5,13 @@
 {% if px.exec.error %}<p class="msg">{{px.exec.error}}</p>{% endif %}
 <h4>Hop plan: {{px.hops.direction}} {{px.hops.current or '?'}} → {{px.hops.target or '?'}}</h4>
 {% for e in px.hops.errors %}<p class="msg">{{e}}</p>{% endfor %}
-<table><tr><th>#</th><th>Action</th><th>Version</th><th>Why</th></tr>{% for s in px.hops.steps %}<tr><td>{{loop.index}}</td><td>{{s.action}}</td><td>{{s.version}}</td><td>{{s.why}}</td></tr>{% endfor %}</table>
+<table><tr><th scope="col">#</th><th scope="col">Action</th><th scope="col">Version</th><th scope="col">Why</th></tr>{% for s in px.hops.steps %}<tr><td>{{loop.index}}</td><td>{{s.action}}</td><td>{{s.version}}</td><td>{{s.why}}</td></tr>{% endfor %}</table>
 {% for w in px.hops.warnings %}<p class="muted">⚠ {{w}}</p>{% endfor %}
 <h4>Advisories</h4><ul>{% for x in px.hops.advisories %}<li>{{x}}</li>{% endfor %}</ul>
 {% if px.pre.checks or px.pre.error %}<h4>Dry-run pre-flight {{px.pre.ts}} — {{ 'passed' if px.pre.ok else 'failed' }}</h4>
 {% if px.pre.error %}<p class="msg">{{px.pre.error}}</p>{% endif %}
-<table><tr><th>Check</th><th>Result</th><th>Detail</th></tr>{% for c in px.pre.checks %}<tr><td>{{c.name}}{% if not c.blocking %} <small class="muted">(advisory)</small>{% endif %}</td><td>{{ 'OK' if c.ok else ('FAIL' if c.blocking else 'WARN') }}</td><td>{{c.detail}}</td></tr>{% endfor %}</table>{% endif %}
-{% if px.steps %}<h4>Execution steps</h4><table><tr><th>Step</th><th>Version</th><th>Status</th><th>Detail</th></tr>{% for s in px.steps %}<tr><td>{{s.kind}}</td><td>{{s.version}}</td><td><span class="pill">{{s.status}}</span></td><td>{{s.detail or s.label}}</td></tr>{% endfor %}</table>{% endif %}
+<table><tr><th scope="col">Check</th><th scope="col">Result</th><th scope="col">Detail</th></tr>{% for c in px.pre.checks %}<tr><td>{{c.name}}{% if not c.blocking %} <small class="muted">(advisory)</small>{% endif %}</td><td>{{ 'OK' if c.ok else ('FAIL' if c.blocking else 'WARN') }}</td><td>{{c.detail}}</td></tr>{% endfor %}</table>{% endif %}
+{% if px.steps %}<h4>Execution steps</h4><table><tr><th scope="col">Step</th><th scope="col">Version</th><th scope="col">Status</th><th scope="col">Detail</th></tr>{% for s in px.steps %}<tr><td>{{s.kind}}</td><td>{{s.version}}</td><td><span class="pill">{{s.status}}</span></td><td>{{s.detail or s.label}}</td></tr>{% endfor %}</table>{% endif %}
 {% if can_write and p.status not in ('completed', 'rolled_back') and not px.running %}
 <form class="u-cccfa456" method="post" action="/netpatch/plans/{{p.id}}/preflight"><label>Route <select name="route"><option value="auto">Auto ({{ 'via Panorama' if px.mode == 'managed' else 'own API' }})</option>{% if px.mode == 'managed' %}<option value="panorama">Through Panorama</option>{% endif %}<option value="direct">Direct to device API</option></select></label> <button class="btn sm sec">Run dry-run pre-flight (read-only)</button></form>
 {% if p.status in ('approved', 'in_progress') and px.exec.status == 'preflight_ok' %}

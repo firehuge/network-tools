@@ -1,18 +1,18 @@
 {% extends "base.html" %}{% block body %}<p><a href="/findings">← Findings</a></p>{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
 <h1><span class="pill {{sevc.get(f.severity,'grey')}}">{{f.severity}}</span> {{f.title}}</h1>
 {% include "_lifecycle.html" %}<div class="grid2"><div class="card"><table>
-<tr><th>Asset</th><td><a href="/assets/{{f.asset_id}}">{{f.aname}}</a> {{f.aip}} ({{f.atype}}{% if f.os_version %}, {{f.os_version}}{% endif %})</td></tr>
-<tr><th>Kind / source</th><td>{{f.kind}} · {{f.source}} · ref <code>{{f.ref}}</code>{% if f.port %} · port {{f.port}}{% endif %}</td></tr>
-{% if f.cve %}<tr><th>CVE</th><td><a href="https://nvd.nist.gov/vuln/detail/{{f.cve}}" target="_blank">{{f.cve}} on NVD</a> · <a href="/vulns?q={{f.cve}}">CVE page</a></td></tr>{% endif %}
-<tr><th>Status</th><td><b>{{f.status}}</b>{% if f.status_note %}<br><small>{{f.status_note}}</small>{% endif %}</td></tr>
-<tr><th>First / last seen</th><td>{{f.first_seen or f.ts}} → {{f.last_seen or f.ts}} (job #{{f.last_job or '-'}}){% if f.fixed_ts %}<br>Fixed {{f.fixed_ts}}{% endif %}</td></tr>
-<tr><th>Evidence</th><td><small>{{f.evidence or '—'}}</small></td></tr>{% if scan_art %}<tr><th>OpenSCAP artifacts</th><td><small>{% for x in scan_art %}<a href="/linux-scans/artifact/{{x.id}}">{{x.profile_title or x.profile_id}} {{'results (XCCDF)' if x.kind == 'xccdf' else 'HTML report'}}</a> <span class="muted">job #{{x.job_id}}, sha256 {{x.sha256[:12]}}</span><br>{% endfor %}</small></td></tr>{% endif %}
-<tr><th>Fix</th><td><small class="u-a548ea71">{{f.solution or '—'}}</small></td></tr>
-<tr><th>Linked tickets</th><td>{% for t in ltk %}<a href="/tickets/{{t.id}}">🎫 #{{t.id}} {{t.title[:60]}}</a> <span class="pill grey">{{t.status}}</span><br>{% else %}—{% endfor %}</td></tr>
-<tr><th>Linked changes</th><td>{% for c in lch %}<a href="/changes/{{c.id}}">🔁 #{{c.id}} {{c.title[:60]}}</a> <span class="pill grey">{{c.status}}</span><br>{% else %}—{% endfor %}</td></tr>
-<tr><th>Remediation</th><td>{% if f.disposition %}<b>{{f.disposition}}</b> by {{f.disp_by}} {{f.disp_ts}}{% if f.milestone %} · milestone {{f.milestone}}{% endif %}<br><small>{{f.disp_just}}</small><br>{% endif %}
+<tr><th scope="col">Asset</th><td><a href="/assets/{{f.asset_id}}">{{f.aname}}</a> {{f.aip}} ({{f.atype}}{% if f.os_version %}, {{f.os_version}}{% endif %})</td></tr>
+<tr><th scope="col">Kind / source</th><td>{{f.kind}} · {{f.source}} · ref <code>{{f.ref}}</code>{% if f.port %} · port {{f.port}}{% endif %}</td></tr>
+{% if f.cve %}<tr><th scope="col">CVE</th><td><a href="https://nvd.nist.gov/vuln/detail/{{f.cve}}" target="_blank">{{f.cve}} on NVD</a> · <a href="/vulns?q={{f.cve}}">CVE page</a></td></tr>{% endif %}
+<tr><th scope="col">Status</th><td><b>{{f.status}}</b>{% if f.status_note %}<br><small>{{f.status_note}}</small>{% endif %}</td></tr>
+<tr><th scope="col">First / last seen</th><td>{{f.first_seen or f.ts}} → {{f.last_seen or f.ts}} (job #{{f.last_job or '-'}}){% if f.fixed_ts %}<br>Fixed {{f.fixed_ts}}{% endif %}</td></tr>
+<tr><th scope="col">Evidence</th><td><small>{{f.evidence or '—'}}</small></td></tr>{% if scan_art %}<tr><th scope="col">OpenSCAP artifacts</th><td><small>{% for x in scan_art %}<a href="/linux-scans/artifact/{{x.id}}">{{x.profile_title or x.profile_id}} {{'results (XCCDF)' if x.kind == 'xccdf' else 'HTML report'}}</a> <span class="muted">job #{{x.job_id}}, sha256 {{x.sha256[:12]}}</span><br>{% endfor %}</small></td></tr>{% endif %}
+<tr><th scope="col">Fix</th><td><small class="u-a548ea71">{{f.solution or '—'}}</small></td></tr>
+<tr><th scope="col">Linked tickets</th><td>{% for t in ltk %}<a href="/tickets/{{t.id}}">🎫 #{{t.id}} {{t.title[:60]}}</a> <span class="pill grey">{{t.status}}</span><br>{% else %}—{% endfor %}</td></tr>
+<tr><th scope="col">Linked changes</th><td>{% for c in lch %}<a href="/changes/{{c.id}}">🔁 #{{c.id}} {{c.title[:60]}}</a> <span class="pill grey">{{c.status}}</span><br>{% else %}—{% endfor %}</td></tr>
+<tr><th scope="col">Remediation</th><td>{% if f.disposition %}<b>{{f.disposition}}</b> by {{f.disp_by}} {{f.disp_ts}}{% if f.milestone %} · milestone {{f.milestone}}{% endif %}<br><small>{{f.disp_just}}</small><br>{% endif %}
 Verification: <b>{{f.verify_result or '—'}}</b>{% if f.verify_job %} (<a href="/scans/jobs/{{f.verify_job}}">scan #{{f.verify_job}}</a>){% endif %} · ISSO: <b>{{f.isso_status or '—'}}</b>{% if f.isso_by %} by {{f.isso_by}} {{f.isso_ts}}<br><small>{{f.isso_comment}}</small>{% endif %}</td></tr>
-<tr><th>Vendor case</th><td>{% if f.case_id %}<a href="/cases/{{f.case_id}}">Vendor case #{{f.case_id}}</a>{% endif %}</td></tr></table>
+<tr><th scope="col">Vendor case</th><td>{% if f.case_id %}<a href="/cases/{{f.case_id}}">Vendor case #{{f.case_id}}</a>{% endif %}</td></tr></table>
 <form method="post" action="/findings/{{f.id}}/status" class="row"><select name="status">{% for s in statuses %}<option {{'selected' if s==f.status}}>{{s}}</option>{% endfor %}</select><input name="note" placeholder="justification / note" size="34"><button class="btn sm">Set status</button></form></div>
 <div class="card"><h3>Actions</h3>
 <form class="u-cccfa456" method="post" action="/findings/{{f.id}}/ticket"><input type="hidden" name="new" value="1"><button class="btn">🎫 Create ticket (auto-linked)</button></form>
@@ -39,5 +39,5 @@ Credential <select name="cred_id"><option value="">(inventory default)</option>{
 <br><small class="muted">Sets disposition to POA&amp;M, links evidence package path in comments, full audit via finding events.</small></form>
 </div></div>
 {% if events %}<h2>History</h2><table>{% for e in events %}<tr><td><small>{{e.ts}}</small></td><td>{{e.who}}</td><td>{{e.stage}}</td><td>{{e.text}}</td></tr>{% endfor %}</table>{% endif %}
-{% if jobs %}<h2>Ansible jobs on change #{{f.change_id}}</h2><table><tr><th>#</th><th>Playbook</th><th>Status</th><th>Finished</th></tr>{% for j in jobs %}<tr><td>{{j.id}}</td><td><small>{{j.playbook.split('/')[-1]}}</small></td><td>{{j.status}}</td><td>{{j.finished or ''}}</td></tr>
+{% if jobs %}<h2>Ansible jobs on change #{{f.change_id}}</h2><table><tr><th scope="col">#</th><th scope="col">Playbook</th><th scope="col">Status</th><th scope="col">Finished</th></tr>{% for j in jobs %}<tr><td>{{j.id}}</td><td><small>{{j.playbook.split('/')[-1]}}</small></td><td>{{j.status}}</td><td>{{j.finished or ''}}</td></tr>
 {% if j.output %}<tr><td colspan="4"><details><summary>output</summary><pre class="log">{{j.output[-6000:]}}</pre></details></td></tr>{% endif %}{% endfor %}</table>{% endif %}{% with kb_kind="finding", kb_oid=f.id, kb_text=f.title ~ ' ' ~ (f.ref or '') %}{% include "_kb_panel.html" %}{% endwith %}{% endblock %}

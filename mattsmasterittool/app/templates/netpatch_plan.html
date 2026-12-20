@@ -20,5 +20,5 @@
 {% if p.vendor == 'fortigate' %}<div class="card" id="fortigate-link"><h3>FortiGate (FortiOS) execution</h3><p>Live REST API read-only pre-flight and gated upgrade / downgrade (typed UPGRADE / DOWNGRADE).</p><a class="btn sm" href="/netpatch/plans/{{p.id}}/fortigate">FortiGate upgrade / pre-flight</a></div>{% endif %}
 {% if p.rollback_notes %}<div class="card"><h3>Rollback notes</h3><pre>{{p.rollback_notes}}</pre></div>{% endif %}
 <div class="card"><h3>Runbook</h3><pre class="u-a548ea71">{{runbook}}</pre></div>
-<div class="card"><h3>Audit trail</h3><table><tr><th>When</th><th>Who</th><th>Action</th></tr>{% for l in log %}<tr><td>{{l.ts}}</td><td>{{l.who}}</td><td>{{l.action}}</td></tr>{% endfor %}</table></div>
+<div class="card"><h3>Audit trail</h3><table><tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">Action</th></tr>{% for l in log %}<tr><td>{{l.ts}}</td><td>{{l.who}}</td><td>{{l.action}}</td></tr>{% endfor %}</table></div>
 {% endblock %}

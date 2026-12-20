@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% block body %}
+<div class="hd">
+  <div>
+    <h1>{{ item.title }} (v{{ item.version }} &mdash; {{ item.status }})</h1>
+    <p class="muted">{{ item.kind }} &middot; Owner: {{ item.owner }} {% if item.approved_by %}&middot; Approved by: {{ item.approved_by }}{% endif %}</p>
+  </div>
+  <div class="row tight">
+    <a class="btn sm sec" href="/library">Back to Library</a>
+    {% if can_approve and item.status != 'Approved' %}
+    <form method="post" action="/library/items/{{ item.id }}/approve"><button class="btn sm">Approve v{{ item.version }}</button></form>
+    {% endif %}
+  </div>
+</div>
+
+<section class="card">
+  <h2>Content</h2>
+  <pre>{{ item.body }}</pre>
+</section>
+
+{% if can_write %}
+<section class="card">
+  <h2>Insert Into Proposal Outline</h2>
+  <form method="post" action="/library/items/{{ item.id }}/insert" class="row tight">
+    <label>Outline Section
+      <select name="outline_id" required>
+        {% for s in outlines %}<option value="{{ s.id }}">Opp #{{ s.opp_id }} &mdash; {{ s.number }} {{ s.title }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>Opportunity ID <input type="number" name="opp_id" required min="1"></label>
+    <button class="btn sm">Insert into Outline</button>
+  </form>
+</section>
+
+<section class="card">
+  <h2>Edit (Creates New Version)</h2>
+  <p class="muted">Editing an Approved item creates a new Draft version while preserving all previous versions in history.</p>
+  <form method="post" action="/library/items/{{ item.id }}" class="grid2">
+    <label>Title <input name="title" value="{{ item.title }}" required></label>
+    <label>Tags <input name="tags" value="{{ item.tags_str }}"></label>
+    <label>Review Due <input type="date" name="review_due" value="{{ item.review_due or '' }}"></label>
+    <label><input type="checkbox" name="corporate" value="1"{% if item.corporate %} checked{% endif %}> Corporate boilerplate</label>
+    <label>Body (Markdown) <textarea name="body" rows="6">{{ item.body }}</textarea></label>
+    <div><button class="btn sm">Save New Version</button></div>
+  </form>
+</section>
+{% endif %}
+
+<section class="card">
+  <h2>Version History ({{ versions|length }})</h2>
+  <table class="dense">
+    <tr><th scope="col">Version</th><th scope="col">Status</th><th scope="col">Edited By</th><th scope="col">When</th><th scope="col">Title</th></tr>
+    {% for v in versions %}
+    <tr><td>v{{ v.version }}</td><td>{{ v.status }}</td><td>{{ v.edited_by }}</td><td>{{ v.ts }}</td><td>{{ v.title }}</td></tr>
+    {% endfor %}
+  </table>
+</section>
+
+<section class="card">
+  <h2>Proposal Usage ({{ usage|length }})</h2>
+  <table class="dense">
+    <tr><th scope="col">Version</th><th scope="col">Opportunity</th><th scope="col">Stage</th><th scope="col">Outline Section</th><th scope="col">Inserted By</th><th scope="col">When</th></tr>
+    {% for urow in usage %}
+    <tr>
+      <td>v{{ urow.version }}</td>
+      <td>{{ urow.opp_number or urow.opp_id }} {{ urow.opp_name or '' }}</td>
+      <td>{{ urow.opp_stage or '' }}</td>
+      <td>{{ urow.sec_number or '' }} {{ urow.sec_title or '' }}</td>
+      <td>{{ urow.inserted_by }}</td>
+      <td>{{ urow.ts }}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="6" class="muted">Not yet inserted into any proposal.</td></tr>
+    {% endfor %}
+  </table>
+</section>
+{% endblock %}

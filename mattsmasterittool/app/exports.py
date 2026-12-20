@@ -10,6 +10,28 @@ def _t(sql, args=()):
     cols = list(rows[0].keys()) if rows else []
     return cols, [[r[c] for c in cols] for r in rows]
 
+def _licenses_report():
+    from .p4 import tenancy as _ten
+    cols = ["id", "product", "publisher", "metric", "entitled", "prohibited", "notes"]
+    sc = _ten.current()
+    try:
+        prods = q("SELECT id, name, COALESCE(publisher,'') publisher, COALESCE(metric,'device') metric, COALESCE(prohibited,0) prohibited, COALESCE(notes,'') notes, org_id FROM sam_products ORDER BY lower(name), id")
+        ents = q("SELECT product_id, COALESCE(qty,0) qty, org_id FROM sam_entitlements")
+        allowed = None
+        if isinstance(sc, dict):
+            allowed = {int(x) for x in (sc.get("allowed") or set())}
+            if not allowed:
+                return cols, []
+            prods = [p for p in prods if p.get("org_id") is None or p.get("org_id") in allowed]
+            ents = [e for e in ents if e.get("org_id") in allowed]
+        qty_by = {}
+        for e in ents:
+            qty_by[e["product_id"]] = qty_by.get(e["product_id"], 0) + int(e.get("qty") or 0)
+        rows = [[p["id"], p["name"], p["publisher"], p["metric"], qty_by.get(p["id"], 0), p["prohibited"], p["notes"]] for p in prods]
+        return cols, rows
+    except Exception:
+        return cols, []
+
 REPORTS = {
     "assets": lambda: _t("SELECT a.id,a.name,a.type,a.vendor,a.model,a.os_version,a.serial,a.ip,a.site,a.owner_group,a.eol_date,a.cost,a.status,a.last_seen,a.cpu,a.mem,a.disk, "
                          "(SELECT COUNT(*) FROM asset_cves ac JOIN cves c ON c.cve_id=ac.cve_id WHERE ac.asset_id=a.id AND ac.status='Open') vulns, "
@@ -27,12 +49,14 @@ REPORTS = {
     "finding_links": lambda: _t("SELECT 'ticket' link_type,x.ticket_id link_id,t.title link_title,t.status link_status,f.id finding_id,a.name asset,a.ip,f.severity,f.kind,f.source,f.ref,f.cve,f.title finding,f.status finding_status,f.last_seen,x.who linked_by,x.ts linked_at FROM ticket_findings x JOIN tickets t ON t.id=x.ticket_id JOIN findings f ON f.id=x.finding_id JOIN assets a ON a.id=f.asset_id UNION ALL SELECT 'change',x.change_id,c.title,c.status,f.id,a.name,a.ip,f.severity,f.kind,f.source,f.ref,f.cve,f.title,f.status,f.last_seen,x.who,x.ts FROM change_findings x JOIN changes c ON c.id=x.change_id JOIN findings f ON f.id=x.finding_id JOIN assets a ON a.id=f.asset_id ORDER BY 1,2"),
     "alerts": lambda: _t("SELECT id,ts,kind,severity,message,delivered FROM alerts ORDER BY id DESC"),
     "audit": lambda: _t("SELECT id,ts,who,action,event_type,outcome,src_ip,target FROM audit ORDER BY id DESC"),
+    "licenses": _licenses_report,
+    "people": lambda: _t("SELECT id, full_name, COALESCE(title,'') title, COALESCE(department,'') department, COALESCE(location,'') location, COALESCE(work_email,'') email, COALESCE(work_phone,'') phone, COALESCE(status,'Active') status, COALESCE(person_type,'Employee') type, COALESCE(start_date,'') start_date FROM people ORDER BY lower(full_name), id"),
 }
 REPORT_INFO = [("assets", "CMDB / asset inventory", "Everyone"), ("eol_budget", "End-of-life & replacement budget", "Finance, Engineers"),
                ("vulnerabilities", "CVE / KEV exposure by asset", "ISSO, Sysadmins"), ("tickets", "Tickets & SLA", "Managers, PM"),
                ("changes", "Change schedule", "CAB, PM"), ("compliance", "CIS / STIG / FIPS / NIST checklist results", "ISSO, Auditors"),
                ("findings", "Scan findings (CVE, compliance, certs, ports)", "ISSO, Sysadmins"), ("scan_jobs", "Scan job history", "ISSO"),
-               ("ticket_notes", "Ticket work notes", "Managers"), ("change_assets", "Changes × affected assets/circuits/services", "CAB"), ("ticket_changes", "Tickets ↔ changes links", "CAB, Managers"), ("finding_links", "Tickets / changes ↔ findings links", "ISSO, CAB"), ("alerts", "Alert history", "Ops"), ("audit", "Audit log (who did what)", "ISSO")]
+               ("ticket_notes", "Ticket work notes", "Managers"), ("change_assets", "Changes × affected assets/circuits/services", "CAB"), ("ticket_changes", "Tickets ↔ changes links", "CAB, Managers"), ("finding_links", "Tickets / changes ↔ findings links", "ISSO, CAB"), ("alerts", "Alert history", "Ops"), ("audit", "Audit log (who did what)", "ISSO"), ("licenses", "Software licenses & entitlements", "Finance, Server, ISSO, Auditor"), ("people", "People directory", "HR, Admin, PM, Managers")]
 
 
 _FILTER_SKIP = ("fmt", "page", "per", "view", "size", "print", "csrf_token")
@@ -53,6 +77,7 @@ def authorize(name, u=None):
         from . import nav as _nav
         if _nav.is_customer_only(u): _deny(u, name, "Reports are for staff accounts")
     from . import reportreg
+    reportreg.sync_legacy()
     d = reportreg.REGISTRY.get(name)
     if name == "audit" or (d is not None and d.scope == "platform"):
         from .p4 import tenancy as _ten
@@ -100,12 +125,30 @@ def _now_local():
     from . import tzlocal
     z = tzlocal.current(); n = dt.datetime.now(dt.timezone.utc).astimezone(ZoneInfo(z)); return n, n.tzname() or z
 
+def _tenant_logo_path():
+    import os
+    try:
+        from .p4 import tenancy as _ten
+        sc = _ten.current()
+        if not isinstance(sc, dict) or not sc.get("org_id"): return ""
+        r = q("SELECT logo FROM orgs WHERE id=?", (int(sc["org_id"]),), one=True)
+        lg = (r or {}).get("logo") or ""
+        if not lg or "://" in lg or ".." in lg: return ""
+        base = os.path.realpath(os.environ.get("DATA_DIR", "."))
+        cand = os.path.realpath(lg if os.path.isabs(lg) else os.path.join(base, lg))
+        if cand.startswith(base + os.sep) and os.path.isfile(cand) and os.path.splitext(cand)[1].lower() in (".png", ".jpg", ".jpeg"):
+            return cand
+    except Exception:
+        return ""
+    return ""
+
 def _meta(d, res, who, title):
     from . import meta as _m
     n, tz = _now_local(); bi = _m.build_info()
+    logo_path = _tenant_logo_path()
     return {"title": title or d.title, "key": d.key, "version": _m.APP_VERSION, "build": bi.get("build_date", ""), "filters": [c["label"] for c in __import__("app.listquery", fromlist=["x"]).crumbs(res.qy, res.allcols, "")],
             "user": who, "generated_utc": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "generated_local": n.strftime("%Y-%m-%d %H:%M ") + tz, "count": len(res.rows),
-            "truncated": res.truncated, "marking": _setting("report_marking"), "tz": tz, "stamp": n.strftime("%Y%m%d_%H%M") + "_" + tz}
+            "truncated": res.truncated, "marking": _setting("report_marking"), "tz": tz, "stamp": n.strftime("%Y%m%d_%H%M") + "_" + tz, "logo_path": logo_path}
 
 def export(name, fmt, data=None, title=None, raw=False, params=None, who="system"):
     authorize(name)
@@ -157,14 +200,27 @@ def export(name, fmt, data=None, title=None, raw=False, params=None, who="system
                 if c.type == "date" and isinstance(v, str) and len(v) >= 10:
                     try: v = dt.date.fromisoformat(v[:10])
                     except ValueError: pass
+                elif c.type in ("money", "num") and isinstance(v, str) and v.strip():
+                    try: v = float(v.replace(",", ""))
+                    except ValueError: pass
+                elif c.type == "int" and isinstance(v, str) and v.strip():
+                    try: v = int(v)
+                    except ValueError: pass
                 elif isinstance(v, str) and len(v) > 32000: v = v[:32000] + " ... (cut at the Excel cell limit)"
                 row.append(v)
             ws.append(row)
-        for c in res.cols:
+        for row_cells in ws.iter_rows(min_row=2):
+            for cell in row_cells:
+                if isinstance(cell.value, str):
+                    cell.value = csvsafe.safe_cell(cell.value)
+                    cell.data_type = "s"
+        for idx, c in enumerate(res.cols, 1):
             if c.type == "date":
-                i = [x.key for x in res.cols].index(c.key) + 1
-                for cell in ws.iter_cols(min_col=i, max_col=i, min_row=2):
+                for cell in ws.iter_cols(min_col=idx, max_col=idx, min_row=2):
                     for x in cell: x.number_format = "yyyy-mm-dd"
+            elif c.type == "money":
+                for cell in ws.iter_cols(min_col=idx, max_col=idx, min_row=2):
+                    for x in cell: x.number_format = "#,##0.00"
         ws.auto_filter.ref = ws.dimensions; ws.freeze_panes = "A2"
         for col in ws.columns: ws.column_dimensions[col[0].column_letter].width = min(60, max(10, max(len(str(c.value or "")) for c in col[:200]) + 2))
         ab = wb.create_sheet("About")

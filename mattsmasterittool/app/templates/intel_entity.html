@@ -30,14 +30,14 @@
   <h2>SAM.gov Registration &amp; Exclusion Verification</h2>
   <table>
     <tbody>
-      <tr><th>UEI</th><td>{{ uei }}</td></tr>
-      <tr><th>Legal Name</th><td>{{ ent.legal_name if ent else '-' }}</td></tr>
-      <tr><th>CAGE</th><td>{{ ent.cage if ent and ent.cage else '-' }}</td></tr>
-      <tr><th>Registration Status / Expiry</th><td>{{ ent.registration_status if ent else 'Unknown' }} / {{ ent.expiration if ent and ent.expiration else '-' }}</td></tr>
-      <tr><th>Small Business / Socio-Economic</th><td>{{ sb_types|join(', ') if sb_types else '-' }}</td></tr>
-      <tr><th>NAICS Codes</th><td>{{ naics_list|join(', ') if naics_list else '-' }}</td></tr>
+      <tr><th scope="col">UEI</th><td>{{ uei }}</td></tr>
+      <tr><th scope="col">Legal Name</th><td>{{ ent.legal_name if ent else '-' }}</td></tr>
+      <tr><th scope="col">CAGE</th><td>{{ ent.cage if ent and ent.cage else '-' }}</td></tr>
+      <tr><th scope="col">Registration Status / Expiry</th><td>{{ ent.registration_status if ent else 'Unknown' }} / {{ ent.expiration if ent and ent.expiration else '-' }}</td></tr>
+      <tr><th scope="col">Small Business / Socio-Economic</th><td>{{ sb_types|join(', ') if sb_types else '-' }}</td></tr>
+      <tr><th scope="col">NAICS Codes</th><td>{{ naics_list|join(', ') if naics_list else '-' }}</td></tr>
       <tr>
-        <th>Exclusion Status (Advisory)</th>
+        <th scope="col">Exclusion Status (Advisory)</th>
         <td>
           {% if ent and ent.exclusion_flag %}
           <span class="pill bad">Active Exclusion</span>
@@ -70,7 +70,7 @@
   <h2>Awards Held ({{ agencies|length }} Agencies)</h2>
   {% if awards %}
   <table>
-    <thead><tr><th>PIID / Award</th><th>Agency</th><th>NAICS</th><th>Obligated</th><th>Potential</th><th>Potential End</th><th>Source</th></tr></thead>
+    <thead><tr><th scope="col">PIID / Award</th><th scope="col">Agency</th><th scope="col">NAICS</th><th scope="col">Obligated</th><th scope="col">Potential</th><th scope="col">Potential End</th><th scope="col">Source</th></tr></thead>
     <tbody>
       {% for a in awards %}
       <tr>
@@ -94,7 +94,7 @@
   <h2>Teaming &amp; Subcontracting History</h2>
   {% if teaming %}
   <table>
-    <thead><tr><th>Contract</th><th>Subcontractor</th><th>SB Type</th><th>Value</th><th>Status</th></tr></thead>
+    <thead><tr><th scope="col">Contract</th><th scope="col">Subcontractor</th><th scope="col">SB Type</th><th scope="col">Value</th><th scope="col">Status</th></tr></thead>
     <tbody>
       {% for t in teaming %}
       <tr>

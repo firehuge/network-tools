@@ -5,7 +5,7 @@
 {% set n_bad = rows|selectattr('tier','in',['expired','critical'])|list|length %}{% set n_soon = rows|selectattr('tier','in',['high','warning'])|list|length %}{% set n_ok = rows|selectattr('tier','equalto','ok')|list|length %}
 <div class="tiles"><div class="tile red"><div class="n">{{n_bad}}</div><div class="l">Critical / Expired</div></div><div class="tile yellow"><div class="n">{{n_soon}}</div><div class="l">Expiring Soon</div></div><div class="tile green"><div class="n">{{n_ok}}</div><div class="l">Healthy</div></div></div>
 <form method="post" action="/certmon/check" class="row"><button class="btn">Check all certificates now</button> <small class="muted">Read-only TLS handshakes to the ports already monitored on each asset. Agents report on their own every minute.</small></form>
-<table><tr><th>Status</th><th>Expires</th><th>Device</th><th>Certificate</th><th>Where</th><th>Source</th><th>Key</th><th>Last checked</th><th></th></tr>
+<table><tr><th scope="col">Status</th><th scope="col">Expires</th><th scope="col">Device</th><th scope="col">Certificate</th><th scope="col">Where</th><th scope="col">Source</th><th scope="col">Key</th><th scope="col">Last checked</th><th scope="col"></th></tr>
 {% for r in rows %}<tr><td><span class="pill {{r.color}}">{{r.label}}</span></td>
 <td>{% if r.days is not none %}{% if r.days <= 0 %}<b>Expired {{-r.days}} days ago</b>{% else %}<b>{{r.days}} days</b>{% endif %}{% endif %}<br><small>{{(r.not_after or '')[:10]}}</small></td>
 <td>{% if r.asset_id %}<a href="/assets/{{r.asset_id}}#certs">{{r.aname}}</a>{% else %}<span class="muted">—</span>{% endif %}</td>

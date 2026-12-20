@@ -1,0 +1,104 @@
+{% extends "base.html" %}{% block body %}
+<h1>Agency &amp; Custom Checklists</h1>
+<p class="muted">Import customer-supplied SCSEM, custom agency baselines, DISA STIG Viewer v3 CKLB, or XCCDF XML checklists into MMIT's compliance engine.</p>
+
+<div class="card">
+  <h2>Import-Only Notice</h2>
+  <p>MMIT does <strong>not</strong> bundle IRS Pub 1075 SCSEM, CIS, DISA STIG, ISO, or other licensed or agency-restricted checklist text. Upload only customer-supplied files that your organization is authorized to use. Limits: up to {{ max_mb }} MiB and {{ max_items }} items per checklist.</p>
+  <div class="row">
+    <a class="btn" href="/compliance/agency-checklists/template.csv">Download CSV Example</a>
+    <a class="btn" href="/compliance/agency-checklists/template.json">Download JSON Example</a>
+  </div>
+</div>
+
+{% if can_write %}
+<div class="card">
+  <h2>Import Checklist</h2>
+  <form method="post" action="/compliance/agency-checklists/import" enctype="multipart/form-data">
+    <div class="row">
+      <label>Checklist Name
+        <input type="text" name="name" maxlength="200" placeholder="e.g. Agency Baseline Q4">
+      </label>
+      <label>Agency / Benchmark Label
+        <input type="text" name="agency_label" maxlength="120" placeholder="e.g. Agency Security Baseline">
+      </label>
+      <label>Source Type
+        <select name="source_type">
+          {% for k, label in source_types.items() %}
+          <option value="{{ k }}">{{ label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>Version
+        <input type="text" name="version" maxlength="64" placeholder="1.0">
+      </label>
+      <label>Format
+        <select name="format">
+          <option value="auto">Auto-detect</option>
+          <option value="csv">CSV</option>
+          <option value="json">JSON</option>
+          <option value="cklb">CKLB (STIG Viewer v3)</option>
+          <option value="xccdf">XCCDF XML</option>
+        </select>
+      </label>
+    </div>
+    <div class="row">
+      <label>Upload File (.csv, .json, .cklb, .xml)
+        <input type="file" name="file" accept=".csv,.json,.cklb,.xml,.xccdf">
+      </label>
+    </div>
+    <div class="row">
+      <label>Or Paste UTF-8 Content
+        <textarea name="content" rows="4" placeholder="Optional: paste CSV, JSON, CKLB, or XCCDF XML directly"></textarea>
+      </label>
+    </div>
+    <button class="btn primary" type="submit">Import Checklist</button>
+  </form>
+</div>
+{% else %}
+<div class="card">
+  <p class="muted">Read-only access: importing or modifying agency checklists requires a write role in this organization.</p>
+</div>
+{% endif %}
+
+<div class="card">
+  <h2>Imported Checklists ({{ checklists|length }})</h2>
+  {% if checklists %}
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Name</th>
+        <th scope="col">Agency</th>
+        <th scope="col">Source</th>
+        <th scope="col">Version</th>
+        <th scope="col">Items</th>
+        <th scope="col">Rollup</th>
+        <th scope="col">SHA-256</th>
+        <th scope="col">Imported</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for c in checklists %}
+      <tr>
+        <td><a href="/compliance/agency-checklists/{{ c.id }}"><strong>{{ c.name }}</strong></a></td>
+        <td>{{ c.agency_label }}</td>
+        <td><span class="pill grey">{{ source_types.get(c.source_type, c.source_type) }}</span> ({{ c.source_format|upper }})</td>
+        <td>{{ c.version }}</td>
+        <td>{{ c.item_count }}</td>
+        <td>
+          <span class="pill green">{{ c.pass_count }} Pass</span>
+          <span class="pill red">{{ c.fail_count }} Fail</span>
+          <span class="pill grey">{{ c.na_count }} N/A</span>
+          <span class="pill amber">{{ c.not_reviewed_count }} Open</span>
+        </td>
+        <td><code>{{ c.sha256[:12] }}</code></td>
+        <td>{{ c.imported_at }} by {{ c.imported_by }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No checklists imported for this organization yet.</p>
+  {% endif %}
+</div>
+{% endblock %}

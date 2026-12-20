@@ -2,7 +2,7 @@
 <div class="rec-hdr"><div><div class="rec-kind">Compliance</div><h1>Linux scan profiles{% if asset %} — {{asset.name}}{% endif %}</h1></div></div>
 {% if msg %}<div class="msg">{{msg}}</div>{% endif %}
 <p><small>Every OpenSCAP profile scanned on a Linux host keeps its own latest result, so a CIS scan no longer replaces the STIG result. Run several profiles in one scan with the scan option <code>profiles</code> (for example <code>stig, cis_server_l1</code>). A rule finding stays open while any profile still fails it.</small></p>
-<table class="tbl"><tr><th>Asset</th><th>Profile</th><th>Last scan</th><th>Pass</th><th>Fail</th><th>Notchecked</th><th>MMIT score</th><th>OpenSCAP score</th><th>SSG content</th></tr>
+<table class="tbl"><tr><th scope="col">Asset</th><th scope="col">Profile</th><th scope="col">Last scan</th><th scope="col">Pass</th><th scope="col">Fail</th><th scope="col">Notchecked</th><th scope="col">MMIT score</th><th scope="col">OpenSCAP score</th><th scope="col">SSG content</th></tr>
 {% for r in rows %}<tr><td><a href="/linux-scans?asset_id={{r.asset_id}}">{{r.asset}}</a></td><td>{{r.profile_title}}<br><small class="muted">{{r.profile_id}}</small></td>
 <td>{{r.last_scan}} (<a href="/scans/jobs/{{r.last_job}}">job #{{r.last_job}}</a>)</td><td>{{r.passed}}</td><td>{{r.failed}}</td><td>{{r.notchecked}}</td>
 <td>{% if r.score is not none %}<span class="pill {{'green' if r.score>=90 else 'yellow' if r.score>=70 else 'red'}}">{{r.score}}%</span>{% else %}<span class="pill grey">not valid</span>{% endif %}</td><td>{{ ('%.1f' % r.bench_score) if r.bench_score is not none else '-' }}</td><td><small>{{r.datastream}}<br>{% if r.ssg_version %}SSG {{r.ssg_version}}{% endif %}{% if r.ssg_date %} (generated {{r.ssg_date}}){% endif %}</small></td></tr>
@@ -10,17 +10,17 @@
 <p><small><b>MMIT score</b> = pass ÷ (pass + fail), every rule counted equally. <b>OpenSCAP score</b> = the benchmark's own XCCDF weighted score (the number in its HTML report; notchecked and notselected rules excluded). They differ by design - compare each with itself over time. Rules whose benchmark gives no severity are labelled <b>Unknown</b> instead of being rated Medium.</small></p>
 {% if asset %}
 <h2>Combined failing rules ({{combined|length}})</h2>
-<table class="tbl"><tr><th>Rule</th><th>Severity</th><th>Failing in</th><th>Finding</th></tr>
+<table class="tbl"><tr><th scope="col">Rule</th><th scope="col">Severity</th><th scope="col">Failing in</th><th scope="col">Finding</th></tr>
 {% for c in combined %}<tr><td>{{c.title}}<br><small class="muted">{{c.rule}}</small></td><td>{{c.severity}}</td><td>{{c.profiles|join(', ')}}</td>
 <td>{% if c.finding_id %}<a href="/findings/{{c.finding_id}}">#{{c.finding_id}}</a> <small>{{c.status}}</small>{% endif %}</td></tr>
 {% else %}<tr><td colspan="4"><small>No failing rules in the latest result of any profile.</small></td></tr>{% endfor %}</table>
 <h2>History</h2>
-<table class="tbl"><tr><th>When</th><th>Profile</th><th>Job</th><th>Pass</th><th>Fail</th><th>MMIT score</th><th>OpenSCAP score</th></tr>
+<table class="tbl"><tr><th scope="col">When</th><th scope="col">Profile</th><th scope="col">Job</th><th scope="col">Pass</th><th scope="col">Fail</th><th scope="col">MMIT score</th><th scope="col">OpenSCAP score</th></tr>
 {% for h in hist %}<tr><td>{{h.ts}}</td><td>{{h.profile_title}}</td><td><a href="/scans/jobs/{{h.job_id}}">#{{h.job_id}}</a></td><td>{{h.passed}}</td><td>{{h.failed}}</td><td>{{h.score if h.score is not none else '-'}}</td><td>{{ ('%.1f' % h.bench_score) if h.bench_score is not none else '-' }}</td></tr>{% endfor %}</table>
 {% endif %}
 <h2 id="ssg">SCAP Security Guide content</h2>
 <p><small>Scans use the newest datastream MMIT holds: the copy imported here first, then the OS package. <b>Offline first:</b> download the <code>scap-security-guide-*.zip</code> release (or copy an <code>ssg-*-ds.xml</code>) on any machine, then import it below or drop it in <code>{{drop_dir}}</code> (checked daily). Nothing is downloaded from the internet unless an administrator enables the online refresh.</small></p>
-<table class="tbl"><tr><th>Datastream</th><th>Source</th><th>SSG version</th><th>Generated</th><th>Age</th><th>Used by scans</th></tr>
+<table class="tbl"><tr><th scope="col">Datastream</th><th scope="col">Source</th><th scope="col">SSG version</th><th scope="col">Generated</th><th scope="col">Age</th><th scope="col">Used by scans</th></tr>
 {% for d in ssg %}<tr><td>{{d.name}}</td><td>{{d.where}}</td><td>{{d.version or '?'}}</td><td>{{d.date or '?'}}</td><td>{% if d.age_days is not none %}<span class="pill {{'red' if d.age_days > 540 else 'yellow' if d.age_days > 270 else 'green'}}">{{d.age_days}} days</span>{% endif %}</td><td>{{'yes' if d.active else 'no (shadowed)'}}</td></tr>
 {% else %}<tr><td colspan="6"><small>No SCAP Security Guide content installed - import a bundle below.</small></td></tr>{% endfor %}</table>
 {% if is_admin %}<form method="post" action="/linux-scans/content/import" enctype="multipart/form-data" class="card"><b>Import a content bundle</b><br>
@@ -30,12 +30,12 @@
 <form method="post" action="/linux-scans/content/settings" class="card"><label><input type="checkbox" name="online" {% if ssg_online %}checked{% endif %}> Also refresh online from the ComplianceAsCode GitHub release (this server will connect to api.github.com; off by default)</label>
 <label>every <input class="u-2a82b273" name="days" type="number" min="1" max="90" value="{{ssg_days}}"> days</label> <button class="btn sm">Save</button>
 {% if ssg_online %}<button class="btn sm sec" formaction="/linux-scans/content/online">Refresh online now</button>{% endif %}</form>{% endif %}
-<table class="tbl"><tr><th>When</th><th>Action</th><th>Source</th><th>By</th><th>Files</th><th>SSG</th><th>Detail</th></tr>
+<table class="tbl"><tr><th scope="col">When</th><th scope="col">Action</th><th scope="col">Source</th><th scope="col">By</th><th scope="col">Files</th><th scope="col">SSG</th><th scope="col">Detail</th></tr>
 {% for l in ssg_log %}<tr><td>{{l.ts}}</td><td>{{l.action}}</td><td>{{l.source}}</td><td>{{l.who}}</td><td><small>{{l.files}}</small></td><td>{{l.version}}</td><td><small>{{l.detail}}{% if l.sha256 %} sha256 {{l.sha256[:16]}}…{% endif %}</small></td></tr>
 {% else %}<tr><td colspan="7"><small>No content changes recorded yet.</small></td></tr>{% endfor %}</table>
 <h2>Stored scan artifacts</h2>
 <p><small>The raw OpenSCAP XCCDF results and HTML report of each profile scan are kept (last 10 scans per asset and profile) with a SHA-256 so an assessor can re-verify them. Downloads only.</small></p>
-<table class="tbl"><tr><th>Asset</th><th>Profile</th><th>Job</th><th>File</th><th>SHA-256</th><th>Size</th><th>SSG content</th></tr>
+<table class="tbl"><tr><th scope="col">Asset</th><th scope="col">Profile</th><th scope="col">Job</th><th scope="col">File</th><th scope="col">SHA-256</th><th scope="col">Size</th><th scope="col">SSG content</th></tr>
 {% for x in arts %}<tr><td><a href="/linux-scans?asset_id={{x.asset_id}}">{{x.asset}}</a></td><td>{{x.profile_title or x.profile_id}}</td><td><a href="/scans/jobs/{{x.job_id}}">#{{x.job_id}}</a></td>
 <td><a href="/linux-scans/artifact/{{x.id}}">{{x.fname}}</a></td><td><small title="{{x.sha256}}">{{x.sha256[:16]}}…</small></td><td>{{x.size}}</td><td><small>{{x.ssg_version}} {{x.ssg_date}}</small></td></tr>
 {% else %}<tr><td colspan="7"><small>No stored artifacts yet.</small></td></tr>{% endfor %}</table>

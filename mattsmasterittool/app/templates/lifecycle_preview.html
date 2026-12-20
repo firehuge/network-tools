@@ -6,7 +6,7 @@
 <p class="pill yellow">Nothing is written until you Accept selected rows. Unchecked rows are ignored. Existing CMDB values are never silently overwritten.</p>
 {% if prev.status!='pending' %}<p class="pill grey">This preview is {{prev.status}}.</p>{% endif %}
 <form method="post" action="/assets/{{a.id}}/lifecycle/preview/{{prev.id}}/accept">
-<table><tr><th></th><th>Scope</th><th>Field</th><th>Proposed date</th><th>Vendor term</th><th>Current</th><th>Source</th></tr>
+<table><tr><th scope="col"></th><th scope="col">Scope</th><th scope="col">Field</th><th scope="col">Proposed date</th><th scope="col">Vendor term</th><th scope="col">Current</th><th scope="col">Source</th></tr>
 {% for r in payload.rows %}
 <tr {% if r.would_overwrite %}class="hl-warn"{% endif %}>
 <td>{% if r.date and prev.status=='pending' and can_write %}<input type="checkbox" name="sel" value="{{r.scope}}:{{r.field}}" {% if not r.would_overwrite %}checked{% endif %}>{% endif %}</td>

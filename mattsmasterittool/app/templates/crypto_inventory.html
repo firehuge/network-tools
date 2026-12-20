@@ -1,0 +1,93 @@
+{% extends "base.html" %}{% block body %}
+<h1>Cryptographic Algorithm Inventory</h1>
+<p class="muted">Live FIPS 140-3 runtime posture, active cryptographic primitives, and assessor export for this MMIT server.</p>
+
+<div class="card">
+  <div class="row">
+    <a class="btn" href="/compliance/crypto-inventory.csv">Export CSV</a>
+    <a class="btn" href="/compliance/crypto-inventory.json">Export JSON</a>
+    {% if user and user.is_platform_admin %}<a class="btn" href="/admin/crypto">Admin: Crypto &amp; keys</a>{% endif %}
+  </div>
+</div>
+
+<div class="card">
+  <h2>FIPS Runtime Posture
+    <span class="pill {{ 'green' if posture.fips_mode else 'amber' if posture.runtime_switch or posture.level == 'partial' else 'grey' }}">
+      {{ 'FIPS active' if posture.fips_mode else 'Runtime switch ON' if posture.runtime_switch else posture.level }}
+    </span>
+  </h2>
+  <p class="muted">{{ posture.why }}</p>
+  <table>
+    <thead><tr><th scope="col">Posture Check</th><th scope="col">Current Value</th></tr></thead>
+    <tbody>
+      <tr><td>FIPS runtime switch (MMIT_FIPS / MMIT_FIPS_STRICT)</td><td><strong>{{ 'ON' if posture.runtime_switch else 'Off' }}</strong> ({{ posture.runtime_switch_source }})</td></tr>
+      <tr><td>Host kernel FIPS (/proc/sys/crypto/fips_enabled)</td><td>{{ 'On' if posture.kernel_fips else 'Off' }}</td></tr>
+      <tr><td>OpenSSL FIPS provider (Python / cryptography)</td><td>{{ 'Active' if posture.openssl_fips else 'Inactive' }} — Python: {{ posture.python_openssl }}; cryptography: {{ posture.cryptography_openssl }}</td></tr>
+      <tr><td>System crypto policy</td><td>{{ posture.crypto_policy or 'Not reported' }}</td></tr>
+      <tr><td>Inbound TLS profile (nginx)</td><td>{{ posture.tls_profile or 'Not detected (configure install/tls/fips.conf or cnsa.conf)' }}</td></tr>
+      <tr><td>Active password KDF</td><td>{{ posture.active_password_kdf }}</td></tr>
+      <tr><td>Active self-backup KDF &amp; cipher</td><td>{{ posture.active_backup_kdf }} + {{ posture.active_backup_cipher }}</td></tr>
+      <tr><td>Active vault cipher</td><td>{{ posture.active_vault_cipher }}</td></tr>
+      <tr><td>Session &amp; CSRF signing</td><td>{{ posture.session_signing }}</td></tr>
+      <tr><td>API token hashing</td><td>{{ posture.api_token_hashing }}</td></tr>
+      <tr><td>Evidence vault &amp; audit chain hash</td><td>{{ posture.evidence_vault_hash }}</td></tr>
+      <tr><td>E-signature &amp; audit anchor algorithm</td><td>{{ posture.esign_algorithm }}</td></tr>
+      <tr><td>Release signature verification</td><td>{{ posture.release_signing_note }}</td></tr>
+    </tbody>
+  </table>
+  {% if posture.non_fips_blockers %}
+  <h3>Non-FIPS Blockers ({{ posture.non_fips_blockers|length }})</h3>
+  <ul>
+    {% for b in posture.non_fips_blockers %}<li>{{ b }}</li>{% endfor %}
+  </ul>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h2>Cryptographic Primitives ({{ inv|length }})</h2>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Subsystem</th>
+        <th scope="col">Algorithm</th>
+        <th scope="col">Key / Hash Size</th>
+        <th scope="col">Standard</th>
+        <th scope="col">FIPS 140-3 Approved</th>
+        <th scope="col">Runtime Status</th>
+        <th scope="col">Module</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in inv %}
+      <tr>
+        <td>{{ row.subsystem }}</td>
+        <td><code>{{ row.algorithm }}</code></td>
+        <td>{{ row.key_size }}</td>
+        <td>{{ row.standard }}</td>
+        <td><span class="pill {{ 'green' if row.fips_approved == 'Yes' else 'grey' if row.fips_approved == 'Non-security' else 'amber' }}">{{ row.fips_approved }}</span></td>
+        <td>{{ row.runtime_status }}</td>
+        <td><code>{{ row.module }}</code></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<div class="card">
+  <h2>Known-Answer Self-Test
+    <span class="pill {{ 'green' if posture.self_test_ok else 'red' }}">{{ 'All passed' if posture.self_test_ok else 'Check failed' }}</span>
+  </h2>
+  <table>
+    <thead><tr><th scope="col">Check</th><th scope="col">Result</th><th scope="col">Detail</th></tr></thead>
+    <tbody>
+      {% for t in tests %}
+      <tr>
+        <td>{{ t.name }}</td>
+        <td><span class="pill {{ 'green' if t.ok else 'red' }}">{{ 'Pass' if t.ok else 'Fail' }}</span></td>
+        <td>{{ t.detail }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

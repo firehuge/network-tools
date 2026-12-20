@@ -4,7 +4,7 @@
 <p>Overall: <span class="pill {{overall}}">{{overall|upper}}</span>
 · version {{info.version}} · commit <code>{{info.git_commit}}</code> · uptime {{info.uptime}}</p>
 <table>
-<tr><th>Check</th><th>Level</th><th>Summary</th><th>What to do (plain English)</th></tr>
+<tr><th scope="col">Check</th><th scope="col">Level</th><th scope="col">Summary</th><th scope="col">What to do (plain English)</th></tr>
 {% for c in checks %}
 <tr><td>{{c.name}}</td><td><span class="pill {{c.level}}">{{c.level}}</span></td><td>{{c.summary}}</td><td>{{c.fix}}</td></tr>
 {% endfor %}

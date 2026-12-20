@@ -6,7 +6,7 @@
 <h2>Coming up (next 120 days and past due)</h2>
 {% if upcoming %}
 <table>
-<tr><th>Due</th><th>Days left</th><th>Item</th><th>Type</th><th>Next reminder</th></tr>
+<tr><th scope="col">Due</th><th scope="col">Days left</th><th scope="col">Item</th><th scope="col">Type</th><th scope="col">Next reminder</th></tr>
 {% for r in upcoming %}
 <tr><td>{{r.due}}</td><td><span class="pill {{ 'red' if r.level=='high' else 'yellow' if r.level=='warning' else 'grey' }}">{{r.days_left}}</span></td><td>{{r.label}}</td><td>{{r.kind}}</td><td>{{r.next or '—'}}</td></tr>
 {% endfor %}
@@ -16,7 +16,7 @@
 <h2>Recent digests</h2>
 {% if digests %}
 <table>
-<tr><th>#</th><th>Day</th><th>Customer</th><th>Notices</th><th>Severity</th><th>State</th><th>Alert</th></tr>
+<tr><th scope="col">#</th><th scope="col">Day</th><th scope="col">Customer</th><th scope="col">Notices</th><th scope="col">Severity</th><th scope="col">State</th><th scope="col">Alert</th></tr>
 {% for d in digests %}
 <tr><td>{{d.id}}</td><td>{{d.day}}</td><td>{{ orgs.get(d.org_id, 'Platform') if d.org_id is not none else 'Platform' }}</td><td>{{d.items}}</td><td>{{d.severity or '—'}}</td><td>{{d.state}}</td><td>{% if d.alert_id %}<a href="/alerts">#{{d.alert_id}}</a>{% else %}—{% endif %}</td></tr>
 {% endfor %}
@@ -25,7 +25,7 @@
 
 <h2>Schedule</h2>
 <table>
-<tr><th>Type</th><th>On</th><th>Days before the due date</th><th>After the due date</th><th>Last changed</th>{% if is_admin %}<th></th>{% endif %}</tr>
+<tr><th scope="col">Type</th><th scope="col">On</th><th scope="col">Days before the due date</th><th scope="col">After the due date</th><th scope="col">Last changed</th>{% if is_admin %}<th scope="col"></th>{% endif %}</tr>
 {% for s in schedules %}
 <tr>
 {% if is_admin %}

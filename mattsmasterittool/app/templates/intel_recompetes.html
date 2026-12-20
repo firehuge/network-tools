@@ -59,15 +59,15 @@
   <table>
     <thead>
       <tr>
-        <th>PIID / Award</th>
-        <th>Agency</th>
-        <th>Incumbent</th>
-        <th>NAICS / PSC</th>
-        <th>Potential Value</th>
-        <th>Potential End</th>
-        <th>Window</th>
-        <th>Source / As Of</th>
-        <th>Action</th>
+        <th scope="col">PIID / Award</th>
+        <th scope="col">Agency</th>
+        <th scope="col">Incumbent</th>
+        <th scope="col">NAICS / PSC</th>
+        <th scope="col">Potential Value</th>
+        <th scope="col">Potential End</th>
+        <th scope="col">Window</th>
+        <th scope="col">Source / As Of</th>
+        <th scope="col">Action</th>
       </tr>
     </thead>
     <tbody>
@@ -158,7 +158,7 @@
   <h2>Watchlist (Competitors, Partners &amp; Agencies)</h2>
   {% if watchlist %}
   <table>
-    <thead><tr><th>Kind</th><th>Reference</th><th>Label</th><th>Notes</th><th>Owner</th><th></th></tr></thead>
+    <thead><tr><th scope="col">Kind</th><th scope="col">Reference</th><th scope="col">Label</th><th scope="col">Notes</th><th scope="col">Owner</th><th scope="col"></th></tr></thead>
     <tbody>
       {% for w in watchlist %}
       <tr>

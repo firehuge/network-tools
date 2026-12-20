@@ -177,7 +177,7 @@ def handoff_md(t, psk=None):
 
 def handoff_html(t, psk=None):
     e = html.escape
-    parts = [f"<!doctype html><html><head><meta charset='utf-8'><title>IPsec handoff - {e(t.get('name') or '')}</title>",
+    parts = [f"<!doctype html><html lang='en'><head><meta charset='utf-8'><title>IPsec handoff - {e(t.get('name') or '')}</title>",
              __import__("app.security", fromlist=["x"]).style_tag() + "body{font-family:system-ui,Arial,sans-serif;margin:2em;color:#111;background:#fff}table{border-collapse:collapse;width:100%;margin-bottom:1em}"
              "td,th{border:1px solid #999;padding:4px 8px;text-align:left}th{background:#eee;width:35%}.warn{border:2px solid #b00;padding:8px;font-weight:bold}"
              "@media print{.noprint{display:none}}</style></head><body>",

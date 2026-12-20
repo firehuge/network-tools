@@ -10,7 +10,7 @@
 <a class="btn" href="/ipsec/new?mode=partner">New Managed &harr; External partner tunnel</a></p>
 <p class="row" id="tunnel-down-filter">{% if down_only %}<a class="btn sec" href="/ipsec{% if filter_org %}?org={{filter_org}}{% endif %}">Show all tunnels ({{n_total}})</a> <span>Showing only tunnels that are down now ({{n_down}}).</span>{% else %}<a class="btn {% if not n_down %}sec {% endif %}" href="/ipsec?down=1{% if filter_org %}&amp;org={{filter_org}}{% endif %}">Down now ({{n_down}})</a> {% if n_down %}<span class="muted">Down tunnels are listed first.</span>{% else %}<span class="muted">No tunnel is down right now.</span>{% endif %}{% endif %}</p>
 <table>
-<tr><th>#</th><th>Name</th><th>Type</th><th>Side A</th><th>Side B / Partner</th><th>Peer IP</th><th>Tunnel status</th><th>Stage</th><th>Last check</th><th>Updated</th></tr>
+<tr><th scope="col">#</th><th scope="col">Name</th><th scope="col">Type</th><th scope="col">Side A</th><th scope="col">Side B / Partner</th><th scope="col">Peer IP</th><th scope="col">Tunnel status</th><th scope="col">Stage</th><th scope="col">Last check</th><th scope="col">Updated</th></tr>
 {% for r in rows %}
 <tr id="tunnel-{{r.id}}"{% if r.down_now %} class="tunnel-down"{% endif %}>
   <td><a href="/ipsec/{{r.id}}">{{r.id}}</a></td>
@@ -277,7 +277,7 @@
   <a class="btn sec" href="/ipsec/{{tun.id}}/worksheet.csv">Export worksheet (CSV)</a>
   <p class="muted small">Status check is read-only (saved read connection; no config change; never runs in the background).
   Last check: {% if tun.last_status %}<b>{{tun.last_status}}</b> at {{tun.last_checked}}{% else %}never{% endif %}</p>
-  {% if status_detail %}<table><tr><th>Side</th><th>Device</th><th>Status</th><th>Detail</th></tr>
+  {% if status_detail %}<table><tr><th scope="col">Side</th><th scope="col">Device</th><th scope="col">Status</th><th scope="col">Detail</th></tr>
   {% for d in status_detail %}<tr><td>{{d.side}}</td><td>{{d.device}}</td><td>{{d.status}}</td><td><small>{{d.detail}}</small></td></tr>{% endfor %}</table>{% endif %}
 </div>
 {% if tun.mode != 'managed' %}

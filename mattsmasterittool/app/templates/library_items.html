@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block body %}
+<div class="hd">
+  <div>
+    <h1>Proposal Content Library</h1>
+    <p class="muted">Reusable boilerplate, security questionnaire answers, past performance, and resumes with version control and usage tracking.</p>
+  </div>
+  <div class="row tight">
+    <a class="btn sm sec" href="/library/past-performance">Past Performance</a>
+    <a class="btn sm sec" href="/library/resumes">Resumes &amp; LCAT Match</a>
+  </div>
+</div>
+
+{% if review_due_list %}
+<div class="card bad"><strong>Review Due ({{ review_due_list|length }}):</strong> {% for r in review_due_list %}<a href="/library/items/{{ r.id }}">{{ r.title }}</a> ({{ r.review_due }}){% if not loop.last %}, {% endif %}{% endfor %}</div>
+{% endif %}
+
+<section class="card">
+  <form method="get" action="/library" class="row tight">
+    <label>Kind
+      <select name="kind"><option value="">All</option>{% for k in kinds %}<option value="{{ k }}"{% if filters.kind == k %} selected{% endif %}>{{ k }}</option>{% endfor %}</select>
+    </label>
+    <label>Status
+      <select name="status"><option value="">All</option>{% for s in statuses %}<option value="{{ s }}"{% if filters.status == s %} selected{% endif %}>{{ s }}</option>{% endfor %}</select>
+    </label>
+    <label>Tag <input name="tag" value="{{ filters.tag }}" placeholder="541512"></label>
+    <label>Search <input name="search" value="{{ filters.search }}" placeholder="zero-trust"></label>
+    <button class="btn sm">Filter</button>
+  </form>
+</section>
+
+<section class="card">
+  <h2>Library Items ({{ items|length }})</h2>
+  <table class="dense">
+    <tr><th scope="col">Title</th><th scope="col">Kind</th><th scope="col">Tags</th><th scope="col">Version</th><th scope="col">Status</th><th scope="col">Review Due</th><th scope="col">Owner</th><th scope="col"></th></tr>
+    {% for it in items %}
+    <tr>
+      <td><a href="/library/items/{{ it.id }}"><strong>{{ it.title }}</strong></a>{% if it.corporate %} <span class="muted">(Corporate)</span>{% endif %}</td>
+      <td>{{ it.kind }}</td>
+      <td>{{ it.tags_list|join(', ') }}</td>
+      <td>v{{ it.version }}</td>
+      <td>{{ it.status }}</td>
+      <td>{{ it.review_due or '—' }}</td>
+      <td>{{ it.owner }}</td>
+      <td><a class="btn sm sec" href="/library/items/{{ it.id }}">Open</a></td>
+    </tr>
+    {% else %}
+    <tr><td colspan="8" class="muted">No library items match the current filter.</td></tr>
+    {% endfor %}
+  </table>
+</section>
+
+{% if can_write %}
+<section class="card">
+  <h2>New Content Item</h2>
+  <form method="post" action="/library/items" class="grid2">
+    <label>Kind <select name="kind">{% for k in kinds %}<option>{{ k }}</option>{% endfor %}</select></label>
+    <label>Title <input name="title" required></label>
+    <label>Tags (comma-separated: NAICS, capability, agency) <input name="tags" placeholder="541512, zero-trust, Federal"></label>
+    <label>Review Due <input type="date" name="review_due"></label>
+    <label><input type="checkbox" name="corporate" value="1"> Corporate boilerplate (requires Executive approval)</label>
+    <label>Body (Markdown) <textarea name="body" rows="5"></textarea></label>
+    <div><button class="btn sm">Create Item</button></div>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

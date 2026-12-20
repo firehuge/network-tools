@@ -4,7 +4,7 @@
 {% if msg %}<div class="msg">{{msg}}</div>{% endif %}
 <p>{% if catalog_id %}<a class="btn" href="/catalog?open={{catalog_id}}">Request a host firewall rule</a>{% else %}<a class="btn" href="/catalog">Request something</a>{% endif %}</p>
 <table>
-<tr><th>Server</th><th>Mode</th><th>Backend</th><th>Drift</th><th>Last report</th><th>Managed rules</th><th>Read-only inventory</th>{% if can_toggle %}<th>Change mode</th>{% endif %}</tr>
+<tr><th scope="col">Server</th><th scope="col">Mode</th><th scope="col">Backend</th><th scope="col">Drift</th><th scope="col">Last report</th><th scope="col">Managed rules</th><th scope="col">Read-only inventory</th>{% if can_toggle %}<th scope="col">Change mode</th>{% endif %}</tr>
 {% for h in hosts %}<tr id="host-{{h.asset_id}}">
 <td><a href="/assets/{{h.asset_id}}">{{h.name}}</a>{% if h.ip %} <span class="muted">({{h.ip}})</span>{% endif %}{% if not h.has_agent %} <span class="pill grey">no agent</span>{% endif %}</td>
 <td>{% if h.mode == 'managed' %}<span class="pill green">Managed</span>{% else %}<span class="pill grey">Monitor-Only</span>{% endif %}</td>
@@ -21,7 +21,7 @@
 </tr>{% else %}<tr><td colspan="8" class="muted">No servers with an MMIT agent or host firewall rules yet.</td></tr>{% endfor %}
 </table>
 <h2>Recent agent reports</h2>
-<table><tr><th>#</th><th>Server</th><th>When</th><th>Mode</th><th>Backend</th><th>Result</th><th>Drift</th></tr>
+<table><tr><th scope="col">#</th><th scope="col">Server</th><th scope="col">When</th><th scope="col">Mode</th><th scope="col">Backend</th><th scope="col">Result</th><th scope="col">Drift</th></tr>
 {% for s in syncs %}<tr><td>{{s.id}}</td><td><a href="/assets/{{s.asset_id}}">{{s.asset_id}}</a></td><td>{{s.ts}}</td><td>{{s.mode}}</td><td>{{s.backend}}</td><td>{{s.status}}</td><td>{% if s.drift %}<span class="pill red">Drift</span>{% else %}<span class="pill green">No</span>{% endif %}</td></tr>
 {% else %}<tr><td colspan="7" class="muted">No reports yet.</td></tr>{% endfor %}</table>
 {% endblock %}

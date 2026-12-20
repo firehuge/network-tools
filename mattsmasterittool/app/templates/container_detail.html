@@ -42,7 +42,7 @@
   {% if w.findings %}
   <table class="data-table">
     <thead>
-      <tr><th>Severity</th><th>Rule</th><th>Finding</th><th>Remediation</th></tr>
+      <tr><th scope="col">Severity</th><th scope="col">Rule</th><th scope="col">Finding</th><th scope="col">Remediation</th></tr>
     </thead>
     <tbody>
       {% for f in w.findings %}
@@ -76,7 +76,7 @@
   <h3>Local TLS Certificates</h3>
   {% if w.tls_certs %}
   <table class="data-table">
-    <thead><tr><th>Endpoint</th><th>Subject</th><th>Expires</th><th>Days Left</th></tr></thead>
+    <thead><tr><th scope="col">Endpoint</th><th scope="col">Subject</th><th scope="col">Expires</th><th scope="col">Days Left</th></tr></thead>
     <tbody>
       {% for c in w.tls_certs %}
       <tr><td>{{ c.endpoint }}</td><td>{{ c.subject }}</td><td>{{ c.not_after }}</td><td>{{ c.days_left }}</td></tr>

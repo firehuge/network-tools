@@ -29,7 +29,7 @@
 </div>
 
 <div class="card"><h3>By device</h3>
-<table><tr><th>Device</th><th>Open CVEs</th><th>KEV</th><th>Critical</th><th></th></tr>
+<table><tr><th scope="col">Device</th><th scope="col">Open CVEs</th><th scope="col">KEV</th><th scope="col">Critical</th><th scope="col"></th></tr>
 {% for a in data.by_asset %}
 <tr><td>{{a.asset}}</td><td>{{a.n}}</td><td>{{a.kev}}</td><td>{{a.crit}}</td>
 <td><a class="btn sm sec" href="/findings">Findings</a></td></tr>
@@ -38,7 +38,7 @@
 
 <div class="card"><h3>Open CVEs</h3>
 <table>
-<tr><th>CVE</th><th>Device</th><th>Package</th><th>CVSS</th><th>KEV</th><th>Age (days)</th><th>Fixed in</th><th>Actions</th></tr>
+<tr><th scope="col">CVE</th><th scope="col">Device</th><th scope="col">Package</th><th scope="col">CVSS</th><th scope="col">KEV</th><th scope="col">Age (days)</th><th scope="col">Fixed in</th><th scope="col">Actions</th></tr>
 {% for r in data.rows[:200] %}
 <tr>
   <td><a href="/vulns?q={{r.cve}}">{{r.cve}}</a></td>

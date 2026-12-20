@@ -18,6 +18,8 @@ from . import inbound_webhooks
 from . import apiwrite
 from . import catfulfill
 from . import crosswalks
+from . import cryptoadm as CRADM
+from . import agency_checklists as AGCHK
 from . import auditview
 from . import jirapd
 from . import netbox as NB
@@ -34,6 +36,10 @@ from . import container_agent as CA
 from . import evidence_auto as EA
 from . import report_builder as RB
 from . import execdash as EXD
+from . import rfpshred as RFP
+from . import propcontent as PCL
+from . import pricing as PRC
+from . import aieval as AIE
 
 MACHINE = "machine endpoint with its own shared token (agents, collectors, device reports); not the integrator API"
 UI = "browser JSON for MMIT's own pages (session sign-in, CSRF); not a stable integration surface"
@@ -174,6 +180,14 @@ PUBLIC = {
                                                   desc="Update session limit policy (evict or reject), per-role concurrent session limits, and per-role idle lock and absolute session timeouts."),
     ("GET", "/api/v1/compliance/fti"): _I("getComplianceFtiStatus", "Get IRS Pub 1075 FTI safeguard status for this organization", "compliance:read", "Compliance", crosswalks.COLS_FTI,
                                           desc="Returns data_class, mandatory MFA status, FIPS posture warning, 7-year audit retention compliance, and export marking."),
+    ("GET", "/api/v1/compliance/crypto-inventory"): _I("getComplianceCryptoInventory", "Get FIPS runtime posture and cryptographic algorithm inventory", "compliance:read", "Compliance", CRADM.COLS_CRYPTO_INVENTORY,
+                                                       desc="Returns live FIPS runtime posture (MMIT_FIPS, kernel FIPS, OpenSSL FIPS provider, TLS profile, active KDFs and ciphers, non-FIPS blockers, known-answer self-test) and the structured cryptographic algorithm inventory."),
+    ("POST", "/api/v1/compliance/checklists/import"): dict(id="importComplianceAgencyChecklist", kind="create", summary="Import a customer-supplied SCSEM or custom agency checklist (CSV, JSON, CKLB, or XCCDF)", scope="compliance:write", tag="Compliance", model="AgencyChecklistImportIn", cols=AGCHK.COLS_CHECKLIST,
+                                                           desc="Import-only checklist ingestion (zero bundled licensed text). Accepts JSON payload or multipart/form-data file upload up to 5 MiB and 5,000 items, rejects XXE/DOCTYPE XML, and returns created metadata with SHA-256 provenance. Requires Idempotency-Key."),
+    ("GET", "/api/v1/compliance/checklists/imported"): _P("listImportedComplianceChecklists", "List org-scoped imported SCSEM and custom agency checklists", "compliance:read", "Compliance", AGCHK.COLS_CHECKLIST,
+                                                          desc="Lists imported agency checklists scoped to the caller's organizations with pass/fail/N/A/not-reviewed rollup counts and SHA-256 provenance."),
+    ("GET", "/api/v1/compliance/checklists/imported/{cid}"): _I("getImportedComplianceChecklist", "Get one imported agency checklist with items and rollup", "compliance:read", "Compliance", AGCHK.COLS_CHECKLIST_DETAIL,
+                                                                desc="Returns checklist metadata, rollup counts, and all imported items with status, severity, NIST 800-53 crosswalks, and assessor notes."),
         ("GET", "/api/v1/compliance"): _P("listCompliance", "Control status per device", "compliance:read", "Compliance", R.COLS_COMPLIANCE,
                                       desc="Framework and control IDs with the status; no benchmark text (licensed content stays in your own MMIT). who needs pii:read."),
     ("GET", "/api/v1/integrations/jira-pagerduty"): _P("listJiraPagerDutyConnections", "List Jira Cloud and PagerDuty connector status (no secrets)", "alerts:read", "Integrations", jirapd.COLS_CONN),
@@ -280,6 +294,91 @@ PUBLIC = {
                                                model="BoardPackCreateIn", cols=EXD.COLS_BOARD_PACKS, desc="Capture an immutable SHA-256 verified executive board pack snapshot. Supports Idempotency-Key."),
     ("GET", "/api/v1/exec/board-packs/{pack_id}"): dict(id="getExecBoardPack", kind="object", summary="Get one executive board pack snapshot with full payload", scope="exec:read", tag="Executive",
                                                         desc="Returns board pack metadata, SHA-256 digest, and the canonical KPI payload."),
+    ("GET", "/api/v1/proposals/{oid}/requirements"): _P("listProposalRequirements", "List proposal compliance matrix requirements", "proposals:read", "Proposals", RFP.COLS_REQS,
+                                                        desc="Lists tenant-scoped shredded and manually added RFP requirements for an opportunity."),
+    ("POST", "/api/v1/proposals/{oid}/shred"): dict(id="shredProposalRfp", kind="create", summary="Shred RFP or amendment text into requirements", scope="proposals:write", tag="Proposals",
+                                                    model="ShredRequestIn", cols=RFP.COLS_SHRED_RESULT,
+                                                    desc="Deterministically extracts Sections C/L/M/H/K requirements (skipping TOC) or diffs an amendment against prior requirements. Requires Idempotency-Key."),
+    ("POST", "/api/v1/proposals/{oid}/requirements"): dict(id="createProposalRequirement", kind="create", summary="Add a compliance matrix requirement", scope="proposals:write", tag="Proposals",
+                                                           model="RequirementCreateIn", cols=RFP.COLS_REQS,
+                                                           desc="Adds a requirement row to the opportunity compliance matrix. Requires Idempotency-Key."),
+    ("GET", "/api/v1/proposals/{oid}/outline"): _P("listProposalOutline", "List proposal outline sections", "proposals:read", "Proposals", RFP.COLS_OUTLINE,
+                                                   desc="Lists proposal volumes, outline sections, page limits, owners, writers, and drafting statuses."),
+    ("POST", "/api/v1/proposals/{oid}/outline"): dict(id="createProposalOutline", kind="create", summary="Create a proposal outline section", scope="proposals:write", tag="Proposals",
+                                                      model="OutlineCreateIn", cols=RFP.COLS_OUTLINE,
+                                                      desc="Adds a section to the proposal outline. Requires Idempotency-Key."),
+    ("GET", "/api/v1/proposals/{oid}/reviews"): _P("listProposalReviews", "List color-team proposal reviews", "proposals:read", "Proposals", RFP.COLS_REVIEWS,
+                                                   desc="Lists Blue, Pink, Red, Gold, and White glove reviews with open Must-fix comment counts."),
+    ("POST", "/api/v1/proposals/{oid}/reviews"): dict(id="createProposalReview", kind="create", summary="Schedule a color-team proposal review", scope="proposals:write", tag="Proposals",
+                                                      model="ReviewCreateIn", cols=RFP.COLS_REVIEWS,
+                                                      desc="Schedules a color-team review and assigns scoped reviewers. Requires Idempotency-Key."),
+    ("GET", "/api/v1/proposals/{oid}/readiness"): _I("getProposalReadiness", "Get proposal readiness and compliance gap rollup", "proposals:read", "Proposals", RFP.COLS_READINESS,
+                                                     desc="Returns compliance percentage, gap counts, outline progress, open Must-fix blockers, and G4 readiness."),
+    ("GET", "/api/v1/library/items"): _P("listLibraryItems", "List proposal content library items", "library:read", "Proposal Content Library", PCL.COLS_LIB_ITEMS,
+                                         desc="Lists tenant-scoped reusable boilerplate, questionnaire answers, and proposal narratives."),
+    ("POST", "/api/v1/library/items"): dict(id="createLibraryItem", kind="create", summary="Create a proposal content library item", scope="library:write", tag="Proposal Content Library",
+                                            model="LibItemIn", cols=PCL.COLS_LIB_ITEMS,
+                                            desc="Creates a versioned content library item in Draft status. Requires Idempotency-Key."),
+    ("GET", "/api/v1/library/items/{iid}"): _I("getLibraryItem", "Get a proposal content library item with version history", "library:read", "Proposal Content Library", PCL.COLS_LIB_ITEMS,
+                                               desc="Returns a library item, its tags, markdown body, and append-only version history."),
+    ("GET", "/api/v1/library/past-performance"): _P("listPastPerformance", "Search past performance references", "library:read", "Proposal Content Library", PCL.COLS_PP_REFS,
+                                                    desc="Searches tenant-scoped past performance references by NAICS, customer type, recency, and tags ranked by overlap."),
+    ("POST", "/api/v1/library/past-performance"): dict(id="createPastPerformance", kind="create", summary="Create a past performance reference", scope="library:write", tag="Proposal Content Library",
+                                                       model="PastPerfIn", cols=PCL.COLS_PP_REFS,
+                                                       desc="Creates a past performance reference record. Requires Idempotency-Key."),
+    ("GET", "/api/v1/library/lcat-match"): _P("matchLibraryLcat", "Run LCAT qualification match report", "library:read", "Proposal Content Library", PCL.COLS_LCAT_MATCH,
+                                              desc="Evaluates staff resume profiles against LCAT experience, degree, and certification requirements."),
+    ("GET", "/api/v1/library/key-personnel"): _P("listKeyPersonnel", "List proposed key personnel assignments", "library:read", "Proposal Content Library", PCL.COLS_KEY_PERSONNEL,
+                                                 desc="Lists tenant-scoped key personnel commitments across opportunities and contracts."),
+    ("POST", "/api/v1/library/key-personnel"): dict(id="createKeyPersonnel", kind="create", summary="Assign key personnel to an opportunity", scope="library:write", tag="Proposal Content Library",
+                                                    model="KeyPersonnelIn", cols=PCL.COLS_KEY_PERSONNEL,
+                                                    desc="Assigns a person to a proposed key personnel role with allocation and dates. Requires Idempotency-Key."),
+    ("GET", "/api/v1/pricing/rates"): _P("listPricingRates", "List wrap-rate sets (restricted)", "pricing:rates", "Pricing & Teaming", PRC.COLS_RATES,
+                                         desc="Lists tenant-scoped wrap-rate sets (fringe, overhead, G&A, fee, escalation). Restricted to pricing:rates scope."),
+    ("POST", "/api/v1/pricing/rates"): dict(id="createPricingRate", kind="create", summary="Create a wrap-rate set", scope="pricing:write", tag="Pricing & Teaming",
+                                            model="RateSetIn", cols=PRC.COLS_RATES,
+                                            desc="Creates a tenant-scoped wrap-rate set. Requires Idempotency-Key."),
+    ("GET", "/api/v1/pricing/lcats"): _P("listPricingLcats", "List labor categories and CALC+ benchmarks (restricted)", "pricing:rates", "Pricing & Teaming", PRC.COLS_LCATS,
+                                         desc="Lists tenant-scoped labor categories with direct rate bands and cached GSA CALC+ ceiling benchmarks."),
+    ("POST", "/api/v1/pricing/lcats"): dict(id="createPricingLcat", kind="create", summary="Create a labor category", scope="pricing:write", tag="Pricing & Teaming",
+                                            model="LcatIn", cols=PRC.COLS_LCATS,
+                                            desc="Creates a tenant-scoped labor category. Requires Idempotency-Key."),
+    ("POST", "/api/v1/pricing/lcats/{lid}/benchmark"): dict(id="benchmarkPricingLcat", kind="create", summary="Update LCAT ceiling-rate benchmark", scope="pricing:write", tag="Pricing & Teaming",
+                                                            model="LcatBenchmarkIn", cols=[("id", "LCAT ID", "int"), ("benchmark_ts", "Benchmark timestamp")],
+                                                            desc="Computes min/P25/median/P75/max from manual rates or opt-in GSA CALC+ lookup. Requires Idempotency-Key."),
+    ("GET", "/api/v1/proposals/{oid}/price"): dict(id="getProposalPrice", kind="object", summary="Get proposal price rollup and BOE summary", scope="pricing:read", tag="Pricing & Teaming",
+                                                   desc="Returns period totals, CLIN totals, ODCs, PTW comparison, and BOE lines. Includes rate columns only when token also carries pricing:rates."),
+    ("POST", "/api/v1/proposals/{oid}/price/labor"): dict(id="addProposalLabor", kind="create", summary="Add a priced labor line to a proposal", scope="pricing:write", tag="Pricing & Teaming",
+                                                          model="LaborLineIn", cols=PRC.COLS_LABOR,
+                                                          desc="Adds a WBS/CLIN labor line and computes exact Decimal loaded rate and extended total. Requires Idempotency-Key."),
+    ("POST", "/api/v1/proposals/{oid}/price/odcs"): dict(id="addProposalOdc", kind="create", summary="Add an ODC line to a proposal", scope="pricing:write", tag="Pricing & Teaming",
+                                                         model="OdcLineIn", cols=PRC.COLS_ODCS,
+                                                         desc="Adds a Travel, Materials, Subcontract, License, or Other ODC line to the proposal price model. Requires Idempotency-Key."),
+    ("GET", "/api/v1/teaming"): _P("listTeaming", "List teaming agreements and NDAs with exclusion status", "pricing:read", "Pricing & Teaming", PRC.COLS_TEAMING,
+                                   desc="Lists tenant-scoped teaming agreements and NDAs enriched with SAM.gov exclusion flags and workshare compliance summary."),
+    ("POST", "/api/v1/teaming"): dict(id="createTeaming", kind="create", summary="Create a teaming agreement or NDA", scope="pricing:write", tag="Pricing & Teaming",
+                                      model="TeamingIn", cols=PRC.COLS_TEAMING,
+                                      desc="Creates a tenant-scoped teaming agreement, NDA, or subcontract plan. Requires Idempotency-Key."),
+    ("GET", "/api/v1/ai/status"): dict(id="getAiStatus", kind="object", summary="Get optional AI compliance evaluator status, egress policy, kill switch, and golden-set gate", scope="ai:read", tag="AI Evaluator",
+                                       desc="Returns whether optional AI review is enabled or halted by kill switch, effective egress policy, daily usage, tenant opt-in status, and golden-set gate per family. Always available even when AI is off."),
+    ("GET", "/api/v1/ai/runs"): _P("listAiRuns", "List tenant-scoped advisory AI compliance evaluation runs", "ai:read", "AI Evaluator", AIE.COLS_AI_RUNS,
+                                   desc="Lists advisory AI evaluation runs for assets visible to the calling token. AI output is strictly advisory; human e-signature in UI is required for attestation."),
+    ("GET", "/api/v1/ai/runs/{run_id}"): dict(id="getAiRun", kind="object", summary="Get one advisory AI compliance evaluation run with verified citations and redaction summary", scope="ai:read", tag="AI Evaluator",
+                                              desc="Returns the advisory proposal, verbatim-verified citations with offsets/lines, redaction category counts, and control attestation state."),
+    ("POST", "/api/v1/ai/evaluate"): dict(id="evaluateAiControl", kind="create", summary="Run an optional advisory AI evaluation on a class B evidence result", scope="ai:write", tag="AI Evaluator",
+                                          model="AiEvaluateIn", cols=(),
+                                          desc="Runs pre-egress redaction, egress policy check, schema validation, verbatim-quote citation check, rule-conflict check, and content-hash caching. Strictly advisory: never auto-attests (human-in-UI e-signature only). Requires Idempotency-Key."),
+    ("POST", "/api/v1/ai/redact-preview"): dict(id="previewAiRedaction", kind="create", summary="Preview deterministic pre-egress redaction offline (no outbound call)", scope="ai:read", tag="AI Evaluator",
+                                                model="AiRedactPreviewIn", cols=(),
+                                                desc="Runs deterministic secret, key, token, and PII redaction locally and returns redacted text plus category counts. Makes zero outbound network calls. Requires Idempotency-Key."),
+    ("GET", "/api/v1/ai/golden"): _P("listAiGolden", "List AI golden-set quality gate status per family", "ai:read", "AI Evaluator", AIE.COLS_AI_GOLDEN,
+                                     desc="Lists synthetic golden-set case counts, latest agreement rate, citation failure count, and pass/stale status for documents, linux, and network families."),
+    ("POST", "/api/v1/ai/golden/{family}/run"): dict(id="runAiGolden", kind="create", summary="Run the synthetic golden-set quality gate for a family", scope="ai:write", tag="AI Evaluator",
+                                                     model="AiGoldenRunIn", cols=(),
+                                                     desc="Platform-scoped token only. Runs every synthetic golden case for the named family against the configured provider and records pass/fail. Requires Idempotency-Key."),
+    ("POST", "/api/v1/ai/kill"): dict(id="activateAiKillSwitch", kind="create", summary="Activate the instant platform AI kill switch", scope="ai:write", tag="AI Evaluator",
+                                      model="AiKillIn", cols=(),
+                                      desc="Platform-scoped token only. Immediately sets ai_enabled=off and ai_killed=on, halting all UI and API AI evaluations and recording an audit event. Requires Idempotency-Key."),
     ("GET", "/api/v1/token"): dict(id="getToken", kind="whoami", summary="Describe the calling token", scope=None, tag="Auth", auth=True,
                                     desc="Any valid token. Shows the customer, scopes, expiry, allowed addresses and the rate limit."),
     ("GET", "/api/v1/openapi.json"): dict(id="getOpenapi", kind="doc", summary="This document", scope=None, tag="Docs", auth=True,
@@ -316,6 +415,32 @@ _EXTRA_TREES = {
     ("GET", "/api/v1/token"): {k: True for k in ("allow_ips", "client_id", "expires_in", "kind", "name", "org_id", "rate_limit_per_minute", "scopes")},
     ("POST", "/api/v1/tickets"): {k: True for k in ("created", "due", "group_name", "id", "key", "org_id", "priority", "status", "title")},
     ("DELETE", "/api/v1/dependencies/{dep_id}"): {"deleted": True, "id": True},
+    ("GET", "/api/v1/ai/status"): {
+        "enabled": True, "killed": True, "kill_reason": True, "kill_ts": True, "kill_by": True,
+        "provider": True, "model": True, "template_version": True, "egress_mode": True,
+        "egress_ok": True, "egress_reason": True, "licensed_text_allowed": True,
+        "runs_today": True, "max_runs_per_day": True, "tenant_optin_platform": True,
+        "tenant_ai_enabled": True, "attestation_policy": True,
+        "golden_families": {"family": True, "cases": True, "state": True, "pass": True, "agree": True, "citation_fail": True, "ts": True},
+    },
+    ("GET", "/api/v1/ai/runs/{run_id}"): {
+        **{c[0]: True for c in AIE.COLS_AI_RUNS},
+        "proposed_status": True, "reasoning": True,
+        "citations": {"artifact_id": True, "quote": True, "supports": True, "start": True, "end": True, "line": True},
+        "missing_evidence": True, "confidence": True, "redaction_summary": True,
+        "attestation_required": True, "control_eval_state": True, "decided_by": True,
+    },
+    ("POST", "/api/v1/ai/evaluate"): {
+        "run_id": True, "state": True, "message": True, "cached": True,
+        "advisory_only": True, "attestation_required": True,
+        "proposed_status": True, "citations_count": True, "redaction_summary": True,
+    },
+    ("POST", "/api/v1/ai/redact-preview"): {"redacted_text": True, "redaction_summary": True, "total_redacted": True},
+    ("POST", "/api/v1/ai/golden/{family}/run"): {
+        "id": True, "family": True, "cases": True, "agree": True, "citation_fail": True,
+        "pass": True, "model": True, "model_digest": True, "template_version": True, "ts": True,
+    },
+    ("POST", "/api/v1/ai/kill"): {"killed": True, "enabled": True, "reason": True, "ts": True, "by": True},
     ("GET", "/api/v1/report-builder/schema"): True,
     ("GET", "/api/v1/report-builder/saved/{rid}"): True,
     ("POST", "/api/v1/report-builder/preview"): True,
@@ -347,6 +472,27 @@ _EXTRA_TREES = {
     ("POST", "/api/v1/exec/tile-prefs"): {c[0]: True for c in EXD.COLS_TILE_PREFS},
     ("POST", "/api/v1/exec/board-packs"): {c[0]: True for c in EXD.COLS_BOARD_PACKS},
     ("GET", "/api/v1/exec/board-packs/{pack_id}"): {**{c[0]: True for c in EXD.COLS_BOARD_PACKS}, "payload": True},
+    ("POST", "/api/v1/proposals/{oid}/shred"): {c[0]: True for c in RFP.COLS_SHRED_RESULT},
+    ("POST", "/api/v1/proposals/{oid}/requirements"): {c[0]: True for c in RFP.COLS_REQS},
+    ("POST", "/api/v1/proposals/{oid}/outline"): {c[0]: True for c in RFP.COLS_OUTLINE},
+    ("POST", "/api/v1/proposals/{oid}/reviews"): {c[0]: True for c in RFP.COLS_REVIEWS},
+    ("GET", "/api/v1/proposals/{oid}/readiness"): {c[0]: True for c in RFP.COLS_READINESS},
+    ("POST", "/api/v1/library/items"): {c[0]: True for c in PCL.COLS_LIB_ITEMS},
+    ("GET", "/api/v1/library/items/{iid}"): {**{c[0]: True for c in PCL.COLS_LIB_ITEMS}, "body": True, "tags": True, "versions": {"version": True, "title": True, "status": True, "edited_by": True, "ts": True}},
+    ("POST", "/api/v1/library/past-performance"): {c[0]: True for c in PCL.COLS_PP_REFS},
+    ("POST", "/api/v1/library/key-personnel"): {c[0]: True for c in PCL.COLS_KEY_PERSONNEL},
+    ("POST", "/api/v1/pricing/rates"): {c[0]: True for c in PRC.COLS_RATES},
+    ("POST", "/api/v1/pricing/lcats"): {c[0]: True for c in PRC.COLS_LCATS},
+    ("POST", "/api/v1/pricing/lcats/{lid}/benchmark"): {"id": True, "benchmark": True, "benchmark_ts": True},
+    ("GET", "/api/v1/proposals/{oid}/price"): {
+        "model": True, "periods": True, "period_totals": True, "clin_totals": True,
+        "labor": True, "odcs": True, "totals": True, "ptw": True,
+        "include_rates": True, "p75_warnings": True, "rate_set": True,
+    },
+    ("POST", "/api/v1/proposals/{oid}/price/labor"): {c[0]: True for c in PRC.COLS_LABOR},
+    ("POST", "/api/v1/proposals/{oid}/price/odcs"): {c[0]: True for c in PRC.COLS_ODCS},
+    ("GET", "/api/v1/teaming"): {"items": {c[0]: True for c in PRC.COLS_TEAMING}, "count": True, "summary": True},
+    ("POST", "/api/v1/teaming"): {c[0]: True for c in PRC.COLS_TEAMING},
     ("GET", "/api/v1/changes/{cid}/blast-radius"): {
         "seeds": {"id": True, "name": True, "site": True, "type": True, "criticality": True},
         "upstream": {"id": True, "name": True, "site": True, "type": True, "depth": True, "criticality": True, "via_rel": True, "via_label": True},
@@ -410,7 +556,7 @@ INTERNAL.update(_UI(("GET", "/api/{name}"), ("GET", "/api/dcim/models"), ("GET",
 INTERNAL.update({(m, "/api/v{ver:int}/{rest:path}"): GUARD for m in ("GET", "POST", "PUT", "PATCH", "DELETE")})
 
 _TYPE = {"int": {"type": "integer"}, "num": {"type": "number"}, "money": {"type": "number"}, "bool": {"type": "boolean"}, "date": {"type": "string", "format": "date"},
-         "datetime": {"type": "string"}, "enum": {"type": "string"}, "text": {"type": "string"}, "list_int": {"type": "array", "items": {"type": "integer"}}}
+         "datetime": {"type": "string"}, "enum": {"type": "string"}, "text": {"type": "string"}, "list_int": {"type": "array", "items": {"type": "integer"}}, "list": {"type": "array"}}
 _ERR = {"400": ("BadRequest", "Malformed request or an unknown filter, sort or parameter (error.code invalid_query, invalid_filter, invalid_parameter, invalid_json)"),
         "401": ("Unauthorized", "Missing, invalid, expired or revoked token (error.code missing_token, invalid_token)"),
         "403": ("Forbidden", "Token lacks the scope, or the address is not allowed (error.code insufficient_scope, ip_not_allowed, org_not_allowed)"),
@@ -421,14 +567,14 @@ _ERR = {"400": ("BadRequest", "Malformed request or an unknown filter, sort or p
         "428": ("PreconditionRequired", "If-Match header with the current ETag is required on PATCH (error.code precondition_required)"),
         "429": ("RateLimited", "Rate limit exceeded; see Retry-After (error.code rate_limited)")}
 _HDR = {"X-RateLimit-Limit": "Requests allowed per minute for this API client", "X-RateLimit-Remaining": "Requests left in this minute", "X-RateLimit-Reset": "Unix time the window resets",
-        "X-API-Version": "API major version that answered", "X-Request-Id": "Request id; quote it when reporting a problem"}
+        "X-API-Version": "API major version that answered", "X-Request-Id": "Request id on every /api/v1 answer; a client-sent value of 1-64 characters from A-Za-z0-9._- is echoed, anything else is replaced by a fresh id. Quote it when reporting a problem"}
 
 def _props(cols):
     return {c[0]: dict(_TYPE.get(c[2] if len(c) > 2 else "text"), description=c[1]) for c in cols}
 
 PAGED = ("keyset", "list", "list_py", "paged_object")   # every collection kind: limit default DEFAULT_PAGE, at most MAX_PAGE
 SINGLE = ("create", "doc", "item", "oauth", "object", "update", "whoami")   # one record or one document, nothing to page
-SINGLE_OBJECTS = {("GET", "/api/v1/esign/verify"), ("GET", "/api/v1/systems/{sid}/poam"), ("DELETE", "/api/v1/dependencies/{dep_id}"), ("GET", "/api/v1/dependencies/blast-radius"), ("GET", "/api/v1/changes/{cid}/blast-radius"), ("GET", "/api/v1/pathtrace/{tid}"), ("GET", "/api/v1/evidence/artifacts/{aid}"), ("GET", "/api/v1/oscal/diffs/{did}"), ("GET", "/api/v1/report-builder/schema"), ("GET", "/api/v1/report-builder/saved/{rid}"), ("DELETE", "/api/v1/report-builder/saved/{rid}"), ("GET", "/api/v1/exec/summary"), ("GET", "/api/v1/exec/personas/{persona}"), ("GET", "/api/v1/exec/board-packs/{pack_id}")}   # 'object' kinds allowed: each is one document
+SINGLE_OBJECTS = {("GET", "/api/v1/esign/verify"), ("GET", "/api/v1/systems/{sid}/poam"), ("DELETE", "/api/v1/dependencies/{dep_id}"), ("GET", "/api/v1/dependencies/blast-radius"), ("GET", "/api/v1/changes/{cid}/blast-radius"), ("GET", "/api/v1/pathtrace/{tid}"), ("GET", "/api/v1/evidence/artifacts/{aid}"), ("GET", "/api/v1/oscal/diffs/{did}"), ("GET", "/api/v1/report-builder/schema"), ("GET", "/api/v1/report-builder/saved/{rid}"), ("DELETE", "/api/v1/report-builder/saved/{rid}"), ("GET", "/api/v1/exec/summary"), ("GET", "/api/v1/exec/personas/{persona}"), ("GET", "/api/v1/exec/board-packs/{pack_id}"), ("GET", "/api/v1/ai/status"), ("GET", "/api/v1/ai/runs/{run_id}"), ("GET", "/api/v1/proposals/{oid}/price")}   # 'object' kinds allowed: each is one document
 
 def _limit_param():
     return {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": apiq.MAX_PAGE, "default": apiq.DEFAULT_PAGE},
@@ -484,10 +630,10 @@ def _op(method, path, m, op):
         out["responses"] = {"200": {"description": "The record", "headers": ok_hdr, "content": {"application/json": {"schema": {"type": "object", "properties": _props(m["cols"])}}}}, "304": {"description": "Not modified"}}
     elif k == "create":
         _MODS = {"TicketIn": apiq.TicketIn, "IntelAwardsImportIn": INT.IntelAwardsImportIn, "IntelWatchIn": INT.IntelWatchIn,
-         "TilePrefIn": EXD.TilePrefIn, "BoardPackCreateIn": EXD.BoardPackCreateIn, "AssetIn": apiq.AssetIn, "InboundEventIn": inbound_webhooks.InboundEventIn,
+         "AiEvaluateIn": AIE.AiEvaluateIn, "AiRedactPreviewIn": AIE.AiRedactPreviewIn, "AiKillIn": AIE.AiKillIn, "AiGoldenRunIn": AIE.AiGoldenRunIn, "TilePrefIn": EXD.TilePrefIn, "BoardPackCreateIn": EXD.BoardPackCreateIn, "AssetIn": apiq.AssetIn, "InboundEventIn": inbound_webhooks.InboundEventIn,
                  "TicketPatchIn": apiwrite.TicketPatchIn, "TicketNoteIn": apiwrite.TicketNoteIn,
                  "ChangeIn": apiwrite.ChangeIn, "ChangePatchIn": apiwrite.ChangePatchIn, "ChangeEvidenceIn": apiwrite.ChangeEvidenceIn,
-                 "AssetPatchIn": apiwrite.AssetPatchIn, "FindingsBulkIn": apiwrite.FindingsBulkIn, "FindingPatchIn": apiwrite.FindingPatchIn, "CatalogOrderIn": catfulfill.CatalogOrderIn, "CatalogExecuteIn": catfulfill.CatalogExecuteIn, "PbcCreateIn": auditview.PbcCreateIn, "DependencyIn": SD.DependencyIn, "PathTraceRunIn": PT.PathTraceRunIn, "PathTraceLinkIn": PT.PathTraceLinkIn, "ArtifactVerifyIn": EA.ArtifactVerifyIn, "ClassCCreateIn": EA.ClassCCreateIn, "OscalDiffIn": EA.OscalDiffIn, "ReportPreviewIn": RB.ReportPreviewIn, "SavedReportIn": RB.SavedReportIn}
+                 "AssetPatchIn": apiwrite.AssetPatchIn, "FindingsBulkIn": apiwrite.FindingsBulkIn, "FindingPatchIn": apiwrite.FindingPatchIn, "CatalogOrderIn": catfulfill.CatalogOrderIn, "CatalogExecuteIn": catfulfill.CatalogExecuteIn, "PbcCreateIn": auditview.PbcCreateIn, "DependencyIn": SD.DependencyIn, "PathTraceRunIn": PT.PathTraceRunIn, "PathTraceLinkIn": PT.PathTraceLinkIn, "ArtifactVerifyIn": EA.ArtifactVerifyIn, "ClassCCreateIn": EA.ClassCCreateIn, "OscalDiffIn": EA.OscalDiffIn, "ReportPreviewIn": RB.ReportPreviewIn, "SavedReportIn": RB.SavedReportIn, "ShredRequestIn": RFP.ShredRequestIn, "RequirementCreateIn": RFP.RequirementCreateIn, "OutlineCreateIn": RFP.OutlineCreateIn, "ReviewCreateIn": RFP.ReviewCreateIn, "LibItemIn": PCL.LibItemIn, "PastPerfIn": PCL.PastPerfIn, "KeyPersonnelIn": PCL.KeyPersonnelIn, "RateSetIn": PRC.RateSetIn, "LcatIn": PRC.LcatIn, "LcatBenchmarkIn": PRC.LcatBenchmarkIn, "LaborLineIn": PRC.LaborLineIn, "OdcLineIn": PRC.OdcLineIn, "TeamingIn": PRC.TeamingIn, "AgencyChecklistImportIn": AGCHK.AgencyChecklistImportIn}
         mod = _MODS[m["model"]].model_json_schema()
         if m.get("hmac"):
             ps.append({"name": "X-MMIT-Signature", "in": "header", "required": True, "schema": {"type": "string"},
@@ -550,7 +696,7 @@ DESCRIPTION = """Integrator API for MMIT. Every request is limited to the custom
 
 **Versioning.** The major version is in the URL (/api/v1). Inside v1 changes only add fields, endpoints, optional parameters and scopes. Removing or changing anything needs /api/v2; deprecated endpoints answer with Deprecation and Sunset headers for at least 6 months first. X-API-Version names the version that answered. See docs/api/README.md.
 
-**Errors.** Every /api/v1 error has the status code, the older `detail` field and an `error` object with a stable code, a message, the status and a request_id (also in X-Request-Id). /oauth/token keeps the RFC 6749 body.
+**Errors.** Every /api/v1 error has the status code, the older `detail` field and an `error` object with a stable code, a message, the status and a request_id (also in X-Request-Id). The body is the `ErrorEnvelope` schema; `error` is the `ErrorDetail` schema. Every /api/v1 answer, success or error, carries `X-API-Version: 1` and `X-Request-Id` (a client-sent id of 1-64 characters from A-Za-z0-9._- is echoed, anything else is replaced). /oauth/token keeps the RFC 6749 body.
 
 **Rate limits.** Per API client per minute. Every answer carries X-RateLimit-Limit, X-RateLimit-Remaining and X-RateLimit-Reset; a 429 adds Retry-After (seconds). Repeated failed sign-ins from one address are limited separately.
 
@@ -598,13 +744,18 @@ def _build():
     err_schema = {"type": "object", "required": ["detail", "error", "request_id"], "properties": {"detail": {"description": "Message (older field, kept for v1)"}, "request_id": {"type": "string"},
                   "error": {"type": "object", "required": ["code", "message", "status", "request_id"], "properties": {"code": {"type": "string", "description": "Stable machine-readable code"}, "message": {"type": "string"},
                             "status": {"type": "integer"}, "request_id": {"type": "string"}, "details": {"type": "array", "items": {"type": "object", "properties": {"loc": {"type": "array", "items": {}}, "msg": {"type": "string"}, "type": {"type": "string"}}}}}}}}
-    resp = {n: {"description": d, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}} for n, d in _ERR.values()}
+    # ErrorEnvelope is the documented name of the /api/v1 error body; Error is kept as the older name (same shape) so existing references stay valid.
+    schemas = {"Error": err_schema, "ErrorEnvelope": dict(copy.deepcopy(err_schema), description="Every /api/v1 error: the older top-level detail (kept for v1 clients) plus error (ErrorDetail) and request_id."),
+               "ErrorDetail": {"type": "object", "description": "Machine-readable error: stable code, human-readable message, HTTP status and the request id (same as X-Request-Id).",
+                               "required": ["code", "message", "status", "request_id"], "properties": copy.deepcopy(err_schema["properties"]["error"]["properties"])},
+               "OAuthError": {"type": "object", "properties": {"error": {"type": "string"}}}}
+    resp = {n: {"description": d, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}} for n, d in _ERR.values()}
     resp["RateLimited"]["headers"] = {"Retry-After": {"description": "Seconds to wait", "schema": {"type": "integer"}}}
     return {"openapi": "3.1.0", "info": {"title": "MMIT API", "version": apiq.API_DOC_VERSION, "description": DESCRIPTION, "x-api-major-version": apiq.API_VERSION},
             "servers": [{"url": "/"}], "tags": [{"name": t} for t in sorted({m["tag"] for m in PUBLIC.values()})], "paths": dict(sorted(paths.items())),
             "components": {"securitySchemes": {"oauth2": {"type": "oauth2", "flows": {"clientCredentials": {"tokenUrl": "/oauth/token", "scopes": scopes}}},
                                                "bearer": {"type": "http", "scheme": "bearer", "description": "Personal access token (mmit_pat_...) from the API tokens page, or an OAuth access token"}},
-                           "headers": hdrs, "responses": resp, "schemas": {"Error": err_schema, "OAuthError": {"type": "object", "properties": {"error": {"type": "string"}}}}}}
+                           "headers": hdrs, "responses": resp, "schemas": schemas}}
 
 def dumps(s=None): return json.dumps(s or spec(), indent=2, sort_keys=True) + chr(10)
 

@@ -1,7 +1,7 @@
 {% extends "base.html" %}{% block title %}CAPA register{% endblock %}{% block body %}
 <div class="rec-hdr"><div><div class="rec-kind">Compliance Hub · ISO/IEC 20000-1 clause 10</div><h1>CAPA register</h1></div></div>{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
 <div class="kpis">{% for s, n in kpi.items() %}<a class="kpi" href="/compliance/capa?status={{s|urlencode}}"><span class="kl">{{s}}</span><span class="kn">{{n}}</span></a>{% endfor %}</div>
-<table id="capa-table"><tr><th>ID</th><th>Title</th><th>Kind</th><th>Linked to</th><th>Owner</th><th>Due</th><th>Status</th><th></th></tr>
+<table id="capa-table"><tr><th scope="col">ID</th><th scope="col">Title</th><th scope="col">Kind</th><th scope="col">Linked to</th><th scope="col">Owner</th><th scope="col">Due</th><th scope="col">Status</th><th scope="col"></th></tr>
 {% for r in rows %}<tr><td><b>{{r.capa_key}}</b></td><td>{{r.title}}{% if r.root_cause %}<br><small class="muted">Root cause: {{r.root_cause}}</small>{% endif %}{% if r.verify_note %}<br><small>{{r.verify_note}}</small>{% endif %}</td><td>{{r.kind}}</td><td>{{r.link_kind or ''}} {{r.link_ref or ''}}</td><td>{{r.owner}}</td><td>{{r.due_date or ''}}{% if r.overdue and r.status != 'Verified & Closed' %} <span class="pill red">overdue</span>{% endif %}</td>
 <td><span class="pill {{'green' if r.status=='Verified & Closed' else 'blue' if r.status=='Pending Verification' else 'yellow'}}">{{r.status}}</span>{% if r.verifier %}<br><small>verified by {{r.verifier}}</small>{% endif %}</td>
 <td>{% if can_w %}{% if r.status == 'Open' %}<form method="post" action="/compliance/capa/{{r.id}}/status"><input type="hidden" name="to" value="Implementing"><button class="btn sm sec">Start</button></form>

@@ -24,5 +24,5 @@ document.addEventListener('DOMContentLoaded',function(){btn=document.getElementB
  dr.querySelector('[data-close]').addEventListener('click',closeD);
  document.addEventListener('keydown',function(e){if(e.key==='Escape'&&!dr.hidden)closeD()});
  document.addEventListener('click',function(e){if(!dr.hidden&&!dr.contains(e.target)&&e.target!==btn)closeD()});
- load();setInterval(function(){if(!document.hidden)load()},30000)});
+ load();setInterval(function(){if(!document.hidden&&!(window.mmitAutoRefresh&&window.mmitAutoRefresh.isPaused()))load()},30000)});
 })();

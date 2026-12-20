@@ -334,7 +334,7 @@ def build_support_zip() -> bytes:
         "ticket/change note bodies and customer PII fields",
         "API tokens and enrollment keys",
     ]
-    summary = f"""<!doctype html><html><head><meta charset=utf-8><title>MMIT support summary</title>
+    summary = f"""<!doctype html><html lang="en"><head><meta charset=utf-8><title>MMIT support summary</title>
 {__import__("app.security", fromlist=["x"]).style_tag()}body{{font-family:system-ui,sans-serif;max-width:900px;margin:2rem auto;padding:0 1rem}}
 .pill{{display:inline-block;padding:2px 8px;border-radius:99px;color:#fff;font-size:12px}}
 .green{{background:#16a34a}}.yellow{{background:#ca8a04}}.red{{background:#dc2626}}

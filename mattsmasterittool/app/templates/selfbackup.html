@@ -16,7 +16,7 @@
 <label>Archive passphrase</label><input type="password" name="passphrase_in">
 <button>Preview restore</button></form>
 
-<table><tr><th>Backup</th><th>Created</th><th>Size</th><th></th></tr>{% for b in backups %}<tr><td>{{b.name}}{% if b.name.endswith('.mmitbk') %} 🔒{% endif %}</td><td>{{b.ts}}</td><td>{{ (b.size/1048576)|round(1) }} MB</td>
+<table><tr><th scope="col">Backup</th><th scope="col">Created</th><th scope="col">Size</th><th scope="col"></th></tr>{% for b in backups %}<tr><td>{{b.name}}{% if b.name.endswith('.mmitbk') %} 🔒{% endif %}</td><td>{{b.ts}}</td><td>{{ (b.size/1048576)|round(1) }} MB</td>
 <td><a href="/settings/backup/download/{{b.name}}">Download</a>
 <details class="u-cccfa456"><summary>Restore</summary><form method="post" action="/settings/backup/restore/{{b.name}}"><label>Your password</label><input type="password" name="password" required>
 {% if b.name.endswith('.mmitbk') %}<label>Passphrase (blank = current)</label><input type="password" name="passphrase_in">{% endif %}<label>Type RESTORE</label><input name="confirm" required><button>Restore this backup</button></form></details>
@@ -34,5 +34,5 @@
 <label>Standby token</label><input type="password" name="token"><label>Sync interval (s)</label><input name="interval" value="{{interval}}"><label><input type="checkbox" name="verify" checked> Verify TLS</label><button>Become standby</button></form>
 {% else %}<p>Primary: {{primary_url}}</p><form method="post" action="/settings/backup/ha/sync"><button>Sync now</button></form>
 <form method="post" action="/settings/backup/promote"><label>Your password</label><input type="password" name="password" required><button>Promote to primary</button></form>{% endif %}</div>
-<h3>History</h3><table><tr><th>Time</th><th>Kind</th><th>Name</th><th>By</th><th>OK</th><th>Note</th></tr>{% for l in log %}<tr><td>{{l.ts}}</td><td>{{l.kind}}</td><td>{{l.name}}</td><td>{{l.who}}</td><td>{{'✓' if l.ok else '✗'}}</td><td>{{l.note or ''}}</td></tr>{% endfor %}</table>
+<h3>History</h3><table><tr><th scope="col">Time</th><th scope="col">Kind</th><th scope="col">Name</th><th scope="col">By</th><th scope="col">OK</th><th scope="col">Note</th></tr>{% for l in log %}<tr><td>{{l.ts}}</td><td>{{l.kind}}</td><td>{{l.name}}</td><td>{{l.who}}</td><td>{{'✓' if l.ok else '✗'}}</td><td>{{l.note or ''}}</td></tr>{% endfor %}</table>
 {% endblock %}

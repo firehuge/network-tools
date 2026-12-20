@@ -17,7 +17,7 @@
 <label><input type="checkbox" name="path_style" value="1" checked> Path-style addressing (needed for most MinIO / HCP endpoints)</label>
 <p class="muted small">Custom endpoints must be <code>https</code>. Link-local, loopback and cloud-metadata addresses are blocked. TLS verification is always on.</p>
 <button class="btn">Save destination</button></form></div>
-<table class="dense"><tr><th>Label</th><th>Kind</th><th>Owner</th><th>Bucket</th><th>Endpoint</th><th>Keys</th><th>Last test</th><th></th></tr>
+<table class="dense"><tr><th scope="col">Label</th><th scope="col">Kind</th><th scope="col">Owner</th><th scope="col">Bucket</th><th scope="col">Endpoint</th><th scope="col">Keys</th><th scope="col">Last test</th><th scope="col"></th></tr>
 {% for d in rows %}<tr>
 <td>{{d.label}} {% if not d.enabled %}<span class="pill grey">disabled</span>{% endif %}</td>
 <td><code>{{d.kind or "s3"}}</code></td>

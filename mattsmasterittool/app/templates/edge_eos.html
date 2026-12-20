@@ -29,7 +29,7 @@ Dates come from the end-of-life data on each device (hardware EOL, OS EOL, vendo
   <a class="btn sm" href="/assets/lifecycle/edge.csv?kind=removed">Removed devices CSV</a>
   <a class="btn sm" href="/assets/lifecycle/eol">Lifecycle / EOL</a>
 </div>
-<table><tr><th>Device</th><th>Vendor / model</th><th>Software</th><th>Edge?</th><th>End of support</th><th>Deadline</th><th>Plan</th></tr>
+<table><tr><th scope="col">Device</th><th scope="col">Vendor / model</th><th scope="col">Software</th><th scope="col">Edge?</th><th scope="col">End of support</th><th scope="col">Deadline</th><th scope="col">Plan</th></tr>
 {% for r in rows %}<tr>
 <td><a href="/assets/{{r.id}}">{{r.name}}</a><br><small class="muted">{{r.type or ''}}{% if r.site %} · {{r.site}}{% endif %}</small></td>
 <td>{{r.vendor or ''}} {{r.model or ''}}{% if r.on_list %}<br><span class="pill red" title="{{r.list_row.product}} {{r.list_row.version or ''}}">On CISA list</span>{% endif %}</td>

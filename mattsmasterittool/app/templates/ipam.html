@@ -4,7 +4,7 @@
 <p class="muted"><b>Tenant-owned</b> subnets require an org. <b>Shared/facility</b> subnets (no org) are global-administrator only and stay invisible to tenants.</p>
 {% if conflicts %}<div class="card"><h2 class="u-d462248a">⚠️ Problems ({{conflicts|length}})</h2><table>{% for c,k,what,d in conflicts %}<tr><td><span class="pill {{c}}">{{k}}</span></td><td><b>{{what}}</b></td><td>{{d}}</td></tr>{% endfor %}</table></div>
 {% else %}<div class="msg">✅ No duplicate IPs, overlaps, or stray CMDB IPs.</div>{% endif %}
-<table><tr><th>Site</th><th>VLAN</th><th>Subnet</th><th>Gateway</th><th>Used</th><th>Description</th></tr>
+<table><tr><th scope="col">Site</th><th scope="col">VLAN</th><th scope="col">Subnet</th><th scope="col">Gateway</th><th scope="col">Used</th><th scope="col">Description</th></tr>
 {% for s in subnets %}<tr><td>{{s.site}}</td><td>{{s.vlan_id or ''}} {{s.vlan_name or ''}}</td><td><a href="/ipam/{{s.id}}"><b>{{s.cidr}}</b></a>{% if s.vrf and s.vrf != "global" %} <span class="pill">VRF {{s.vrf}}</span>{% endif %}{% if s.org_id %} <span class="pill">org #{{s.org_id}}</span>{% else %} <span class="pill grey">shared</span>{% endif %}</td><td>{{s.gateway or ''}}</td>
 <td><span class="pill {{s.color}}">{{s.used}} / {{s.size}} ({{s.pct}}%)</span></td><td>{{s.description or ''}}</td></tr>{% else %}<tr><td colspan="6">No subnets yet — add one below.</td></tr>{% endfor %}</table>
 <div class="grid2 u-1b0f4999"><div class="card"><h2 class="u-d462248a">Add subnet</h2><form method="post" action="/ipam/subnet">

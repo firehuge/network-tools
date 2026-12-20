@@ -9,7 +9,7 @@
 {% if not org %}{% if orgs or is_platform %}<p>Pick a customer to continue.</p>{% endif %}{% else %}
 <div class="card">
   <h3 class="u-d462248a">Current contacts — {{org_label}}</h3>
-  <table><tr><th>Name</th><th>Title</th><th>Email</th><th>Phone</th><th>Roles</th><th></th></tr>
+  <table><tr><th scope="col">Name</th><th scope="col">Title</th><th scope="col">Email</th><th scope="col">Phone</th><th scope="col">Roles</th><th scope="col"></th></tr>
   {% for x in contacts %}<tr><td>{{x.name}}</td><td>{{x.title or ''}}</td><td>{{x.email or ''}}</td><td>{{x.phone or ''}}</td><td>{{x.roles_label}}</td>
   <td>{% if can_edit %}<a class="btn sm sec" href="/contacts/update?org={{org}}&amp;edit={{x.id}}">Edit</a>{% endif %}</td></tr>
   {% else %}<tr><td colspan="6" class="muted">None yet.</td></tr>{% endfor %}</table>

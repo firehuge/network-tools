@@ -175,6 +175,10 @@
     "label": "Access reviews",
     "help": "Review who has access to systems and confirm or remove it on a schedule."
   },
+  "/compliance/agency-checklists": {
+    "label": "Agency checklists",
+    "help": "Import customer-supplied SCSEM, custom agency, CKLB, or XCCDF checklists, track item status and assessor notes, and export formula-safe results."
+  },
   "/compliance/audit-windows": {
     "label": "Auditor assessments",
     "help": "Open time-bounded read-only assessment windows for auditors and track the documents they request."
@@ -206,6 +210,10 @@
   "/compliance/coverage": {
     "label": "Coverage",
     "help": "See which required security controls are covered by checks and which still need work."
+  },
+  "/compliance/crypto-inventory": {
+    "label": "Crypto inventory",
+    "help": "Review the active FIPS runtime posture and every cryptographic algorithm used by this server, or export the inventory for assessors."
   },
   "/compliance/csf": {
     "label": "NIST CSF",
@@ -931,5 +939,17 @@
     "label": "Windows computers",
     "help": "Save Windows computer settings as proof, and see which checks failed and why."
   },
-  "_about": "Help lines shown under each page title (plain words). Keyed by route; each label matches app/nav_registry.py."
+  "_about": "Help lines shown under each page title (plain words). Keyed by route; each label matches app/nav_registry.py.",
+  "/library/past-performance": {
+    "label": "Past performance",
+    "help": "Past performance records, CPARS ratings, and contract references for proposal volumes."
+  },
+  "/library/resumes": {
+    "label": "Resumes",
+    "help": "Key personnel resumes, certifications, and tailored proposal exports."
+  },
+  "/pricing/lcats": {
+    "label": "Labor categories",
+    "help": "Labor category definitions, direct rate bands, and GSA CALC+ market benchmarks."
+  }
 }

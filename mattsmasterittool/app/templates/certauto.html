@@ -18,7 +18,7 @@ Everything here is a <b>manual click</b>: nothing runs on boot or on a schedule,
 <p><b>{{check.plain}}</b></p><p>{{check.reason}}</p>{% for n in check.notes %}<p class="muted">{{n}}</p>{% endfor %}
 <p class="muted">Strength {{check.flags.security_bits}}-bit · FIPS-approved: {{'yes' if check.flags.fips_approved else 'no'}} · Works on today's FIPS-CC stacks: {{'yes' if check.flags.fips_cc_classic else 'no'}} · CNSA: {{check.flags.cnsa or '—'}} · Post-quantum: {{'yes' if check.flags.pqc else 'no'}}</p></div>{% endif %}
 <details><summary>Compatibility matrix (lab-tested where marked "lab")</summary>
-<div class="u-0ddf068b"><table><tr><th>Device</th>{% for lid in lids %}<th><small>{{lid}}</small></th>{% endfor %}</tr>
+<div class="u-0ddf068b"><table><tr><th scope="col">Device</th>{% for lid in lids %}<th scope="col"><small>{{lid}}</small></th>{% endfor %}</tr>
 {% for row in matrix %}<tr><td>{{row.label}}</td>{% for c in row.cells %}<td title="{{c.reason}}"><span class="pill {{ {'PASS':'green','WARN':'yellow','BLOCK':'red','UNTESTED':'grey'}[c.verdict] }}">{{c.verdict}}</span></td>{% endfor %}</tr>{% endfor %}</table></div>
 <p class="muted">Hover a cell for the reason. ML-DSA = FIPS 204 post-quantum signatures; CNSA 2.0 = ML-DSA-87. RSA-2048 is a flagged exception only.</p></details>
 </div>
@@ -41,7 +41,7 @@ Everything here is a <b>manual click</b>: nothing runs on boot or on a schedule,
 <label><input type="checkbox" name="confirm_untested" value="1"> I understand UNTESTED levels may be refused</label>
 <button class="btn sm">Run</button></form>
 {% endif %}
-<table><tr><th>#</th><th>When</th><th>Asset</th><th>Result</th><th>Certificate</th><th>Gate</th><th>By</th><th></th></tr>
+<table><tr><th scope="col">#</th><th scope="col">When</th><th scope="col">Asset</th><th scope="col">Result</th><th scope="col">Certificate</th><th scope="col">Gate</th><th scope="col">By</th><th scope="col"></th></tr>
 {% for r in runs %}<tr><td>{{r.id}}</td><td><small>{{r.ts}}</small></td><td>{{r.aname}}{% if r.port %}:{{r.port}}{% endif %}</td><td>{{r.status}}</td>
 <td>{% if r.res.key %}{{r.res.key}} {{r.res.sig_hash}}<br><small>{{r.res.issuer}}</small><br><span class="pill {{ {'ok':'green','renew-soon':'yellow','warning':'yellow','critical':'red','expired':'red'}.get(r.res.expiry,'grey') }}">{{r.res.expiry}} ({{r.res.days_left}} d)</span> {% if r.res.fips_cc_ready %}<span class="pill green">FIPS-CC ready</span>{% else %}<span class="pill yellow">not FIPS-CC ready</span>{% endif %}{% if r.res.cnsa %} <span class="pill green">CNSA {{r.res.cnsa}}</span>{% endif %}{% for f in r.res.findings %}<br><small>{{f}}</small>{% endfor %}{% elif r.res.error %}<small>{{r.res.error}}</small>{% endif %}</td>
 <td>{% set g = r.res.gate %}{% if g %}<span class="pill {{ {'PASS':'green','WARN':'yellow','BLOCK':'red','UNTESTED':'grey'}[g.verdict] }}">{{g.verdict}}</span> {{g.label}}<br><small>{{g.reason}}</small>{% endif %}</td>
@@ -52,7 +52,7 @@ Everything here is a <b>manual click</b>: nothing runs on boot or on a schedule,
 
 <div class="card" id="deploy"><h2 class="u-d462248a">2b. Sign, push, verify &amp; roll back (change-gated)</h2>
 <p class="muted">A staged certificate goes to a device only after its change request is <b>Approved</b> (or Scheduled / In Progress) and the encryption-level gate passes again against the device's live facts. MMIT imports it under a new <code>mmit-*</code> object name, reads it back (fingerprint must match), and never binds it to the management UI or any service. <b>Roll back</b> removes the object and any CA it added, then reads back to prove it is gone.</p>
-<table><tr><th>Cert</th><th>Device</th><th>Key</th><th>Change</th><th>Signed</th><th></th></tr>
+<table><tr><th scope="col">Cert</th><th scope="col">Device</th><th scope="col">Key</th><th scope="col">Change</th><th scope="col">Signed</th><th scope="col"></th></tr>
 {% for c in staged %}<tr><td><a href="/certs/{{c.id}}">#{{c.id}}</a> {{c.name}}</td><td>{{c.aname}}</td><td>{{c.key_type}} {{c.key_size}}</td>
 <td>{% if c.change_id %}<a href="/changes/{{c.change_id}}">#{{c.change_id}}</a> <span class="pill {{ 'green' if c.change_status in push_ok_states else 'yellow' }}">{{c.change_status}}</span>{% else %}<span class="pill grey">no change</span>{% endif %}</td>
 <td>{% if c.smethod %}<span class="pill green">{{c.smethod}}</span><br><small>{{(c.ssha or '')[:16]}}&hellip;</small>{% else %}<span class="pill grey">not signed</span>{% endif %}</td>
@@ -61,19 +61,19 @@ Everything here is a <b>manual click</b>: nothing runs on boot or on a schedule,
 {% else %}<form method="post" action="/certauto/certs/{{c.id}}/push" class="row"><label>Device object <input name="object_name" value="{{c.default_name}}" size="24"></label><button class="btn sm" {{ '' if c.change_status in push_ok_states else 'disabled title="Change must be Approved first"' }}>Push &amp; verify</button></form>{% endif %}{% endif %}</td></tr>
 {% else %}<tr><td colspan="6" class="muted">Nothing staged yet. Use "Renew / Stage cert" above.</td></tr>{% endfor %}</table>
 <h3>Pushes</h3>
-<table><tr><th>#</th><th>When</th><th>Device</th><th>Object</th><th>Change</th><th>Status</th><th>By</th><th></th></tr>
+<table><tr><th scope="col">#</th><th scope="col">When</th><th scope="col">Device</th><th scope="col">Object</th><th scope="col">Change</th><th scope="col">Status</th><th scope="col">By</th><th scope="col"></th></tr>
 {% for p in pushes %}<tr><td>{{p.id}}</td><td><small>{{p.ts}}</small></td><td>{{p.aname}}</td><td><code>{{p.object_name}}</code><br><small>{{(p.sha256 or '')[:16]}}&hellip;</small></td><td>{% if p.change_id %}<a href="/changes/{{p.change_id}}">#{{p.change_id}}</a>{% endif %}</td>
 <td><span class="pill {{ {'pushed':'green','rolled-back':'grey','failed':'red','blocked':'red','rollback-unverified':'red'}.get(p.status,'yellow') }}">{{p.status}}</span>{% if p.rolled_back_by %}<br><small>by {{p.rolled_back_by}} {{p.rolled_back_ts}}</small>{% endif %}</td><td>{{p.who}}</td>
 <td>{% if can_edit and p.status == 'pushed' %}<form method="post" action="/certauto/pushes/{{p.id}}/rollback" data-confirm="Remove {{p.object_name}} from {{p.aname}} and commit?"><button class="btn sm sec">Roll back</button></form>{% endif %}</td></tr>
 {% else %}<tr><td colspan="8" class="muted">No pushes yet.</td></tr>{% endfor %}</table>
 </div>
 <div class="card" id="adapters"><h2 class="u-d462248a">3. Supported device adapters</h2>
-<table><tr><th>Device / platform</th><th>Status</th><th>Bindings</th><th>Credentials</th></tr>
+<table><tr><th scope="col">Device / platform</th><th scope="col">Status</th><th scope="col">Bindings</th><th scope="col">Credentials</th></tr>
 {% for a in adapters %}<tr><td>{{a.label}}</td><td>{{a.status}}</td><td><small>{{a.bindings|join(', ')}}</small></td><td><small>{{a.creds|join(', ') or '—'}}</small></td></tr>{% endfor %}</table></div>
 
 <div class="card" id="profiles"><h2 class="u-d462248a">4. CA profiles</h2>
 <p class="muted">Where staged CSRs get signed. Secrets are never stored here: pick a credential from the encrypted <a href="/vault">credential vault</a>.</p>
-<table><tr><th>Name</th><th>Type</th><th>Settings</th><th>Credential</th><th>By</th><th></th></tr>
+<table><tr><th scope="col">Name</th><th scope="col">Type</th><th scope="col">Settings</th><th scope="col">Credential</th><th scope="col">By</th><th scope="col"></th></tr>
 {% for p in profiles %}<tr><td>{{p.name}}</td><td>{{ca_kinds.get(p.kind, p.kind)}}</td><td><small>{{p.settings}}</small></td><td>{{p.cred_name or '—'}}</td><td>{{p.created_by}}</td>
 <td>{% if can_edit %}<form method="post" action="/certauto/profiles/{{p.id}}/delete"><button class="btn sm sec">Delete</button></form>{% endif %}</td></tr>
 {% else %}<tr><td colspan="6" class="muted">No CA profiles yet.</td></tr>{% endfor %}</table>

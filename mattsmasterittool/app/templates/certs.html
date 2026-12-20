@@ -22,7 +22,7 @@
 {% else %}<p><a href="/certs?expiring=1{% if filter_org %}&org={{filter_org}}{% endif %}">Jump to expiring soon →</a></p>{% endif %}
 
 <table>
-<tr><th>Name</th><th>Expires</th><th>Issuer</th><th>Key</th><th>Where</th><th>Owner</th><th>Source</th></tr>
+<tr><th scope="col">Name</th><th scope="col">Expires</th><th scope="col">Issuer</th><th scope="col">Key</th><th scope="col">Where</th><th scope="col">Owner</th><th scope="col">Source</th></tr>
 {% for c in rows %}
 <tr>
   <td><a href="/certs/{{c.id}}"><b>{{c.name}}</b></a>{% if c.demo %} <span class="demo">DEMO</span>{% endif %}<br><small class="muted">{{c.sans or ''}}</small></td>

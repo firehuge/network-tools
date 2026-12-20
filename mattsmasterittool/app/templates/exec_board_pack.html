@@ -31,7 +31,7 @@
 
   <h2>4-Quarter Trend</h2>
   <table class="tbl">
-    <thead><tr><th>Quarter</th><th>Awards Won</th><th>Revenue / Burn</th></tr></thead>
+    <thead><tr><th scope="col">Quarter</th><th scope="col">Awards Won</th><th scope="col">Revenue / Burn</th></tr></thead>
     <tbody>
       {% for tr in summary.trend_4q %}
       <tr><td>{{ tr.quarter }}</td><td>{{ money_exact(tr.awards_won) }}</td><td>{{ money_exact(tr.revenue_burn) }}</td></tr>
@@ -42,7 +42,7 @@
   <h2>Pipeline by Stage</h2>
   {% if summary.pipeline_by_stage %}
   <table class="tbl">
-    <thead><tr><th>Stage</th><th>Count</th><th>Unweighted</th><th>Weighted</th></tr></thead>
+    <thead><tr><th scope="col">Stage</th><th scope="col">Count</th><th scope="col">Unweighted</th><th scope="col">Weighted</th></tr></thead>
     <tbody>
       {% for s in summary.pipeline_by_stage %}
       <tr><td>{{ s.stage }}</td><td>{{ s.count }}</td><td>{{ money_exact(s.unweighted) }}</td><td>{{ money_exact(s.weighted) }}</td></tr>
@@ -55,7 +55,7 @@
 
   <h2>Backlog by Customer Type</h2>
   <table class="tbl">
-    <thead><tr><th>Customer Type</th><th>Contracts</th><th>Funded Backlog</th><th>Unfunded Backlog</th><th>Total Backlog</th></tr></thead>
+    <thead><tr><th scope="col">Customer Type</th><th scope="col">Contracts</th><th scope="col">Funded Backlog</th><th scope="col">Unfunded Backlog</th><th scope="col">Total Backlog</th></tr></thead>
     <tbody>
       {% for b in summary.backlog_by_customer_type %}
       <tr><td>{{ b.customer_type }}</td><td>{{ b.contracts }}</td><td>{{ money_exact(b.funded_backlog) }}</td><td>{{ money_exact(b.unfunded_backlog) }}</td><td>{{ money_exact(b.total_backlog) }}</td></tr>
@@ -65,7 +65,7 @@
 
   <h2>Budget &amp; Compliance Summary</h2>
   <table class="tbl">
-    <thead><tr><th>Area</th><th>Summary</th></tr></thead>
+    <thead><tr><th scope="col">Area</th><th scope="col">Summary</th></tr></thead>
     <tbody>
       <tr><td>Budget</td><td>Planned {{ money_exact(summary.budget.planned) }} · Committed {{ money_exact(summary.budget.committed) }} · Actual {{ money_exact(summary.budget.actual) }} · Remaining {{ money_exact(summary.budget.remaining) }}</td></tr>
       <tr><td>Compliance</td><td>SPRS {{ h.sprs_score if h.sprs_score is not none else 'Unscored' }} · Affirmation due {{ h.affirmation_due or 'N/A' }} · Open POA&amp;M {{ h.open_poam }} · ConMon {{ h.conmon_status }} · Overdue 7012 clocks {{ h.overdue_7012 }}</td></tr>

@@ -5,7 +5,7 @@ var COL={cpu:'#2563eb',mem:'#16a34a',disk:'#ca8a04'},LBL={cpu:'CPU',mem:'Memory'
 function on(k){var c=el.querySelector('[data-series='+k+']');return !c||c.checked}
 function tms(s){return Date.parse(String(s).replace(' ','T')+'Z')}
 function fmt(ms,long){var d=new Date(ms),p=function(n){return(n<10?'0':'')+n};var hm=p(d.getUTCHours())+':'+p(d.getUTCMinutes());return long||range==='7d'||range==='30d'?(d.getUTCMonth()+1)+'/'+d.getUTCDate()+(long?' '+hm:''):hm}
-function draw(){var pts=(data&&data.points)||[],h='<title>CPU, memory and disk history for last '+range+'</title>';svg.innerHTML='';svg.setAttribute('aria-label','CPU, memory and disk history for last '+range);
+function draw(){var pts=(data&&data.points)||[],h='<title>CPU, memory and disk history for last '+range+'</title>';svg.innerHTML='';svg.setAttribute('role','img');svg.setAttribute('aria-label','CPU, memory and disk history for last '+range);
  var x0=tms(data?data.start:0),x1=tms(data?data.end:1);if(!(x1>x0))x1=x0+1;
  var X=function(t){return L+(t-x0)/(x1-x0)*(W-L-R)},Y=function(v){return T+(100-v)/100*(H-T-B)};
  for(var g=0;g<=100;g+=25){h+='<line x1="'+L+'" x2="'+(W-R)+'" y1="'+Y(g)+'" y2="'+Y(g)+'" stroke="currentColor" opacity="'+(g?0.12:0.3)+'"/><text x="'+(L-6)+'" y="'+(Y(g)+4)+'" text-anchor="end" fill="currentColor" opacity=".7">'+g+'%</text>'}

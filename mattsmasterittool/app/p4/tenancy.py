@@ -64,7 +64,8 @@ ORG_TABLES = ["assets", "tickets", "changes", "catalog_fulfillments", "grc_syste
               # Access model follow-up: scan runs and the e-sign ledger carry their owner (NULL = global admin only / MSP-internal respectively)
               "vs_runs", "esign",
               # Milestone reminders (0.39): notices and daily digests carry their owner (NULL = global admin only)
-              "ms_notices", "ms_digests"]
+              "ms_notices", "ms_digests",
+              "price_rates", "price_lcats", "price_models", "price_labor", "price_odcs", "teaming", "agency_checklists", "agency_checklist_items"]
 # Shared facility: NULL org_id is VISIBLE to tenants (structure only). Other NULL-org tables stay hidden.
 SHARED_FACILITY_TABLES = frozenset({
     "dcim_sites", "dcim_rooms", "dcim_rows", "dcim_racks", "dcim_circuits", "dcim_pdus",
@@ -99,7 +100,7 @@ MODULE_ACCESS = {
     "/projects": "tenant", "/finance": "tenant", "/sam": "tenant",  # /sam redirects to /licenses
     "/statuspage": "tenant", "/backups": "tenant", "/ipsec": "tenant", "/reports": "tenant", "/posture": "tenant",
     "/stockroom": "tenant", "/services": "tenant", "/itsm": "system_only", "/change": "tenant", "/problems": "tenant", "/portal": "tenant",
-    "/proposals": "system_only", "/api/audit": "tenant", "/people": "tenant", "/hr": "tenant", "/api/search": "tenant", "/api/activity": "tenant", "/api/ui": "tenant", "/preview": "system_only",
+    "/proposals": "system_only", "/library": "tenant", "/pricing": "tenant", "/teaming": "tenant", "/api/audit": "tenant", "/people": "tenant", "/hr": "tenant", "/api/search": "tenant", "/api/activity": "tenant", "/api/ui": "tenant", "/preview": "system_only",
     "/api/meraki/webhook": "public",  # Meraki webhook receiver authenticated by its URL token + shared secret
     "/integrations": "tenant", "/settings/time": "system_only", "/settings/backup": "system_only", "/ha": "system_only",
     "/status": "public", "/health": "public", "/login": "public", "/about": "public", "/legal": "public",

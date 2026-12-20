@@ -13,14 +13,14 @@
 </ol></div>
 <div class="card"><h3>Upgrade path: {{fx.path.direction}} {{fx.path.current or '?'}} → {{fx.path.target or '?'}}</h3>
 {% for e in fx.path.errors %}<p class="msg">{{e}}</p>{% endfor %}
-<table><tr><th>Hop</th><th>FortiOS version</th><th>Why</th></tr>{% for h in fx.path.hops %}<tr><td>{{loop.index}}</td><td>{{h.version}}</td><td>{{h.why}}</td></tr>{% endfor %}</table>
+<table><tr><th scope="col">Hop</th><th scope="col">FortiOS version</th><th scope="col">Why</th></tr>{% for h in fx.path.hops %}<tr><td>{{loop.index}}</td><td>{{h.version}}</td><td>{{h.why}}</td></tr>{% endfor %}</table>
 {% for w in fx.path.warnings %}<p class="muted">⚠ {{w}}</p>{% endfor %}
 <h4>Advisories</h4><ul>{% for x in fx.path.advisories %}<li>{{x}}</li>{% endfor %}</ul></div>
 {% if fx.pre.checks or fx.pre.error %}<div class="card"><h3>Read-only pre-flight {{fx.pre.ts}} — {{ 'passed' if fx.pre.ok else 'failed' }}</h3>
 <p class="muted">VDOM {{fx.pre.vdom}} · TLS verify {{ 'on' if fx.pre.tls_verify else 'OFF (lab self-signed opt-in)' }} · image source {{fx.pre.source}}{% if fx.pre.ack_multihop %} · direct multi-train jump acknowledged{% endif %}</p>
 {% if fx.pre.error %}<p class="msg">{{fx.pre.error}}</p>{% endif %}
-<table><tr><th>Check</th><th>Result</th><th>Detail</th></tr>{% for c in fx.pre.checks %}<tr><td>{{c.name}}{% if not c.blocking %} <small class="muted">(advisory)</small>{% endif %}</td><td>{{ 'OK' if c.ok else ('FAIL' if c.blocking else 'WARN') }}</td><td>{{c.detail}}</td></tr>{% endfor %}</table></div>{% endif %}
-{% if fx.steps %}<div class="card"><h3>Execution steps</h3><table><tr><th>Step</th><th>Version</th><th>Status</th><th>Detail</th></tr>{% for s in fx.steps %}<tr><td>{{s.kind}}</td><td>{{s.version}}</td><td><span class="pill">{{s.status}}</span></td><td>{{s.detail or s.label}}</td></tr>{% endfor %}</table>
+<table><tr><th scope="col">Check</th><th scope="col">Result</th><th scope="col">Detail</th></tr>{% for c in fx.pre.checks %}<tr><td>{{c.name}}{% if not c.blocking %} <small class="muted">(advisory)</small>{% endif %}</td><td>{{ 'OK' if c.ok else ('FAIL' if c.blocking else 'WARN') }}</td><td>{{c.detail}}</td></tr>{% endfor %}</table></div>{% endif %}
+{% if fx.steps %}<div class="card"><h3>Execution steps</h3><table><tr><th scope="col">Step</th><th scope="col">Version</th><th scope="col">Status</th><th scope="col">Detail</th></tr>{% for s in fx.steps %}<tr><td>{{s.kind}}</td><td>{{s.version}}</td><td><span class="pill">{{s.status}}</span></td><td>{{s.detail or s.label}}</td></tr>{% endfor %}</table>
 {% if fx.evidence.backup %}<p><b>Config backup evidence:</b> {{fx.evidence.backup.bytes}} bytes · SHA-256 <code>{{fx.evidence.backup.sha256}}</code> · {{fx.evidence.backup.ts}} (content not stored)</p>{% endif %}</div>{% endif %}
 {% if can_write and p.status not in ('completed', 'rolled_back') and not fx.running %}
 <form method="post" action="/netpatch/plans/{{p.id}}/fortigate/preflight" class="card"><h3>Run read-only pre-flight</h3>

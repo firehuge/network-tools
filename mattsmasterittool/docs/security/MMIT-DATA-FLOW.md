@@ -1,6 +1,6 @@
 # MMIT Data-Flow & Trust-Boundary Architecture
 
-**Applies to:** Matt's Master IT Tool (MMIT) Public Beta (`0.47.0-beta.1`)  
+**Applies to:** Matt's Master IT Tool (MMIT) Public Beta (`0.53.0-beta.1`)  
 **Scope:** Formal data-flow and trust-boundary reference for cyber / ISSO review (pairs with `MMIT-SECURITY-ARCHITECTURE.md` and `MMIT-PPSM.md`).
 
 ## 1. Trust Boundaries
@@ -53,8 +53,19 @@ flowchart LR
   APP -->|Opt-In Sync / Signed Webhooks| EXT
 ```
 
+## 2b. Outbound-Only Host & Container Agents (`0.49`–`0.50`)
+
+- **Host Agent (`mmit-agent.sh` / `mmit-agent.ps1` / `hostfw_controller.py`):** Connects outbound-only over HTTPS (`TCP 443`) using per-host `X-Agent-Token`. Defaults to **Monitor-Only (`observe`)** for host-based firewall visibility (`nftables`/`firewalld`/`ufw`/Windows Defender/`pf`), listening ports, NICs/routes, FIM, privilege hygiene, local certs, and package SBOM. Opt-in `enforce` host-firewall rules and approval-gated service restarts require **HMAC-SHA256 signature verification**, two-person approval, critical-service/port lockout guardrails (never blocking `lo`, SSH `22`, WinRM `5985`/`5986`, RDP `3389`, or outbound `443`), and atomic apply + auto-rollback.
+- **Container & Kubernetes Agent (`mmit_container_agent.py`):** Non-root (`UID 65532`), `readOnlyRootFilesystem: true`, `capabilities.drop: ["ALL"]`, outbound-only `TCP 443`, supporting read-only Node (`DaemonSet`/Docker/Podman) and Pod Sidecar modes with zero `secrets` or `pods/exec` RBAC permissions and server-side secret/PEM scrubbing.
+
 ## 3. Sensitive Data Handling Rules
 
 - **Credentials & API tokens:** Encrypted with AES-256-GCM before DB write; masked in all UI/API responses; redacted in logs and `test_public_scrub.py`.
 - **PII & FTI isolation:** API keys require explicit `pii:read` scope for personal-detail report sections; IRS Pub 1075 FTI tenants enforce mandatory MFA, export classification banners, and a 7-year audit retention floor.
 - **Auditor isolation:** Time-bounded Auditor Assessment windows (`B-82`) restrict assigned Auditors to read-only PBC and evidence routes inside their window, blocking all live-ops endpoints.
+
+## 6. Additional Data Flows Added in `0.51.0-beta.1` – `0.53.0-beta.1`
+- **Audit Evidence Vault & OSCAL Diffing (`B-24`–`B-26`):** Local file uploads stored inside TB-3 with SHA-256 digests, optional local OCR derived text, and offline Ed25519-verifiable OSCAL `assessment-results` packages (zero outbound calls).
+- **Import-Only Agency Checklists (`B-30`):** User-supplied CSV/JSON/CKLB/XCCDF files validated inside TB-2 (`5 MiB` / `5,000`-item cap, Expat `DOCTYPE`/`ENTITY` XXE rejection) before persistence to TB-3.
+- **Optional Pre-Egress AI Evaluator (`B-23`, OFF by default):** Only active when explicitly enabled by an admin (kill-switch guarded). Targets a customer-chosen local or internal OpenAI-compatible/Ollama endpoint across TB-4 after mandatory redaction preview + audit logging; AI proposals cannot auto-attest over API.
+- **Opt-In Public GovCon Feeds (`E-02`, `E-05`, OFF by default):** SSRF-guarded outbound HTTPS reads to USAspending, SAM.gov, and GSA CALC+ when explicitly enabled; full offline/manual import supported when disabled.

@@ -1,7 +1,8 @@
 {% extends "base.html" %}{% block title %}AI review{% endblock %}{% block body %}
 <h1>AI review (optional)</h1>
 {% if msg %}<div class="msg">{{msg}}</div>{% endif %}
-<p class="small">Off by default. When on, a person can ask for an AI proposal on a judgment (class B) control that has fresh evidence. The model only proposes: its reasoning and verbatim quotes are shown beside the evidence and a person signs off with an e-signature. Nothing leaves this server unless you point it at an endpoint that does. Runs used today: {{used}} of {{c.ai_max_runs_per_day}}.</p>
+{% if c.ai_killed == 'on' %}<div class="card"><strong>Kill switch active:</strong> AI evaluations are halted{% if c.ai_kill_by %} by {{c.ai_kill_by}}{% endif %}{% if c.ai_kill_ts %} at {{c.ai_kill_ts}}{% endif %}{% if c.ai_kill_reason %} &mdash; {{c.ai_kill_reason}}{% endif %}. Check "AI review is on" and Save to clear and re-enable.</div>{% endif %}
+<p class="small">Off by default. When on, a person can ask for an AI proposal on a judgment (class B) control that has fresh evidence. The model only proposes: its reasoning and verbatim quotes are shown beside the evidence and a person signs off with an e-signature in the UI (never auto-attested via AI or API). Nothing leaves this server unless you point it at an endpoint that does. Runs used today: {{used}} of {{c.ai_max_runs_per_day}}.</p>
 <form method="post" action="/settings/ai" class="card">
 <label><input type="checkbox" name="ai_enabled" value="on" {{'checked' if c.ai_enabled == 'on'}}> AI review is on</label><br>
 <label>Provider <select name="ai_provider" disabled><option>openai_compat</option></select></label>
@@ -20,9 +21,22 @@
 <label><input type="checkbox" name="ai_tenant_optin" value="on" {{'checked' if c.ai_tenant_optin == 'on'}}> Customers may opt in</label>
 {% if orgs %}<fieldset><legend class="small">Customers that opted in</legend>{% for o in orgs %}<label><input type="checkbox" name="org_ai" value="{{o.id}}" {{'checked' if o.ai_enabled}}> {{o.name}}</label> {% endfor %}</fieldset>{% endif %}
 <button class="btn">Save</button></form>
+<form method="post" action="/settings/ai/kill" class="card">
+<h2>Emergency kill switch</h2>
+<p class="small">Immediately turns AI review off, blocks all UI and API evaluations, and writes an audit record.</p>
+<label>Reason <input name="reason" size="48" placeholder="Optional reason for halting AI review"></label>
+<button class="btn danger sm">Halt AI review now</button>
+</form>
 <p class="row">{% if eg %}Effective policy: {{ 'allowed' if eg.ok else 'refused' }} - {{eg.reason}}{% if eg.ok %}{{ ' (licensed text allowed)' if eg.licensed_ok else ' (licensed text omitted)' }}{% endif %}{% else %}No endpoint set.{% endif %}</p>
 <p class="row"><form class="u-cccfa456" method="post" action="/settings/ai/test-egress"><button class="btn sec sm">Test egress (no model call)</button></form>
 <form class="u-cccfa456" method="post" action="/settings/ai/test-connection"><button class="btn sec sm">Test connection (fixed prompt, no customer data)</button></form></p>
+<form method="post" action="/settings/ai/redact-preview" class="card">
+<h2>Pre-egress redaction preview (offline)</h2>
+<p class="small">Test deterministic redaction of secrets, tokens, keys, and PII before any payload leaves the host. No model call is made.</p>
+<textarea name="sample" rows="4" cols="72" placeholder="Paste sample evidence text to inspect what gets redacted"></textarea><br>
+<button class="btn sec sm">Preview redaction</button>
+{% if preview %}<p class="small">Redacted {{preview.total}} item(s){% if preview.summary %}: {% for k, v in preview.summary.items() %}{{k}}={{v}}{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}</p><pre>{{preview.redacted}}</pre>{% endif %}
+</form>
 <table class="tbl"><caption class="small">Golden sets: AI stays blocked for a family until its synthetic cases pass with this model and template</caption><tr><th scope="col">Family</th><th scope="col">Cases</th><th scope="col">State</th><th scope="col">Last run</th><th scope="col">Run</th></tr>
 {% for g in gold %}<tr><th scope="row">{{g.family}}</th><td>{{g.cases}}</td><td>{{ {'passed':'Passed','failed':'Failed','stale':'Stale (model or template changed)','never run':'Never run'}[g.state] }}</td>
 <td>{% if g.last %}{{g.last.ts}}: {{g.last.agree}}/{{g.last.cases}} agree, {{g.last.citation_fail}} citation failures ({{g.last.model}}, {{g.last.template_version}}){% endif %}</td>

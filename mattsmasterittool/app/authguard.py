@@ -185,8 +185,17 @@ def verify_password(user_row, password: str) -> bool:
     if ok and user_row.get("id") and (user_row.get("source") or "local") == "local" and pwhash.needs_rehash(h):
         try:
             from .db import conn
+            old_scheme = pwhash.scheme(h)
+            new_scheme = pwhash.target()
             with conn() as c: c.execute("UPDATE users SET pw_hash=? WHERE id=? AND pw_hash=?", (pwhash.hashpw(password), user_row["id"], h))
-            log.info("password hash upgraded to %s for user id %s", pwhash.target(), user_row["id"])
+            log.info("password hash upgraded to %s for user id %s", new_scheme, user_row["id"])
+            try:
+                from . import auditrec
+                auditrec.record(user_row.get("username") or f"uid:{user_row['id']}",
+                                f"auth: password hash transparently upgraded ({old_scheme} -> {new_scheme})",
+                                event_type="auth.password_rehash", outcome="success", target=str(user_row["id"]))
+            except Exception:
+                log.debug("password re-hash audit record skipped", exc_info=True)
         except Exception: log.exception("password re-hash failed")
     return ok
 

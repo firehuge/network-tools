@@ -2,7 +2,7 @@
 <title>Wall display · MMIT</title><link rel="stylesheet" href="/static/noc.css?v={{ asset_v }}"></head>
 <body><header class="nb-h"><div class="nb-brand"><a href="/monitoring" title="Back to Monitoring">MMIT</a> <span>Wall display</span></div>
 <div class="nb-tabs" role="tablist"><button role="tab" id="nb-t-ov" class="on" data-view="ov" aria-selected="true">Overview</button><button role="tab" id="nb-t-tp" data-view="tp" aria-selected="false">Live topology</button></div>
-<div class="nb-ctl"><label><input type="checkbox" id="nb-rotate"> Rotate views</label><button id="nb-theme" type="button">Light</button><button id="nb-fs" type="button">Full screen</button><span id="nb-upd" class="nb-muted" aria-live="polite">Updated {{D.as_of}}</span></div></header>
+<div class="nb-ctl"><label><input type="checkbox" id="nb-rotate"> Rotate views</label><button type="button" id="nb-pause" class="nb-btn" data-toggle-autorefresh data-label-on="Pause" data-label-paused="Resume" aria-pressed="false">Pause</button><button type="button" id="nb-theme">Light</button><button id="nb-fs" type="button">Full screen</button><span id="nb-upd" class="nb-muted" aria-live="polite">Updated {{D.as_of}}</span></div></header>
 <main><section id="nb-ov" class="nb-view on" aria-labelledby="nb-t-ov">
 <div class="nb-kpis" id="nb-kpis">
 <a class="nb-k up" href="/monitoring?status=Up"><b data-k="up">{{D.k.up}}</b><span>Up</span></a>
@@ -15,6 +15,6 @@
 {% else %}<tr><td colspan="6" class="nb-ok">All monitored devices are healthy.</td></tr>{% endfor %}</tbody></table></div>
 <div class="nb-card"><h2>Open alerts</h2><ul class="nb-al" id="nb-al">{% for a in D.alerts %}<li class="sev-{{a.severity}}"><span class="nb-pill sev-{{a.severity}}">{{a.kind}}</span> {{a.message}} <span class="nb-muted">{{a.ts}}{% if a.state=='acked' %} · acknowledged{% endif %}</span></li>{% else %}<li class="nb-ok">No open alerts.</li>{% endfor %}</ul></div></div>
 </section>
-<section id="nb-tp" class="nb-view" aria-labelledby="nb-t-tp"><div class="nb-card nb-topo"><svg id="nb-svg" viewBox="0 0 1000 600" role="img" aria-label="Live topology"></svg><p class="nb-muted nb-legend"><span class="dot up"></span>Up <span class="dot warn"></span>Warning <span class="dot down"></span>Down <span class="dot stale"></span>Stale / unknown <span class="dot ext"></span>External</p></div></section></main>
+<section id="nb-tp" class="nb-view" aria-labelledby="nb-t-tp"><div class="nb-card nb-topo"><svg id="nb-svg" role="img" aria-label="Network topology overview" viewBox="0 0 1000 600" role="img" aria-label="Live topology"></svg><p class="nb-muted nb-legend"><span class="dot up"></span>Up <span class="dot warn"></span>Warning <span class="dot down"></span>Down <span class="dot stale"></span>Stale / unknown <span class="dot ext"></span>External</p></div></section></main>
 <script nonce="{{ csp_nonce() }}" type="application/json" id="nb-data">{{ D_json|safe }}</script>
 <script src="/static/noc.js?v={{ asset_v }}" defer></script></body></html>

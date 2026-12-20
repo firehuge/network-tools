@@ -6,7 +6,7 @@
 
 <div class="card">
   <h2 class="u-d462248a">Contacts</h2>
-  <table><tr><th>Name</th><th>Title</th><th>Email</th><th>Phone</th><th>Roles</th><th>Status</th></tr>
+  <table><tr><th scope="col">Name</th><th scope="col">Title</th><th scope="col">Email</th><th scope="col">Phone</th><th scope="col">Roles</th><th scope="col">Status</th></tr>
   {% for c in contacts %}
   <tr><td><a href="/contacts/{{c.id}}">{{c.name}}</a></td><td>{{c.title or ''}}</td><td>{{c.email or ''}}</td>
     <td>{{c.phone or ''}}{% if c.phone2 %}<br>{{c.phone2}}{% endif %}</td><td>{{c.roles_label}}</td>
@@ -18,7 +18,7 @@
 
 <div class="card">
   <h2 class="u-d462248a">Charge codes</h2>
-  <table><tr><th>Code</th><th>Description</th><th>Start</th><th>End</th><th>Status</th><th>Default</th>{% if can_edit %}<th></th>{% endif %}</tr>
+  <table><tr><th scope="col">Code</th><th scope="col">Description</th><th scope="col">Start</th><th scope="col">End</th><th scope="col">Status</th><th scope="col">Default</th>{% if can_edit %}<th scope="col"></th>{% endif %}</tr>
   {% for x in codes %}
   <tr>
     <td><code>{{x.code}}</code></td><td>{{x.description or ''}}</td><td>{{x.start_date or ''}}</td><td>{{x.end_date or ''}}</td>

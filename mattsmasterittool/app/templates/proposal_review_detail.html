@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block body %}
+{% include "proposal_subnav.html" %}
+
+<section class="card">
+  <h2>{{ rev.color }} Team Review &mdash; {{ rev.status }}</h2>
+  <p class="muted">Chair: {{ rev.chair }} &middot; Scheduled: {{ rev.scheduled }} &middot; Reviewers: {{ reviewers|join(', ') or 'None' }}</p>
+  {% if rev.signed_by %}<p>Signed off by <strong>{{ rev.signed_by }}</strong></p>{% endif %}
+  {% if open_must_fix > 0 %}
+  <div class="card bad"><strong>Blocking Gate:</strong> {{ open_must_fix }} open Must-fix comment(s) block Final outline status and Gold/G4 sign-off.</div>
+  {% endif %}
+  {% if can_sign_gold and rev.status != 'Signed off' %}
+  <form method="post" action="/proposals/{{ o.id }}/reviews/{{ rev.id }}/signoff" class="row tight">
+    <input name="summary" placeholder="Sign-off note">
+    <button class="btn sm">Sign Off Review</button>
+  </form>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Review Comments ({{ comments|length }})</h2>
+  <table class="dense">
+    <tr><th scope="col">Severity</th><th scope="col">Reviewer</th><th scope="col">Comment</th><th scope="col">Disposition</th><th scope="col">Resolver</th>{% if can_write %}<th scope="col">Action</th>{% endif %}</tr>
+    {% for c in comments %}
+    <tr>
+      <td><strong>{{ c.severity }}</strong></td>
+      <td>{{ c.reviewer }}</td>
+      <td>{{ c.comment }}</td>
+      <td>{{ c.disposition }}</td>
+      <td>{{ c.resolver or '' }}</td>
+      {% if can_write %}
+      <td>
+        <form method="post" action="/proposals/{{ o.id }}/reviews/{{ rev.id }}/comments/{{ c.id }}/resolve" class="row tight">
+          <select name="disposition">{% for d in dispositions %}<option value="{{ d }}"{% if c.disposition == d %} selected{% endif %}>{{ d }}</option>{% endfor %}</select>
+          <button class="btn sm sec">Update</button>
+        </form>
+      </td>
+      {% endif %}
+    </tr>
+    {% else %}
+    <tr><td colspan="6" class="muted">No comments logged yet.</td></tr>
+    {% endfor %}
+  </table>
+</section>
+
+<section class="card">
+  <h2>Add Review Comment</h2>
+  <form method="post" action="/proposals/{{ o.id }}/reviews/{{ rev.id }}/comment" class="grid2">
+    <label>Severity <select name="severity">{% for s in severities %}<option>{{ s }}</option>{% endfor %}</select></label>
+    <label>Outline Section
+      <select name="outline_id"><option value="">(optional)</option>{% for sec in outlines %}<option value="{{ sec.id }}">{{ sec.number }} {{ sec.title }}</option>{% endfor %}</select>
+    </label>
+    <label>Requirement
+      <select name="req_id"><option value="">(optional)</option>{% for r in reqs %}<option value="{{ r.id }}">{{ r.ref }} ({{ r.section }})</option>{% endfor %}</select>
+    </label>
+    <label>Comment <textarea name="comment" rows="3" required></textarea></label>
+    <div><button class="btn sm">Log Comment</button></div>
+  </form>
+</section>
+{% endblock %}

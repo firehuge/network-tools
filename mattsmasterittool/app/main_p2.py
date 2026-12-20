@@ -677,8 +677,13 @@ def projects(request: Request, u=Depends(user)):
     for p in ps:
         p["charge_code"] = cmap.get(p.get("charge_code_id") or 0, "")
     from .p4 import pm as _pm
+    from . import listview
     _pm.portfolio_extra(ps)
-    return render(request, "projects.html", u, ps=ps, orgs=worgs, can_create=bool(worgs) or u.get("is_platform_admin"),
+    PROJECT_COLS = [("name", "Project"), ("rag", "RAG", "enum", ("Green", "Amber", "Red")), ("owner", "Owner"),
+                    ("start", "Start", "date"), ("finish", "Finish", "date"), ("pct", "Done %", "int"),
+                    ("hours", "Hours", "num"), ("late", "Late", "int"), ("status", "Status"), ("charge_code", "Charge code")]
+    L = listview.build_py(request, ps, PROJECT_COLS, "name", "asc", me=u["username"])
+    return render(request, "projects.html", u, L=L, ps=L["rows"], orgs=worgs, can_create=bool(worgs) or u.get("is_platform_admin"),
                   codes_by_org=codes_by_org)
 
 @router.post("/projects/new")

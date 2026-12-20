@@ -1,0 +1,106 @@
+{% extends "base.html" %}{% block body %}
+<h1>{{ chk.name }}</h1>
+<p class="muted">
+  <a href="/compliance/agency-checklists">&larr; Back to Agency Checklists</a>
+  &middot; {{ chk.agency_label }}
+  &middot; {{ source_types.get(chk.source_type, chk.source_type) }} ({{ chk.source_format|upper }})
+  &middot; Version {{ chk.version }}
+</p>
+
+<div class="card">
+  <div class="row">
+    <a class="btn" href="/compliance/agency-checklists/{{ chk.id }}/export.csv">Export CSV</a>
+    <a class="btn" href="/compliance/agency-checklists/{{ chk.id }}/export.json">Export JSON</a>
+    {% if can_write %}
+    <form method="post" action="/compliance/agency-checklists/{{ chk.id }}/delete">
+      <button class="btn danger" type="submit">Delete Checklist</button>
+    </form>
+    {% endif %}
+  </div>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Filename</th>
+        <th scope="col">SHA-256</th>
+        <th scope="col">Imported By</th>
+        <th scope="col">Imported At</th>
+        <th scope="col">Pass Rate</th>
+        <th scope="col">Rollup</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><code>{{ chk.filename }}</code></td>
+        <td><code>{{ chk.sha256 }}</code></td>
+        <td>{{ chk.imported_by }}</td>
+        <td>{{ chk.imported_at }}</td>
+        <td><strong>{{ chk.pct_pass }}%</strong></td>
+        <td>
+          <span class="pill green">{{ chk.pass_count }} Pass</span>
+          <span class="pill red">{{ chk.fail_count }} Fail</span>
+          <span class="pill grey">{{ chk.na_count }} N/A</span>
+          <span class="pill amber">{{ chk.not_reviewed_count }} Not reviewed</span>
+        </td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+
+<div class="card">
+  <h2>Checklist Items ({{ items|length }} of {{ chk.item_count }})</h2>
+  <div class="row">
+    <a class="btn {{ 'primary' if not status_filter else '' }}" href="/compliance/agency-checklists/{{ chk.id }}">All</a>
+    {% for st in statuses %}
+    <a class="btn {{ 'primary' if status_filter == st else '' }}" href="/compliance/agency-checklists/{{ chk.id }}?status={{ st }}">{{ status_labels[st] }}</a>
+    {% endfor %}
+  </div>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Control ID</th>
+        <th scope="col">Title &amp; Guidance</th>
+        <th scope="col">Severity</th>
+        <th scope="col">NIST 800-53</th>
+        <th scope="col">Status &amp; Assessor Notes</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for it in items %}
+      <tr>
+        <td>
+          <code>{{ it.control_id }}</code>
+          {% if it.category %}<div class="small muted">{{ it.category }}</div>{% endif %}
+        </td>
+        <td>
+          <strong>{{ it.title }}</strong>
+          {% if it.description %}<div class="small">{{ it.description }}</div>{% endif %}
+          {% if it.fix_text %}<div class="small muted">Fix: {{ it.fix_text }}</div>{% endif %}
+        </td>
+        <td>
+          <span class="pill {{ 'red' if it.severity == 'high' else 'amber' if it.severity == 'medium' else 'grey' }}">{{ it.severity|upper }}</span>
+        </td>
+        <td>
+          {% if it.nist_controls %}<code>{{ it.nist_controls }}</code>{% else %}<span class="muted">&mdash;</span>{% endif %}
+        </td>
+        <td>
+          {% if can_write %}
+          <form method="post" action="/compliance/agency-checklists/{{ chk.id }}/items/{{ it.id }}">
+            <select name="status">
+              {% for st in statuses %}
+              <option value="{{ st }}" {{ 'selected' if it.status == st else '' }}>{{ status_labels[st] }}</option>
+              {% endfor %}
+            </select>
+            <input type="text" name="notes" value="{{ it.notes }}" maxlength="4000" placeholder="Assessor notes">
+            <button class="btn" type="submit">Save</button>
+          </form>
+          {% else %}
+          <span class="pill {{ 'green' if it.status == 'pass' else 'red' if it.status == 'fail' else 'grey' if it.status == 'not_applicable' else 'amber' }}">{{ status_labels.get(it.status, it.status) }}</span>
+          {% if it.notes %}<div class="small">{{ it.notes }}</div>{% endif %}
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

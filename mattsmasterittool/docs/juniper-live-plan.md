@@ -6,7 +6,7 @@ Status: handed off to the "Lab - Firewall" bot. No MMIT code written yet. Branch
 
 Lab details (addresses, objects, undo steps) are kept in the private lab log, not in git.
 
-## Survey (MMIT main before Junos support)
+## Survey (MMIT private main <commit>)
 - Juniper today is generic SSH/SNMP only: agentless.py ("juniper" SSH/NETCONF read-only label, version parse "Junos:"), netcfg.py (config backup via SSH `show configuration | display set`, juniper method ["ssh"] only), netpatch.py (junos detection + runbook only, no automated upgrade), snmplib/agents (SNMPv3 Junos snippet), main_p2 (commit confirmed 5 snippet), cisimport/compliance_data (cis_junos reference only, RT-1 NTP), lifecycle (EoL data).
 - No Juniper in: ipsec.check_side (status supports paloalto API, fortinet API, vyos/mikrotik/pfsense/cisco SSH, ftd Unknown), harden.py (FIXES only paloalto + fortinet), certauto push adapters (panos, fortigate, f5, ftd, iis, mikrotik, pfsense, vyos, cisco_iosxe, sshcli, simulated - no junos), topo.API_VENDORS/SSH_VENDORS.
 - Tunnel-down alerting: monv2.ipsec_poll -> ipsec.check_side -> ipsecgen.overall -> alerts.fire(IPSEC_TUNNEL_DOWN/UP). So adding a "juniper" branch in check_side (SSH `show security ike security-associations` + `show security ipsec security-associations`, or NETCONF get-ike-security-associations-information / get-security-associations-information) + a parser in ipsecgen automatically feeds Up/Down/Unknown + alerts.

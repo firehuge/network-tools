@@ -1,7 +1,7 @@
 {% extends "base.html" %}{% import "_macros.html" as m with context %}{% block body %}{{ m.exports("contracts") }}<h1>Finance — FY{{fy}}</h1>
 {% if msg %}<div class="msg">{{msg}}</div>{% endif %}
 <p class="row"><a class="btn sm" href="/finance/tbm?fy={{fy}}">Cost showback (TBM)</a> <a class="btn sm sec" href="/finance?fy={{fy-1}}">← FY{{fy-1}}</a><a class="btn sm sec" href="/finance?fy={{fy+1}}">FY{{fy+1}} →</a> <span class="legend">Federal FY: Oct 1 – Sep 30. 🟢 ≤85% of budget · 🟡 86–100% · 🔴 over. {{circuits_note}}</span></p>
-<h2>Budget vs actual</h2><table><tr><th>Category</th><th>Budget</th><th>Actual / committed</th><th>Used</th></tr>
+<h2>Budget vs actual</h2><table><tr><th scope="col">Category</th><th scope="col">Budget</th><th scope="col">Actual / committed</th><th scope="col">Used</th></tr>
 {% for r in bva %}<tr><td>{{r.cat}}</td><td>${{'{:,.0f}'.format(r.budget)}}</td><td>${{'{:,.0f}'.format(r.actual)}}</td><td><span class="pill {{r.color}}">{{r.pct}}%</span></td></tr>{% else %}<tr><td colspan="4">No budgets set for FY{{fy}}.</td></tr>{% endfor %}</table>
 <div class="grid2 u-1b0f4999"><div class="card"><h2 class="u-d462248a">Hardware refresh forecast (EOL)</h2>
 {% for y,v in fc %}<div class="row u-7c619740"><span class="u-ec6626e1">FY{{y}}</span><div class="u-e558469e"><div class="fin-bar" data-w="{{(100*v/mx)|round(0)}}%"></div></div><span class="u-418386fb">${{'{:,.0f}'.format(v)}}</span></div>{% else %}<p class="muted">No EOL dates in CMDB.</p>{% endfor %}</div>
@@ -13,7 +13,7 @@
 </select></label>
 <button class="btn">Save</button></form></div>{% endif %}</div>
 <h2>Contracts & renewals</h2><p class="legend">🔴 renews in &lt;30 days · 🟡 30–90 days. Finance group is alerted at 90/60/30 days.</p>
-<table><tr><th>Contract</th><th>Vendor</th><th>Kind</th><th>Category</th><th>Cost</th><th>Renewal</th><th>Owner</th><th>Asset</th><th>Charge code</th><th></th></tr>
+<table><tr><th scope="col">Contract</th><th scope="col">Vendor</th><th scope="col">Kind</th><th scope="col">Category</th><th scope="col">Cost</th><th scope="col">Renewal</th><th scope="col">Owner</th><th scope="col">Asset</th><th scope="col">Charge code</th><th scope="col"></th></tr>
 {% for c in contracts %}<tr><td>{{c.name}}{% if c.demo %} <span class="demo">DEMO</span>{% endif %}</td><td>{{c.vendor}}</td><td>{{c.kind}}</td><td>{{c.category}}</td><td>${{'{:,.0f}'.format(c.cost or 0)}}</td>
 <td><span class="pill {{c.color}}">{{c.renewal_date or '—'}}{% if c.days is not none %} ({{c.days}}d){% endif %}</span></td><td>{{c.owner or ''}}</td><td>{% if c.asset_id %}<a href="/assets/{{c.asset_id}}">{{c.aname}}</a>{% endif %}</td>
 <td>{{c.charge_code or ''}}</td>

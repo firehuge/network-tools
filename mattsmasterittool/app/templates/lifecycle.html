@@ -6,14 +6,14 @@
 {% if can_write %}<form method="post" action="/assets/{{a.id}}/lifecycle/lookup"><button class="btn">🔍 Look up lifecycle</button>
 <span class="muted small">Matches hardware (vendor+model) and OS version separately. Shows a preview you must accept — never auto-overwrites CMDB.</span></form>{% endif %}
 {% if flags %}<div class="card"><h3>Refresh flags (dates changed upstream — not applied)</h3>
-<table><tr><th>Scope</th><th>Field</th><th>Was</th><th>Now</th><th>When</th><th></th></tr>
+<table><tr><th scope="col">Scope</th><th scope="col">Field</th><th scope="col">Was</th><th scope="col">Now</th><th scope="col">When</th><th scope="col"></th></tr>
 {% for f in flags %}<tr><td>{{f.scope}}</td><td>{{labels.get(f.field,f.field)}}</td><td>{{f.old_date}}</td><td>{{f.new_date}}</td><td>{{f.ts}}</td>
 <td>{% if can_write %}<form method="post" action="/assets/{{a.id}}/lifecycle/flags/{{f.id}}/ack"><button class="btn sm sec">Ack</button></form>{% endif %}</td></tr>{% endfor %}</table></div>{% endif %}
 {% if junos_eol %}<div class="card"><h3>Juniper Junos branch lifecycle (offline catalog)</h3>
 <p>Branch: <b>{{junos_eol.branch or '—'}}</b>{% if junos_eol.release_type %} ({{junos_eol.release_type}}){% endif %} · Status: <span class="pill {{ 'green' if junos_eol.status=='supported' else 'yellow' if junos_eol.status=='approaching_eol' else 'red' if junos_eol.status=='eol' else 'grey' }}">{{junos_eol.status}}</span> · End of Engineering: <b>{{junos_eol.end_of_engineering or '—'}}</b> · End of Support: <b>{{junos_eol.end_of_support or '—'}}</b> <span class="muted">({{junos_eol.source}})</span></p>
 </div>{% endif %}
 <div class="card"><h3>Accepted lifecycle dates</h3>
-<table><tr><th>Scope</th><th>Field</th><th>Date</th><th>Vendor term</th><th>Source</th><th>Checked</th><th>Accepted</th></tr>
+<table><tr><th scope="col">Scope</th><th scope="col">Field</th><th scope="col">Date</th><th scope="col">Vendor term</th><th scope="col">Source</th><th scope="col">Checked</th><th scope="col">Accepted</th></tr>
 {% for r in rows %}<tr><td>{{r.scope}}</td><td>{{labels.get(r.field,r.field)}}</td><td><b>{{r.date or '—'}}</b></td>
 <td>{{r.vendor_term or ''}}</td><td><small>{% if r.source_url %}<a href="{{r.source_url}}" target="_blank" rel="noopener">{{r.source}}</a>{% else %}{{r.source}}{% endif %}</small></td>
 <td>{{r.checked_at}}</td><td>{{r.accepted_by}} {{(r.accepted_ts or '')[:16]}}</td></tr>

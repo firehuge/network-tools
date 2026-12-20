@@ -1,5 +1,5 @@
 {% extends "base.html" %}{% block title %}{{ cfg.title }}{% endblock %}{% block body %}
-<div class="card u-8854edc2" role="dialog" aria-labelledby="bn_title" aria-describedby="bn_text">
+<div class="card u-8854edc2" role="dialog" aria-modal="true" aria-labelledby="bn_title" aria-describedby="bn_text">
 <h1 id="bn_title">{{ cfg.title }}</h1>
 <p class="muted">Read this notice before you continue. You must acknowledge it to sign in.</p>
 {% if error %}<div class="msg u-283b7d81" role="alert">{{ error }}</div>{% endif %}

@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block body %}
+{% include "proposal_subnav.html" %}
+
+<section class="card">
+  <h2>Color-Team Reviews</h2>
+  <table class="dense">
+    <tr><th scope="col">Review</th><th scope="col">Scheduled</th><th scope="col">Chair</th><th scope="col">Reviewers</th><th scope="col">Status</th><th scope="col">Open Must-Fix</th><th scope="col"></th></tr>
+    {% for r in reviews %}
+    <tr>
+      <td><strong>{{ r.color }} Team</strong></td>
+      <td>{{ r.scheduled }}</td>
+      <td>{{ r.chair }}</td>
+      <td>{{ r.reviewers|join(', ') }}</td>
+      <td>{{ r.status }}</td>
+      <td>{{ r.open_must_fix }}</td>
+      <td><a class="btn sm sec" href="/proposals/{{ o.id }}/reviews/{{ r.id }}">Open</a></td>
+    </tr>
+    {% else %}
+    <tr><td colspan="7" class="muted">No color-team reviews scheduled yet.</td></tr>
+    {% endfor %}
+  </table>
+</section>
+
+{% if can_write %}
+<section class="card">
+  <h2>Schedule Color-Team Review</h2>
+  <form method="post" action="/proposals/{{ o.id }}/reviews" class="grid2">
+    <label>Color Team <select name="color">{% for c in colors %}<option>{{ c }}</option>{% endfor %}</select></label>
+    <label>Scheduled Date <input type="date" name="scheduled"></label>
+    <label>Chair <input name="chair" value="{{ u.username }}"></label>
+    <label>Reviewers (comma-separated usernames) <input name="reviewers" placeholder="alice, bob"></label>
+    <label>Summary <textarea name="summary" rows="2"></textarea></label>
+    <div><button class="btn sm">Schedule Review</button></div>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

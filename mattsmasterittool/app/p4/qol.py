@@ -329,7 +329,7 @@ def _pack(kind, rec, sections, u):
             f"<p class=muted>Generated {_h.escape(gen)} by {_h.escape(u['username'])} from MMIT. ISO/IEC 20000-1:2018 clauses 7.5 (documented information), 8.5.1 / 8.6. Self-contained, offline. File hashes are in manifest.json.</p>",
             "<h2>Record</h2>" + tbl([{"field": k, "value": v} for k, v in rec.items() if v not in (None, "")])]
     for title, rows in sections: body.append(f"<h2>{_h.escape(title)}</h2>" + tbl(rows))
-    doc = f"<!doctype html><html><head><meta charset=utf-8><title>Evidence pack {_h.escape(key)}</title><style>{css}</style></head><body>{''.join(body)}</body></html>"
+    doc = f"<!doctype html><html lang='en'><head><meta charset=utf-8><title>Evidence pack {_h.escape(key)}</title><style>{css}</style></head><body>{''.join(body)}</body></html>"
     files = {"evidence.html": doc.encode(), "record.json": json.dumps({"record": rec, "sections": dict(sections), "generated": gen, "by": u["username"]}, indent=1, default=str).encode()}
     man = {"record": key, "generated": gen, "by": u["username"], "standard": "ISO/IEC 20000-1:2018 + Amd 1:2024; ITIL Version 5", "files": {n: {"sha256": hashlib.sha256(b).hexdigest(), "bytes": len(b)} for n, b in files.items()}}
     files["manifest.json"] = json.dumps(man, indent=1).encode()

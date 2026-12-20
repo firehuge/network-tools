@@ -25,6 +25,33 @@ def init6():
     if not q("SELECT 1 FROM report_views WHERE role IS NOT NULL LIMIT 1"):
         for role, name, rep, p in PRESETS:
             ex("INSERT INTO report_views(name,report,params,owner,role,created) VALUES(?,?,?,?,?,?)", (name, rep, json.dumps(dict(p, r=rep)), "system", role, now()))
+    migrate_to_saved_views()
+
+
+def migrate_to_saved_views():
+    """Idempotently copy report_views rows into saved_views with page='report:<name>'. Running twice leaves row count unchanged."""
+    from urllib.parse import urlencode
+    with conn() as c:
+        c.execute("CREATE TABLE IF NOT EXISTS saved_views(id INTEGER PRIMARY KEY, page TEXT, name TEXT, query TEXT, owner TEXT, shared INTEGER DEFAULT 0, org_id INTEGER, ts TEXT)")
+        rows = c.execute("SELECT id, name, report, params, owner, role, created FROM report_views ORDER BY id").fetchall()
+        copied = 0
+        for r in rows:
+            page = "report:" + (r["report"] or "")
+            name = r["name"] or ""
+            owner = r["owner"] or "system"
+            if c.execute("SELECT 1 FROM saved_views WHERE page=? AND name=? AND owner=?", (page, name, owner)).fetchone():
+                continue
+            try:
+                p = json.loads(r["params"] or "{}")
+                p.pop("r", None)
+                qs = urlencode(sorted((str(k), str(v)) for k, v in p.items() if v not in (None, "")))
+            except Exception:
+                qs = ""
+            shared = 1 if r["role"] else 0
+            c.execute("INSERT INTO saved_views(page, name, query, owner, shared, org_id, ts) VALUES(?,?,?,?,?,?,?)",
+                      (page, name, qs, owner, shared, None, r["created"] or now()))
+            copied += 1
+    return copied
 
 GOOD = {"up", "pass", "ok", "closed", "done", "resolved", "implemented", "approved", "green", "confirmed", "active", "completed", "used"}
 WARN = {"warn", "warning", "pending", "pending approval", "in progress", "waiting", "medium", "cat ii", "yellow", "possible", "ongoing", "new", "queued", "draft - not yet submitted to vendor"}

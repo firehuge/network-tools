@@ -8,7 +8,7 @@
 {% include "_start_here.html" %}
 {% set mine = tickets|selectattr('requester', 'equalto', u.username)|list %}
 <div class="sect"><h2>Your open tickets ({{mine|length}})</h2><a href="/tickets">View all →</a></div>
-<table><tr><th>Number</th><th>Short description</th><th>State</th><th>Priority</th><th>Opened</th></tr>{% for t in mine %}<tr><td><a href="/tickets/{{t.id}}">TKT{{'%07d' % t.id}}</a></td><td>{{t.title}}</td><td>{{t.status}}</td><td><span class="pri {{t.priority|lower}}">{{t.priority}}</span></td><td class="muted">{{t.created}}</td></tr>{% else %}<tr><td colspan="5" class="muted">You have no open tickets. Use <b>Report an issue</b> above to open one.</td></tr>{% endfor %}</table>
+<table><tr><th scope="col">Number</th><th scope="col">Short description</th><th scope="col">State</th><th scope="col">Priority</th><th scope="col">Opened</th></tr>{% for t in mine %}<tr><td><a href="/tickets/{{t.id}}">TKT{{'%07d' % t.id}}</a></td><td>{{t.title}}</td><td>{{t.status}}</td><td><span class="pri {{t.priority|lower}}">{{t.priority}}</span></td><td class="muted">{{t.created}}</td></tr>{% else %}<tr><td colspan="5" class="muted">You have no open tickets. Use <b>Report an issue</b> above to open one.</td></tr>{% endfor %}</table>
 {% elif is_business_only(u) %}{% set RH = role_home(u) %}
 <div class="ph"><h1>{{ greeting|default('Welcome back') }}, {{ (u.name or u.username).split(' ')[0] if u.name else u.username }}</h1></div>
 {% if request.query_params.msg %}<div class="msg">{{request.query_params.msg}}</div>{% endif %}

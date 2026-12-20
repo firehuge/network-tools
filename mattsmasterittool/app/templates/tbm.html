@@ -8,12 +8,12 @@ Tags marked "default" were guessed from the contract kind, device type or cloud 
 <a class="btn sm" href="/finance/tbm.csv?fy={{fy}}">Download CSV</a> <a class="btn sm sec" href="/finance">Back to Finance</a></p>
 {% for s in sums %}<div class="card"><h2 class="u-d462248a">{{s.org}} — ${{'{:,.0f}'.format(s.total)}}</h2>
 {% if s.unassigned %}<p><span class="pill yellow">${{'{:,.0f}'.format(s.unassigned)}} not yet assigned to a tower</span></p>{% endif %}
-<div class="grid2"><table><tr><th>Cost pool</th><th>Amount</th></tr>{% for k,v in s.pools|dictsort %}<tr><td>{{k}}</td><td>${{'{:,.0f}'.format(v)}}</td></tr>{% endfor %}</table>
-<table><tr><th>Tower</th><th>Amount</th></tr>{% for k,v in s.towers|dictsort %}<tr><td>{{k}}</td><td>${{'{:,.0f}'.format(v)}}</td></tr>{% endfor %}</table></div>
-<table><tr><th>Solution / service</th><th>Amount</th></tr>{% for k,v in s.solutions|dictsort %}<tr><td>{{k}}</td><td>${{'{:,.0f}'.format(v)}}</td></tr>{% endfor %}</table></div>
+<div class="grid2"><table><tr><th scope="col">Cost pool</th><th scope="col">Amount</th></tr>{% for k,v in s.pools|dictsort %}<tr><td>{{k}}</td><td>${{'{:,.0f}'.format(v)}}</td></tr>{% endfor %}</table>
+<table><tr><th scope="col">Tower</th><th scope="col">Amount</th></tr>{% for k,v in s.towers|dictsort %}<tr><td>{{k}}</td><td>${{'{:,.0f}'.format(v)}}</td></tr>{% endfor %}</table></div>
+<table><tr><th scope="col">Solution / service</th><th scope="col">Amount</th></tr>{% for k,v in s.solutions|dictsort %}<tr><td>{{k}}</td><td>${{'{:,.0f}'.format(v)}}</td></tr>{% endfor %}</table></div>
 {% else %}<p>No costs for FY{{fy}}.</p>{% endfor %}
 <h2>Items</h2>
-<table><tr><th>Item</th><th>Source</th><th>Amount</th><th>Cost pool</th><th>Tower</th><th>Solution</th><th></th></tr>
+<table><tr><th scope="col">Item</th><th scope="col">Source</th><th scope="col">Amount</th><th scope="col">Cost pool</th><th scope="col">Tower</th><th scope="col">Solution</th><th scope="col"></th></tr>
 {% for r in rows %}<tr><td>{{r.name}}</td><td>{{r.source}}</td><td>${{'{:,.0f}'.format(r.amount)}}</td>
 {% if r.can_edit %}<td colspan="4"><form method="post" action="/finance/tbm/tag" class="row u-a2c8ee78"><input type="hidden" name="source" value="{{r.source}}"><input type="hidden" name="ref_id" value="{{r.ref_id}}"><input type="hidden" name="fy" value="{{fy}}">
 {% if r.source == 'contract' %}<select name="pool" aria-label="Cost pool"><option value="">{{r.pool}} (default)</option>{% for p in POOLS %}<option {{'selected' if p == r.pool and not r.auto }}>{{p}}</option>{% endfor %}</select>{% else %}<span>{{r.pool}}</span>{% endif %}

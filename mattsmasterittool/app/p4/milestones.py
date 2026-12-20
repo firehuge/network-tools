@@ -37,6 +37,7 @@ KINDS = {
     "contract": ("Contracts (renewal)", 1),
     "eol": ("End of life (assets)", 1),
     "license": ("License entitlements", 1),
+    "teaming": ("Teaming agreements & NDAs", 1),
 }
 MAX_OFFSET, MAX_POINTS = 3650, 60
 RANK = {"info": 0, "warning": 1, "high": 2}
@@ -187,6 +188,12 @@ def source_items(kind):
                       "WHERE e.end_date IS NOT NULL AND e.end_date!=''"):
             d = _day(e.get("end_date"))
             if d: out.append((e["id"], e.get("org_id"), d, f"License entitlement: {e.get('name') or 'product'} (PO {e.get('po') or '-'}, qty {e.get('qty') or 0})"))
+    elif kind == "teaming":
+        cols = _cols("teaming")
+        if not cols: return out
+        for t in _raw("SELECT id, org_id, partner_name, kind, expires, status FROM teaming WHERE expires IS NOT NULL AND expires!='' AND status IN ('Active', 'Draft')"):
+            d = _day(t.get("expires"))
+            if d: out.append((t["id"], t.get("org_id"), d, f"Teaming expiry: {t.get('kind') or 'Agreement'} with {t.get('partner_name') or 'partner'}"))
     return out
 
 

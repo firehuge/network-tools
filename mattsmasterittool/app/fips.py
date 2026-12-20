@@ -1,15 +1,17 @@
-"""FIPS mode detection, the FIPS-strict policy for MMIT's own crypto, and the self-test (B-07, part of CR-03).
+"""FIPS mode detection, the FIPS runtime switch (MMIT_FIPS=1 / MMIT_FIPS_STRICT=1), FIPS-strict policy, self-test, and crypto inventory.
 
 What MMIT can and cannot claim: MMIT does not contain a validated module. Validation comes from the host: the system OpenSSL with its FIPS
 provider (Python's ssl/hashlib use it) and a cryptography build linked against that OpenSSL (the PyPI wheel bundles its own OpenSSL, which is
-not the validated one - see docs/security/FIPS-AND-KEYS.md and B-20). detect() reports each layer separately.
+not the validated one - see docs/FIPS-MODE.md and docs/security/FIPS-AND-KEYS.md). detect() reports each layer separately.
 
-FIPS-strict (setting fips_strict, or MMIT_FIPS_STRICT=1/0 to force) makes MMIT itself:
+FIPS runtime mode (MMIT_FIPS=1, MMIT_FIPS_STRICT=1, or setting fips_strict=1) makes MMIT itself:
   * write vault secrets only as AES-256-GCM (keyvault.write_format), never Fernet;
-  * refuse MD5/SHA-1 for security uses through security_hash() and refuse_if_strict() (SNMPv3 SHA-1 auth, legacy 3DES/SHA-1 PKCS#12);
+  * write new/re-hashed passwords only as PBKDF2-HMAC-SHA256 (600,000 iterations), never bcrypt;
+  * write new self-backups only as PBKDF2-HMAC-SHA256 (600,000 iterations) + AES-256-GCM (MMITBK2), never scrypt + Fernet;
+  * refuse MD5/SHA-1/ChaCha20/bcrypt/scrypt/3DES/RC4 for security uses through security_hash(), require_approved_algorithm(), and refuse_if_strict();
   * restrict its own outbound TLS (Python ssl contexts: TLS 1.2+, AES-GCM / AES-SHA2 ECDHE/DHE suites) and SSH (paramiko: AES-CTR/GCM,
     HMAC-SHA2, NIST-curve ECDH / DH group 14/16, ECDSA/RSA-SHA2 keys).
-It never blocks sign-in (an existing bcrypt hash still verifies and is re-hashed to PBKDF2-SHA256 at sign-in)."""
+It never blocks sign-in (an existing bcrypt hash still verifies and is transparently re-hashed to PBKDF2-HMAC-SHA256 at sign-in with an audit event)."""
 from __future__ import annotations
 import re
 import os, ssl, time, hashlib, hmac, logging, threading
@@ -25,13 +27,28 @@ SSH_APPROVED = {
     "_preferred_pubkeys": ("ecdsa-sha2-nistp521", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp256", "rsa-sha2-512", "rsa-sha2-256"),
 }
 WEAK_HASHES = {"md5", "sha1", "md4", "md2", "ripemd160"}
+NON_FIPS_ALGORITHMS = WEAK_HASHES | {
+    "chacha20", "chacha20poly1305", "bcrypt", "scrypt",
+    "rc4", "des", "3des", "des3", "tripledes", "blowfish",
+}
 
 class NotApproved(ValueError):
-    """FIPS-strict refused a non-approved algorithm."""
+    """FIPS mode refused a non-approved algorithm."""
 
 def _read(p):
     try: return open(p).read().strip()
     except OSError: return None
+
+def _parse_bool_env(name: str):
+    v = os.environ.get(name)
+    if v is None:
+        return None
+    s = v.strip().lower()
+    if s in ("1", "true", "yes", "on"):
+        return True
+    if s in ("0", "false", "no", "off"):
+        return False
+    return None
 
 def kernel_fips():
     v = _read("/proc/sys/crypto/fips_enabled"); return None if v is None else v == "1"
@@ -46,9 +63,54 @@ def cryptography_fips():
         from cryptography.hazmat.bindings._rust import openssl as ro; return bool(ro.is_fips_enabled())
     except Exception: return None
 
+def openssl_fips():
+    """True when either Python's OpenSSL (hashlib/ssl) or cryptography's OpenSSL reports FIPS provider active."""
+    return bool(hashlib_fips() or cryptography_fips())
+
 def host_fips():
     """True when the host or a crypto layer runs in FIPS mode (kernel flag, OpenSSL default properties, or cryptography's OpenSSL)."""
     return bool(kernel_fips() or hashlib_fips() or cryptography_fips())
+
+def runtime_switch_source() -> str:
+    """Where the active FIPS runtime switch came from."""
+    if _parse_bool_env("MMIT_FIPS") is not None:
+        return "env:MMIT_FIPS"
+    if _parse_bool_env("MMIT_FIPS_STRICT") is not None:
+        return "env:MMIT_FIPS_STRICT"
+    return "setting:fips_strict" if strict_enabled() else "off"
+
+def non_fips_blockers(k=None, h=None, c=None) -> list[str]:
+    """List concrete host or runtime configuration gaps that prevent full FIPS 140-3 posture."""
+    k = kernel_fips() if k is None else k
+    h = hashlib_fips() if h is None else h
+    c = cryptography_fips() if c is None else c
+    out: list[str] = []
+    if not k:
+        out.append("Host kernel FIPS mode is off (/proc/sys/crypto/fips_enabled is not 1)")
+    if not h:
+        out.append("Python ssl/hashlib OpenSSL FIPS provider is not active")
+    if not c:
+        out.append("cryptography OpenSSL FIPS provider is not active (PyPI wheel bundles non-validated OpenSSL)")
+    tp = tls_profile()
+    if tp not in ("fips", "cnsa"):
+        out.append("Inbound nginx TLS profile is not set to fips or cnsa")
+    try:
+        if _pwt() != "pbkdf2":
+            out.append("Password hashing target is bcrypt instead of PBKDF2-HMAC-SHA256")
+    except Exception:
+        pass
+    try:
+        if _bkc() != "aesgcm":
+            out.append("Self-backup encryption is in legacy scrypt + Fernet mode instead of PBKDF2-HMAC-SHA256 + AES-256-GCM")
+    except Exception:
+        pass
+    try:
+        from . import keyvault
+        if keyvault.write_format() != "aesgcm":
+            out.append("Vault secret cipher is Fernet instead of AES-256-GCM")
+    except Exception:
+        pass
+    return out
 
 def detect():
     try:
@@ -60,15 +122,24 @@ def detect():
     elif k: level, why = "partial", "the kernel is in FIPS mode but Python's OpenSSL does not report it (check the OpenSSL FIPS provider / crypto policy)"
     elif h or c: level, why = "partial", "an OpenSSL layer runs with the FIPS provider but the kernel flag is off"
     else: level, why = "off", "no FIPS mode on this host (normal for development and most installs)"
-    return {"level": level, "why": why, "kernel_fips": k, "hashlib_fips": h, "cryptography_fips": c, "python_openssl": ssl.OPENSSL_VERSION,
-            "cryptography": cv, "cryptography_openssl": cssl, "crypto_policy": _read("/etc/crypto-policies/state/current"), "strict": strict_enabled(),
-            "strict_forced": os.environ.get("MMIT_FIPS_STRICT") in ("0", "1"), "tls_profile": tls_profile(),
-            "fips_mode": level == "fips"}
+    sw = strict_enabled()
+    forced = (_parse_bool_env("MMIT_FIPS") is not None) or (_parse_bool_env("MMIT_FIPS_STRICT") is not None)
+    return {
+        "level": level, "why": why, "kernel_fips": k, "hashlib_fips": h, "cryptography_fips": c,
+        "openssl_fips": bool(h or c),
+        "python_openssl": ssl.OPENSSL_VERSION,
+        "cryptography": cv, "cryptography_openssl": cssl,
+        "crypto_policy": _read("/etc/crypto-policies/state/current"),
+        "strict": sw, "runtime_switch": sw, "runtime_switch_source": runtime_switch_source(),
+        "strict_forced": forced, "tls_profile": tls_profile(),
+        "fips_mode": level == "fips",
+        "non_fips_blockers": non_fips_blockers(k, h, c),
+    }
 
 _S = {"t": 0, "v": False}
 def tls_profile():
     """Inbound TLS profile nginx was installed with: 'default', 'fips' or 'cnsa'; None when unknown (no nginx in front, or the file is unreadable).
-    MMIT only reports it (SPEC-B05 tls_profile is assert-only); install/tls/*.conf carry the setting. Container: MMIT_TLS_PROFILE; server: the marker line in
+    MMIT only reports it; install/tls/*.conf carry the setting. Container: MMIT_TLS_PROFILE; server: the marker line in
     /etc/nginx/mmit-tls.conf (MMIT_TLS_CONF overrides the path)."""
     v = os.environ.get("MMIT_TLS_PROFILE")
     if not v:
@@ -77,8 +148,12 @@ def tls_profile():
     return v if v in ("default", "fips", "cnsa") else None
 
 def strict_enabled():
-    e = os.environ.get("MMIT_FIPS_STRICT")
-    if e in ("0", "1"): return e == "1"
+    e = _parse_bool_env("MMIT_FIPS")
+    if e is not None:
+        return e
+    e = _parse_bool_env("MMIT_FIPS_STRICT")
+    if e is not None:
+        return e
     if time.time() - _S["t"] > 5:
         try:
             from .db import q
@@ -87,6 +162,10 @@ def strict_enabled():
         _S["t"] = time.time()
     return _S["v"]
 
+def is_fips_mode() -> bool:
+    """True when MMIT FIPS runtime mode is active (MMIT_FIPS=1, MMIT_FIPS_STRICT=1, or DB setting fips_strict=1)."""
+    return strict_enabled()
+
 def set_strict(on: bool):
     from .db import ex
     ex("INSERT INTO settings(k,v) VALUES('fips_strict',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", ("1" if on else "0",)); _S["t"] = 0
@@ -94,6 +173,14 @@ def set_strict(on: bool):
 
 def refuse_if_strict(what: str):
     if strict_enabled(): raise NotApproved(f"FIPS-strict mode: {what} is not an approved algorithm")
+
+def require_approved_algorithm(name: str, context: str = ""):
+    """Raise NotApproved in FIPS mode if name is a non-FIPS hash, KDF, or cipher (e.g. md5, sha1, chacha20-poly1305, bcrypt, scrypt)."""
+    norm = re.sub(r"[^a-z0-9]", "", (name or "").lower())
+    if norm in NON_FIPS_ALGORITHMS:
+        what = f"{name} ({context})" if context else name
+        refuse_if_strict(what)
+    return name
 
 def security_hash(name: str, data: bytes = b""):
     """hashlib object for a SECURITY use. MD5/SHA-1 and friends are refused in FIPS-strict mode."""
@@ -194,7 +281,7 @@ def self_test():
         out.append(("Outbound TLS 1.2 suites approved only", not weak and ctx.minimum_version >= ssl.TLSVersion.TLSv1_2, ", ".join(weak) or "ok"))
     return out
 
-# ---------------- algorithm inventory (from CRYPTO-INVENTORY, with the live state) ----------------
+# ---------------- algorithm inventory (with live state) ----------------
 def _bkc():
     from .p4 import selfbackup
     return selfbackup.cipher_mode()
@@ -245,3 +332,217 @@ def inventory():
         ("SNMPv3 auth", "SHA-2 (SHA-1 refused)" if strict else "SHA-2, SHA-1 legacy warned, MD5 refused", "enforced" if strict else "partly", "snmpv3.py"),
         ("Non-security checksums (S3 ETag, change detection)", "MD5 / SHA-256 with usedforsecurity=False", "allowed", "p4/cfgcopy.py, cisimport.py"),
     ]
+
+def structured_inventory() -> list[dict]:
+    """Structured cryptographic algorithm inventory for /compliance/crypto-inventory and /api/v1/compliance/crypto-inventory."""
+    from . import keyvault
+    fmt = keyvault.write_format()
+    strict = is_fips_mode()
+    pwt = _pwt()
+    bkc = _bkc()
+    tp = tls_profile()
+    esa = _esa()
+    return [
+        {
+            "subsystem": "Secrets at rest (vault, SSO, webhook, cloud, PSK)",
+            "algorithm": "AES-256-GCM (mmit2)" if fmt == "aesgcm" else "Fernet (AES-128-CBC + HMAC-SHA256)",
+            "key_size": "256-bit key, 96-bit nonce" if fmt == "aesgcm" else "128-bit AES + 128-bit HMAC",
+            "standard": "NIST SP 800-38D" if fmt == "aesgcm" else "FIPS 197 / FIPS 198-1",
+            "fips_approved": "Yes",
+            "runtime_status": "Active (AES-256-GCM enforced)" if (fmt == "aesgcm" and strict) else ("Active (AES-256-GCM)" if fmt == "aesgcm" else "Legacy Fernet (switch to AES-256-GCM for FIPS)"),
+            "module": "app/keyvault.py",
+        },
+        {
+            "subsystem": "Password hashing (local users)",
+            "algorithm": "PBKDF2-HMAC-SHA256 (600,000 iterations)",
+            "key_size": "256-bit derived key, 128-bit salt",
+            "standard": "NIST SP 800-132 / FIPS 180-4",
+            "fips_approved": "Yes",
+            "runtime_status": "Active for new & re-hashed passwords" if pwt == "pbkdf2" else "Available (auto-enabled in FIPS mode; currently bcrypt)",
+            "module": "app/pwhash.py, app/authguard.py",
+        },
+        {
+            "subsystem": "Password hashing (legacy verification)",
+            "algorithm": "bcrypt",
+            "key_size": "192-bit Blowfish state (cost 12)",
+            "standard": "Non-FIPS legacy",
+            "fips_approved": "No — disabled in FIPS mode",
+            "runtime_status": "Blocked for new hashes; legacy hashes verify & transparently re-hash on sign-in" if (strict or pwt == "pbkdf2") else "Active (non-FIPS default)",
+            "module": "app/pwhash.py, app/authguard.py",
+        },
+        {
+            "subsystem": "API token & client secret hashing",
+            "algorithm": "PBKDF2-HMAC-SHA256 (600,000 iterations)" if pwt == "pbkdf2" else "bcrypt (PBKDF2-HMAC-SHA256 in FIPS mode)",
+            "key_size": "256-bit derived key" if pwt == "pbkdf2" else "192-bit Blowfish state",
+            "standard": "NIST SP 800-132" if pwt == "pbkdf2" else "Non-FIPS legacy",
+            "fips_approved": "Yes" if pwt == "pbkdf2" else "No — disabled in FIPS mode",
+            "runtime_status": "Active (PBKDF2-HMAC-SHA256)" if pwt == "pbkdf2" else "Legacy bcrypt (PBKDF2 in FIPS mode)",
+            "module": "app/pwhash.py, app/p4/apiq.py",
+        },
+        {
+            "subsystem": "Self-backup encryption (MMITBK2)",
+            "algorithm": "PBKDF2-HMAC-SHA256 (600,000 iterations) + AES-256-GCM",
+            "key_size": "256-bit key, 128-bit salt, 96-bit nonce",
+            "standard": "NIST SP 800-132 / SP 800-38D",
+            "fips_approved": "Yes",
+            "runtime_status": "Active & enforced" if (bkc == "aesgcm" and strict) else ("Active (default)" if bkc == "aesgcm" else "Disabled (legacy mode active)"),
+            "module": "app/p4/selfbackup.py",
+        },
+        {
+            "subsystem": "Self-backup encryption (MMITBK1 legacy)",
+            "algorithm": "scrypt (N=32768, r=8, p=1) + Fernet",
+            "key_size": "256-bit derived key, 128-bit salt",
+            "standard": "RFC 7914 (non-FIPS KDF)",
+            "fips_approved": "No — disabled in FIPS mode",
+            "runtime_status": "Blocked for new backups; legacy decrypt only on non-FIPS OpenSSL" if bkc == "aesgcm" else "Active (legacy mode)",
+            "module": "app/p4/selfbackup.py",
+        },
+        {
+            "subsystem": "Key escrow file encryption",
+            "algorithm": "PBKDF2-HMAC-SHA256 (600,000 iterations) + AES-256-GCM",
+            "key_size": "256-bit key, 128-bit salt, 96-bit nonce",
+            "standard": "NIST SP 800-132 / SP 800-38D",
+            "fips_approved": "Yes",
+            "runtime_status": "Active",
+            "module": "app/keyvault.py",
+        },
+        {
+            "subsystem": "Session cookies & CSRF signing",
+            "algorithm": "HMAC-SHA-256 (itsdangerous)",
+            "key_size": "256-bit MAC",
+            "standard": "FIPS 198-1 / FIPS 180-4",
+            "fips_approved": "Yes",
+            "runtime_status": "Active (SHA-1 fallback disabled)" if strict else "Active",
+            "module": "app/sessionsign.py",
+        },
+        {
+            "subsystem": "Evidence vault, audit hash chain & manifests",
+            "algorithm": "SHA-256",
+            "key_size": "256-bit digest",
+            "standard": "FIPS 180-4",
+            "fips_approved": "Yes",
+            "runtime_status": "Active",
+            "module": "app/p4/auditlog.py, app/p4/evidencepkg.py",
+        },
+        {
+            "subsystem": "Webhook & API HMAC signatures",
+            "algorithm": "HMAC-SHA-256",
+            "key_size": "256-bit MAC",
+            "standard": "FIPS 198-1 / FIPS 180-4",
+            "fips_approved": "Yes",
+            "runtime_status": "Active",
+            "module": "app/p4/tenancy.py, app/p4/inbound_webhooks.py",
+        },
+        {
+            "subsystem": "E-signatures, audit anchor & evidence packages",
+            "algorithm": esa,
+            "key_size": "P-384 / 384-bit digest" if "P-384" in esa else "256-bit Edwards curve",
+            "standard": "FIPS 186-5",
+            "fips_approved": "Yes",
+            "runtime_status": "Active (ECDSA P-384 enforced in FIPS mode)" if "P-384" in esa else "Active (Ed25519; switches to ECDSA P-384 in FIPS mode)",
+            "module": "app/p4/approvals.py, app/p4/auditlog.py",
+        },
+        {
+            "subsystem": "Release & tool-update signature verification",
+            "algorithm": "Ed25519 (offline release key)",
+            "key_size": "256-bit Edwards curve",
+            "standard": "FIPS 186-5",
+            "fips_approved": "Yes",
+            "runtime_status": "Active (pure-Python verifier fallback outside validated module if OpenSSL FIPS omits Ed25519)",
+            "module": "app/toolupdate.py",
+        },
+        {
+            "subsystem": "Inbound TLS (nginx reverse proxy)",
+            "algorithm": "TLS 1.2 / 1.3 ECDHE + AES-256-GCM (CNSA P-384)" if tp == "cnsa" else ("TLS 1.2 / 1.3 ECDHE + AES-256/128-GCM (FIPS)" if tp == "fips" else "TLS 1.2 / 1.3 (profile: " + (tp or "not detected") + ")"),
+            "key_size": "256-bit AES-GCM, P-384" if tp == "cnsa" else ("128/256-bit AES-GCM, P-256/P-384" if tp == "fips" else "Nginx default"),
+            "standard": "CNSA 1.0 / SP 800-52 Rev 2" if tp == "cnsa" else "NIST SP 800-52 Rev 2",
+            "fips_approved": "Yes" if tp in ("fips", "cnsa") else "No — disabled in FIPS mode",
+            "runtime_status": f"Active ({tp} profile)" if tp in ("fips", "cnsa") else "Not enforced (configure install/tls/fips.conf or cnsa.conf)",
+            "module": "install/tls/fips.conf, install/tls/cnsa.conf",
+        },
+        {
+            "subsystem": "Outbound TLS (Python ssl / httpx)",
+            "algorithm": "TLS 1.2+ ECDHE/DHE AES-GCM / AES-SHA2" if strict else "OpenSSL default cipher suite",
+            "key_size": "128/256-bit AES",
+            "standard": "NIST SP 800-52 Rev 2",
+            "fips_approved": "Yes" if strict else "No — disabled in FIPS mode",
+            "runtime_status": "Enforced (FIPS-approved suites only)" if strict else "Unrestricted (OpenSSL defaults)",
+            "module": "app/fips.py",
+        },
+        {
+            "subsystem": "Outbound SSH (paramiko)",
+            "algorithm": "AES-256/128-GCM, AES-CTR, HMAC-SHA2, NIST ECDH, ECDSA/RSA-SHA2" if strict else "Paramiko defaults (includes curve25519, ChaCha20)",
+            "key_size": "128/192/256-bit AES, P-256/384/521",
+            "standard": "FIPS 197 / FIPS 198-1 / SP 800-56A",
+            "fips_approved": "Yes" if strict else "No — disabled in FIPS mode",
+            "runtime_status": "Enforced (ChaCha20, curve25519, Ed25519, SHA-1 disabled)" if strict else "Unrestricted (paramiko defaults)",
+            "module": "app/fips.py, app/sshpin.py",
+        },
+        {
+            "subsystem": "TOTP multi-factor authentication",
+            "algorithm": "HMAC-SHA-1 (RFC 6238)",
+            "key_size": "160-bit HMAC",
+            "standard": "RFC 6238 / FIPS 198-1",
+            "fips_approved": "Yes",
+            "runtime_status": "Active (HMAC-SHA-1 is approved for MAC generation)",
+            "module": "app/p4/mfa.py",
+        },
+        {
+            "subsystem": "SNMPv3 authentication",
+            "algorithm": "HMAC-SHA-256/384/512" if strict else "HMAC-SHA-2 (SHA-1 legacy warned, MD5 refused)",
+            "key_size": "256/384/512-bit MAC",
+            "standard": "FIPS 198-1 / FIPS 180-4",
+            "fips_approved": "Yes",
+            "runtime_status": "Enforced (SHA-1 & MD5 refused)" if strict else "SHA-2 preferred (MD5 refused, SHA-1 legacy warned)",
+            "module": "app/snmpv3.py",
+        },
+        {
+            "subsystem": "Non-security checksums (S3 ETag, change detection)",
+            "algorithm": "MD5 / SHA-256 (usedforsecurity=False)",
+            "key_size": "128-bit / 256-bit digest",
+            "standard": "Non-security identifier",
+            "fips_approved": "Non-security",
+            "runtime_status": "Active (marked usedforsecurity=False for OpenSSL FIPS compatibility)",
+            "module": "app/p4/cfgcopy.py, app/fips.py",
+        },
+    ]
+
+def crypto_inventory_payload() -> dict:
+    """Complete live posture + structured crypto algorithm inventory for UI JSON export and /api/v1/compliance/crypto-inventory."""
+    from . import keyvault
+    det = detect()
+    tests = self_test()
+    inv = structured_inventory()
+    pwt = _pwt()
+    bkc = _bkc()
+    fmt = keyvault.write_format()
+    return {
+        "runtime_switch": det["runtime_switch"],
+        "runtime_switch_source": det["runtime_switch_source"],
+        "fips_mode": det["fips_mode"],
+        "level": det["level"],
+        "why": det["why"],
+        "kernel_fips": det["kernel_fips"],
+        "openssl_fips": det["openssl_fips"],
+        "hashlib_fips": det["hashlib_fips"],
+        "cryptography_fips": det["cryptography_fips"],
+        "python_openssl": det["python_openssl"],
+        "cryptography_version": det["cryptography"],
+        "cryptography_openssl": det["cryptography_openssl"],
+        "crypto_policy": det["crypto_policy"],
+        "tls_profile": det["tls_profile"],
+        "active_password_kdf": "PBKDF2-HMAC-SHA256 (600,000 iterations)" if pwt == "pbkdf2" else "bcrypt (legacy)",
+        "active_backup_kdf": "PBKDF2-HMAC-SHA256 (600,000 iterations)" if bkc == "aesgcm" else "scrypt (legacy)",
+        "active_backup_cipher": "AES-256-GCM (MMITBK2)" if bkc == "aesgcm" else "Fernet (MMITBK1 legacy)",
+        "active_vault_cipher": "AES-256-GCM (mmit2)" if fmt == "aesgcm" else "Fernet (AES-128-CBC + HMAC-SHA256)",
+        "session_signing": "HMAC-SHA-256 (itsdangerous)",
+        "api_token_hashing": "PBKDF2-HMAC-SHA256 (600,000 iterations)" if pwt == "pbkdf2" else "bcrypt (PBKDF2-HMAC-SHA256 in FIPS mode)",
+        "evidence_vault_hash": "SHA-256 (FIPS 180-4)",
+        "esign_algorithm": _esa(),
+        "release_signing_note": "Ed25519 release signatures; on a FIPS OpenSSL provider without Ed25519, verification falls back to MMIT's pure-Python verifier (outside the validated module).",
+        "non_fips_blockers": det["non_fips_blockers"],
+        "self_test_ok": all(o for _, o, _ in tests),
+        "self_test": [{"name": n, "ok": o, "detail": d} for n, o, d in tests],
+        "inventory": inv,
+        "inventory_count": len(inv),
+    }

@@ -1,11 +1,12 @@
 {% extends "base.html" %}{% block body %}{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
 <h1>Crypto &amp; keys</h1>
+<p class="small"><a href="/compliance/crypto-inventory">View Compliance Cryptographic Algorithm Inventory &amp; CSV/JSON export &rarr;</a></p>
 <p class="muted">FIPS 140 status of this server, the FIPS-strict switch, and the master keys that protect stored secrets (vault passwords, API tokens,
 backup passphrase). Keys are never shown and are never in MMIT backups: export the key escrow and keep it apart from the backups. See docs/security/FIPS-AND-KEYS.md.</p>
 
 <div class="card"><h3>FIPS mode</h3>
 <p><b>{{ {'fips':'FIPS mode','partial':'Partly FIPS','off':'Not in FIPS mode'}[det.level] }}</b> - {{det.why}}</p>
-<table><tr><th>Check</th><th>State</th></tr>
+<table><tr><th scope="col">Check</th><th scope="col">State</th></tr>
 <tr><td>Kernel (/proc/sys/crypto/fips_enabled)</td><td>{{ det.kernel_fips and 'on' or 'off' }}</td></tr>
 <tr><td>Python ssl / hashlib OpenSSL ({{det.python_openssl}})</td><td>{{ det.hashlib_fips and 'FIPS provider' or 'default provider' }}</td></tr>
 <tr><td>cryptography OpenSSL ({{det.cryptography_openssl}})</td><td>{{ det.cryptography_fips and 'FIPS provider' or 'default provider' }}</td></tr>
@@ -25,14 +26,14 @@ reported, not blocked, until sign-in cookie signing is upgraded.</p>
 <p class="muted">Outbound policy now: TLS minimum {{pol.tls_min}}, {{pol.tls_ciphers|length}} TLS 1.2 suite(s) offered; SSH ciphers {{ pol.ssh.ciphers|join(', ') }}.</p></div>
 
 <div class="card"><h3>Self-test</h3><p class="muted">Known-answer tests against published vectors, run now through the crypto libraries MMIT uses.</p>
-<table><tr><th>Test</th><th>Result</th><th>Detail</th></tr>{% for n,o,d in tests %}<tr><td>{{n}}</td><td>{{ o and 'PASS' or 'FAIL' }}</td><td>{{d}}</td></tr>{% endfor %}</table>
+<table><tr><th scope="col">Test</th><th scope="col">Result</th><th scope="col">Detail</th></tr>{% for n,o,d in tests %}<tr><td>{{n}}</td><td>{{ o and 'PASS' or 'FAIL' }}</td><td>{{d}}</td></tr>{% endfor %}</table>
 <p><a href="/admin/crypto/status.json">status.json</a></p></div>
 
 <div class="card"><h3>Master keys</h3>
 <p>Key directory: <code>{{st.key_dir}}</code>{% if not st.outside_data_dir %} <span class="muted">(inside the data directory; excluded from backups. Set MMIT_KEY_DIR to keep the keys on a separate path or a systemd credential directory.)</span>{% endif %}</p>
 {% if st.legacy_file %}<p class="muted">The pre-rotation key file secrets.key is still present; it is removed when its key is purged.</p>{% endif %}
-<table><tr><th>Key id</th><th>State</th><th>Origin</th><th>Created</th></tr>{% for k in st["keys"] %}<tr><td><code>{{k.id}}</code></td><td>{{ k.id==st.primary and 'primary (new writes)' or 'retired (decrypt only)' }}</td><td>{{k.origin}}</td><td>{{k.created}}</td></tr>{% endfor %}</table>
-<h4>Stored secrets</h4><table><tr><th>Key id</th><th>Key state</th><th>Format</th><th>Count</th></tr>{% for r in inv %}<tr><td><code>{{r.kid}}</code></td><td>{{r.state}}</td><td>{{ r.format=='aesgcm' and 'AES-256-GCM' or 'Fernet' }}</td><td>{{r.n}}</td></tr>{% else %}<tr><td colspan="4" class="muted">No stored secrets yet.</td></tr>{% endfor %}</table>
+<table><tr><th scope="col">Key id</th><th scope="col">State</th><th scope="col">Origin</th><th scope="col">Created</th></tr>{% for k in st["keys"] %}<tr><td><code>{{k.id}}</code></td><td>{{ k.id==st.primary and 'primary (new writes)' or 'retired (decrypt only)' }}</td><td>{{k.origin}}</td><td>{{k.created}}</td></tr>{% endfor %}</table>
+<h4>Stored secrets</h4><table><tr><th scope="col">Key id</th><th scope="col">Key state</th><th scope="col">Format</th><th scope="col">Count</th></tr>{% for r in inv %}<tr><td><code>{{r.kid}}</code></td><td>{{r.state}}</td><td>{{ r.format=='aesgcm' and 'AES-256-GCM' or 'Fernet' }}</td><td>{{r.n}}</td></tr>{% else %}<tr><td colspan="4" class="muted">No stored secrets yet.</td></tr>{% endfor %}</table>
 {% if busy %}<p><b>A rotation is running.</b> Refresh to see progress.</p>{% endif %}
 <details><summary>Migrate secrets to the primary key and current cipher</summary><form method="post" action="/admin/crypto/rotate"><input type="hidden" name="kind" value="migrate">
 <p class="muted">Re-encrypts every stored secret not already under the primary key and current cipher (for example Fernet to AES-256-GCM). Safe to repeat; resumes after a restart.</p>
@@ -52,9 +53,9 @@ different from the backup passphrase. A restore on a new server needs it. Export
 <form method="post" action="/admin/crypto/escrow/import" enctype="multipart/form-data"><label>Escrow file</label><input type="file" name="file" required>
 <label>Escrow passphrase</label><input type="password" name="passphrase" required><label>Your password</label><input type="password" name="password" required><button>Import keys</button></form></div>
 
-<div class="card"><h3>Rotation history</h3><table><tr><th>#</th><th>Kind</th><th>Started</th><th>Finished</th><th>By</th><th>To key</th><th>Cipher</th><th>Status</th><th>Re-encrypted</th><th>Failed</th><th>Note</th></tr>
+<div class="card"><h3>Rotation history</h3><table><tr><th scope="col">#</th><th scope="col">Kind</th><th scope="col">Started</th><th scope="col">Finished</th><th scope="col">By</th><th scope="col">To key</th><th scope="col">Cipher</th><th scope="col">Status</th><th scope="col">Re-encrypted</th><th scope="col">Failed</th><th scope="col">Note</th></tr>
 {% for r in rot %}<tr><td>{{r.id}}</td><td>{{r.kind}}</td><td>{{r.started}}</td><td>{{r.finished or ''}}</td><td>{{r.who}}</td><td><code>{{r.to_key}}</code></td><td>{{r.to_format}}</td><td>{{r.status}}</td><td>{{r.reencrypted}}</td><td>{{r.failed}}</td><td>{{r.note or ''}}</td></tr>{% else %}<tr><td colspan="11" class="muted">None yet.</td></tr>{% endfor %}</table></div>
 
-<div class="card"><h3>Algorithm inventory</h3><table><tr><th>Use</th><th>Algorithm now</th><th>FIPS status</th><th>Code</th></tr>
+<div class="card"><h3>Algorithm inventory</h3><table><tr><th scope="col">Use</th><th scope="col">Algorithm now</th><th scope="col">FIPS status</th><th scope="col">Code</th></tr>
 {% for use,alg,ap,where in algos %}<tr><td>{{use}}</td><td>{{alg}}</td><td>{{ap}}</td><td><code>{{where}}</code></td></tr>{% endfor %}</table></div>
 {% endblock %}

@@ -158,13 +158,21 @@ def _hist(item_id, org_id, who, kind, text):
        (item_id, org_id, now(), who, kind, text.strip()))
 
 # ---------- pages ----------
+POAM_COLS = [("id", "#", "int"), ("system_name", "System"), ("org_display", "Organization"), ("isso_username", "ISSO"),
+             ("tech_resource", "Tech resource"), ("open_n", "Open", "int"), ("done_n", "Completed", "int"), ("updated", "Updated", "datetime")]
+
 @router.get("/poam", response_class=HTMLResponse)
 def poam_list(request: Request, u=Depends(user), msg: str = ""):
     require(u, "ISSO", "Admin", "Network", "Server", "Finance")
-    plans = q("SELECT p.*, (SELECT COUNT(*) FROM poam_items i WHERE i.plan_id=p.id AND i.status!='Completed') open_n, "
-              "(SELECT COUNT(*) FROM poam_items i WHERE i.plan_id=p.id AND i.status='Completed') done_n "
-              "FROM poam_plans p ORDER BY p.id DESC")
-    return render(request, "poam_list.html", u, plans=plans, msg=msg,
+    from .. import listview
+    base = ("SELECT p.id, p.system_name, COALESCE(p.org_display, CAST(p.org_id AS TEXT)) org_display, p.org_id, "
+            "COALESCE(p.isso_username,'') isso_username, COALESCE(p.tech_resource,'') tech_resource, "
+            "(SELECT COUNT(*) FROM poam_items i WHERE i.plan_id=p.id AND i.status!='Completed') open_n, "
+            "(SELECT COUNT(*) FROM poam_items i WHERE i.plan_id=p.id AND i.status='Completed') done_n, "
+            "COALESCE(p.date_last_update, p.updated, '') updated "
+            "FROM poam_plans p")
+    L = listview.build(request, base, [], POAM_COLS, "id", "desc", me=u["username"])
+    return render(request, "poam_list.html", u, L=L, plans=L["rows"], msg=msg,
                   orgs=ten.writable_orgs(u) if not u.get("is_platform_admin") else q_raw("SELECT id,name FROM orgs ORDER BY name"),
                   can_write=bool(ten.writable_orgs(u)) or u.get("is_platform_admin"),
                   issos=_isso_candidates(), systems=q("SELECT id,name,org_id FROM grc_systems ORDER BY name"))

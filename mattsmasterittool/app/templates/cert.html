@@ -1,9 +1,9 @@
 {% extends "base.html" %}{% block body %}<p><a href="/certs">← Certificates</a></p><h1>{{c.name}} <span class="pill {{c.color}}">{% if c.days is none %}{{c.status or 'pending'}}{% elif c.days<0 %}EXPIRED{% else %}{{c.days}} days left{% endif %}</span></h1>
 {% if msg %}<div class="msg">{{msg}}</div>{% endif %}
 <div class="grid2"><div class="card"><table>
-{% for k,l in [('subject','Subject'),('sans','SANs'),('issuer','Issuer'),('serial','Serial'),('not_before','Valid from'),('not_after','Expires'),('sig_alg','Signature'),('source','Source'),('status','Status'),('last_scan','Last scan'),('note','Note')] %}<tr><th>{{l}}</th><td>{{c[k] or ''}}</td></tr>{% endfor %}
-<tr><th>Key</th><td>{{c.key_type or ''}} {{c.key_size or ''}} {% for w in c.weak %}<span class="pill red">{{w}}</span>{% else %}{% if c.key_type %}<span class="pill green">FIPS OK</span>{% endif %}{% endfor %}</td></tr>
-{% if c.host %}<tr><th>Seen on</th><td>{{c.host}}:{{c.port}}</td></tr>{% endif %}</table>
+{% for k,l in [('subject','Subject'),('sans','SANs'),('issuer','Issuer'),('serial','Serial'),('not_before','Valid from'),('not_after','Expires'),('sig_alg','Signature'),('source','Source'),('status','Status'),('last_scan','Last scan'),('note','Note')] %}<tr><th scope="col">{{l}}</th><td>{{c[k] or ''}}</td></tr>{% endfor %}
+<tr><th scope="col">Key</th><td>{{c.key_type or ''}} {{c.key_size or ''}} {% for w in c.weak %}<span class="pill red">{{w}}</span>{% else %}{% if c.key_type %}<span class="pill green">FIPS OK</span>{% endif %}{% endfor %}</td></tr>
+{% if c.host %}<tr><th scope="col">Seen on</th><td>{{c.host}}:{{c.port}}</td></tr>{% endif %}</table>
 <div class="row u-d2c171b1">{% if c.pem %}<a class="btn sm" href="/certs/{{c.id}}/download?what=cert">⬇️ Certificate</a>{% endif %}{% if c.csr_pem %}<a class="btn sm sec" href="/certs/{{c.id}}/download?what=csr">⬇️ CSR</a>{% endif %}
 {% if c.key_pem and 'Admin' in u.group_list %}<a class="btn sm red" href="/certs/{{c.id}}/download?what=key" data-confirm="Private key download is audited. Continue?">🔑 Private key (Admin, audited)</a>{% endif %}
 {% if c.key_pem and c.source in ['internal-ca','acme'] %}<form method="post" action="/certs/{{c.id}}/renew"><button class="btn sm">🔄 Renew now</button></form>{% endif %}</div></div>

@@ -16,7 +16,7 @@ import hashlib, hmac, json, re, secrets, time
 from typing import Literal, Optional
 from fastapi import APIRouter, Request, Form, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
-from .. import alerts, cloud, db
+from .. import alerts, cloud, db, security as sec
 from ..db import q, ex, now
 from ..main import user, audit
 from ..main_p2 import go, _new_ticket
@@ -248,9 +248,10 @@ async def api_inbound_event(request: Request):
     if abs(time.time() - _ts) > MAX_SKEW:
         apiq.note_fail(request)
         raise apiq.ApiError(401, "stale_timestamp", f"X-MMIT-Signature timestamp is outside the {MAX_SKEW}s window")
-    raw = await request.body()
-    if len(raw) > 262144:
-        raise apiq.ApiError(413, "payload_too_large", "Request body is limited to 256 KiB")
+    try:
+        raw = await sec.read_body_limited(request, max_bytes=262144)
+    except HTTPException as exc:
+        raise apiq.ApiError(413, "payload_too_large", "Request body is limited to 256 KiB") from exc
     try:
         data = json.loads(raw or b"")
     except ValueError:

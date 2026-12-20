@@ -18,17 +18,17 @@
 <p class="muted">Ticked scopes the client does not have are ignored. Picked customers must be the client's customer or below it. Expiry is at most {{max_days}} days.</p>
 {% else %}<p class="muted">Create an API client below first.</p>{% endif %}</div>
 <div class="card"><h3>Keys</h3>
-<table><tr><th>Name</th><th>Client</th><th>Customers</th><th>Scopes</th><th>Addresses</th><th>Expires</th><th>Last used</th><th>Uses</th><th>State</th><th></th></tr>
+<table><tr><th scope="col">Name</th><th scope="col">Client</th><th scope="col">Customers</th><th scope="col">Scopes</th><th scope="col">Addresses</th><th scope="col">Expires</th><th scope="col">Last used</th><th scope="col">Uses</th><th scope="col">State</th><th scope="col"></th></tr>
 {% for t in toks %}<tr><td>{{t.name}} <span class="muted"><code>{{t.tid}}</code></span>{% if t.rotated_from %} <span class="muted">replaces <code>{{t.rotated_from}}</code></span>{% endif %}</td><td><code>{{t.client_id}}</code></td><td>{{t.customers}}</td><td>{{t.scopes}}</td><td>{{t.allow_ips or 'any'}}</td><td>{{t.expires}}</td><td>{{t.last_used or 'never'}}{% if t.last_ip %} <span class="muted">from {{t.last_ip}}</span>{% endif %}</td><td>{{t.use_count or 0}}</td><td>{{t.state}}{% if t.rotated_to %} <span class="muted">→ <code>{{t.rotated_to}}</code></span>{% endif %}</td>
 <td>{% if t.state == 'active' %}<form class="u-cccfa456" method="post" action="/apitokens/{{t.tid}}/rotate"><input type="hidden" name="csrf_token" value="{{csrf_token}}"><button class="btn sec sm" title="New secret now; the old one keeps working for {{overlap_hours}} hour(s)">Rotate</button></form>{% endif %}
 {% if t.state in ('active', 'rotating out') %}<form class="u-cccfa456" method="post" action="/apitokens/{{t.tid}}/revoke"><input type="hidden" name="csrf_token" value="{{csrf_token}}"><button class="btn sec sm">Revoke</button></form>{% endif %}</td></tr>
 {% else %}<tr><td colspan="10" class="muted">No keys yet.</td></tr>{% endfor %}</table>
 <p class="muted">Rotate gives a new secret at once and keeps the old one working for {{overlap_hours}} hour(s) so tools can switch over; Revoke stops a key immediately.</p></div>
 {% if nopii %}<div class="card"><h3>Keys without personal details (pii:read)</h3><p class="muted">Since 0.42 answers leave out names, e-mail addresses and other personal details unless the key has <code>pii:read</code>. Existing keys were not given it at upgrade. Grant it only to tools that need it; each grant is recorded in the audit log.</p>
-<table><tr><th>Key or client</th><th>ID</th><th>Customer</th><th></th></tr>
+<table><tr><th scope="col">Key or client</th><th scope="col">ID</th><th scope="col">Customer</th><th scope="col"></th></tr>
 {% for k in nopii %}<tr><td>{{k.label}}</td><td><code>{{k.id}}</code></td><td>{{k.customer}}</td><td><form class="u-cccfa456" method="post" action="{% if k.kind == 'client' %}/apitokens/clients/{{k.ref}}/grant-pii{% else %}/apitokens/{{k.ref}}/grant-pii{% endif %}"><input type="hidden" name="csrf_token" value="{{csrf_token}}"><button class="btn sec sm">Grant pii:read</button></form></td></tr>{% endfor %}</table></div>{% endif %}
 <div class="card"><h3>API clients</h3><p class="muted">OAuth2 client credentials: exchange the client id and secret at <code>/oauth/token</code> for a 1-hour token. A client sets the most a key can ever have.</p>
-<table><tr><th>Name</th><th>Client ID</th><th>Customer</th><th>Scopes</th><th>Last token</th><th>State</th><th></th></tr>
+<table><tr><th scope="col">Name</th><th scope="col">Client ID</th><th scope="col">Customer</th><th scope="col">Scopes</th><th scope="col">Last token</th><th scope="col">State</th><th scope="col"></th></tr>
 {% for c in all_clients %}<tr><td>{{c.name}}</td><td><code>{{c.client_id}}</code></td><td>{{c.customer}}</td><td>{{c.scopes}}</td><td>{{c.last_used or 'never'}}</td><td>{% if c.disabled %}disabled{% elif c.overlap %}rotating (old secret until {{c.prev_until_s}}){% else %}active{% endif %}</td>
 <td>{% if not c.disabled %}<form class="u-cccfa456" method="post" action="/apitokens/clients/{{c.id}}/rotate"><input type="hidden" name="csrf_token" value="{{csrf_token}}"><button class="btn sec sm">Rotate secret</button></form>
 <form class="u-cccfa456" method="post" action="/apitokens/clients/{{c.id}}/disable"><input type="hidden" name="csrf_token" value="{{csrf_token}}"><button class="btn sec sm">Disable</button></form>{% endif %}</td></tr>
@@ -40,7 +40,7 @@
 <button class="btn sm">Create API client</button></form></div>
 <div class="card" id="write-toggles"><h3>Targeted write API (per customer)</h3>
 <p class="muted">Outside tools can only write to MMIT when both the key has the scope and the customer toggle below is turned on. All toggles start off. Compliance verdicts, approvals, e-signatures, settings, finance, roles and users are never writable over the API, and delete is never allowed.</p>
-<table><tr><th>Customer</th><th>Allowed write actions</th><th></th></tr>
+<table><tr><th scope="col">Customer</th><th scope="col">Allowed write actions</th><th scope="col"></th></tr>
 {% for o in orgs %}{% set wt = write_toggles.get(o.id, {}) %}<tr><td>{{o.name}}</td><td>
 <form method="post" action="/apitokens/write-toggles/{{o.id}}" id="wt-{{o.id}}" class="row u-15fa7838">
 <input type="hidden" name="csrf_token" value="{{csrf_token}}">
@@ -62,11 +62,11 @@
 <span class="pill {{'red' if audit_sum.denied else 'grey'}}">Denied (401/403): {{audit_sum.denied}}</span>
 <span class="pill {{'red' if audit_sum.err_5xx else 'grey'}}">5xx: {{audit_sum.err_5xx}}</span>
 </div>
-<table class="small" id="token-audit-table"><tr><th>Key ID</th><th>Name</th><th>Kind</th><th>Client</th><th>Customer</th><th>State</th><th>Reqs</th><th>2xx</th><th>401</th><th>403</th><th>4xx</th><th>5xx</th><th>Last used</th><th>Last IP</th><th>Top endpoints</th></tr>
+<table class="small" id="token-audit-table"><tr><th scope="col">Key ID</th><th scope="col">Name</th><th scope="col">Kind</th><th scope="col">Client</th><th scope="col">Customer</th><th scope="col">State</th><th scope="col">Reqs</th><th scope="col">2xx</th><th scope="col">401</th><th scope="col">403</th><th scope="col">4xx</th><th scope="col">5xx</th><th scope="col">Last used</th><th scope="col">Last IP</th><th scope="col">Top endpoints</th></tr>
 {% for r in audit_rows %}<tr><td><code>{{r.token_id}}</code></td><td>{{r.name}}</td><td>{{r.kind}}</td><td><code>{{r.client_id}}</code></td><td>{{r.customer}}</td><td>{{r.state}}</td><td>{{r.total_requests}}</td><td>{{r.ok_2xx}}</td><td>{{r.denied_401}}</td><td>{{r.denied_403}}</td><td>{{r.err_4xx}}</td><td>{{r.err_5xx}}</td><td class="muted">{{r.last_used or '—'}}</td><td><code>{{r.last_ip or '—'}}</code></td><td class="muted">{{r.top_endpoints or '—'}}</td></tr>
 {% else %}<tr><td colspan="15" class="muted">No API keys in this view yet.</td></tr>{% endfor %}</table></div>
 <div class="card"><h3>Recent API requests</h3><p class="muted">Every authenticated call and every refused one (401, 403, 429) for your API clients, kept {{log_days}} days. Reads, creates and every change on this page also appear in the audit log.</p>
-<table><tr><th>Time</th><th>Client</th><th>Key</th><th>Request</th><th>Status</th><th>From</th><th>ms</th></tr>
+<table><tr><th scope="col">Time</th><th scope="col">Client</th><th scope="col">Key</th><th scope="col">Request</th><th scope="col">Status</th><th scope="col">From</th><th scope="col">ms</th></tr>
 {% for a in reqs %}<tr><td>{{a.ts}}</td><td><code>{{a.client_id or '-'}}</code></td><td><code>{{a.token_id or '-'}}</code></td><td>{{a.method}} {{a.path}}</td><td>{{a.status}}</td><td>{{a.ip}}</td><td>{{a.ms}}</td></tr>
 {% else %}<tr><td colspan="7" class="muted">Nothing yet.</td></tr>{% endfor %}</table></div>
 {% else %}<div class="card"><p class="muted">You are not an administrator of a customer, so there is nothing to create here. Ask a customer administrator for a key, or read the <a href="/apidocs">API docs</a>.</p></div>{% endif %}

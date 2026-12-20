@@ -71,7 +71,7 @@
           "severity": "medium",
           "rule_title": "Application must enforce strict Content Security Policy without unsafe-inline.",
           "status": "not_a_finding",
-          "finding_details": "Resolved in 0.45.0-beta.1 (B-50): app/security.py build_csp() enforces style-src-attr 'none'; inline style attributes removed across all 213 browser-rendered templates, Python HTML helpers, and chart.js, backed by mmit.css and csp-actions.js. Verified by test_b50_b51_hardening (17/17) and 113-page crawl.",
+          "finding_details": "Resolved in 0.45.0-beta.1 (B-50, commit <commit>): app/security.py build_csp() enforces style-src-attr 'none'; inline style attributes removed across all 213 browser-rendered templates, Python HTML helpers, and chart.js, backed by mmit.css and csp-actions.js. Verified by test_b50_b51_hardening (17/17) and 113-page crawl.",
           "comments": "Closed via B-50 in 0.45.0-beta.1."
         },
         {
@@ -80,7 +80,7 @@
           "severity": "medium",
           "rule_title": "Application must protect data at rest using FIPS-validated cryptography.",
           "status": "not_reviewed",
-          "finding_details": "Updated in 0.45.0-beta.1 (B-51): stored secrets use FIPS-approved AES-256-GCM keyring (CR-02/CR-03) and app/p4/atrest.py inspects SQLite headers plus Linux /proc/mounts and /sys/block (dm-crypt/LUKS, ecryptfs, fscrypt, ZFS) with audited platform-admin attestation and GET /api/v1/security/encryption-at-rest. Full database-file encryption at rest is deployment-dependent (passes when hosted on LUKS/dm-crypt or encrypted cloud volume; SQLCipher/PostgreSQL planned post-beta).",
+          "finding_details": "Updated in 0.45.0-beta.1 (B-51, commit <commit>): stored secrets use FIPS-approved AES-256-GCM keyring (CR-02/CR-03) and app/p4/atrest.py inspects SQLite headers plus Linux /proc/mounts and /sys/block (dm-crypt/LUKS, ecryptfs, fscrypt, ZFS) with audited platform-admin attestation and GET /api/v1/security/encryption-at-rest. Full database-file encryption at rest is deployment-dependent (passes when hosted on LUKS/dm-crypt or encrypted cloud volume; SQLCipher/PostgreSQL planned post-beta).",
           "comments": "Deployment-dependent: verify via /settings/security or GET /api/v1/security/encryption-at-rest."
         },
         {
@@ -103,5 +103,7 @@
         }
       ]
     }
-  ]
+  ],
+  "updated": "2026-12-20",
+  "mmit_version": "0.53.0-beta.1"
 }

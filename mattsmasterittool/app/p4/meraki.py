@@ -26,6 +26,7 @@ component inventory, SI-4 system monitoring, AU-2 / AU-12 audit records, SC-28 p
 import datetime as dt, hashlib, hmac, json, logging, os, re, secrets as _sec, threading, time
 from fastapi import APIRouter, Request, Depends, HTTPException, Form
 from fastapi.responses import HTMLResponse, JSONResponse
+from .. import security as sec
 from ..db import conn, now
 from ..main import user, render, audit
 from ..main_p2 import go
@@ -535,8 +536,10 @@ async def meraki_webhook(token: str, request: Request):
     ip = client_ip(request) or "?"
     if not _rate_ok("ip:" + ip, RL_IP): return JSONResponse({"ok": False, "error": "rate limited"}, status_code=429, headers={"Retry-After": "60"})
     if not TOKEN_RE.match(token or ""): return JSONResponse({"ok": False}, status_code=404)
-    body = await request.body()
-    if len(body) > MAX_BODY: return JSONResponse({"ok": False, "error": "payload too large"}, status_code=413)
+    try:
+        body = await sec.read_body_limited(request, max_bytes=MAX_BODY)
+    except HTTPException:
+        return JSONResponse({"ok": False, "error": "payload too large"}, status_code=413)
     c = _one("SELECT * FROM mk_connections WHERE webhook_token=?", (token,))
     if not c or not c.get("enabled") or not c.get("webhook_on"): return JSONResponse({"ok": False}, status_code=404)
     if not _rate_ok(f"conn:{c['id']}", RL_CONN): return JSONResponse({"ok": False, "error": "rate limited"}, status_code=429, headers={"Retry-After": "60"})

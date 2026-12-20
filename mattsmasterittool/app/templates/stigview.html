@@ -73,6 +73,6 @@
 <div class="card"><h3>Compare snapshots</h3>{% if snaps|length < 2 %}<p class="muted">Save two snapshots (or pull artifacts twice) to compare.</p>{% else %}
 <form class="row"><select name="a">{% for s in snaps %}<option value="{{s.id}}" {{'selected' if cmp and cmp.a.id==s.id}}>#{{s.id}} {{s.ts}} {{s.label}}</option>{% endfor %}</select> →
 <select name="b">{% for s in snaps %}<option value="{{s.id}}" {{'selected' if (cmp and cmp.b.id==s.id) or (not cmp and loop.first)}}>#{{s.id}} {{s.ts}} {{s.label}}</option>{% endfor %}</select><button>Compare</button></form>{% endif %}
-{% if cmp %}<p>{{cmp.rows|length}} control(s) changed between #{{cmp.a.id}} ({{cmp.a.ts}}) and #{{cmp.b.id}} ({{cmp.b.ts}})</p><table class="cmp"><tr><th>Control</th><th>Before</th><th>After</th><th>Artifact before</th><th>Artifact after</th></tr>
+{% if cmp %}<p>{{cmp.rows|length}} control(s) changed between #{{cmp.a.id}} ({{cmp.a.ts}}) and #{{cmp.b.id}} ({{cmp.b.ts}})</p><table class="cmp"><tr><th scope="col">Control</th><th scope="col">Before</th><th scope="col">After</th><th scope="col">Artifact before</th><th scope="col">Artifact after</th></tr>
 {% for r in cmp.rows %}<tr><td><a href="?pk={{r.pk}}">{{r.ctrl}}</a><br><small>{{r.title[:70]}}</small></td><td>{{labels.get(r.sa, r.sa)}}</td><td><b>{{labels.get(r.sb, r.sb)}}</b></td><td><pre class="u-61c40813">{{r.aa[:400]}}</pre></td><td><pre class="u-61c40813">{{r.ab[:400]}}</pre></td></tr>{% endfor %}</table>{% endif %}
 </div>{% endblock %}

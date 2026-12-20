@@ -316,9 +316,9 @@ async def _friendly_server_error(request: Request, exc: Exception):
     logging.getLogger("mmit").exception("unhandled error ref=%s %s %s", ref, request.method, request.url.path)
     if not _is_browser_request(request):
         return JSONResponse({"detail": "Internal Server Error", "ref": ref}, status_code=500)
-    body = ("<!doctype html><html><head><meta charset='utf-8'><title>Something went wrong · MMIT</title><meta name='viewport' content='width=device-width,initial-scale=1'>"
-            "<style nonce='" + sec.csp_nonce() + "'>body{font-family:system-ui,sans-serif;background:#f6f7f9;color:#1d2330}}.err{background:#fdecec;border:1px solid #f3b5b5;padding:.8rem 1rem;border-radius:6px}.muted{color:#667}.btn{display:inline-block;padding:.45rem .9rem;border-radius:6px;background:#2457c5;color:#fff;text-decoration:none}.btn.sec{background:#e3e7ee;color:#1d2330}</style></head>"
-            "<body><main style='max-width:640px;margin:4rem auto;padding:0 1rem'><h1>Something went wrong</h1>"
+    body = ("<!doctype html><html lang='en'><head><meta charset='utf-8'><title>Something went wrong · MMIT</title><meta name='viewport' content='width=device-width,initial-scale=1'>"
+            "<style nonce='" + sec.csp_nonce() + "'>body{font-family:system-ui,sans-serif;background:#f6f7f9;color:#1d2330}}.err{background:#fdecec;border:1px solid #f3b5b5;padding:.8rem 1rem;border-radius:6px}.muted{color:#667}.btn{display:inline-block;padding:.45rem .9rem;border-radius:6px;background:#2457c5;color:#fff;text-decoration:none}.btn.sec{background:#e3e7ee;color:#1d2330}main{max-width:640px;margin:4rem auto;padding:0 1rem}</style></head>"
+            "<body><main><h1>Something went wrong</h1>"
             "<div class='err'>MMIT hit an unexpected error and may not have finished this request. Check the record before trying again.</div>"
             f"<p class='muted'>Error 500 · reference <b>{_h.escape(ref)}</b> (an administrator can find the details in the server log under this reference).</p>"
             "<p><a class='btn' href='/'>Home</a></p></main></body></html>")
@@ -341,9 +341,9 @@ async def _friendly_http_error(request: Request, exc: _StarletteHTTPException):
     ref = request.headers.get("referer") or ""
     host = request.headers.get("host") or ""
     back = ref if ref and host and (ref + "/").startswith(("http://" + host + "/", "https://" + host + "/")) else "/"
-    body = (f"<!doctype html><html><head><meta charset='utf-8'><title>{_h.escape(title)} · MMIT</title>"
-            "<meta name='viewport' content='width=device-width,initial-scale=1'><style nonce='" + sec.csp_nonce() + "'>body{font-family:system-ui,sans-serif;background:#f6f7f9;color:#1d2330}.err{background:#fdecec;border:1px solid #f3b5b5;padding:.8rem 1rem;border-radius:6px}.muted{color:#667}.btn{display:inline-block;padding:.45rem .9rem;border-radius:6px;background:#2457c5;color:#fff;text-decoration:none}.btn.sec{background:#e3e7ee;color:#1d2330}</style></head>"
-            f"<body><main style='max-width:640px;margin:4rem auto;padding:0 1rem'><h1>{_h.escape(title)}</h1>"
+    body = (f"<!doctype html><html lang='en'><head><meta charset='utf-8'><title>{_h.escape(title)} · MMIT</title>"
+            "<meta name='viewport' content='width=device-width,initial-scale=1'><style nonce='" + sec.csp_nonce() + "'>body{font-family:system-ui,sans-serif;background:#f6f7f9;color:#1d2330}.err{background:#fdecec;border:1px solid #f3b5b5;padding:.8rem 1rem;border-radius:6px}.muted{color:#667}.btn{display:inline-block;padding:.45rem .9rem;border-radius:6px;background:#2457c5;color:#fff;text-decoration:none}.btn.sec{background:#e3e7ee;color:#1d2330}main{max-width:640px;margin:4rem auto;padding:0 1rem}</style></head>"
+            f"<body><main><h1>{_h.escape(title)}</h1>"
             f"<div class='msg err'>{_h.escape(detail)}</div><p class='muted'>Error {exc.status_code}.</p>"
             f"<p><a class='btn' href='{_h.escape(back)}'>Go back</a> <a class='btn sec' href='/'>Home</a></p></main></body></html>")
     return HTMLResponse(body, status_code=exc.status_code, headers=getattr(exc, "headers", None))

@@ -25,7 +25,7 @@ Every applied run can be reverted to the exact prior values. Management interfac
 <label>Change # (optional) <input name="change_id" size="6"></label><br>
 <label><input type="checkbox" name="confirm" value="yes" required> I understand this changes the device configuration (and pushes from Panorama for managed firewalls)</label>
 <button class="btn">Apply selected fixes</button></form></div>{% endif %}
-<div class="card"><b>Runs</b><table><tr><th>#</th><th>When</th><th>Who</th><th>Action</th><th>Mode</th><th>Fixes</th><th>Status</th><th>Verify</th><th></th></tr>
+<div class="card"><b>Runs</b><table><tr><th scope="col">#</th><th scope="col">When</th><th scope="col">Who</th><th scope="col">Action</th><th scope="col">Mode</th><th scope="col">Fixes</th><th scope="col">Status</th><th scope="col">Verify</th><th scope="col"></th></tr>
 {% for r in runs %}<tr><td>{{r.id}}</td><td>{{r.ts}}</td><td>{{r.who}}</td><td>{{r.action}}{% if r.revert_of %} of #{{r.revert_of}}{% endif %}</td><td>{{r.mode or ''}}</td><td><small>{{r.fixes}}</small></td><td>{{r.status}}</td><td><small>{{r.verify or ''}}</small></td>
 <td>{% if r.action == 'apply' and r.status.startswith('Applied') %}<form method="post" action="/harden/{{a.id}}/revert/{{r.id}}" data-confirm="Revert run #{{r.id}} to the prior values?"><input type="hidden" name="confirm" value="yes"><button class="btn">Revert</button></form>{% endif %}</td></tr>
 <tr><td></td><td colspan="8"><details><summary class="small">log</summary><pre class="small">{{r.log}}</pre></details></td></tr>{% else %}<tr><td colspan="9" class="muted">No runs yet.</td></tr>{% endfor %}</table></div>

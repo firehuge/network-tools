@@ -35,7 +35,7 @@ BUSINESS_PAGES = ("/", "/home/start-here", "/about", "/legal", "/health", "/stat
                   "/me", "/search", "/api/search", "/api/ui", "/api/activity", "/preview",
                   "/portal", "/tickets", "/catalog", "/kb", "/changes", "/change", "/calendar", "/contacts", "/people", "/hr",
                   "/assets", "/services", "/vendors",
-                  "/finance", "/proposals", "/projects", "/reports", "/approvals", "/contracts", "/timekeeping", "/timesheets",
+                  "/finance", "/proposals", "/library", "/pricing", "/teaming", "/projects", "/reports", "/approvals", "/contracts", "/timekeeping", "/timesheets",
                   "/export/assets",
                   # Business-role routes for E-01 / E-06 / E-07 / E-11 (pages not on main yet; each page keeps its own role checks,
                   # e.g. global-admin-only feed run / search settings, Finance-only /time/codes)

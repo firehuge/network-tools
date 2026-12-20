@@ -48,41 +48,41 @@
 </div>
 
 <div class="card"><h3>Device health</h3>
-<table><tr><th>Name</th><th>Type</th><th>IP</th><th>Status</th><th>Last seen</th></tr>
+<table><tr><th scope="col">Name</th><th scope="col">Type</th><th scope="col">IP</th><th scope="col">Status</th><th scope="col">Last seen</th></tr>
 {% for a in data.assets %}<tr><td>{{a.name}}</td><td>{{a.type}}</td><td>{{a.ip}}</td><td><span class="pill {{'green' if a.status=='up' else 'red' if a.status=='down' else 'grey'}}">{{a.status or 'unknown'}}</span></td><td>{{a.last_seen or '—'}}</td></tr>
 {% else %}<tr><td colspan="5" class="muted">No devices for this customer yet. <a class="noprint" href="/assets">Add devices</a></td></tr>{% endfor %}
 </table></div>
 
 <div class="card"><h3>Compliance posture (findings)</h3>
 <p>{% for st,n in data.compliance.items() %}<span class="pill grey">{{st}}: {{n}}</span> {% else %}<span class="muted">No findings recorded.</span>{% endfor %}</p>
-{% if data.findings_open %}<h4>Open</h4><table><tr><th>Title</th><th>Sev</th><th>Status</th><th>First seen</th></tr>
+{% if data.findings_open %}<h4>Open</h4><table><tr><th scope="col">Title</th><th scope="col">Sev</th><th scope="col">Status</th><th scope="col">First seen</th></tr>
 {% for f in data.findings_open[:40] %}<tr><td>{{f.title}}</td><td>{{f.severity}}</td><td>{{f.status}}</td><td>{{f.first_seen}}</td></tr>{% endfor %}
 </table>{% endif %}
-{% if data.findings_closed %}<h4>Closed in range</h4><table><tr><th>Title</th><th>Sev</th><th>Status</th><th>Fixed</th></tr>
+{% if data.findings_closed %}<h4>Closed in range</h4><table><tr><th scope="col">Title</th><th scope="col">Sev</th><th scope="col">Status</th><th scope="col">Fixed</th></tr>
 {% for f in data.findings_closed[:40] %}<tr><td>{{f.title}}</td><td>{{f.severity}}</td><td>{{f.status}}</td><td>{{f.fixed_ts}}</td></tr>{% endfor %}
 </table>{% endif %}
 </div>
 
 <div class="card"><h3>POA&M</h3>
-{% if data.poam_items %}<table><tr><th>Item</th><th>Plan</th><th>Status</th><th>Sev</th><th>Due</th></tr>
+{% if data.poam_items %}<table><tr><th scope="col">Item</th><th scope="col">Plan</th><th scope="col">Status</th><th scope="col">Sev</th><th scope="col">Due</th></tr>
 {% for i in data.poam_items[:50] %}<tr><td>{{i.title}}</td><td>{{i.plan}}</td><td>{{i.status}}</td><td>{{i.severity}}</td><td>{{i.due or '—'}}</td></tr>{% endfor %}
 </table>{% else %}<p class="muted">No POA&M items. {% if can_open(u, '/poam') %}<a class="noprint" href="/poam">Open POA&M tracker</a>{% endif %}</p>{% endif %}
 </div>
 
 <div class="card"><h3>EOL risk</h3>
-{% if data.eol_rows %}<table><tr><th>Asset</th><th>Status</th><th>End of Sale</th><th>End of Support</th><th>EOL</th></tr>
+{% if data.eol_rows %}<table><tr><th scope="col">Asset</th><th scope="col">Status</th><th scope="col">End of Sale</th><th scope="col">End of Support</th><th scope="col">EOL</th></tr>
 {% for r in data.eol_rows %}<tr><td>{{r.name}}</td><td><span class="pill {{'green' if r.life_status=='supported' else 'yellow' if r.life_status=='nearing' else 'red'}}">{{r.life_status}}</span></td><td>{{r.eosale or '—'}}</td><td>{{r.eosupport or '—'}}</td><td>{{r.eol or '—'}}</td></tr>{% endfor %}
 </table>{% else %}<p class="muted">No accepted lifecycle dates. <a class="noprint" href="/assets/lifecycle/eol">Lifecycle / EOL dashboard</a></p>{% endif %}
 </div>
 
 <div class="card"><h3>Expiring certificates (≤60 days)</h3>
-{% if data.certs %}<table><tr><th>Name</th><th>Host</th><th>Port</th><th>Expires</th><th>Status</th></tr>
+{% if data.certs %}<table><tr><th scope="col">Name</th><th scope="col">Host</th><th scope="col">Port</th><th scope="col">Expires</th><th scope="col">Status</th></tr>
 {% for c in data.certs %}<tr><td>{{c.name}}</td><td>{{c.host}}</td><td>{{c.port}}</td><td>{{c.not_after}}</td><td>{{c.status}}</td></tr>{% endfor %}
 </table>{% else %}<p class="muted">Nothing expiring in 60 days (or no certs). <a class="noprint" href="/certs">Certificates</a></p>{% endif %}
 </div>
 
 <div class="card"><h3>Config backup status</h3>
-<table><tr><th>Device</th><th>IP</th><th>Last backup</th><th>Source</th><th>Baseline</th></tr>
+<table><tr><th scope="col">Device</th><th scope="col">IP</th><th scope="col">Last backup</th><th scope="col">Source</th><th scope="col">Baseline</th></tr>
 {% for c in data.cfg %}<tr><td>{{c.name}}</td><td>{{c.ip}}</td><td>{{c.last_backup or 'Never'}}</td><td>{{c.source or '—'}}</td><td>{{'Yes' if c.has_baseline else 'No'}}</td></tr>
 {% else %}<tr><td colspan="5" class="muted">No devices.</td></tr>{% endfor %}
 </table></div>
@@ -102,13 +102,13 @@
   <div class="tile"><div class="n">{{ns.pct if ns.pct is not none else 'n/a'}}{% if ns.pct is not none %}%{% endif %}</div><div class="l">Compliant (with baseline)</div></div>
 </div>
 <p>Upgrade plans: <b>{{ns.plans_total}}</b> total · <b>{{ns.plans_active}}</b> active (planned / approved / in progress) · <b>{{ns.plans_blocked}}</b> blocked · <b>{{ns.guardrail_blocks}}</b> blocked by the Panorama guardrail · <b>{{ns.baselines}}</b> baseline(s) defined.</p>
-{% if npx.by_vendor %}<table><tr><th>Vendor</th><th>Devices</th><th>Behind Baseline</th><th>Compliant</th><th>No Baseline</th><th>Unknown Version</th><th>Update Available</th></tr>
+{% if npx.by_vendor %}<table><tr><th scope="col">Vendor</th><th scope="col">Devices</th><th scope="col">Behind Baseline</th><th scope="col">Compliant</th><th scope="col">No Baseline</th><th scope="col">Unknown Version</th><th scope="col">Update Available</th></tr>
 {% for v in npx.by_vendor %}<tr><td>{{v.vendor}}</td><td>{{v.devices}}</td><td>{{v['Behind Baseline']}}</td><td>{{v['Compliant']}}</td><td>{{v['No Baseline']}}</td><td>{{v['Unknown Version']}}</td><td>{{v['Update Available']}}</td></tr>{% endfor %}
 </table>{% endif %}
-{% if npx.devices %}<h4>Devices</h4><table><tr><th>Device</th><th>Vendor</th><th>Model</th><th>Current version</th><th>Target baseline</th><th>Status</th><th>Managing Panorama</th></tr>
+{% if npx.devices %}<h4>Devices</h4><table><tr><th scope="col">Device</th><th scope="col">Vendor</th><th scope="col">Model</th><th scope="col">Current version</th><th scope="col">Target baseline</th><th scope="col">Status</th><th scope="col">Managing Panorama</th></tr>
 {% for d in npx.devices %}<tr><td>{{d.device}}</td><td>{{d.vendor}}</td><td>{{d.model}}</td><td>{{d.current_version or '—'}}</td><td>{{d.target_baseline or '—'}}</td><td><span class="pill {{'green' if d.status=='Compliant' else 'red' if d.status=='Behind Baseline' else 'yellow' if d.status=='Update Available' else 'grey'}}">{{d.status}}</span></td><td>{{d.managing_panorama or '—'}}</td></tr>{% endfor %}
 </table>{% else %}<p class="muted">{% if ns.baselines %}No network devices for this customer.{% else %}No network devices or firmware baselines for this customer yet.{% endif %}</p>{% endif %}
-{% if npx.plans %}<h4>Upgrade plans</h4><table><tr><th>#</th><th>Device</th><th>Vendor</th><th>Current → target</th><th>Status</th><th>Guardrail</th><th>Change</th></tr>
+{% if npx.plans %}<h4>Upgrade plans</h4><table><tr><th scope="col">#</th><th scope="col">Device</th><th scope="col">Vendor</th><th scope="col">Current → target</th><th scope="col">Status</th><th scope="col">Guardrail</th><th scope="col">Change</th></tr>
 {% for p in npx.plans %}<tr><td>{{p.plan_id}}</td><td>{{p.device}}</td><td>{{p.vendor}}</td><td>{{p.current_version or '?'}} → {{p.target_version or '?'}}</td><td>{{p.status}}</td><td>{{p.guardrail_status}}</td><td>{{('#' ~ p.linked_change) if p.linked_change else '—'}}</td></tr>{% endfor %}
 </table>{% endif %}
 {% else %}<p class="muted">Network patching data is not available.</p>{% endif %}
@@ -116,25 +116,25 @@
 
 <div class="card"><h3>Contacts</h3>
 <p class="muted">Directory only — this report does not send email.</p>
-{% if data.contacts %}<table><tr><th>Name</th><th>Title</th><th>Email</th><th>Phone</th><th>Roles</th><th>Status</th></tr>
+{% if data.contacts %}<table><tr><th scope="col">Name</th><th scope="col">Title</th><th scope="col">Email</th><th scope="col">Phone</th><th scope="col">Roles</th><th scope="col">Status</th></tr>
 {% for c in data.contacts %}<tr><td>{{c.name}}</td><td>{{c.title or ''}}</td><td>{{c.email or ''}}</td><td>{{c.phone or ''}}{% if c.phone2 %}; {{c.phone2}}{% endif %}</td><td>{{c.roles_label}}</td><td>{% if c.active %}active{% else %}inactive{% endif %}</td></tr>{% endfor %}
 </table>{% else %}<p class="muted">No contacts on file.</p>{% endif %}
 </div>
 
 <div class="card"><h3>Charge codes</h3>
-{% if data.charge_codes %}<table><tr><th>Code</th><th>Description</th><th>Start</th><th>End</th><th>Status</th><th>Default</th></tr>
+{% if data.charge_codes %}<table><tr><th scope="col">Code</th><th scope="col">Description</th><th scope="col">Start</th><th scope="col">End</th><th scope="col">Status</th><th scope="col">Default</th></tr>
 {% for c in data.charge_codes %}<tr><td>{{c.code}}</td><td>{{c.description or ''}}</td><td>{{c.start_date or ''}}</td><td>{{c.end_date or ''}}</td><td>{{c.status}}</td><td>{% if c.is_default %}yes{% endif %}</td></tr>{% endfor %}
 </table>{% else %}<p class="muted">No charge codes.</p>{% endif %}
 </div>
 
 <div class="card"><h3>Tickets (in range)</h3>
-{% if data.tickets %}<table><tr><th>#</th><th>Title</th><th>Status</th><th>Pri</th><th>Group</th><th>Charge code</th><th>Created</th></tr>
+{% if data.tickets %}<table><tr><th scope="col">#</th><th scope="col">Title</th><th scope="col">Status</th><th scope="col">Pri</th><th scope="col">Group</th><th scope="col">Charge code</th><th scope="col">Created</th></tr>
 {% for t in data.tickets[:50] %}<tr><td>{{t.id}}</td><td>{{t.title}}</td><td>{{t.status}}</td><td>{{t.priority}}</td><td>{{t.group_name}}</td><td>{{t.charge_code or ''}}</td><td>{{t.created}}</td></tr>{% endfor %}
 </table>{% else %}<p class="muted">No tickets in this range.</p>{% endif %}
 </div>
 
 <div class="card"><h3>Changes (in range)</h3>
-{% if data.changes %}<table><tr><th>#</th><th>Title</th><th>Status</th><th>Risk</th><th>Start</th><th>End</th></tr>
+{% if data.changes %}<table><tr><th scope="col">#</th><th scope="col">Title</th><th scope="col">Status</th><th scope="col">Risk</th><th scope="col">Start</th><th scope="col">End</th></tr>
 {% for c in data.changes[:50] %}<tr><td>{{c.id}}</td><td>{{c.title}}</td><td>{{c.status}}</td><td>{{c.risk}}</td><td>{{c.start or '—'}}</td><td>{{c.end or '—'}}</td></tr>{% endfor %}
 </table>{% else %}<p class="muted">No changes in this range.</p>{% endif %}
 </div>

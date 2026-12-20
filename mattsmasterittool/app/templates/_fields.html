@@ -13,7 +13,7 @@
 {% macro form_fields(item, vals, errors, roles) %}
 {% for f in item.form %}<div class="ff" data-name="{{f.name}}" {% if f.show_if %}data-show-field="{{f.show_if.field}}" data-show-in='{{ f.show_if["in"]|tojson }}'{% endif %}>
 {% if f.type == 'rows' %}<label>{{f.label}}{% if f.required %} *{% endif %}</label>{% if f.help %}<div class="muted small">{{f.help}}</div>{% endif %}
-<table class="rows" data-rows="{{f.name}}" data-max="{{f.max_rows or 50}}"><thead><tr><th>#</th>{% for s in f.fields %}<th>{{s.label}}{% if s.required %} *{% endif %}</th>{% endfor %}<th></th></tr></thead><tbody>
+<table class="rows" data-rows="{{f.name}}" data-max="{{f.max_rows or 50}}"><thead><tr><th scope="col">#</th>{% for s in f.fields %}<th scope="col">{{s.label}}{% if s.required %} *{% endif %}</th>{% endfor %}<th scope="col"></th></tr></thead><tbody>
 {% set rows = (vals.get(f.name) or [{}]) %}{% for r in rows %}{% set ri = loop.index0 %}<tr><td class="rn">{{loop.index}}</td>{% for s in f.fields %}<td>{{ input(s, 'rows__' ~ f.name ~ '__' ~ ri ~ '__' ~ s.name, r.get(s.name), roles) }}</td>{% endfor %}<td><button type="button" class="btn small red" data-onclick="rowDel" data-args='["$this"]'>✕</button></td></tr>{% endfor %}</tbody></table>
 <template data-tpl="{{f.name}}"><tr><td class="rn"></td>{% for s in f.fields %}<td>{{ input(s, 'rows__' ~ f.name ~ '__IDX__' ~ s.name, '', roles) }}</td>{% endfor %}<td><button type="button" class="btn small red" data-onclick="rowDel" data-args='["$this"]'>✕</button></td></tr></template>
 <button type="button" class="btn small" data-onclick="rowAdd" data-args='{{ ["$this", f.name]|tojson|forceescape }}'>＋ Add another {{ f.row_label or 'row' }}</button>

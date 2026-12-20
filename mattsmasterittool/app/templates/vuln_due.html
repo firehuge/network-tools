@@ -18,7 +18,7 @@ The clock starts when CISA added the CVE to the KEV list or when MMIT first foun
   {% if can_edit %}<form method="post" action="/vuln-due/ssvc-sync"><button class="btn sm">Get CISA automatable / impact data</button></form>
   <form method="post" action="/vuln-due/recalc"><button class="btn sm">Recalculate</button></form>{% endif %}
 </div>
-<table><tr><th>Device</th><th>CVE</th><th>Internet</th><th>KEV</th><th>Automatable</th><th>Control</th><th>Due</th><th>Rule</th>{% if can_edit %}<th>Set by hand</th>{% endif %}</tr>
+<table><tr><th scope="col">Device</th><th scope="col">CVE</th><th scope="col">Internet</th><th scope="col">KEV</th><th scope="col">Automatable</th><th scope="col">Control</th><th scope="col">Due</th><th scope="col">Rule</th>{% if can_edit %}<th scope="col">Set by hand</th>{% endif %}</tr>
 {% for r in rows %}<tr>
 <td><a href="/assets/{{r.asset_id}}">{{r.aname}}</a></td>
 <td><a href="https://nvd.nist.gov/vuln/detail/{{r.cve_id}}" target="_blank" rel="noopener">{{r.cve_id}}</a></td>
@@ -34,7 +34,7 @@ The clock starts when CISA added the CVE to the KEV list or when MMIT first foun
 <button class="btn sm">Save</button></form></td>{% endif %}
 </tr>{% else %}<tr><td colspan="9" class="muted">No open CVEs{{ ' past due' if overdue_only }}.</td></tr>{% endfor %}</table>
 <details class="card"><summary><b>How the due date is worked out</b> ({{table_version}})</summary>
-<table><tr><th>Row</th><th>Internet</th><th>KEV</th><th>Automatable</th><th>Control</th><th>Timeline</th></tr>
+<table><tr><th scope="col">Row</th><th scope="col">Internet</th><th scope="col">KEV</th><th scope="col">Automatable</th><th scope="col">Control</th><th scope="col">Timeline</th></tr>
 {% for t in table %}<tr><td>{{t[0]}}</td><td>{{t[1]}}</td><td>{{t[2]}}</td><td>{{t[3]}}</td><td>{{t[4]}}</td><td>{{t[5]}}</td></tr>{% endfor %}</table>
 <p class="muted small">Days are calendar days. "Forensic triage" means fix within 3 days and check the device for signs it was already compromised. "Next upgrade" means fix at the next planned major upgrade or rebuild. CISA publishes Table 1 as an image and reviews it every fiscal year; check it against <a href="https://www.cisa.gov/news-events/directives/bod-26-04-prioritizing-security-updates-based-risk" target="_blank" rel="noopener">cisa.gov</a> after each review.
 Automatable and control come from CISA's Vulnrichment data in the CVE record, or an ISSO can set them by hand. Unknown inputs use the {{unknown}} case.</p>

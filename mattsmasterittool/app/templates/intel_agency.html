@@ -18,9 +18,9 @@
     <table>
       <thead>
         <tr>
-          <th>NAICS</th>
-          {% for fy in fy_window %}<th>FY{{ fy }}</th>{% endfor %}
-          <th>Total Obligated</th>
+          <th scope="col">NAICS</th>
+          {% for fy in fy_window %}<th scope="col">FY{{ fy }}</th>{% endfor %}
+          <th scope="col">Total Obligated</th>
         </tr>
       </thead>
       <tbody>
@@ -42,7 +42,7 @@
     <h2>Top Incumbents &amp; Set-Aside Mix</h2>
     {% if top_recipients %}
     <table>
-      <thead><tr><th>Recipient</th><th>Awards</th><th>Obligated</th></tr></thead>
+      <thead><tr><th scope="col">Recipient</th><th scope="col">Awards</th><th scope="col">Obligated</th></tr></thead>
       <tbody>
         {% for r in top_recipients %}
         <tr>
@@ -60,7 +60,7 @@
     {% if set_aside_rows %}
     <h3>Set-Aside Mix</h3>
     <table>
-      <thead><tr><th>Set-Aside</th><th>Obligated</th></tr></thead>
+      <thead><tr><th scope="col">Set-Aside</th><th scope="col">Obligated</th></tr></thead>
       <tbody>
         {% for sa, amt in set_aside_rows %}
         <tr><td>{{ sa }}</td><td>{{ fmt_money(amt) }}</td></tr>
@@ -77,7 +77,7 @@
     {% if pipeline %}
     <h3>Capture Pipeline</h3>
     <table>
-      <thead><tr><th>Number</th><th>Opportunity</th><th>Stage</th><th>Est. Value</th></tr></thead>
+      <thead><tr><th scope="col">Number</th><th scope="col">Opportunity</th><th scope="col">Stage</th><th scope="col">Est. Value</th></tr></thead>
       <tbody>
         {% for o in pipeline %}
         <tr>
@@ -96,7 +96,7 @@
     {% if contracts %}
     <h3>Active Contracts</h3>
     <table>
-      <thead><tr><th>Contract</th><th>Status</th><th>Value</th><th>End</th></tr></thead>
+      <thead><tr><th scope="col">Contract</th><th scope="col">Status</th><th scope="col">Value</th><th scope="col">End</th></tr></thead>
       <tbody>
         {% for c in contracts %}
         <tr><td>{{ c.name }}</td><td>{{ c.status }}</td><td>{{ fmt_money(c.value) }}</td><td>{{ c.end_date or '-' }}</td></tr>
@@ -110,7 +110,7 @@
     <h2>Agency Contacts &amp; Relationship Notes</h2>
     {% if contacts %}
     <table>
-      <thead><tr><th>Contact</th><th>Title</th><th>Org</th><th>Email</th></tr></thead>
+      <thead><tr><th scope="col">Contact</th><th scope="col">Title</th><th scope="col">Org</th><th scope="col">Email</th></tr></thead>
       <tbody>
         {% for c in contacts %}
         <tr><td>{{ c.name }}</td><td>{{ c.title or '-' }}</td><td>{{ c.org_name or '-' }}</td><td>{{ c.email or '-' }}</td></tr>
@@ -124,7 +124,7 @@
     {% if psc_rows %}
     <h3>Top PSC Codes</h3>
     <table>
-      <thead><tr><th>PSC</th><th>Obligated</th></tr></thead>
+      <thead><tr><th scope="col">PSC</th><th scope="col">Obligated</th></tr></thead>
       <tbody>
         {% for p, amt in psc_rows %}<tr><td>{{ p }}</td><td>{{ fmt_money(amt) }}</td></tr>{% endfor %}
       </tbody>

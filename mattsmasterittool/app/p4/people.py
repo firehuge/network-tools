@@ -172,7 +172,11 @@ def people_list(request: Request, q_: str = Query("", alias="q"), dept: str = ""
     teams = q("SELECT t.*, (SELECT COUNT(*) FROM team_members m WHERE m.team_id=t.id) n, l.full_name lead_name FROM teams t LEFT JOIN people l ON l.id=t.lead_person_id ORDER BY lower(t.name)")
     allp = q("SELECT id, full_name, department, location FROM people ORDER BY lower(full_name)")
     sugg = q("SELECT s.*, p.full_name FROM people_sync_queue s LEFT JOIN people p ON p.id=s.person_id WHERE s.status='Pending' ORDER BY s.id") if u.get("is_platform_admin") else []
-    return render(request, "people.html", u, rows=rows, teams=teams, allp=allp, q=q_, dept=dept, loc=loc, status=status, team=team, msg=msg,
+    from .. import listview
+    PEOPLE_COLS = [("full_name", "Name"), ("title", "Title"), ("department", "Department"), ("location", "Location"),
+                   ("status", "Status", "enum", tuple(STATUSES)), ("person_type", "Type", "enum", tuple(TYPES))]
+    L = listview.build_py(request, rows, PEOPLE_COLS, "full_name", "asc", me=u["username"], keep_keys=("view", "dept", "loc", "status", "team"))
+    return render(request, "people.html", u, L=L, rows=L["rows"], teams=teams, allp=allp, q=q_, dept=dept, loc=loc, status=status, team=team, msg=msg,
                   view=view if view in ("directory", "teams") else "directory", statuses=STATUSES, types=TYPES, kinds=TEAM_KINDS, sugg=sugg,
                   depts=sorted({p["department"] for p in allp if p["department"]}, key=str.lower), locs=sorted({p["location"] for p in allp if p["location"]}, key=str.lower),
                   edit_all=can_edit_all(u), logins=q("SELECT username FROM users WHERE username NOT IN (SELECT username FROM people WHERE username IS NOT NULL) ORDER BY lower(username)") if can_edit_all(u) else [],

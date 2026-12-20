@@ -64,7 +64,8 @@ def _int(v):
 def _orgs(assets):
     ids = sorted({a["org_id"] for a in assets if a.get("org_id") is not None})
     if not ids: return []
-    return q(f"SELECT id, name FROM orgs WHERE id IN ({','.join('?' * len(ids))}) ORDER BY name COLLATE NOCASE", tuple(ids))
+    want = set(ids)
+    return [r for r in q("SELECT id, name FROM orgs ORDER BY name COLLATE NOCASE") if r["id"] in want]
 
 def _links(u, hrefs):
     """(href, label) pairs the user may open, alphabetical by label."""
@@ -120,7 +121,7 @@ def controls_tab(request: Request, u=Depends(user)):
             rows = [r for r in rowmap.get(d["id"], []) if (not std or r["standard"] == std) and (not st or r["status"] == st)]
             if rows or not st: bydev.append(dict(d, rows=rows))
     summ = {lab: sum(1 for c in ctrls if c["status"] == lab) for lab in DC.LABELS}
-    more = _links(u, [("/compliance/coverage", "Coverage"), ("/frameworks", "Frameworks"), ("/compliance/csf", "NIST CSF"), ("/compliance/cis-controls", "CIS Controls")])
+    more = _links(u, [("/compliance/coverage", "Coverage"), ("/frameworks", "Frameworks"), ("/compliance/csf", "NIST CSF"), ("/compliance/cis-controls", "CIS Controls"), ("/compliance/crypto-inventory", "Crypto inventory"), ("/compliance/agency-checklists", "Agency checklists")])
     return render(request, "comp_controls.html", u, purpose=_purpose("/compliance/controls"), ctrls=ctrls, bydev=bydev, by=by, org=org, dev=dev, std=std, st=st,
                   orgs=_orgs(allv), devices=allv, standards=standards, labels=DC.LABELS, summ=summ, can_export=can_export(u), undated_note=cstatus.UNDATED_NOTE, more=more)
 
@@ -145,7 +146,7 @@ def scans_tab(request: Request, u=Depends(user)):
     try: jobs = q("SELECT id, name, status, created, finished, who FROM scan_jobs ORDER BY id DESC LIMIT 10")
     except Exception: jobs = []
     tools = _links(u, [("/scans", "Scans"), ("/scans/imports", "Import scan results"), ("/vulnscan", "Server scans"), ("/linux-scans", "Linux scan profiles"),
-                       ("/library", "Control libraries"), ("/settings/profiles", "Check profiles"), ("/compliance/csf/import", "Import CSF crosswalk")])
+                       ("/library", "Control libraries"), ("/settings/profiles", "Check profiles"), ("/compliance/csf/import", "Import CSF crosswalk"), ("/compliance/agency-checklists", "Agency checklists")])
     return render(request, "comp_scans.html", u, purpose=_purpose("/compliance/scans"), jobs=jobs, tools=tools)
 
 # ---------------- Vulnerabilities (merged: By vulnerability / By device) ----------------

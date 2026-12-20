@@ -15,7 +15,7 @@
 <tr><td {{N}}>8</td><td {{H}}>Timeline (ET)</td><td {{V}}>Initial contact: {{(d.initial_contact or '')|replace('T',' ')}} · Bridge opened: {{(d.bridge_opened or '')|replace('T',' ')}}
 <table style="border-collapse:collapse;width:100%;margin-top:4px">{% for t in d.timeline %}<tr><td style="border:1px solid #ccc;padding:2px;width:22%;background:#F2F2F2">{{t.ts}}</td><td style="border:1px solid #ccc;padding:2px">{{t.text}}</td></tr>{% endfor %}</table></td></tr>
 <tr><td {{N}}>9</td><td {{H}}>Problem Management</td><td {{V}}>PRB / RCA required: {{d.prb or 'No'}} · Owner: {{d.prb_owner}}</td></tr>
-<tr><td {{N}}>10a</td><td {{H}}>Related Tickets</td><td {{V}}><table style="border-collapse:collapse;width:100%"><tr style="background:#D6E3BC"><th>Organization</th><th>Incident</th><th>Problem</th><th>Change</th></tr>
+<tr><td {{N}}>10a</td><td {{H}}>Related Tickets</td><td {{V}}><table style="border-collapse:collapse;width:100%"><tr style="background:#D6E3BC"><th scope="col">Organization</th><th scope="col">Incident</th><th scope="col">Problem</th><th scope="col">Change</th></tr>
 {% for t in d.tickets %}<tr><td>{{t.org}}</td><td>{{t.incident}}</td><td>{{t.problem}}</td><td>{{t.change}}</td></tr>{% endfor %}</table></td></tr>
 <tr><td {{N}}>10c</td><td {{H}}>POC</td><td {{V}}>Primary: {{d.poc_primary}}<br>Secondary: {{d.poc_secondary}}</td></tr>
 <tr><td {{N}}>10d</td><td {{H}}>Attendees</td><td {{V}}>Internal: {{d.att_internal}}<br>Other: {{d.att_other}}</td></tr>

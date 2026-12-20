@@ -5,7 +5,7 @@
 <form method="post" action="/assets/lifecycle/bulk/{{prev.id}}/accept">
 <label><input type="checkbox" name="update_eol_date" value="1"> Also update each asset’s <code>eol_date</code> when Overall EOL is accepted</label>
 <table>
-<tr><th></th><th>Asset</th><th>Scope</th><th>Field</th><th>Date</th><th>Vendor term</th><th>Source</th><th>Would overwrite?</th></tr>
+<tr><th scope="col"></th><th scope="col">Asset</th><th scope="col">Scope</th><th scope="col">Field</th><th scope="col">Date</th><th scope="col">Vendor term</th><th scope="col">Source</th><th scope="col">Would overwrite?</th></tr>
 {% for it in items %}
   {% for r in it.rows %}
   {% if r.date %}

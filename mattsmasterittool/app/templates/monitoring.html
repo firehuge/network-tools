@@ -19,7 +19,7 @@
 <form method="get" class="row mon-f" role="search" id="mon-search">
 <input type="hidden" name="sort" value="{{L.p.sort}}"><input type="hidden" name="dir" value="{{L.p.dir}}">
 <label>Search <input name="q" value="{{L.p.q}}" placeholder="Hostname or IP"></label>
-<label>Device type <select name="type"><option value="">All</option>{% for t in L.types %}<option {{'selected' if t==L.p.type}}>{{t}}</option>{% endfor %}</select></label>
+<label>Device type <select name="type"><option value="">All</option>{% for t in L.types %}<option {{'selected' if t==L.p.type}}>{{t}}</option>{% endfor %}</select></label> <button type="button" id="mon-pause" class="btn sm sec" data-toggle-autorefresh data-label-on="Pause" data-label-paused="Resume" aria-pressed="false">Pause</button>
 <label>Status <select name="status"><option value="">All</option>{% for t in L.statuses %}<option {{'selected' if t==L.p.status}}>{{t}}</option>{% endfor %}</select></label>
 <label>Collection <select name="coll"><option value="">All</option>{% for t in L.collections %}<option {{'selected' if t==L.p.coll}}>{{t}}</option>{% endfor %}</select></label>
 <button class="btn sm">Apply</button>{% if L.filtered %}<a class="btn sec sm" href="/monitoring">Clear filters</a>{% endif %}

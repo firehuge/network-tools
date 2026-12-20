@@ -28,7 +28,7 @@
 
 {% if tab!='done' %}
 <h2>Open items</h2>
-<table><tr><th>ID</th><th>Weakness</th><th>Control</th><th>Risk</th><th>Status</th><th>Due</th><th>Asset</th><th></th></tr>
+<table><tr><th scope="col">ID</th><th scope="col">Weakness</th><th scope="col">Control</th><th scope="col">Risk</th><th scope="col">Status</th><th scope="col">Due</th><th scope="col">Asset</th><th scope="col"></th></tr>
 {% for it in open_items %}<tr>
 <td><code>{{it.item_key}}</code></td>
 <td>{{it.weakness[:120]}}{% if it.weakness|length>120 %}…{% endif %}</td>
@@ -80,7 +80,7 @@
 </form></div>{% endif %}
 {% else %}
 <h2>Completed items</h2>
-<table><tr><th>ID</th><th>Weakness</th><th>Control</th><th>Risk</th><th>Completed</th><th>Comments</th><th></th></tr>
+<table><tr><th scope="col">ID</th><th scope="col">Weakness</th><th scope="col">Control</th><th scope="col">Risk</th><th scope="col">Completed</th><th scope="col">Comments</th><th scope="col"></th></tr>
 {% for it in done_items %}<tr>
 <td><code>{{it.item_key}}</code></td><td>{{it.weakness[:120]}}</td><td>{{it.security_control or ''}}</td>
 <td><span class="pill {{it.risk_color}}">{{it.risk_level}}</span></td>
@@ -92,7 +92,7 @@
 {% endif %}
 
 <h2>Milestone history</h2>
-<table><tr><th>When</th><th>Item</th><th>Kind</th><th>Who</th><th>Text</th></tr>
+<table><tr><th scope="col">When</th><th scope="col">Item</th><th scope="col">Kind</th><th scope="col">Who</th><th scope="col">Text</th></tr>
 {% for h in hist %}<tr><td><small>{{h.ts}}</small></td><td>{{h.item_id}}</td><td>{{h.kind}}</td><td>{{h.who}}</td><td>{{h.text}}</td></tr>
 {% else %}<tr><td colspan="5">No history yet.</td></tr>{% endfor %}</table>
 {% endblock %}

@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block body %}
+<div class="hd">
+  <div>
+    <h1>Resumes &amp; LCAT Matching</h1>
+    <p class="muted">Work-only resume profiles (no personal PII), LCAT gap analysis, and expiring certification alerts.</p>
+  </div>
+  <div class="row tight">
+    <a class="btn sm sec" href="/library">Content Library</a>
+    <a class="btn sm sec" href="/library/past-performance">Past Performance</a>
+  </div>
+</div>
+
+{% if expiring %}
+<div class="card bad">
+  <strong>Expiring / Expired Certifications ({{ expiring|length }}):</strong>
+  {% for e in expiring %}{{ e.name }} &mdash; {{ e.cert_name }} ({{ e.expires }}){% if not loop.last %}; {% endif %}{% endfor %}
+</div>
+{% endif %}
+
+<section class="card">
+  <h2>LCAT Match Report</h2>
+  <form method="get" action="/library/resumes" class="row tight">
+    <label>LCAT Name <input name="lcat" value="{{ filters.lcat }}" placeholder="Senior Network Engineer"></label>
+    <label>Min Years <input type="number" name="min_years" value="{{ filters.min_years }}" min="0" size="5"></label>
+    <label>Min Degree <input name="min_degree" value="{{ filters.min_degree }}" placeholder="Bachelor"></label>
+    <label>Required Certs <input name="required_certs" value="{{ filters.required_certs }}" placeholder="CCIE, CISSP"></label>
+    <button class="btn sm">Run Match</button>
+  </form>
+  {% if matches %}
+  <table class="dense">
+    <tr><th scope="col">Person</th><th scope="col">Title</th><th scope="col">Years</th><th scope="col">Education</th><th scope="col">Result</th><th scope="col">Gaps</th></tr>
+    {% for m in matches %}
+    <tr>
+      <td>{{ m.name }}</td>
+      <td>{{ m.title }}</td>
+      <td>{{ m.years_experience }}</td>
+      <td>{{ m.degrees_summary }}</td>
+      <td><strong>{{ 'Meets' if m.meets else 'Gap' }}</strong></td>
+      <td>{{ m.gaps|join('; ') or 'None' }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Staff Resume Profiles ({{ people|length }})</h2>
+  <table class="dense">
+    <tr><th scope="col">Name</th><th scope="col">Title</th><th scope="col">Years</th><th scope="col">Education</th><th scope="col">Clearance Ref</th><th scope="col">Export</th></tr>
+    {% for p in people %}
+    <tr>
+      <td><strong>{{ p.full_name }}</strong></td>
+      <td>{{ p.title or '' }}</td>
+      <td>{{ p.years_experience or 0 }}</td>
+      <td>{{ p.degrees_summary or '' }}</td>
+      <td>{{ p.clearance_ref or '—' }}</td>
+      <td class="row tight">
+        <a class="btn sm sec" href="/library/resumes/person/{{ p.id }}/export.docx?layout=federal">DOCX</a>
+        <a class="btn sm sec" href="/library/resumes/person/{{ p.id }}/export.md">Markdown</a>
+      </td>
+    </tr>
+    {% else %}
+    <tr><td colspan="6" class="muted">No staff profiles available.</td></tr>
+    {% endfor %}
+  </table>
+</section>
+{% endblock %}

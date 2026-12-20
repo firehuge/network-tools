@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block body %}
+{% include "proposal_subnav.html" %}
+
+{% if conflicts %}
+<div class="card bad">
+  <strong>Allocation Conflicts Detected ({{ conflicts|length }}):</strong>
+  <ul>{% for c in conflicts %}<li>{{ c.detail }}</li>{% endfor %}</ul>
+</div>
+{% endif %}
+
+<section class="card">
+  <h2>Proposed Key Personnel ({{ assigned|length }})</h2>
+  <table class="dense">
+    <tr><th scope="col">Person</th><th scope="col">Proposed Role</th><th scope="col">Allocation</th><th scope="col">Period</th><th scope="col">Commitment Letter</th><th scope="col">Notice (Days)</th><th scope="col">Status</th></tr>
+    {% for k in assigned %}
+    <tr>
+      <td><strong>{{ k.person_name }}</strong> ({{ k.person_title or '' }})</td>
+      <td>{{ k.role }}</td>
+      <td>{{ k.allocation_pct }}%</td>
+      <td>{{ k.pop_start }} &ndash; {{ k.pop_end }}</td>
+      <td>{{ k.commitment_letter_ref or 'Pending' }}</td>
+      <td>{{ k.substitution_notice_days }}</td>
+      <td>{{ k.status }}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="7" class="muted">No key personnel assigned yet.</td></tr>
+    {% endfor %}
+  </table>
+</section>
+
+{% if can_write %}
+<section class="card">
+  <h2>Assign Key Personnel</h2>
+  <form method="post" action="/proposals/{{ o.id }}/key-personnel" class="grid2">
+    <label>Person
+      <select name="person_id" required>
+        {% for p in people %}<option value="{{ p.id }}">{{ p.full_name }} ({{ p.title or '' }}, {{ p.years_experience or 0 }} yrs)</option>{% endfor %}
+      </select>
+    </label>
+    <label>Proposed Role <input name="role" required placeholder="Program Manager"></label>
+    <label>Allocation % <input type="number" name="allocation_pct" value="100" min="1" max="100"></label>
+    <label>PoP Start <input type="date" name="pop_start"></label>
+    <label>PoP End <input type="date" name="pop_end"></label>
+    <label>Commitment Letter Ref <input name="commitment_letter_ref" placeholder="CL-2026-001"></label>
+    <label>Substitution Notice (Days) <input type="number" name="substitution_notice_days" value="15" min="0"></label>
+    <label>Status <select name="status">{% for st in kp_statuses %}<option>{{ st }}</option>{% endfor %}</select></label>
+    <div><button class="btn sm">Assign Person</button></div>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

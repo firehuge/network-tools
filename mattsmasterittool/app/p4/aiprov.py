@@ -12,6 +12,7 @@ from ..db import q
 
 DEFAULTS = {"ai_allow_hosts": "", "ai_base_url": "", "ai_ca_file": "", "ai_egress": "local_only", "ai_enabled": "off", "ai_golden_min_agreement": "0.85",
             "ai_key_ref": "", "ai_max_prompt_chars": "24000", "ai_max_runs_per_day": "200", "ai_model": "", "ai_org_operated_hosts": "", "ai_package_prompts": "off",
+            "ai_killed": "off", "ai_kill_by": "", "ai_kill_reason": "", "ai_kill_ts": "",
             "ai_provider": "openai_compat", "ai_run_retention_days": "365", "ai_template_version": "v1", "ai_tenant_optin": "off", "ai_timeout_s": "120"}
 _DOC = [ipaddress.ip_network(n) for n in ("192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24", "2001:db8::/32")]   # documentation ranges count as public
 RESOLVER = None   # test hook: callable(host) -> [ip strings]
@@ -82,7 +83,9 @@ class OpenAICompat:
     name = "openai_compat"
     def __init__(self, c=None): self.c = c or cfg()
     def complete(self, messages, *, json_schema=None, max_tokens=1200, timeout_s=None, temperature=0.0):
-        c = self.c; base = (c["ai_base_url"] or "").rstrip("/"); url = base + "/chat/completions"
+        c = self.c
+        if c.get("ai_killed") == "on": raise ProviderError("AI review is halted by admin kill switch")
+        base = (c["ai_base_url"] or "").rstrip("/"); url = base + "/chat/completions"
         eg = check_egress(url, c)
         if not eg.ok: raise ProviderError("egress refused: " + eg.reason)
         hdr = {"Content-Type": "application/json", "Accept": "application/json"}

@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% block body %}
+<div class="hd">
+  <div>
+    <h1>Rates &amp; Wrap-Rate Sets</h1>
+    <p class="muted">Restricted provider-internal wrap rates (fringe, onsite/offsite overhead, G&amp;A, fee, and annual escalation). Formula: <code>direct &times; (1+fringe) &times; (1+overhead) &times; (1+G&amp;A) &times; (1+fee) &times; (1+esc)<sup>n</sup></code>.</p>
+  </div>
+  <div class="row tight">
+    <a class="btn sm sec" href="/pricing/lcats">Labor Categories &amp; CALC+</a>
+    <a class="btn sm sec" href="/teaming">Teaming &amp; NDAs</a>
+  </div>
+</div>
+
+{% if msg %}<div class="card ok">{{ msg }}</div>{% endif %}
+
+<section class="card">
+  <h2>Configured Rate Sets ({{ rates|length }})</h2>
+  <table class="dense">
+    <tr>
+      <th scope="col">Name</th><th scope="col">Pool</th><th scope="col">Fringe %</th><th scope="col">Overhead %</th><th scope="col">G&amp;A %</th><th scope="col">Fee %</th>
+      <th scope="col">Escalation %</th><th scope="col">Wrap Factor</th><th scope="col">Effective</th><th scope="col">Approval</th><th scope="col">Action</th>
+    </tr>
+    {% for r in rates %}
+    <tr>
+      <td><strong>{{ r.name }}</strong></td>
+      <td>{{ r.pool }}</td>
+      <td>{{ r.fringe_pct }}%</td>
+      <td>{{ r.overhead_pct }}%</td>
+      <td>{{ r.ga_pct }}%</td>
+      <td>{{ r.fee_pct }}%</td>
+      <td>{{ r.escalation_pct }}%</td>
+      <td><strong>{{ r.wrap_multiplier }}x</strong></td>
+      <td>{{ r.effective_from or '—' }}</td>
+      <td>
+        {% if r.approved_by %}
+          <span class="badge ok">Approved by {{ r.approved_by }}</span>
+        {% else %}
+          <span class="muted">Draft</span>
+        {% endif %}
+      </td>
+      <td>
+        {% if can_approve and not r.approved_by %}
+        <form method="post" action="/pricing/rates/{{ r.id }}/approve" class="row tight">
+          <input type="password" name="password" placeholder="Re-auth password" required>
+          <button class="btn sm">Approve</button>
+        </form>
+        {% else %}
+          <span class="muted">—</span>
+        {% endif %}
+      </td>
+    </tr>
+    {% else %}
+    <tr><td colspan="11" class="muted">No rate sets defined yet.</td></tr>
+    {% endfor %}
+  </table>
+</section>
+
+{% if can_write %}
+<section class="card">
+  <h2>New Rate Set</h2>
+  <form method="post" action="/pricing/rates" class="grid2">
+    <label>Name <input name="name" placeholder="FY27 provisional" required></label>
+    <label>Default Pool
+      <select name="pool">{% for p in pools %}<option value="{{ p }}">{{ p }}</option>{% endfor %}</select>
+    </label>
+    <label>Fringe % <input name="fringe_pct" value="30.00" required></label>
+    <label>Onsite Overhead % <input name="overhead_pct" value="20.00" required></label>
+    <label>Offsite Overhead % (optional) <input name="offsite_overhead_pct" placeholder="12.00"></label>
+    <label>G&amp;A % <input name="ga_pct" value="10.00" required></label>
+    <label>Fee % <input name="fee_pct" value="8.00" required></label>
+    <label>Annual Escalation % <input name="escalation_pct" value="3.00" required></label>
+    <label>Effective From <input type="date" name="effective_from"></label>
+    <div><button class="btn sm">Save Rate Set</button></div>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

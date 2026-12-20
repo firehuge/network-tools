@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+{% block body %}
+<div class="hd">
+  <div>
+    <h1>Teaming Agreements &amp; NDAs</h1>
+    <p class="muted">Track partner NDAs, teaming agreements, subcontract workshare, Limitations on Subcontracting (50% prime compliance), expiry reminders, and SAM.gov exclusion status.</p>
+  </div>
+  <div class="row tight">
+    <a class="btn sm sec" href="/teaming/export.csv">Export CSV</a>
+    <a class="btn sm sec" href="/pricing/rates">Rates &amp; Pricing</a>
+  </div>
+</div>
+
+{% if msg %}<div class="card ok">{{ msg }}</div>{% endif %}
+
+<section class="card">
+  <div class="grid4">
+    <div class="kpi"><div class="muted">Prime Workshare</div><strong>{{ summary.prime_workshare_pct }}%</strong></div>
+    <div class="kpi"><div class="muted">Subcontractor Workshare</div><strong>{{ summary.sub_workshare_pct }}%</strong></div>
+    <div class="kpi">
+      <div class="muted">50% Prime Compliance</div>
+      <strong>{% if summary.los_50_compliant %}<span class="badge ok">Compliant</span>{% else %}<span class="badge bad">Below 50% Prime</span>{% endif %}</strong>
+    </div>
+    <div class="kpi">
+      <div class="muted">Excluded Partners</div>
+      <strong>{% if summary.excluded_count %}<span class="badge bad">{{ summary.excluded_count }} Flagged</span>{% else %}<span class="badge ok">0 Flagged</span>{% endif %}</strong>
+    </div>
+  </div>
+</section>
+
+<section class="card">
+  <h2>Agreements Register ({{ rows|length }})</h2>
+  <table class="dense">
+    <tr>
+      <th scope="col">Partner</th><th scope="col">UEI</th><th scope="col">Opportunity</th><th scope="col">Kind</th><th scope="col">Role</th>
+      <th scope="col">Workshare</th><th scope="col">SB Category</th><th scope="col">Exclusivity</th><th scope="col">Expires</th><th scope="col">Status</th><th scope="col">Exclusion</th>
+    </tr>
+    {% for r in rows %}
+    <tr>
+      <td><strong>{{ r.partner_name }}</strong></td>
+      <td>{{ r.partner_uei or '—' }}</td>
+      <td>{% if r.opp_id %}<a href="/proposals/{{ r.opp_id }}/price">{{ r.opp_number or ('#' ~ r.opp_id) }}</a>{% else %}General{% endif %}</td>
+      <td>{{ r.kind }}</td>
+      <td>{{ r.role }}</td>
+      <td>{{ r.workshare_pct }}%</td>
+      <td>{{ r.sb_category or '—' }}</td>
+      <td>{{ r.exclusivity }}</td>
+      <td>{{ r.expires or '—' }}</td>
+      <td>{{ r.status }}</td>
+      <td>
+        {% if r.exclusion_flag %}
+          <span class="badge bad">Excluded</span>
+          {% if r.exclusion_detail %}<br><span class="muted">{{ r.exclusion_detail }}</span>{% endif %}
+        {% else %}
+          <span class="badge ok">Clear</span>
+        {% endif %}
+      </td>
+    </tr>
+    {% else %}
+    <tr><td colspan="11" class="muted">No teaming agreements or NDAs recorded yet.</td></tr>
+    {% endfor %}
+  </table>
+</section>
+
+{% if can_write %}
+<section class="card">
+  <h2>New Teaming Agreement / NDA</h2>
+  <form method="post" action="/teaming" class="grid2">
+    <label>Partner Legal Name <input name="partner_name" required></label>
+    <label>Partner UEI <input name="partner_uei" placeholder="A1B2C3D4E5F6"></label>
+    <label>Opportunity (optional)
+      <select name="opp_id">
+        <option value="">General / Corporate</option>
+        {% for op in opps %}<option value="{{ op.id }}">{{ op.number }} &mdash; {{ op.name }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>Agreement Kind
+      <select name="kind">{% for k in kinds %}<option value="{{ k }}">{{ k }}</option>{% endfor %}</select>
+    </label>
+    <label>Role
+      <select name="role">{% for rl in roles %}<option value="{{ rl }}">{{ rl }}</option>{% endfor %}</select>
+    </label>
+    <label>Workshare % <input name="workshare_pct" value="20.00"></label>
+    <label>Small Business Category
+      <select name="sb_category">{% for sb in sb_categories %}<option value="{{ sb }}">{{ sb or 'None / Unspecified' }}</option>{% endfor %}</select>
+    </label>
+    <label>Exclusivity
+      <select name="exclusivity">{% for ex in exclusivities %}<option value="{{ ex }}">{{ ex }}</option>{% endfor %}</select>
+    </label>
+    <label>Signed Date <input type="date" name="signed_date"></label>
+    <label>Expiration Date <input type="date" name="expires"></label>
+    <label>Document Ref <input name="doc_ref" placeholder="NDA-2026-001.pdf"></label>
+    <label>Status
+      <select name="status">{% for st in statuses %}<option value="{{ st }}">{{ st }}</option>{% endfor %}</select>
+    </label>
+    <div><button class="btn sm">Save Record</button></div>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

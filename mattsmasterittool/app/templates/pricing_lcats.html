@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% block body %}
+<div class="hd">
+  <div>
+    <h1>Labor Categories &amp; GSA CALC+ Benchmarks</h1>
+    <p class="muted">Manage direct hourly rate bands and compare loaded rates against public ceiling-rate benchmarks. Loaded rates above the 75th percentile are flagged for review.</p>
+  </div>
+  <div class="row tight">
+    <a class="btn sm sec" href="/pricing/rates">Wrap-Rate Sets</a>
+    <a class="btn sm sec" href="/teaming">Teaming &amp; NDAs</a>
+  </div>
+</div>
+
+{% if msg %}<div class="card ok">{{ msg }}</div>{% endif %}
+
+<section class="card">
+  <h2>Labor Categories ({{ lcats|length }})</h2>
+  <table class="dense">
+    <tr>
+      <th scope="col">LCAT</th><th scope="col">Min Years</th><th scope="col">Education</th><th scope="col">Direct Band</th><th scope="col">Est. Loaded High</th>
+      <th scope="col">CALC+ Benchmark (Min / Med / P75 / Max)</th><th scope="col">Status</th><th scope="col">Update Benchmark</th>
+    </tr>
+    {% for lc in lcats %}
+    <tr>
+      <td><strong>{{ lc.name }}</strong>{% if lc.description %}<br><span class="muted">{{ lc.description }}</span>{% endif %}</td>
+      <td>{{ lc.min_years }}</td>
+      <td>{{ lc.education }}</td>
+      <td>$ {{ lc.direct_rate_low }} &ndash; $ {{ lc.direct_rate_high }}</td>
+      <td><strong>$ {{ lc.loaded_high }}</strong></td>
+      <td>
+        {% if lc.bench and lc.bench.count %}
+          $ {{ lc.bench.min }} / <strong>$ {{ lc.bench.median }}</strong> / $ {{ lc.bench.p75 }} / $ {{ lc.bench.max }}
+          <span class="muted">(n={{ lc.bench.count }}, {{ lc.bench.source }})</span>
+        {% else %}
+          <span class="muted">No benchmark</span>
+        {% endif %}
+      </td>
+      <td>
+        {% if lc.above_p75 %}
+          <span class="badge bad">Above P75</span>
+        {% elif lc.bench and lc.bench.count %}
+          <span class="badge ok">Within P75</span>
+        {% else %}
+          <span class="muted">—</span>
+        {% endif %}
+      </td>
+      <td>
+        {% if can_write %}
+        <form method="post" action="/pricing/lcats/{{ lc.id }}/benchmark" class="row tight">
+          <input type="hidden" name="mode" value="manual">
+          <input name="rates_csv" placeholder="110, 125, 140, 155" required>
+          <button class="btn sm sec">Import Rates</button>
+        </form>
+        {% else %}
+          <span class="muted">—</span>
+        {% endif %}
+      </td>
+    </tr>
+    {% else %}
+    <tr><td colspan="8" class="muted">No labor categories defined yet.</td></tr>
+    {% endfor %}
+  </table>
+</section>
+
+{% if can_write %}
+<section class="card">
+  <h2>Add Labor Category</h2>
+  <form method="post" action="/pricing/lcats" class="grid2">
+    <label>LCAT Name <input name="name" placeholder="Senior Cloud Security Engineer" required></label>
+    <label>Minimum Years Experience <input type="number" name="min_years" value="5" min="0"></label>
+    <label>Education
+      <select name="education">{% for ed in educations %}<option value="{{ ed }}">{{ ed }}</option>{% endfor %}</select>
+    </label>
+    <label>Direct Rate Low ($/hr) <input name="direct_rate_low" value="50.00" required></label>
+    <label>Direct Rate High ($/hr) <input name="direct_rate_high" value="65.00" required></label>
+    <label>Description <input name="description" placeholder="Role scope and qualifications"></label>
+    <div><button class="btn sm">Add LCAT</button></div>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

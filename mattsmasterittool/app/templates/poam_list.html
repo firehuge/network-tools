@@ -1,10 +1,11 @@
-{% extends "base.html" %}{% block body %}
+{% extends "base.html" %}{% from "_list.html" import listview with context %}{% block body %}
 {% if msg %}<div class="msg">{{msg}}</div>{% endif %}
 <h1>POA&amp;M tracker</h1>
 <p class="muted legacy-poam">Legacy per-system POA&amp;M (DoW workbook). The POA&amp;M &amp; risk register lives in the <a href="/compliance/poam">Compliance Hub</a>.</p>
 <p class="muted">DoW-style Plan of Action &amp; Milestones per customer and system. Tenant-scoped. Export matches the DoW workbook (open + completed sheets). Completing an item moves it to the Completed sheet.</p>
-<table><tr><th>#</th><th>System</th><th>Organization</th><th>ISSO</th><th>Tech resource</th><th>Open</th><th>Completed</th><th>Updated</th></tr>
-{% for p in plans %}<tr>
+<div class="card row u-8319b113">{% set sv_page = '/poam' %}{% include "_saved_views.html" %}</div>
+{% call listview(L, "/poam", export="poam") %}
+{% for p in L.rows %}<tr>
 <td><a href="/poam/{{p.id}}">{{p.id}}</a></td>
 <td><a href="/poam/{{p.id}}"><b>{{p.system_name}}</b></a></td>
 <td>{{p.org_display or p.org_id}}</td>
@@ -12,9 +13,9 @@
 <td>{{p.tech_resource or '—'}}</td>
 <td><span class="pill {{'yellow' if p.open_n else 'green'}}">{{p.open_n}}</span></td>
 <td>{{p.done_n}}</td>
-<td><small>{{p.date_last_update or p.updated}}</small></td>
-</tr>{% else %}<tr><td colspan="8">No POA&amp;Ms yet.</td></tr>{% endfor %}
-</table>
+<td><small>{{p.updated}}</small></td>
+</tr>{% endfor %}
+{% endcall %}
 {% if can_write %}<div class="card u-1b0f4999"><h2 class="u-d462248a">Create POA&amp;M</h2>
 <form method="post" action="/poam/new" class="grid2">
 <label>Customer organization<select name="org_id" required>{% if not orgs %}<option value="" disabled>No writable orgs</option>{% endif %}{% for o in orgs %}<option value="{{o.id}}">{{o.name}}</option>{% endfor %}</select></label>

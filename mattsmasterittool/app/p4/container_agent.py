@@ -12,7 +12,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 
-from .. import agents
+from .. import agents, security as sec
 from ..db import conn, ex, now, q
 from ..main import audit, render, require, user
 from . import apiq, tenancy as ten
@@ -481,9 +481,7 @@ async def api_containers_checkin(
 ):
     """Agent-authenticated (X-Agent-Token) telemetry check-in for Node DaemonSet and Sidecar modes."""
     ag, tenant_id = _auth_agent(x_agent_token)
-    raw_body = await request.body()
-    if len(raw_body) > MAX_CHECKIN_BYTES:
-        raise HTTPException(413, f"Check-in payload exceeds maximum size ({MAX_CHECKIN_BYTES} bytes)")
+    raw_body = await sec.read_body_limited(request, max_bytes=MAX_CHECKIN_BYTES)
     try:
         payload = json.loads(raw_body.decode("utf-8"))
     except Exception:

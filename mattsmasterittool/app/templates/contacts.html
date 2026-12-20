@@ -12,7 +12,7 @@
   {% if can_edit %}<a class="btn sm" href="/contacts/new{% if org %}?org={{org}}{% endif %}">Add contact</a>{% endif %}
 </form>
 <table>
-<tr><th>Name</th><th>Title</th><th>Customer</th><th>Email</th><th>Phone</th><th>Roles</th><th>Status</th></tr>
+<tr><th scope="col">Name</th><th scope="col">Title</th><th scope="col">Customer</th><th scope="col">Email</th><th scope="col">Phone</th><th scope="col">Roles</th><th scope="col">Status</th></tr>
 {% for c in contacts %}
 <tr>
   <td><a href="/contacts/{{c.id}}">{{c.name}}</a></td>

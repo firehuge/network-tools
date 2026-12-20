@@ -51,7 +51,17 @@ class _Numbered(_canvas.Canvas):
         super().save()
     def _chrome(self, n):
         m = self.meta; f, fb = fonts(); w, h = self._pagesize
-        self.setFont(fb, 9); self.drawString(0.5 * inch, h - 0.38 * inch, "MMIT"); self.drawCentredString(w / 2, h - 0.38 * inch, m["title"][:90]); self.drawRightString(w - 0.5 * inch, h - 0.38 * inch, f"Page {self._pageNumber} of {n}")
+        self.setFont(fb, 9)
+        _drew_logo = False
+        if m.get("logo_path") and os.path.isfile(m["logo_path"]):
+            try:
+                self.drawImage(m["logo_path"], 0.5 * inch, h - 0.42 * inch, width=0.9 * inch, height=0.22 * inch, preserveAspectRatio=True, mask="auto")
+                _drew_logo = True
+            except Exception:
+                _drew_logo = False
+        if not _drew_logo:
+            self.drawString(0.5 * inch, h - 0.38 * inch, "MMIT")
+        self.drawCentredString(w / 2, h - 0.38 * inch, m["title"][:90]); self.drawRightString(w - 0.5 * inch, h - 0.38 * inch, f"Page {self._pageNumber} of {n}")
         self.setStrokeColor(colors.grey); self.line(0.5 * inch, h - 0.45 * inch, w - 0.5 * inch, h - 0.45 * inch)
         self.setFont(f, 7)
         if m.get("marking"): self.drawCentredString(w / 2, h - 0.2 * inch, m["marking"][:140]); self.drawCentredString(w / 2, 0.22 * inch, m["marking"][:140])

@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% block body %}
+{% include "proposal_subnav.html" %}
+
+<div class="kpis">
+  <div class="kpi"><div class="k">{{ docs|length }}</div><div class="l">Documents</div></div>
+  <div class="kpi"><div class="k">{{ readiness.total_requirements }}</div><div class="l">Requirements</div></div>
+  <div class="kpi"><div class="k">{{ readiness.compliance_pct }}%</div><div class="l">Compliant</div></div>
+  <div class="kpi"><div class="k">{{ readiness.readiness_score }}</div><div class="l">Readiness Score</div></div>
+</div>
+
+{% if can_write %}
+<section class="card">
+  <h2>Upload or Paste RFP / Amendment</h2>
+  <p class="muted">Deterministic shredder extracts Sections C, L, M, H, and K requirements (shall, must, will, should, may) while skipping Table of Contents pages. Uploading an Amendment diffs against existing requirements and flags changes.</p>
+  <form method="post" action="/proposals/{{ o.id }}/shred" enctype="multipart/form-data" class="grid2">
+    <label>Document Kind
+      <select name="kind">
+        {% for k in doc_kinds %}<option value="{{ k }}">{{ k }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>Version <input name="version" value="1.0"></label>
+    <label>Upload DOCX, PDF, or TXT <input type="file" name="file"></label>
+    <label>Or Paste Solicitation Text <textarea name="pasted_text" rows="5" placeholder="SECTION C - STATEMENT OF WORK..."></textarea></label>
+    <div><button class="btn sm">Shred Document</button></div>
+  </form>
+</section>
+{% endif %}
+
+<section class="card">
+  <h2>Uploaded Documents</h2>
+  <table class="dense">
+    <tr><th scope="col">Kind</th><th scope="col">Version</th><th scope="col">Filename</th><th scope="col">SHA-256</th><th scope="col">OCR</th><th scope="col">Uploaded By</th><th scope="col">When</th></tr>
+    {% for d in docs %}
+    <tr>
+      <td>{{ d.kind }}</td>
+      <td>{{ d.version }}</td>
+      <td>{{ d.filename }}</td>
+      <td><code>{{ (d.sha256 or '')[:16] }}</code></td>
+      <td>{{ 'Yes' if d.ocr_used else 'No' }}</td>
+      <td>{{ d.uploaded_by }}</td>
+      <td>{{ d.ts }}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="7" class="muted">No solicitation documents uploaded yet.</td></tr>
+    {% endfor %}
+  </table>
+</section>
+
+<section class="card">
+  <h2>Extracted Requirements ({{ reqs|length }})</h2>
+  <table class="dense">
+    <tr><th scope="col">Ref</th><th scope="col">Sec</th><th scope="col">Page</th><th scope="col">Type</th><th scope="col">Requirement</th><th scope="col">L / M Refs</th><th scope="col">Amendment</th></tr>
+    {% for r in reqs %}
+    <tr>
+      <td>{{ r.ref }}</td>
+      <td>{{ r.section }}</td>
+      <td>{{ r.page }}</td>
+      <td>{{ r.req_type }}</td>
+      <td>{{ r.text }}</td>
+      <td>{{ r.l_ref }} {% if r.m_ref %}/ {{ r.m_ref }}{% endif %}</td>
+      <td>{% if r.changed_by_amendment %}Changed{% else %}&mdash;{% endif %}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="7" class="muted">No requirements extracted yet.</td></tr>
+    {% endfor %}
+  </table>
+</section>
+{% endblock %}

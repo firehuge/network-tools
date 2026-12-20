@@ -23,7 +23,7 @@
 <div class="tile grey"><div class="n">{{stats.pending_regular}}</div><div class="l">Pending regular updates</div></div>
 <div class="tile {{'yellow' if stats.reboot else 'green'}}"><div class="n">{{stats.reboot}}</div><div class="l">Reboot required</div></div></div>
 <div class="sect"><h2>Patch groups</h2>{% if can_write %}<a class="btn sm" href="/patching/groups/0">New patch group</a>{% endif %}</div>
-<table><tr><th>Group</th><th>OS scope</th><th>Window</th><th>Reboot policy</th><th>Schedule</th><th>Servers</th><th>Compliance</th><th>Actions</th></tr>
+<table><tr><th scope="col">Group</th><th scope="col">OS scope</th><th scope="col">Window</th><th scope="col">Reboot policy</th><th scope="col">Schedule</th><th scope="col">Servers</th><th scope="col">Compliance</th><th scope="col">Actions</th></tr>
 {% for g in pgroups %}<tr><td><a href="/patching/groups/{{g.id}}"><b>{{g.name}}</b></a><br><small class="muted">{{g.description or ''}}</small></td><td>{{scopes.get(g.os_scope, g.os_scope)}}</td><td>{{g.maint_day}} {{g.maint_time}}</td><td>{{reboot.get(g.reboot_policy, g.reboot_policy)}}</td>
 <td>{% if g.auto_enabled %}<span class="pill yellow">Automatic</span>{% else %}<span class="pill grey">Off</span>{% endif %}</td><td>{{g.stats.servers}}</td>
 <td>{% if g.stats.pct is not none %}<span class="pill {{'green' if g.stats.pct == 100 else 'red'}}">{{g.stats.pct}}%</span>{% else %}<span class="muted">not checked</span>{% endif %} <small>{{g.stats.pending_security}} sec · {{g.stats.reboot}} reboot</small></td>
@@ -34,7 +34,7 @@
 {% else %}<tr><td colspan="8">No patch groups yet. Create one to group servers by environment (for example Dev / lab, Prod) with a maintenance window and reboot policy.</td></tr>{% endfor %}</table>
 <div class="sect"><h2>Servers</h2><form method="get" class="row u-6d000617"><select name="group"><option value="0">All groups</option>{% for g in pgroups %}<option value="{{g.id}}" {{'selected' if fgroup == g.id}}>{{g.name}}</option>{% endfor %}</select>
 <select name="os"><option value="">All OS</option><option value="linux" {{'selected' if fos=='linux'}}>Linux</option><option value="windows" {{'selected' if fos=='windows'}}>Windows</option></select><button class="btn sm sec">Filter</button></form></div>
-<table><tr><th>Server</th><th>OS</th><th>Groups</th><th>Security</th><th>Regular</th><th>Reboot</th><th>Last checked</th><th>Last patched</th><th>Status</th><th>Actions</th></tr>
+<table><tr><th scope="col">Server</th><th scope="col">OS</th><th scope="col">Groups</th><th scope="col">Security</th><th scope="col">Regular</th><th scope="col">Reboot</th><th scope="col">Last checked</th><th scope="col">Last patched</th><th scope="col">Status</th><th scope="col">Actions</th></tr>
 {% for r in rows %}<tr><td><a href="/assets/{{r.id}}#patching"><b>{{r.name}}</b></a><br><small class="muted">agent {{r.agent_version or '—'}}{% if r.patch_apply_enabled %} · patching enabled{% endif %}</small></td>
 <td><small>{{r.os_name or r.os_version or ''}}</small><br><small class="muted">{{r.os_family|title}}</small></td><td><small>{% for g in r.groups %}{{g.name}}{% if not loop.last %}, {% endif %}{% endfor %}</small></td>
 <td>{% if r.last_checked %}<span class="pill {{'red' if r.pending_security else 'green'}}">{{r.pending_security or 0}}</span>{% endif %}</td><td>{% if r.last_checked %}{{r.pending_regular}}{% endif %}</td>
@@ -44,7 +44,7 @@
 <form class="u-cccfa456" method="post" action="/patching/change"><input type="hidden" name="asset_id" value="{{r.id}}"><button class="btn sm sec">CR</button></form>
 <form class="u-cccfa456" method="post" action="/patching/queue" data-onsubmit="promptConfirm" data-args='{{ ['Install updates on ' ~ r.name ~ ' now? Type PATCH to confirm.']|tojson|forceescape }}'><input type="hidden" name="asset_id" value="{{r.id}}"><input type="hidden" name="confirm"><button class="btn sm red" name="kind" value="patch_apply">Patch</button></form>{% endif %}</td></tr>
 {% else %}<tr><td colspan="10">No servers with the MMIT agent yet. Add one under Monitoring → Agents.</td></tr>{% endfor %}</table>
-<h2>Patch history</h2><table><tr><th>#</th><th>Job</th><th>Server</th><th>Group</th><th>Status</th><th>Requested</th><th>Finished</th><th>Summary</th></tr>
+<h2>Patch history</h2><table><tr><th scope="col">#</th><th scope="col">Job</th><th scope="col">Server</th><th scope="col">Group</th><th scope="col">Status</th><th scope="col">Requested</th><th scope="col">Finished</th><th scope="col">Summary</th></tr>
 {% for j in jobs %}<tr><td><a href="/patching/jobs/{{j.id}}">{{j.id}}</a></td><td>{{kinds.get(j.kind, j.kind)}}</td><td>{{j.aname or ''}}</td><td>{{j.gname or ''}}</td>
 <td><span class="pill {{ {'Done':'green','Failed':'red','Refused':'red','Running':'blue','Sent':'blue'}.get(j.status,'grey') }}">{{j.status}}</span></td><td class="muted"><small>{{j.created}} · {{j.requested_by}}</small></td><td class="muted"><small>{{j.finished or ''}}</small></td><td><small>{{j.summary or ''}}</small></td></tr>
 {% else %}<tr><td colspan="8">No patch jobs yet.</td></tr>{% endfor %}</table>

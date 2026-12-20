@@ -25,7 +25,7 @@
 <p><b>{{ summary.failures }}</b> failed sign-in(s) from <b>{{ summary.addresses }}</b> address(es) against <b>{{ summary.accounts }}</b> account name(s); <b>{{ summary.lockouts }}</b> lockout(s).</p></div>
 
 <div class="card"><h3>Locked right now</h3>
-{% if locks %}<table><tr><th>What is locked</th><th>Name or address</th><th>Repeat</th><th>Unlocks</th><th></th></tr>
+{% if locks %}<table><tr><th scope="col">What is locked</th><th scope="col">Name or address</th><th scope="col">Repeat</th><th scope="col">Unlocks</th><th scope="col"></th></tr>
 {% for l in locks %}<tr><td>{{ {'pair':'Address and account','account':'Account','address':'Address'}[l.scope] }}</td><td><code>{{ l.key }}</code></td><td>{{ l.strikes }}</td><td>{{ l.until_s }} (in {{ l.left_min }} min)</td>
 <td><form method="post" action="/settings/security/unlock" data-confirm="Unlock {{ l.key }}?"><input type="hidden" name="csrf_token" value="{{ csrf_token or '' }}"><input type="hidden" name="scope" value="{{ l.scope }}"><input type="hidden" name="key" value="{{ l.key }}"><button class="btn sm">Unlock</button></form></td></tr>{% endfor %}</table>
 {% else %}<p class="muted">Nothing is locked.</p>{% endif %}</div>
@@ -42,7 +42,7 @@
 <p><button class="btn">Save</button></p></div></form>
 
 <div class="card"><h3>Recent sign-in activity</h3>
-<table><tr><th>Time</th><th>Event</th><th>Address</th><th>Account</th><th>Detail</th></tr>
+<table><tr><th scope="col">Time</th><th scope="col">Event</th><th scope="col">Address</th><th scope="col">Account</th><th scope="col">Detail</th></tr>
 {% for e in events %}<tr><td>{{ e.ts_s }}</td><td>{{ e.kind }}</td><td>{{ e.ip }}</td><td>{{ e.username }}</td><td>{{ e.detail }}</td></tr>{% else %}<tr><td colspan="5" class="muted">No activity recorded yet.</td></tr>{% endfor %}</table>
 <p class="muted">Also written to <code>auth.log</code> in the data folder and to the service log, one line per event, for fail2ban (docs/security/fail2ban).</p></div>
 

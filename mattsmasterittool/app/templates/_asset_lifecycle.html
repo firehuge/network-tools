@@ -7,7 +7,7 @@
     <div>
       <h3 class="u-d462248a">Hardware{% if a.model %} · {{a.model}}{% endif %}</h3>
       <table>
-        <tr><th>Milestone</th><th>Date</th><th>Vendor term</th><th>Source</th><th>Checked</th></tr>
+        <tr><th scope="col">Milestone</th><th scope="col">Date</th><th scope="col">Vendor term</th><th scope="col">Source</th><th scope="col">Checked</th></tr>
         {% for f in (life.fields if life else []) %}
           {% set r = life.accepted.get('hardware', {}).get(f) if life else none %}
           <tr>
@@ -24,7 +24,7 @@
       <h3 class="u-d462248a">Software{% if a.os_version %} · {{a.os_version}}{% endif %}</h3>
       <p class="muted small">PAN-OS / OS version EOL when a lookup finds data (from endoflife.date or an accepted row).</p>
       <table>
-        <tr><th>Milestone</th><th>Date</th><th>Vendor term</th><th>Source</th><th>Checked</th></tr>
+        <tr><th scope="col">Milestone</th><th scope="col">Date</th><th scope="col">Vendor term</th><th scope="col">Source</th><th scope="col">Checked</th></tr>
         {% for f in (life.fields if life else []) %}
           {% set r = life.accepted.get('software', {}).get(f) if life else none %}
           <tr>
@@ -61,7 +61,7 @@
         <input type="hidden" name="return" value="asset">
         <input type="hidden" name="update_eol_date" value="1">
         <table>
-          <tr><th></th><th>Scope</th><th>Field</th><th>Proposed date</th><th>Vendor term</th><th>Current</th><th>Source</th></tr>
+          <tr><th scope="col"></th><th scope="col">Scope</th><th scope="col">Field</th><th scope="col">Proposed date</th><th scope="col">Vendor term</th><th scope="col">Current</th><th scope="col">Source</th></tr>
           {% for r in prev.payload.rows or [] %}
           <tr {% if r.would_overwrite %}class="hl-warn"{% endif %}>
             <td>{% if r.date and can_write_life %}<input type="checkbox" name="sel" value="{{r.scope}}:{{r.field}}" {% if not r.would_overwrite %}checked{% endif %}>{% endif %}</td>

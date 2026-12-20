@@ -10,7 +10,7 @@
 <div><label>Access ends</label><input name="expires" type="date" value="{{default_exp}}" max="{{max_exp}}" required></div>
 <div><label>Customers they can see</label><select name="org_ids" multiple size="5" required>{% for o in orgs %}<option value="{{o.id}}">{{o.name}}</option>{% endfor %}</select></div>
 </div><p><button class="btn">Add auditor</button></p></form>
-<table><tr><th>Auditor</th><th>Customers</th><th>Access ends</th><th>Status</th><th>Added by</th><th></th></tr>
+<table><tr><th scope="col">Auditor</th><th scope="col">Customers</th><th scope="col">Access ends</th><th scope="col">Status</th><th scope="col">Added by</th><th scope="col"></th></tr>
 {% for r in rows %}<tr><td>{{r.name}}<br><small class="muted">{{r.username}}{% if r.email %} · {{r.email}}{% endif %}</small></td>
 <td>{% for o in r.orgs %}{{o.name}}{{', ' if not loop.last}}{% endfor %}</td><td>{{(r.expires_at or '')[:10]}}</td>
 <td>{% if not r.active or r.expired %}<span class="pill grey">Ended</span>{% else %}<span class="pill green">Active</span>{% endif %}</td><td>{{r.created_by or ''}}</td>

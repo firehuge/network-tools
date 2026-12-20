@@ -2,7 +2,7 @@
 <p class="muted">{{vs|length}} device families common in DoD / federal / state / local data centers. Each has a paste-ready <b>SNMPv3 authPriv</b> config (SHA-256 / AES preferred), restricted to the MMIT server, the OIDs MMIT polls, and a <b>Test</b> button. Where SNMP is weak the preferred API / WinRM integration is called out. Secrets are never filled in — type them on the device.</p>
 <form class="row card" method="post" action="/monitoring/library/server">MMIT server IP used in configs: <input name="server" value="{{srv}}" size="16"><button class="btn sm sec">Save</button> <a href="/monitoring/add">Add Device (API / agentless) →</a> <a href="/monitoring/snmp">SNMP discovery →</a></form>
 <div class="row">{% for c in cats %}<a class="pill {{'blue' if c==cat else 'grey'}}" href="?cat={{c|urlencode}}">{{c}}</a>{% endfor %}<a class="pill grey" href="?">all</a></div>
-<div class="grid2"><div><table><tr><th>Vendor / platform</th><th>Type</th><th>Best method</th></tr>{% for v in vs %}<tr {% if sel and sel.key==v.key %}class="hl-sel"{% endif %}>
+<div class="grid2"><div><table><tr><th scope="col">Vendor / platform</th><th scope="col">Type</th><th scope="col">Best method</th></tr>{% for v in vs %}<tr {% if sel and sel.key==v.key %}class="hl-sel"{% endif %}>
 <td><a href="?vendor={{v.key}}&cat={{cat|urlencode}}">{{v.label}}</a></td><td><small>{{v.cat}}</small></td><td><small>{% if '✅ PREFERRED' in v.api %}<b>API</b> + SNMP{% elif v.api %}SNMP + API{% else %}SNMP{% endif %}</small></td></tr>{% endfor %}</table></div>
 <div>{% if sel %}<div class="card"><h2>{{sel.label}}</h2>
 {% if sel.notes %}<div class="msg">{{sel.notes}}</div>{% endif %}{% if sel.api %}<div class="msg u-597316ff">{{sel.api}}{% if '✅' in sel.api %} <a href="/monitoring/add">Set up the API integration →</a>{% endif %}</div>{% endif %}
@@ -21,5 +21,5 @@ SNMPv3 user <input name="user" value="{{v3user}}" size="8"><button class="btn sm
 <input type="password" name="priv_key" placeholder="priv passphrase" autocomplete="new-password">
 <button class="btn">Test</button></form>
 <p class="muted small">Passphrases are used for this test only — not stored. To save monitoring, use Add Device or SNMP discovery (stored encrypted).</p>
-{% if results %}<table><tr><th>OID</th><th>Value</th></tr>{% for n,o,val in results %}<tr><td>{{n}}<br><small class="muted">{{o}}</small></td><td>{% if val.startswith('—') %}<span class="pill grey">{{val}}</span>{% else %}<b>{{val}}</b>{% endif %}</td></tr>{% endfor %}</table>{% endif %}
+{% if results %}<table><tr><th scope="col">OID</th><th scope="col">Value</th></tr>{% for n,o,val in results %}<tr><td>{{n}}<br><small class="muted">{{o}}</small></td><td>{% if val.startswith('—') %}<span class="pill grey">{{val}}</span>{% else %}<b>{{val}}</b>{% endif %}</td></tr>{% endfor %}</table>{% endif %}
 </div>{% else %}<div class="card muted">Pick a vendor to see its config, OIDs and test button.</div>{% endif %}</div></div>{% endblock %}

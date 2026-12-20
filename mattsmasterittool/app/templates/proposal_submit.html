@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block body %}
+{% include "proposal_subnav.html" %}
+
+<div class="kpis">
+  <div class="kpi"><div class="k">{{ countdown.delta_text }}</div><div class="l">Countdown</div></div>
+  <div class="kpi"><div class="k">{{ countdown.due_local or 'Not set' }}</div><div class="l">Due (Local)</div></div>
+  <div class="kpi"><div class="k">{{ countdown.due_utc or 'Not set' }}</div><div class="l">Due (UTC)</div></div>
+  <div class="kpi"><div class="k">{{ readiness.open_must_fix }}</div><div class="l">Open Must-Fix</div></div>
+</div>
+
+{% if readiness.open_must_fix > 0 %}
+<div class="card bad"><strong>Submission Blocked:</strong> Resolve {{ readiness.open_must_fix }} open Must-fix review comment(s) before final submission.</div>
+{% endif %}
+
+{% if sub %}
+<section class="card">
+  <h2>Recorded Submission</h2>
+  <p>Method: <strong>{{ sub.method }}</strong> &middot; Submitted by: {{ sub.submitted_by }} at {{ sub.ts }}</p>
+  <p>Receipt: {{ sub.receipt_ref or 'None' }} {% if sub.receipt_sha256 %}&middot; <code>SHA-256: {{ sub.receipt_sha256 }}</code>{% endif %}</p>
+</section>
+{% endif %}
+
+{% if can_write %}
+<section class="card">
+  <h2>Record Proposal Submission</h2>
+  <form method="post" action="/proposals/{{ o.id }}/submit" enctype="multipart/form-data" class="grid2">
+    <label>Submission Method <input name="method" value="{{ sub.method if sub else 'Portal' }}"></label>
+    <label>Receipt Reference <input name="receipt_ref" value="{{ sub.receipt_ref if sub else '' }}"></label>
+    <label>Upload Submission Receipt <input type="file" name="receipt_file"></label>
+    <label>Notes <textarea name="notes" rows="2">{{ sub.notes if sub else '' }}</textarea></label>
+    <label><input type="checkbox" name="allow_without_receipt" value="1"> Confirm submit without receipt file</label>
+    <div><button class="btn sm">Mark Submitted</button></div>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

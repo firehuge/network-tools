@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block body %}
+{% include "proposal_subnav.html" %}
+
+<div class="hd">
+  <div class="kpis">
+    <div class="kpi"><div class="k">{{ readiness.total_requirements }}</div><div class="l">Total</div></div>
+    <div class="kpi"><div class="k">{{ readiness.compliant_count }}</div><div class="l">Compliant</div></div>
+    <div class="kpi"><div class="k">{{ readiness.gap_count }}</div><div class="l">Gaps</div></div>
+    <div class="kpi"><div class="k">{{ readiness.open_must_fix }}</div><div class="l">Open Must-Fix</div></div>
+  </div>
+  <div class="row tight">
+    <a class="btn sm sec" href="/proposals/{{ o.id }}/matrix.xlsx">Export XLSX</a>
+    <a class="btn sm sec" href="/proposals/{{ o.id }}/matrix.csv">Export CSV</a>
+    <a class="btn sm sec" href="/proposals/{{ o.id }}/matrix.json">Export JSON</a>
+  </div>
+</div>
+
+<section class="card">
+  <form method="get" action="/proposals/{{ o.id }}/matrix" class="row tight">
+    <label>Section
+      <select name="section">
+        <option value="">All</option>
+        {% for s in sections %}<option value="{{ s }}"{% if filters.section == s %} selected{% endif %}>{{ s }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>Compliance
+      <select name="compliance">
+        <option value="">All</option>
+        {% for c in compliance_vals %}<option value="{{ c }}"{% if filters.compliance == c %} selected{% endif %}>{{ c }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>Owner <input name="owner" value="{{ filters.owner }}"></label>
+    <label><input type="checkbox" name="changed" value="1"{% if filters.changed %} checked{% endif %}> Changed by amendment</label>
+    <button class="btn sm">Filter</button>
+  </form>
+</section>
+
+<section class="card">
+  <h2>Compliance Matrix</h2>
+  <table class="dense">
+    <tr><th scope="col">Ref</th><th scope="col">Sec/Pg</th><th scope="col">Requirement &amp; Q&amp;A</th><th scope="col">L / M</th><th scope="col">Outline</th><th scope="col">Owner</th><th scope="col">Compliance</th>{% if can_write %}<th scope="col">Update</th>{% endif %}</tr>
+    {% for r in rows %}
+    <tr>
+      <td><strong>{{ r.ref }}</strong>{% if r.changed_by_amendment %}<div class="muted">Amended</div>{% endif %}</td>
+      <td>{{ r.section }} / p.{{ r.page }}</td>
+      <td>
+        <div>{{ r.text }}</div>
+        {% for qa in qa_by_req.get(r.id, []) %}
+        <div class="muted">Q&amp;A {{ qa.number }}: {{ qa.answer or 'Pending' }} {% if qa.answer_sha256 %}(SHA-256 {{ qa.answer_sha256[:12] }}){% endif %}</div>
+        {% endfor %}
+      </td>
+      <td>{{ r.l_ref }} {% if r.m_ref %}/ {{ r.m_ref }}{% endif %}</td>
+      <td>{{ r.outline_number or '' }} {{ r.outline_title or '' }}</td>
+      <td>{{ r.owner or '' }}</td>
+      <td>{{ r.compliance }}</td>
+      {% if can_write %}
+      <td>
+        <form method="post" action="/proposals/{{ o.id }}/matrix/req/{{ r.id }}" class="row tight">
+          <select name="compliance">{% for c in compliance_vals %}<option value="{{ c }}"{% if r.compliance == c %} selected{% endif %}>{{ c }}</option>{% endfor %}</select>
+          <input name="owner" value="{{ r.owner or '' }}" size="10" placeholder="owner">
+          <select name="outline_id">
+            <option value="">(no outline)</option>
+            {% for sec in outlines %}<option value="{{ sec.id }}"{% if r.outline_id == sec.id %} selected{% endif %}>{{ sec.number }} {{ sec.title }}</option>{% endfor %}
+          </select>
+          <button class="btn sm sec">Save</button>
+        </form>
+      </td>
+      {% endif %}
+    </tr>
+    {% else %}
+    <tr><td colspan="8" class="muted">No requirements match the current filters.</td></tr>
+    {% endfor %}
+  </table>
+</section>
+
+{% if can_write %}
+<section class="card">
+  <h2>Add Requirement</h2>
+  <form method="post" action="/proposals/{{ o.id }}/matrix/req" class="grid2">
+    <label>Ref <input name="ref" placeholder="C.3.1"></label>
+    <label>Section <select name="section">{% for s in sections %}<option>{{ s }}</option>{% endfor %}</select></label>
+    <label>Page <input type="number" name="page" value="1" min="1"></label>
+    <label>Type <select name="req_type">{% for t in req_types %}<option>{{ t }}</option>{% endfor %}</select></label>
+    <label>L Ref <input name="l_ref" placeholder="L.4.1"></label>
+    <label>M Ref <input name="m_ref" placeholder="M.2.1"></label>
+    <label>Owner <input name="owner"></label>
+    <label>Requirement Text <textarea name="text" rows="2" required></textarea></label>
+    <div><button class="btn sm">Add Requirement</button></div>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

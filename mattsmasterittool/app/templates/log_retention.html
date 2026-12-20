@@ -26,7 +26,7 @@ MMIT keeps recent logs in search, then moves each older day into a compressed ar
 <p class="muted small">MMIT does this every hour on its own. Archives are in the MMIT data folder under <code>log-archive</code>; include it in your backups.</p></div>{% endif %}
 <h2>Archived days</h2>
 <p class="muted">Find something in an archived day without restoring it: <code>/logs/archive/&lt;file&gt;/search?q=words</code> (customer staff only see their own devices). Whole-file downloads are for global administrators.</p>
-<table><tr><th>Day</th><th>File</th><th>Lines</th><th>Size</th><th>SHA-256</th></tr>
+<table><tr><th scope="col">Day</th><th scope="col">File</th><th scope="col">Lines</th><th scope="col">Size</th><th scope="col">SHA-256</th></tr>
 {% for f in files %}<tr><td>{{f.day}}</td><td>{% if u.is_platform_admin %}<a href="/logs/archive/{{f.name}}">{{f.name}}</a>{% else %}{{f.name}}{% endif %} · <a href="/logs/archive/{{f.name}}/search">search</a></td><td>{{f.rows or ''}}</td><td>{{human(f.bytes)}}</td><td><code class="small">{{(f.sha256 or '')[:16]}}…</code></td></tr>
 {% else %}<tr><td colspan="5" class="muted">No archives yet. Logs move here once they are older than {{s}} days.</td></tr>{% endfor %}</table>
 {% endblock %}

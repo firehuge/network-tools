@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% block body %}
+<div class="hd">
+  <div>
+    <h1>Past Performance Register</h1>
+    <p class="muted">Search references by NAICS, customer type, value band, and recency, ranked by tag overlap.</p>
+  </div>
+  <div class="row tight">
+    <a class="btn sm sec" href="/library/past-performance/export.csv">Export CSV</a>
+    <form method="post" action="/library/past-performance/export.docx"><button class="btn sm">Export Volume Draft (DOCX)</button></form>
+  </div>
+</div>
+
+<section class="card">
+  <form method="get" action="/library/past-performance" class="row tight">
+    <label>NAICS <input name="naics" value="{{ filters.naics }}" size="8" placeholder="541512"></label>
+    <label>Customer Type
+      <select name="customer_type"><option value="">All</option>{% for c in customer_types %}<option value="{{ c }}"{% if filters.customer_type == c %} selected{% endif %}>{{ c }}</option>{% endfor %}</select>
+    </label>
+    <label>Recency (Years)
+      <select name="recency_years">
+        <option value="">Any</option>
+        <option value="3"{% if filters.recency_years == '3' %} selected{% endif %}>Last 3 years</option>
+        <option value="5"{% if filters.recency_years == '5' %} selected{% endif %}>Last 5 years</option>
+      </select>
+    </label>
+    <label>Min Value <input name="min_value" value="{{ filters.min_value }}" size="10"></label>
+    <label>Tags <input name="tags" value="{{ filters.tags }}" placeholder="zero-trust, cloud"></label>
+    <button class="btn sm">Search</button>
+  </form>
+</section>
+
+<section class="card">
+  <h2>Matching References ({{ refs|length }})</h2>
+  <table class="dense">
+    <tr><th scope="col">Title / Ref</th><th scope="col">Customer</th><th scope="col">Role</th><th scope="col">Value</th><th scope="col">PoP</th><th scope="col">NAICS &amp; Tags</th><th scope="col">Rating</th><th scope="col">Score</th></tr>
+    {% for r in refs %}
+    <tr>
+      <td><strong>{{ r.title }}</strong><div class="muted">{{ r.contract_ref }}</div></td>
+      <td>{{ r.customer_name }} ({{ r.customer_type }})</td>
+      <td>{{ r.role }}</td>
+      <td>&#36;{{ '{:,.0f}'.format(r.value or 0) }}</td>
+      <td>{{ r.pop_start }} &ndash; {{ r.pop_end }}</td>
+      <td>{{ r.naics_list|join(', ') }} {% if r.tags_list %}&middot; {{ r.tags_list|join(', ') }}{% endif %}</td>
+      <td>{{ r.rating_source }} ({{ r.rating_date or '—' }})</td>
+      <td>{{ r.relevance_score }}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="8" class="muted">No past performance references match.</td></tr>
+    {% endfor %}
+  </table>
+</section>
+
+{% if can_write %}
+<section class="card">
+  <h2>Add Past Performance Reference</h2>
+  <form method="post" action="/library/past-performance" class="grid2">
+    <label>Contract Ref <input name="contract_ref" placeholder="W911QX-24-C-0001"></label>
+    <label>Title <input name="title" required></label>
+    <label>Customer Name <input name="customer_name" placeholder="Example Federal Agency"></label>
+    <label>Customer Type <select name="customer_type">{% for c in customer_types %}<option>{{ c }}</option>{% endfor %}</select></label>
+    <label>Role <select name="role">{% for rl in roles_pp %}<option>{{ rl }}</option>{% endfor %}</select></label>
+    <label>Contract Value (USD) <input type="number" name="value" value="0" step="1000"></label>
+    <label>PoP Start <input type="date" name="pop_start"></label>
+    <label>PoP End <input type="date" name="pop_end"></label>
+    <label>NAICS Codes (comma-separated) <input name="naics_codes" placeholder="541512"></label>
+    <label>Relevance Tags <input name="relevance_tags" placeholder="network, zero-trust, cloud"></label>
+    <label>POC Name <input name="poc_name"></label>
+    <label>POC Email <input name="poc_email"></label>
+    <label>Rating Source <select name="rating_source">{% for rs in rating_sources %}<option>{{ rs }}</option>{% endfor %}</select></label>
+    <label>Rating Date <input type="date" name="rating_date"></label>
+    <label>Scope Summary <textarea name="scope_summary" rows="3"></textarea></label>
+    <div><button class="btn sm">Save Reference</button></div>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

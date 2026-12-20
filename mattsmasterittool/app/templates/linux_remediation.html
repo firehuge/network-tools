@@ -3,7 +3,7 @@
 {% if msg %}<div class="msg">{{msg}}</div>{% endif %}
 <p><small>Each failed Linux security scan (OpenSCAP) rule (and the evidence-plan findings that have a safe fix) has its own fix. Select findings to export a playbook or script for <b>only those rules</b>. Exporting changes nothing on a host. Fixes run only through a change that an administrator creates, the change is approved, and Settings → Ansible live is on.</small></p>
 <form method="post" action="/linux-remediation/export">{% if asset_id %}<input type="hidden" name="asset_id" value="{{asset_id}}">{% endif %}
-<table class="tbl"><tr><th></th><th>Host</th><th>Rule</th><th>Severity</th><th>Fix</th><th>Risk</th></tr>
+<table class="tbl"><tr><th scope="col"></th><th scope="col">Host</th><th scope="col">Rule</th><th scope="col">Severity</th><th scope="col">Fix</th><th scope="col">Risk</th></tr>
 {% for r in rows %}<tr><td>{% if r.fx.gate != 'blocked' %}<input type="checkbox" name="fid" value="{{r.id}}">{% endif %}</td><td><a href="/assets/{{r.asset_id}}">{{r.asset}}</a></td>
 <td><a href="/findings/{{r.id}}/fix">{{r.ref}}</a><br><small>{{r.title[:110]}}</small></td><td>{{r.severity}}</td>
 <td>{% if r.fx.gate == 'blocked' %}<span class="pill grey">no automated fix</span>{% else %}{% if r.fx.ansible %}Ansible{% endif %}{% if r.fx.ansible and r.fx.bash %} + {% endif %}{% if r.fx.bash %}bash{% endif %}{% endif %}</td>

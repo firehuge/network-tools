@@ -24,7 +24,7 @@ function poll(url){
     else{title.textContent=s.state==='active'?'Waiting for agent…':'Token '+s.state+': no agent enrolled'}
     if(s.done||s.state!=='active'){if(spin)spin.style.display='none';clearInterval(timer);timer=null}
   }).catch(function(){})}
-  if(timer)clearInterval(timer);tick();timer=setInterval(tick,5000);
+  if(timer)clearInterval(timer);tick();timer=setInterval(function(){if(!(window.mmitAutoRefresh&&window.mmitAutoRefresh.isPaused()))tick()},5000);
 }
 var page=document.getElementById('live');if(page&&page.getAttribute('data-status'))poll(page.getAttribute('data-status'));
 // ---- wizard

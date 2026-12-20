@@ -42,6 +42,18 @@ assert open(path).read() == gen, "docs/api/openapi-v1.json is stale: run  python
 assert S.dumps() == gen; ok("generation is deterministic")
 
 s = json.loads(gen); ids = []
+
+# the documented error envelope
+_sch = s["components"]["schemas"]
+assert "ErrorEnvelope" in _sch and "ErrorDetail" in _sch, "openapi-v1.json must define ErrorEnvelope and ErrorDetail"
+assert {"detail", "error", "request_id"} <= set(_sch["ErrorEnvelope"]["required"]) and {"code", "message", "status", "request_id"} <= set(_sch["ErrorDetail"]["required"]); ok("ErrorEnvelope (detail + error + request_id) and ErrorDetail (code, message, status, request_id) are documented")
+def _resolve(rr):
+    ref = rr.get("$ref", "")
+    return s["components"]["responses"][ref.rsplit("/", 1)[1]] if ref.startswith("#/components/responses/") else rr
+_bad = [f"{m.upper()} {p} {c}" for p, ops in s["paths"].items() for m, o in ops.items() if p != "/oauth/token" for c, rr in o["responses"].items()
+        if c.startswith(("4", "5")) and _resolve(rr).get("content", {}).get("application/json", {}).get("schema", {}).get("$ref") != "#/components/schemas/ErrorEnvelope"]
+assert not _bad, "error responses not using ErrorEnvelope: " + ", ".join(_bad); ok("every documented /api/v1 error response uses the ErrorEnvelope schema")
+assert {"X-API-Version", "X-Request-Id"} <= set(s["components"]["headers"]); ok("X-API-Version and X-Request-Id are documented response headers")
 for p, ops in s["paths"].items():
     for m, o in ops.items():
         ids.append(o["operationId"]); assert o["summary"] and o["tags"] and "responses" in o and "security" in o, (m, p)

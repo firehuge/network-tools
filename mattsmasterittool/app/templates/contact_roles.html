@@ -11,7 +11,7 @@
 
 <div class="card">
   <h3 class="u-d462248a">Shared roles</h3>
-  <table><tr><th>Name</th><th>Status</th>{% if is_platform %}<th></th>{% endif %}</tr>
+  <table><tr><th scope="col">Name</th><th scope="col">Status</th>{% if is_platform %}<th scope="col"></th>{% endif %}</tr>
   {% for r in global_roles %}
   <tr><td>{{r.name}}</td><td>{% if r.active %}active{% else %}inactive{% endif %}</td>
   {% if is_platform %}<td>
@@ -36,7 +36,7 @@
 {% if org %}
 <div class="card">
   <h3 class="u-d462248a">Roles for this customer</h3>
-  <table><tr><th>Name</th><th>Status</th><th></th></tr>
+  <table><tr><th scope="col">Name</th><th scope="col">Status</th><th scope="col"></th></tr>
   {% for r in tenant_roles %}
   <tr><td>{{r.name}}</td><td>{% if r.active %}active{% else %}inactive{% endif %}</td>
   <td><form method="post" action="/contacts/roles/{{r.id}}" class="row">

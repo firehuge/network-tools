@@ -2,11 +2,11 @@
 master-key ring status, rotation / migration with progress and history, purge of retired keys, key escrow export / import (CR-02),
 and the algorithm inventory. Every change needs password re-entry and is audited."""
 from __future__ import annotations
-import threading, time
+import csv, io, threading, time
 from fastapi import APIRouter, Request, Form, Depends, HTTPException, UploadFile, File
 from fastapi.responses import Response, JSONResponse
 from ..db import q, checkpw
-from ..main import user, render, audit
+from ..main import user, render, audit, require
 from ..main_p2 import go, setting
 from .. import fips, keyvault
 
@@ -104,3 +104,104 @@ async def escrow_import(u=Depends(user), password: str = Form(""), passphrase: s
     except ValueError as e: audit(u, f"crypto: escrow import refused: {e}"); return go(PAGE, f"Import refused: {e}")
     audit(u, f"crypto: key escrow imported, added {', '.join(added) or 'nothing new'} (decrypt-only)")
     return go(PAGE, f"Imported {len(added)} key(s) as decrypt-only." + (" Run a migration to move their secrets to the primary key." if added else ""))
+
+
+# ---------------- Compliance Crypto Algorithm Inventory & API ----------------
+CRYPTO_INVENTORY_ROLES = ("ISSO", "Auditor", "Server", "Network")
+_CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+COLS_CRYPTO_INVENTORY = [
+    ("runtime_switch", "FIPS runtime switch active (MMIT_FIPS=1 / MMIT_FIPS_STRICT=1 / fips_strict=1)", "bool"),
+    ("runtime_switch_source", "Source of the FIPS runtime switch", "text"),
+    ("fips_mode", "All host and library FIPS layers active", "bool"),
+    ("level", "Overall host FIPS layer status (fips, partial, off)", "text"),
+    ("why", "Plain-English explanation of host FIPS layer status", "text"),
+    ("kernel_fips", "Host kernel /proc/sys/crypto/fips_enabled status", "bool"),
+    ("openssl_fips", "OpenSSL FIPS provider active in Python or cryptography", "bool"),
+    ("hashlib_fips", "Python ssl/hashlib OpenSSL FIPS provider active", "bool"),
+    ("cryptography_fips", "cryptography OpenSSL FIPS provider active", "bool"),
+    ("python_openssl", "Python OpenSSL version string", "text"),
+    ("cryptography_version", "Python cryptography package version", "text"),
+    ("cryptography_openssl", "cryptography OpenSSL version string", "text"),
+    ("crypto_policy", "Host system crypto policy (/etc/crypto-policies/state/current)", "text"),
+    ("tls_profile", "Detected inbound nginx TLS profile (default, fips, cnsa, or null)", "text"),
+    ("active_password_kdf", "Active password hashing KDF for new and re-hashed passwords", "text"),
+    ("active_backup_kdf", "Active self-backup key derivation function", "text"),
+    ("active_backup_cipher", "Active self-backup authenticated cipher", "text"),
+    ("active_vault_cipher", "Active vault secret encryption cipher", "text"),
+    ("session_signing", "Session cookie and CSRF signing algorithm", "text"),
+    ("api_token_hashing", "API token and client secret hashing algorithm", "text"),
+    ("evidence_vault_hash", "Evidence vault and audit chain hash algorithm", "text"),
+    ("esign_algorithm", "Active e-signature and audit anchor algorithm", "text"),
+    ("release_signing_note", "Release and update signature verification note", "text"),
+    ("non_fips_blockers", "List of host or runtime gaps preventing full FIPS 140-3 posture", "list"),
+    ("self_test_ok", "Whether all known-answer cryptographic self-tests passed", "bool"),
+    ("self_test", "Known-answer cryptographic self-test results", "list"),
+    ("inventory", "Structured table of cryptographic primitives used by MMIT", "list"),
+    ("inventory_count", "Number of rows in the cryptographic algorithm inventory", "int"),
+]
+
+
+def _csv_safe(v) -> str:
+    s = "" if v is None else str(v)
+    return ("'" + s) if s and s[0] in _CSV_FORMULA_PREFIXES else s
+
+
+def _crypto_inventory_csv(payload: dict) -> str:
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["Subsystem", "Algorithm", "Key/Hash Size", "Standard", "FIPS 140-3 Approved", "Runtime Status", "Module"])
+    for row in payload["inventory"]:
+        w.writerow([
+            _csv_safe(row["subsystem"]),
+            _csv_safe(row["algorithm"]),
+            _csv_safe(row["key_size"]),
+            _csv_safe(row["standard"]),
+            _csv_safe(row["fips_approved"]),
+            _csv_safe(row["runtime_status"]),
+            _csv_safe(row["module"]),
+        ])
+    return buf.getvalue()
+
+
+@router.get("/compliance/crypto-inventory")
+def compliance_crypto_inventory(request: Request, u=Depends(user)):
+    require(u, *CRYPTO_INVENTORY_ROLES)
+    fmt = (request.query_params.get("format") or "").strip().lower()
+    payload = fips.crypto_inventory_payload()
+    if fmt == "json":
+        return JSONResponse(payload, headers={"Content-Disposition": "attachment; filename=mmit-crypto-inventory.json"})
+    if fmt == "csv":
+        return Response(
+            _crypto_inventory_csv(payload),
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": "attachment; filename=mmit-crypto-inventory.csv"},
+        )
+    return render(request, "crypto_inventory.html", u, posture=payload, inv=payload["inventory"], tests=payload["self_test"])
+
+
+@router.get("/compliance/crypto-inventory.csv")
+def compliance_crypto_inventory_csv(u=Depends(user)):
+    require(u, *CRYPTO_INVENTORY_ROLES)
+    payload = fips.crypto_inventory_payload()
+    return Response(
+        _crypto_inventory_csv(payload),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": "attachment; filename=mmit-crypto-inventory.csv"},
+    )
+
+
+@router.get("/compliance/crypto-inventory.json")
+def compliance_crypto_inventory_json(u=Depends(user)):
+    require(u, *CRYPTO_INVENTORY_ROLES)
+    payload = fips.crypto_inventory_payload()
+    return JSONResponse(payload, headers={"Content-Disposition": "attachment; filename=mmit-crypto-inventory.json"})
+
+
+@router.get("/api/v1/compliance/crypto-inventory")
+def api_compliance_crypto_inventory(request: Request):
+    from . import apiq
+    tok = apiq.authenticate(request, "compliance:read")
+    payload = fips.crypto_inventory_payload()
+    apiq.log_read(tok, "compliance/crypto-inventory", payload["inventory_count"])
+    return JSONResponse(payload)

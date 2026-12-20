@@ -148,6 +148,29 @@ async def read_upload_limited(upload, *, max_bytes: int | None = None, allow_ext
             raise HTTPException(413, f"Upload exceeds {cap} bytes")
         return raw
 
+async def read_body_limited(request: Request, *, max_bytes: int | None = None) -> bytes:
+    """Read raw HTTP request body with a streaming byte cap; raises HTTP 413 before buffering oversized payloads."""
+    cap = max_bytes if max_bytes is not None else MAX_UPLOAD_BYTES
+    cl = request.headers.get("content-length")
+    if cl:
+        try:
+            if int(cl) > cap:
+                raise HTTPException(413, f"Request body exceeds {cap} bytes")
+        except ValueError:
+            pass
+    chunks: list[bytes] = []
+    total = 0
+    async for chunk in request.stream():
+        if not chunk:
+            continue
+        total += len(chunk)
+        if total > cap:
+            raise HTTPException(413, f"Request body exceeds {cap} bytes")
+        chunks.append(chunk)
+    data = b"".join(chunks)
+    request._body = data
+    return data
+
 # ---- Safe path under a root (path traversal) ----
 def safe_under(root: str | Path, name: str) -> Path:
     """Resolve name under root; raise 404 if escape attempted or missing."""
@@ -434,7 +457,11 @@ class CSRFMiddleware:
         token = request.headers.get("x-csrf-token") or request.headers.get("x-csrftoken")
         inner_receive = receive
         if not token and ("application/x-www-form-urlencoded" in ctype or "multipart/form-data" in ctype):
-            body = await request.body()
+            try:
+                body = await read_body_limited(request, max_bytes=MAX_UPLOAD_BYTES + 1024 * 1024)
+            except HTTPException as exc:
+                await JSONResponse({"detail": exc.detail}, status_code=exc.status_code)(scope, receive, cookie_send)
+                return
             inner_receive = _replay_receive(body)
             # Parse from the cached body on this Request, then close upload spools.
             form = await request.form()

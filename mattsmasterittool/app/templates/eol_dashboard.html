@@ -29,7 +29,7 @@
 </div>
 {% else %}
 <table>
-<tr><th>Name</th><th>Type</th><th>Vendor / Model</th><th>Status</th><th>Hardware EOL</th><th>OS EOL</th><th>Overall EOL</th><th>End of Sale</th><th>End of Support</th><th></th></tr>
+<tr><th scope="col">Name</th><th scope="col">Type</th><th scope="col">Vendor / Model</th><th scope="col">Status</th><th scope="col">Hardware EOL</th><th scope="col">OS EOL</th><th scope="col">Overall EOL</th><th scope="col">End of Sale</th><th scope="col">End of Support</th><th scope="col"></th></tr>
 {% for r in rows %}
 <tr>
   <td><a href="/assets/{{r.id}}"><b>{{r.name}}</b></a></td>

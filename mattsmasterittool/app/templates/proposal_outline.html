@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block body %}
+{% include "proposal_subnav.html" %}
+
+{% if open_must_fix > 0 %}
+<div class="card bad"><strong>Final status blocked:</strong> {{ open_must_fix }} open Must-fix review comment(s) must be resolved before any section can move to Final.</div>
+{% endif %}
+
+<section class="card">
+  <h2>Proposal Outline</h2>
+  <table class="dense">
+    <tr><th scope="col">Volume</th><th scope="col">Section</th><th scope="col">Pages</th><th scope="col">Owner</th><th scope="col">Writer</th><th scope="col">Due</th><th scope="col">Status</th>{% if can_write %}<th scope="col">Update</th>{% endif %}</tr>
+    {% for s in sections %}
+    <tr>
+      <td>{{ s.volume }}</td>
+      <td><strong>{{ s.number }} {{ s.title }}</strong>{% if s.content %}<div class="muted">{{ s.content[:140] }}{% if s.content|length > 140 %}...{% endif %}</div>{% endif %}</td>
+      <td>{{ s.page_limit }}</td>
+      <td>{{ s.owner }}</td>
+      <td>{{ s.writer }}</td>
+      <td>{{ s.due }}</td>
+      <td>{{ s.status }}</td>
+      {% if can_write %}
+      <td>
+        <form method="post" action="/proposals/{{ o.id }}/outline/{{ s.id }}" class="row tight">
+          <input name="owner" value="{{ s.owner }}" size="10" placeholder="owner">
+          <input name="writer" value="{{ s.writer }}" size="10" placeholder="writer">
+          <select name="status">{% for st in outline_statuses %}<option value="{{ st }}"{% if s.status == st %} selected{% endif %}>{{ st }}</option>{% endfor %}</select>
+          <button class="btn sm sec">Save</button>
+        </form>
+      </td>
+      {% endif %}
+    </tr>
+    {% else %}
+    <tr><td colspan="8" class="muted">No outline sections created yet.</td></tr>
+    {% endfor %}
+  </table>
+</section>
+
+{% if can_write %}
+<section class="card">
+  <h2>Add Outline Section</h2>
+  <form method="post" action="/proposals/{{ o.id }}/outline" class="grid2">
+    <label>Volume <input name="volume" value="Volume I - Technical"></label>
+    <label>Number <input name="number" value="1.0"></label>
+    <label>Title <input name="title" required></label>
+    <label>Page Limit <input type="number" name="page_limit" value="10" min="0"></label>
+    <label>Owner <input name="owner"></label>
+    <label>Writer <input name="writer"></label>
+    <label>Due Date <input type="date" name="due"></label>
+    <div><button class="btn sm">Add Section</button></div>
+  </form>
+</section>
+{% endif %}
+{% endblock %}
