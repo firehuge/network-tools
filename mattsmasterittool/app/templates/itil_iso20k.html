@@ -1,0 +1,281 @@
+{% extends "base.html" %}{% block body %}
+<h1>ITIL 4 Practice Mapping &amp; ISO/IEC 20000-1:2018 Clauses</h1>
+<p class="muted">Crosswalk of ITIL 4 practices and ISO/IEC 20000-1:2018 service management clauses to live MMIT modules, NIST SP 800-53 control tags, and organization-scoped evidence.</p>
+
+<div class="card">
+  <h2>Licensing &amp; Scope Notice</h2>
+  <p>{{ licensing_notice }}</p>
+  <div class="row">
+    <a class="btn" href="/compliance/itil-iso20k/export.xlsx">Export Auditor XLSX</a>
+    <a class="btn" href="/compliance/itil-iso20k/export.pdf">Export Auditor PDF</a>
+    <a class="btn" href="/compliance/itil-iso20k/export.csv">Export CSV</a>
+    {% if selected_item %}
+    <a class="btn" href="/compliance/itil-iso20k">Back to Full Crosswalk</a>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card">
+  <h2>Organization Readiness Summary ({{ summary.org_name }})</h2>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Framework</th>
+        <th scope="col">Total</th>
+        <th scope="col">Evidenced</th>
+        <th scope="col">Partial</th>
+        <th scope="col">Gap</th>
+        <th scope="col">Readiness %</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>ITIL 4 Practices</td>
+        <td>{{ summary.itil4.total }}</td>
+        <td>{{ summary.itil4.evidenced }}</td>
+        <td>{{ summary.itil4.partial }}</td>
+        <td>{{ summary.itil4.gap }}</td>
+        <td>{{ summary.itil4.readiness_pct }}%</td>
+      </tr>
+      <tr>
+        <td>ISO/IEC 20000-1:2018 Clauses</td>
+        <td>{{ summary.iso20000_1.total }}</td>
+        <td>{{ summary.iso20000_1.evidenced }}</td>
+        <td>{{ summary.iso20000_1.partial }}</td>
+        <td>{{ summary.iso20000_1.gap }}</td>
+        <td>{{ summary.iso20000_1.readiness_pct }}%</td>
+      </tr>
+      <tr>
+        <td><strong>Combined</strong></td>
+        <td><strong>{{ summary.overall.total }}</strong></td>
+        <td><strong>{{ summary.overall.evidenced }}</strong></td>
+        <td><strong>{{ summary.overall.partial }}</strong></td>
+        <td><strong>{{ summary.overall.gap }}</strong></td>
+        <td><strong>{{ summary.overall.readiness_pct }}%</strong></td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+
+{% if selected_item %}
+<div class="card">
+  <h2>Drill-Down: {{ selected_item.code }} — {{ selected_item.title }}</h2>
+  <p class="muted">Framework: {{ selected_item.framework }} | Category: {{ selected_item.category }} | Status: <strong>{{ selected_item.status }}</strong> ({{ selected_item.status_source }})</p>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Metric</th>
+        <th scope="col">Value</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>Live Organization Records</td>
+        <td>{{ selected_item.live_records }}</td>
+      </tr>
+      <tr>
+        <td>Linked Catalog Controls</td>
+        <td>{{ selected_item.linked_controls }}</td>
+      </tr>
+      <tr>
+        <td>Organization Evidence Artifacts</td>
+        <td>{{ selected_item.evidence_count }}</td>
+      </tr>
+      <tr>
+        <td>Mapped MMIT Modules</td>
+        <td>
+          {% for mod in selected_item.mmit_module_list %}
+          <a href="{{ mod }}">{{ mod }}</a>{% if not loop.last %}, {% endif %}
+          {% endfor %}
+        </td>
+      </tr>
+      <tr>
+        <td>NIST SP 800-53 Family Tags</td>
+        <td>{{ selected_item.nist_controls }}</td>
+      </tr>
+      <tr>
+        <td>Last Evidence / Assessment Timestamp</td>
+        <td>{{ selected_item.last_evidence_at or "None recorded" }}</td>
+      </tr>
+    </tbody>
+  </table>
+
+  {% if linked_peers %}
+  <h3>Cross-Referenced {{ "ISO/IEC 20000-1 Clauses" if selected_item.framework == "itil4" else "ITIL 4 Practices" }}</h3>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Code</th>
+        <th scope="col">Topic</th>
+        <th scope="col">Status</th>
+        <th scope="col">Live Records</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for p in linked_peers %}
+      <tr>
+        <td><a href="/compliance/itil-iso20k/clause/{{ p.code }}">{{ p.code }}</a></td>
+        <td>{{ p.title }}</td>
+        <td>{{ p.status }}</td>
+        <td>{{ p.live_records }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+
+  {% if linked_controls_sample %}
+  <h3>Sample Linked Compliance Controls (showing up to 25)</h3>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Framework</th>
+        <th scope="col">Control ID</th>
+        <th scope="col">Title</th>
+        <th scope="col">Severity</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for c in linked_controls_sample %}
+      <tr>
+        <td>{{ c.framework }}</td>
+        <td>{{ c.control_id }}</td>
+        <td>{{ c.title }}</td>
+        <td>{{ c.severity }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+
+  <h3>Organization Auditor Assessment</h3>
+  {% if can_write %}
+  <form method="post" action="/compliance/itil-iso20k/assess">
+    <input type="hidden" name="framework" value="{{ selected_item.framework }}">
+    <input type="hidden" name="item_code" value="{{ selected_item.code }}">
+    <div class="row">
+      <label>Readiness Status Override
+        <select name="status_override">
+          <option value="" {% if selected_item.status_source == "auto" %}selected{% endif %}>Auto-derived from live telemetry</option>
+          <option value="evidenced" {% if selected_item.status_source == "manual_override" and selected_item.status == "evidenced" %}selected{% endif %}>Evidenced</option>
+          <option value="partial" {% if selected_item.status_source == "manual_override" and selected_item.status == "partial" %}selected{% endif %}>Partial</option>
+          <option value="gap" {% if selected_item.status_source == "manual_override" and selected_item.status == "gap" %}selected{% endif %}>Gap</option>
+        </select>
+      </label>
+      <label>Owner Group
+        <input type="text" name="owner_group" maxlength="80" value="{{ selected_item.owner_group }}" placeholder="e.g. Service Desk">
+      </label>
+    </div>
+    <div>
+      <label>Auditor Notes
+        <textarea name="auditor_notes" rows="3" maxlength="2000" placeholder="Enter organization-specific evidence links or auditor observations">{{ selected_item.auditor_notes }}</textarea>
+      </label>
+    </div>
+    <button type="submit" class="btn">Save Assessment</button>
+  </form>
+  {% else %}
+  <p><strong>Owner Group:</strong> {{ selected_item.owner_group or "Unassigned" }}</p>
+  <p><strong>Auditor Notes:</strong> {{ selected_item.auditor_notes or "None recorded." }}</p>
+  {% endif %}
+</div>
+{% endif %}
+
+<div class="card">
+  <h2>Filter Crosswalk</h2>
+  <form method="get" action="/compliance/itil-iso20k">
+    <div class="row">
+      <label>Framework
+        <select name="framework">
+          <option value="" {% if not filter_framework %}selected{% endif %}>All frameworks</option>
+          <option value="itil4" {% if filter_framework == "itil4" %}selected{% endif %}>ITIL 4 Practices</option>
+          <option value="iso20000-1" {% if filter_framework == "iso20000-1" %}selected{% endif %}>ISO/IEC 20000-1:2018 Clauses</option>
+        </select>
+      </label>
+      <label>Readiness Status
+        <select name="status">
+          <option value="" {% if not filter_status %}selected{% endif %}>All statuses</option>
+          <option value="evidenced" {% if filter_status == "evidenced" %}selected{% endif %}>Evidenced</option>
+          <option value="partial" {% if filter_status == "partial" %}selected{% endif %}>Partial</option>
+          <option value="gap" {% if filter_status == "gap" %}selected{% endif %}>Gap</option>
+        </select>
+      </label>
+      <label>Search
+        <input type="text" name="q" maxlength="120" value="{{ filter_q }}" placeholder="Code, topic, module, or NIST tag">
+      </label>
+      <button type="submit" class="btn">Apply</button>
+    </div>
+  </form>
+</div>
+
+{% if itil_rows %}
+<div class="card">
+  <h2>ITIL 4 Practice Mapping ({{ itil_rows|length }})</h2>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Code</th>
+        <th scope="col">Practice</th>
+        <th scope="col">Category</th>
+        <th scope="col">ISO/IEC 20000-1 Clauses</th>
+        <th scope="col">MMIT Modules</th>
+        <th scope="col">NIST Tags</th>
+        <th scope="col">Live Records</th>
+        <th scope="col">Status</th>
+        <th scope="col">Auditor Notes</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in itil_rows %}
+      <tr>
+        <td><a href="/compliance/itil-iso20k/clause/{{ r.code }}">{{ r.code }}</a></td>
+        <td>{{ r.title }}</td>
+        <td>{{ r.category }}</td>
+        <td>{{ r.crosswalk_refs }}</td>
+        <td>{{ r.mmit_modules }}</td>
+        <td>{{ r.nist_controls }}</td>
+        <td>{{ r.live_records }}</td>
+        <td>{{ r.status }}</td>
+        <td>{{ r.auditor_notes[:120] }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+
+{% if iso_rows %}
+<div class="card">
+  <h2>ISO/IEC 20000-1:2018 Clause Drill-Down ({{ iso_rows|length }})</h2>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Clause</th>
+        <th scope="col">Topic</th>
+        <th scope="col">Section</th>
+        <th scope="col">ITIL 4 Practices</th>
+        <th scope="col">MMIT Modules</th>
+        <th scope="col">NIST Tags</th>
+        <th scope="col">Live Records</th>
+        <th scope="col">Status</th>
+        <th scope="col">Auditor Notes</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in iso_rows %}
+      <tr>
+        <td><a href="/compliance/itil-iso20k/clause/{{ r.code }}">{{ r.code }}</a></td>
+        <td>{{ r.title }}</td>
+        <td>{{ r.category }}</td>
+        <td>{{ r.crosswalk_refs }}</td>
+        <td>{{ r.mmit_modules }}</td>
+        <td>{{ r.nist_controls }}</td>
+        <td>{{ r.live_records }}</td>
+        <td>{{ r.status }}</td>
+        <td>{{ r.auditor_notes[:120] }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+{% endblock %}

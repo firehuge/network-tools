@@ -4,7 +4,7 @@
 {% if temp_pw %}<div class="msg u-4d8c0133">One-time temporary password (shown once, not stored in clear, not logged): <code id="temp-pw">{{temp_pw}}</code><br>They must set a new password at next sign-in.</div>{% endif %}
 <div class="grid3">
 <div class="card"><h3>Profile</h3><form method="post" action="/admin/users/{{r.id}}/profile"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-<label>Name</label><input name="name" value="{{r.name}}" {{'readonly' if r.source!='local'}}><label>Email</label><input name="email" value="{{r.email}}" {{'readonly' if r.source!='local'}}>
+<label>Name</label><input name="name" autocomplete="name" value="{{r.name}}" {{'readonly' if r.source!='local'}}><label>Email</label><input name="email" autocomplete="email" value="{{r.email}}" {{'readonly' if r.source!='local'}}>
 {% if r.source=='local' %}<button class="btn sm">Save profile</button>{% else %}<p class="muted">Read-only: managed by the identity provider.</p>{% endif %}</form>
 <p class="muted">Last sign-in: {{r.last_login[:16] if r.last_login else 'never'}} · MFA {{'on' if r.mfa else 'off'}}{% if r.must_change %} · password change pending{% endif %}</p></div>
 <div class="card"><h3>Role &amp; customers</h3><form method="post" action="/admin/users/{{r.id}}/access"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">

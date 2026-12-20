@@ -1,0 +1,186 @@
+{% extends "base.html" %}{% block body %}
+<h1>Multi-Cloud Posture Evaluator</h1>
+<p class="muted">Deterministic, read-only posture evaluation over organization-scoped AWS, Azure, and GCP cloud inventory across IAM &amp; MFA, Audit Logging, Encryption at Rest, and Public Exposure.</p>
+
+<div class="card">
+  <div class="row">
+    {% if can_write %}
+    <form method="post" action="/compliance/cloud-posture/evaluate">
+      <button type="submit" class="btn primary">Run Posture Evaluation</button>
+    </form>
+    {% endif %}
+    <a class="btn" href="/compliance/cloud-posture/export.csv?provider={{ filter_provider }}&amp;domain={{ filter_domain }}&amp;status={{ filter_status }}&amp;severity={{ filter_severity }}&amp;q={{ filter_q | urlencode }}">Export CSV</a>
+    <a class="btn" href="/compliance/cloud-posture/export.json?provider={{ filter_provider }}&amp;domain={{ filter_domain }}&amp;status={{ filter_status }}&amp;severity={{ filter_severity }}&amp;q={{ filter_q | urlencode }}">Export JSON</a>
+  </div>
+  {% if summary.latest_run %}
+  <p class="muted">
+    Last evaluated: <strong>{{ summary.latest_run.evaluated_at }}</strong> by {{ summary.latest_run.triggered_by }}
+    {% if summary.latest_run.evidence_sha256 %}
+    | Shared evidence SHA-256: <code>{{ summary.latest_run.evidence_sha256[:16] }}</code>
+    {% endif %}
+  </p>
+  {% else %}
+  <p class="muted">No evaluation run recorded yet for {{ summary.org_name }}. Inventory currently holds {{ summary.resources_in_inventory }} cloud resource(s).</p>
+  {% endif %}
+</div>
+
+<div class="kpi-grid">
+  <div class="card kpi">
+    <div class="kpi-label">Resources Evaluated</div>
+    <div class="kpi-value">{{ summary.resources_evaluated }}</div>
+    <div class="muted">{{ summary.resources_in_inventory }} in inventory</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Passed Checks</div>
+    <div class="kpi-value">{{ summary.passed }}</div>
+    <div class="muted">{{ summary.pass_rate_pct }}% pass rate</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Failed Checks</div>
+    <div class="kpi-value">{{ summary.failed }}</div>
+    <div class="muted">{{ summary.critical_failed }} critical / {{ summary.high_failed }} high</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Total Findings</div>
+    <div class="kpi-value">{{ summary.total_findings }}</div>
+    <div class="muted">{{ summary.not_applicable }} N/A</div>
+  </div>
+</div>
+
+<div class="card">
+  <h2>Rollup by Cloud Provider</h2>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Provider</th>
+        <th scope="col">Total</th>
+        <th scope="col">Pass</th>
+        <th scope="col">Fail</th>
+        <th scope="col">N/A</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for p in providers %}
+      {% set stats = summary.by_provider[p] %}
+      <tr>
+        <td>{{ provider_labels[p] }}</td>
+        <td>{{ stats.total }}</td>
+        <td>{{ stats.pass }}</td>
+        <td>{{ stats.fail }}</td>
+        <td>{{ stats.not_applicable }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<div class="card">
+  <h2>Rollup by Control Domain</h2>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Control Domain</th>
+        <th scope="col">Total</th>
+        <th scope="col">Pass</th>
+        <th scope="col">Fail</th>
+        <th scope="col">N/A</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for d in domains %}
+      {% set stats = summary.by_domain[d] %}
+      <tr>
+        <td>{{ domain_labels[d] }}</td>
+        <td>{{ stats.total }}</td>
+        <td>{{ stats.pass }}</td>
+        <td>{{ stats.fail }}</td>
+        <td>{{ stats.not_applicable }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<div class="card">
+  <h2>Posture Findings</h2>
+  <form method="get" action="/compliance/cloud-posture" class="row">
+    <label for="f-provider">Provider</label>
+    <select id="f-provider" name="provider">
+      <option value="">All providers</option>
+      {% for p in providers %}
+      <option value="{{ p }}"{% if filter_provider == p %} selected{% endif %}>{{ provider_labels[p] }}</option>
+      {% endfor %}
+    </select>
+
+    <label for="f-domain">Domain</label>
+    <select id="f-domain" name="domain">
+      <option value="">All domains</option>
+      {% for d in domains %}
+      <option value="{{ d }}"{% if filter_domain == d %} selected{% endif %}>{{ domain_labels[d] }}</option>
+      {% endfor %}
+    </select>
+
+    <label for="f-status">Status</label>
+    <select id="f-status" name="status">
+      <option value="">All statuses</option>
+      {% for st in statuses %}
+      <option value="{{ st }}"{% if filter_status == st %} selected{% endif %}>{{ st }}</option>
+      {% endfor %}
+    </select>
+
+    <label for="f-severity">Severity</label>
+    <select id="f-severity" name="severity">
+      <option value="">All severities</option>
+      {% for sev in severities %}
+      <option value="{{ sev }}"{% if filter_severity == sev %} selected{% endif %}>{{ sev }}</option>
+      {% endfor %}
+    </select>
+
+    <label for="f-q">Search</label>
+    <input id="f-q" type="search" name="q" value="{{ filter_q }}" placeholder="resource, rule, control...">
+    <button type="submit" class="btn">Filter</button>
+    <a class="btn" href="/compliance/cloud-posture">Reset</a>
+  </form>
+
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Provider</th>
+        <th scope="col">Account / Project</th>
+        <th scope="col">Region</th>
+        <th scope="col">Resource</th>
+        <th scope="col">Rule</th>
+        <th scope="col">Domain</th>
+        <th scope="col">Severity</th>
+        <th scope="col">Status</th>
+        <th scope="col">NIST 800-53</th>
+        <th scope="col">CIS ID</th>
+        <th scope="col">Summary</th>
+        <th scope="col">Evidence Hash</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for f in findings %}
+      <tr>
+        <td>{{ provider_labels.get(f.provider, f.provider) }}</td>
+        <td>{{ f.account_or_project }}</td>
+        <td>{{ f.region }}</td>
+        <td><code>{{ f.resource_type }}</code> / {{ f.resource_id }}</td>
+        <td><code>{{ f.rule_id }}</code></td>
+        <td>{{ domain_labels.get(f.domain, f.domain) }}</td>
+        <td><span class="badge">{{ f.severity }}</span></td>
+        <td><span class="badge">{{ f.status }}</span></td>
+        <td>{{ f.nist_controls }}</td>
+        <td>{{ f.cis_benchmark_id }}</td>
+        <td>{{ f.summary }}</td>
+        <td><code>{{ f.evidence_hash[:12] }}</code></td>
+      </tr>
+      {% else %}
+      <tr>
+        <td colspan="12" class="muted">No posture findings match the current filters.</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

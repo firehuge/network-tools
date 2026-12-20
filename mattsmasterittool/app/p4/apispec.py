@@ -22,6 +22,7 @@ from . import cryptoadm as CRADM
 from . import agency_checklists as AGCHK
 from . import auditview
 from . import jirapd
+from . import chatops_itsm as CIT
 from . import netbox as NB
 from . import oidc as OIDC
 from . import webauthn as WA
@@ -40,6 +41,9 @@ from . import rfpshred as RFP
 from . import propcontent as PCL
 from . import pricing as PRC
 from . import aieval as AIE
+from . import enterprise_connectors as EC
+from . import itil_iso20k as ITIL20K, cloud_posture as CLDPOST, backup_verify as BKVER
+from . import itential as IT
 
 MACHINE = "machine endpoint with its own shared token (agents, collectors, device reports); not the integrator API"
 UI = "browser JSON for MMIT's own pages (session sign-in, CSRF); not a stable integration surface"
@@ -105,6 +109,16 @@ PUBLIC = {
                                              desc="Updates allow-listed ticket fields, including close (Closed/Resolved) and reopen (Open/In Progress). Requires per-tenant tickets:write toggle and If-Match."),
     ("POST", "/api/v1/tickets/{tid}/notes"): dict(id="addTicketNote", kind="create", summary="Add a note to a ticket", scope="tickets:write", tag="Tickets", model="TicketNoteIn", cols=apiwrite.COLS_TICKET_NOTE,
                                                   desc="Adds an internal or customer-visible note to a ticket. Requires per-tenant tickets:write toggle and Idempotency-Key."),
+    ("GET", "/api/v1/integrations/itential/config"): _I("getItentialConfig", "Get Itential integration configuration (off by default)", "changes:read", "Integrations", IT.COLS_ITENTIAL_CONFIG,
+                                                        desc="Returns the customer Itential configuration without exposing encrypted HMAC signing secrets. Off by default."),
+    ("GET", "/api/v1/integrations/itential/runs"): _P("listItentialRuns", "List Itential outbound triggers and inbound evidence callbacks", "changes:read", "Integrations", IT.COLS_ITENTIAL_RUN,
+                                                      desc="Returns outbound workflow triggers and HMAC-verified inbound execution results recorded for allowed customers."),
+    ("POST", "/api/v1/integrations/itential/trigger"): dict(id="triggerItentialWorkflow", kind="create", summary="Trigger an outbound Itential workflow", scope="changes:write", tag="Integrations",
+                                                            model="ItentialTriggerIn", cols=IT.COLS_ITENTIAL_RUN,
+                                                            desc="Dispatches an HMAC-SHA256 signed outbound webhook to Itential for an approved change or failed compliance check when enabled. Requires Idempotency-Key."),
+    ("POST", "/api/v1/integrations/itential/callback"): dict(id="receiveItentialCallback", kind="create", summary="Receive an HMAC-signed Itential execution result", scope="events:write", tag="Integrations",
+                                                             model="ItentialCallbackIn", cols=IT.COLS_ITENTIAL_RUN, hmac=True,
+                                                             desc="Verifies X-MMIT-Signature (t=<unix>,v1=<hex>) against the customer inbound secret with replay protection and attaches redacted workflow results as change or compliance evidence. Requires Idempotency-Key."),
     ("POST", "/api/v1/events/inbound"): dict(id="ingestInboundEvent", kind="create", summary="Receive an HMAC-signed inbound event", scope="events:write", tag="Events",
                                              model="InboundEventIn", cols=inbound_webhooks.COLS_INBOUND_EVENT, hmac=True,
                                              desc="Receives an HMAC-SHA256 signed event from an external monitoring or SIEM tool (Splunk, Zabbix, PRTG) and creates an alert or incident for the target customer. Requires X-MMIT-Signature (t=<unix>,v1=<hex>) and Idempotency-Key."),
@@ -181,17 +195,31 @@ PUBLIC = {
     ("GET", "/api/v1/compliance/fti"): _I("getComplianceFtiStatus", "Get IRS Pub 1075 FTI safeguard status for this organization", "compliance:read", "Compliance", crosswalks.COLS_FTI,
                                           desc="Returns data_class, mandatory MFA status, FIPS posture warning, 7-year audit retention compliance, and export marking."),
     ("GET", "/api/v1/compliance/crypto-inventory"): _I("getComplianceCryptoInventory", "Get FIPS runtime posture and cryptographic algorithm inventory", "compliance:read", "Compliance", CRADM.COLS_CRYPTO_INVENTORY,
-                                                       desc="Returns live FIPS runtime posture (MMIT_FIPS, kernel FIPS, OpenSSL FIPS provider, TLS profile, active KDFs and ciphers, non-FIPS blockers, known-answer self-test) and the structured cryptographic algorithm inventory."),
+                                                       desc="Returns live FIPS runtime posture (MMIT_FIPS, kernel FIPS, OpenSSL FIPS provider, TLS profile, active KDFs and ciphers, non-FIPS blockers, known-answer self-test), the structured cryptographic algorithm inventory (including the encryption-at-rest layers), and the additive at_rest_posture object (application secret-field encryption, SQLCipher database encryption via PRAGMA cipher_version, and host volume dm-crypt/LUKS detection)."),
     ("POST", "/api/v1/compliance/checklists/import"): dict(id="importComplianceAgencyChecklist", kind="create", summary="Import a customer-supplied SCSEM or custom agency checklist (CSV, JSON, CKLB, or XCCDF)", scope="compliance:write", tag="Compliance", model="AgencyChecklistImportIn", cols=AGCHK.COLS_CHECKLIST,
                                                            desc="Import-only checklist ingestion (zero bundled licensed text). Accepts JSON payload or multipart/form-data file upload up to 5 MiB and 5,000 items, rejects XXE/DOCTYPE XML, and returns created metadata with SHA-256 provenance. Requires Idempotency-Key."),
     ("GET", "/api/v1/compliance/checklists/imported"): _P("listImportedComplianceChecklists", "List org-scoped imported SCSEM and custom agency checklists", "compliance:read", "Compliance", AGCHK.COLS_CHECKLIST,
                                                           desc="Lists imported agency checklists scoped to the caller's organizations with pass/fail/N/A/not-reviewed rollup counts and SHA-256 provenance."),
+    ("GET", "/api/v1/compliance/itil-iso20k"): _P("listComplianceItilIso20k", "List ITIL 4 practice mappings and ISO/IEC 20000-1:2018 clause crosswalks with org-scoped readiness", "compliance:read", "Compliance", ITIL20K.COLS_ITIL_ISO20K,
+                                                   desc="Returns IDs, short factual topic labels, MMIT module crosswalks, NIST SP 800-53 tags, live org record counts, and optional org-scoped auditor notes (zero copyrighted prose). Supports optional framework (itil4|iso20000-1), status (evidenced|partial|gap), org_id, and q query parameters."),
+    ("GET", "/api/v1/backups/restore-tests"): _P("listBackupRestoreTests", "List non-destructive backup restore verification runs (NIST CP-9)", "compliance:read", "Compliance", BKVER.COLS_BACKUP_RESTORE_TESTS,
+                                                 desc="Returns organization-scoped non-destructive backup restore verification runs (PRAGMA integrity_check, table/row parity, audit hash-chain verification, scratch cleanup, and CP-9 Evidence Vault SHA-256 digest) plus a summary rollup. Supports optional status (pass|fail), org_id, and q query parameters."),
+    ("GET", "/api/v1/compliance/cloud-posture"): _P("listComplianceCloudPosture", "List deterministic multi-cloud posture findings across AWS, Azure, and GCP inventory", "compliance:read", "Compliance", CLDPOST.COLS_CLOUD_POSTURE,
+                                                    desc="Returns organization-scoped deterministic posture findings evaluated offline from cloud_inv_resources across IAM & MFA, Audit Logging, Encryption at Rest, and Public Exposure, plus a summary rollup and SHA-256 evidence hashes. Supports optional provider (aws|azure|gcp), domain (iam_mfa|audit_logging|encryption_at_rest|public_exposure), status (pass|fail|not_applicable), severity (critical|high|medium|low), org_id, and q query parameters."),
     ("GET", "/api/v1/compliance/checklists/imported/{cid}"): _I("getImportedComplianceChecklist", "Get one imported agency checklist with items and rollup", "compliance:read", "Compliance", AGCHK.COLS_CHECKLIST_DETAIL,
                                                                 desc="Returns checklist metadata, rollup counts, and all imported items with status, severity, NIST 800-53 crosswalks, and assessor notes."),
         ("GET", "/api/v1/compliance"): _P("listCompliance", "Control status per device", "compliance:read", "Compliance", R.COLS_COMPLIANCE,
                                       desc="Framework and control IDs with the status; no benchmark text (licensed content stays in your own MMIT). who needs pii:read."),
     ("GET", "/api/v1/integrations/jira-pagerduty"): _P("listJiraPagerDutyConnections", "List Jira Cloud and PagerDuty connector status (no secrets)", "alerts:read", "Integrations", jirapd.COLS_CONN),
     ("GET", "/api/v1/integrations/jira-pagerduty/items"): _P("listJiraPagerDutyItems", "List synced Jira Cloud issues and PagerDuty incidents", "alerts:read", "Integrations", jirapd.COLS_ITEM),
+    ("GET", "/api/v1/integrations/chatops-itsm/targets"): _P("listChatopsItsmTargets", "List ChatOps (Slack/Teams) and ITSM (Jira/PagerDuty) targets (no secrets)", "alerts:read", "Integrations", CIT.COLS_TARGET),
+    ("POST", "/api/v1/integrations/chatops-itsm/targets"): dict(id="createChatopsItsmTarget", kind="create", summary="Create a ChatOps/ITSM target (disabled by default)", scope="alerts:write", tag="Integrations", model="ChatopsTargetIn", cols=CIT.COLS_TARGET),
+    ("POST", "/api/v1/integrations/chatops-itsm/targets/{tid}/test"): dict(id="testChatopsItsmTarget", kind="create", summary="Run a dry-run or live connection test for a ChatOps/ITSM target", scope="alerts:write", tag="Integrations", model="ChatopsTestIn", cols=CIT.COLS_ACTION_RESULT),
+    ("POST", "/api/v1/integrations/chatops-itsm/targets/{tid}/deliver"): dict(id="deliverChatopsItsmEvent", kind="create", summary="Deliver a Slack/Teams alert, create a Jira issue, or send a PagerDuty event", scope="alerts:write", tag="Integrations", model="ChatopsDeliverIn", cols=CIT.COLS_ACTION_RESULT),
+    ("POST", "/api/v1/integrations/chatops-itsm/targets/{tid}/sync"): dict(id="syncChatopsItsmTarget", kind="create", summary="Sync linked Jira issue statuses or PagerDuty incidents", scope="alerts:write", tag="Integrations", model="ChatopsSyncIn", cols=CIT.COLS_ACTION_RESULT),
+    ("GET", "/api/v1/integrations/chatops-itsm/deliveries"): _P("listChatopsItsmDeliveries", "List ChatOps/ITSM outbound deliveries and inbound webhook receipts", "alerts:read", "Integrations", CIT.COLS_DELIVERY),
+    ("GET", "/api/v1/integrations/chatops-itsm/links"): _P("listChatopsItsmLinks", "List MMIT-to-Jira/PagerDuty sync links", "alerts:read", "Integrations", CIT.COLS_LINK),
+    ("POST", "/api/v1/integrations/chatops-itsm/pagerduty/webhook/{tid}"): dict(id="receivePagerDutyWebhook", kind="public", auth=False, summary="Receive an HMAC-verified PagerDuty v3 inbound webhook", scope=None, tag="Integrations", cols=CIT.COLS_ACTION_RESULT, desc="Validates X-PagerDuty-Signature (v1=<hex HMAC-SHA256>) with a strict 256 KiB body cap and updates linked PagerDuty incident statuses."),
     ("GET", "/api/v1/configs"): _L("listConfigs", "List configuration backups", "configs:read", "Configurations", R.COLS_CONFIGS, desc="Metadata only. who needs pii:read."),
     ("GET", "/api/v1/configs/changes"): _L("listConfigChanges", "List config change checks", "configs:read", "Configurations", R.COLS_CFGCHANGES, extra=("status",),
                                            desc="Scheduled config change checks, one row per changed backup. status is Authorized (an approved change ticket covered it), Unapproved (raises one CONFIG_UNAPPROVED_CHANGE alert) or Acknowledged. Metadata only: no configuration text. decided_by and note need pii:read."),
@@ -406,10 +434,17 @@ _EXTRA_TREES = {
     ("GET", "/api/v1/compliance/audit-windows"): {"items": {**{c[0]: True for c in auditview.COLS_WINDOW}, "framework_keys": True, "scope_asset_ids": True, "auditor_usernames": True}, **_ENV},
     ("GET", "/api/v1/compliance/audit-windows/{wid}"): {**{c[0]: True for c in auditview.COLS_WINDOW}, "framework_keys": True, "scope_asset_ids": True, "auditor_usernames": True, "assets": True, "frameworks": True, "poam": True, "classification_marking": True},
     ("GET", "/api/v1/compliance/crosswalks"): {"items": {**{c[0]: True for c in crosswalks.COLS_CROSSWALK}, "counts": True}, **_ENV},
+    ("GET", "/api/v1/compliance/itil-iso20k"): {"items": {c[0]: True for c in ITIL20K.COLS_ITIL_ISO20K}, "summary": True, **_ENV},
+    ("GET", "/api/v1/backups/restore-tests"): {"items": {c[0]: True for c in BKVER.COLS_BACKUP_RESTORE_TESTS}, "summary": True, **_ENV},
+    ("GET", "/api/v1/compliance/cloud-posture"): {"items": {c[0]: True for c in CLDPOST.COLS_CLOUD_POSTURE}, "summary": True, **_ENV},
     ("GET", "/api/v1/compliance/crosswalks/{key}"): True,
     ("GET", "/api/v1/compliance/overlays"): {"items": {**{c[0]: True for c in crosswalks.COLS_OVERLAY}, "counts": True}, **_ENV},
     ("GET", "/api/v1/integrations/jira-pagerduty"): {"items": {c[0]: True for c in jirapd.COLS_CONN}, **_ENV},
     ("GET", "/api/v1/integrations/jira-pagerduty/items"): {"items": {c[0]: True for c in jirapd.COLS_ITEM}, **_ENV},
+    ("GET", "/api/v1/integrations/chatops-itsm/targets"): {"items": {c[0]: True for c in CIT.COLS_TARGET}, **_ENV},
+    ("GET", "/api/v1/integrations/chatops-itsm/deliveries"): {"items": {c[0]: True for c in CIT.COLS_DELIVERY}, **_ENV},
+    ("GET", "/api/v1/integrations/chatops-itsm/links"): {"items": {c[0]: True for c in CIT.COLS_LINK}, **_ENV},
+    ("POST", "/api/v1/integrations/chatops-itsm/pagerduty/webhook/{tid}"): True,
     ("GET", "/api/v1/compliance/overlays/{key}"): True,
     ("GET", "/api/v1/systems/{sid}/poam"): True,   # one OSCAL document built from a fixed schema (grc.oscal_poam), not table rows
     ("GET", "/api/v1/token"): {k: True for k in ("allow_ips", "client_id", "expires_in", "kind", "name", "org_id", "rate_limit_per_minute", "scopes")},
@@ -493,6 +528,16 @@ _EXTRA_TREES = {
     ("POST", "/api/v1/proposals/{oid}/price/odcs"): {c[0]: True for c in PRC.COLS_ODCS},
     ("GET", "/api/v1/teaming"): {"items": {c[0]: True for c in PRC.COLS_TEAMING}, "count": True, "summary": True},
     ("POST", "/api/v1/teaming"): {c[0]: True for c in PRC.COLS_TEAMING},
+    ("GET", "/api/v1/connectors/status"): {
+        "org_id": True,
+        "falcon": {"enabled": True, "base_url": True, "secret_set": True, "sync_spotlight": True, "last_status": True, "last_sync_at": True},
+        "ansible": {"env_enabled": True, "enabled": True, "default_timeout_sec": True},
+        "cloud": {
+            "aws": {"enabled": True, "auth_mode": True, "account_or_project": True, "region": True, "partition": True, "secret_set": True, "last_status": True, "last_sync_at": True},
+            "azure": {"enabled": True, "auth_mode": True, "account_or_project": True, "region": True, "partition": True, "secret_set": True, "last_status": True, "last_sync_at": True},
+            "gcp": {"enabled": True, "auth_mode": True, "account_or_project": True, "region": True, "partition": True, "secret_set": True, "last_status": True, "last_sync_at": True},
+        },
+    },
     ("GET", "/api/v1/changes/{cid}/blast-radius"): {
         "seeds": {"id": True, "name": True, "site": True, "type": True, "criticality": True},
         "upstream": {"id": True, "name": True, "site": True, "type": True, "depth": True, "criticality": True, "via_rel": True, "via_label": True},
@@ -512,6 +557,17 @@ def _tree(key, m):
     if m["kind"] in ("list", "list_py"): return {"items": cols, **_ENV}
     if m["kind"] in ("create", "item", "update"): return cols
     raise KeyError(f"no field allow-list for {key}")
+
+PUBLIC.update({
+    ("GET", "/api/v1/connectors/status"): _O("getEnterpriseConnectorsStatus", "Get enterprise connector configuration status", "assets:read", "Enterprise Connectors",
+                                             desc="Returns enabled/configured status and last sync timestamps for CrowdStrike Falcon, Ansible runner, and AWS/Azure/GCP live inventory hooks. Secrets are never returned."),
+    ("GET", "/api/v1/connectors/falcon/hosts"): _P("listFalconHosts", "List synced CrowdStrike Falcon hosts", "assets:read", "Enterprise Connectors", EC.COLS_FALCON_HOSTS,
+                                                   desc="Lists tenant-scoped endpoints synced from CrowdStrike Falcon read-only inventory."),
+    ("GET", "/api/v1/connectors/ansible/runs"): _P("listAnsibleRunnerRuns", "List Ansible runner execution history", "assets:read", "Enterprise Connectors", EC.COLS_ANSIBLE_RUNS,
+                                                   desc="Lists tenant-scoped opt-in Ansible runner execution records with masked extra-vars and check-mode status."),
+    ("GET", "/api/v1/connectors/cloud/resources"): _P("listCloudInventoryResources", "List synced AWS/Azure/GCP live inventory resources", "assets:read", "Enterprise Connectors", EC.COLS_CLOUD_RESOURCES,
+                                                      desc="Lists tenant-scoped read-only cloud resources synced from AWS, Azure, or GCP live inventory connectors."),
+})
 
 PUBLIC.update({
     ("GET", "/api/v1/host-firewall/rules"): _P("listHostFirewallRules", "List host firewall rules", "compliance:read", "Host firewall", __import__("app.p4.hostfw", fromlist=["COLS_RULES"]).COLS_RULES,
@@ -556,7 +612,7 @@ INTERNAL.update(_UI(("GET", "/api/{name}"), ("GET", "/api/dcim/models"), ("GET",
 INTERNAL.update({(m, "/api/v{ver:int}/{rest:path}"): GUARD for m in ("GET", "POST", "PUT", "PATCH", "DELETE")})
 
 _TYPE = {"int": {"type": "integer"}, "num": {"type": "number"}, "money": {"type": "number"}, "bool": {"type": "boolean"}, "date": {"type": "string", "format": "date"},
-         "datetime": {"type": "string"}, "enum": {"type": "string"}, "text": {"type": "string"}, "list_int": {"type": "array", "items": {"type": "integer"}}, "list": {"type": "array"}}
+         "datetime": {"type": "string"}, "enum": {"type": "string"}, "text": {"type": "string"}, "list_int": {"type": "array", "items": {"type": "integer"}}, "list": {"type": "array"}, "object": {"type": "object"}}
 _ERR = {"400": ("BadRequest", "Malformed request or an unknown filter, sort or parameter (error.code invalid_query, invalid_filter, invalid_parameter, invalid_json)"),
         "401": ("Unauthorized", "Missing, invalid, expired or revoked token (error.code missing_token, invalid_token)"),
         "403": ("Forbidden", "Token lacks the scope, or the address is not allowed (error.code insufficient_scope, ip_not_allowed, org_not_allowed)"),
@@ -574,7 +630,7 @@ def _props(cols):
 
 PAGED = ("keyset", "list", "list_py", "paged_object")   # every collection kind: limit default DEFAULT_PAGE, at most MAX_PAGE
 SINGLE = ("create", "doc", "item", "oauth", "object", "update", "whoami")   # one record or one document, nothing to page
-SINGLE_OBJECTS = {("GET", "/api/v1/esign/verify"), ("GET", "/api/v1/systems/{sid}/poam"), ("DELETE", "/api/v1/dependencies/{dep_id}"), ("GET", "/api/v1/dependencies/blast-radius"), ("GET", "/api/v1/changes/{cid}/blast-radius"), ("GET", "/api/v1/pathtrace/{tid}"), ("GET", "/api/v1/evidence/artifacts/{aid}"), ("GET", "/api/v1/oscal/diffs/{did}"), ("GET", "/api/v1/report-builder/schema"), ("GET", "/api/v1/report-builder/saved/{rid}"), ("DELETE", "/api/v1/report-builder/saved/{rid}"), ("GET", "/api/v1/exec/summary"), ("GET", "/api/v1/exec/personas/{persona}"), ("GET", "/api/v1/exec/board-packs/{pack_id}"), ("GET", "/api/v1/ai/status"), ("GET", "/api/v1/ai/runs/{run_id}"), ("GET", "/api/v1/proposals/{oid}/price")}   # 'object' kinds allowed: each is one document
+SINGLE_OBJECTS = {("DELETE", "/api/v1/dependencies/{dep_id}"), ("DELETE", "/api/v1/report-builder/saved/{rid}"), ("GET", "/api/v1/ai/runs/{run_id}"), ("GET", "/api/v1/ai/status"), ("GET", "/api/v1/changes/{cid}/blast-radius"), ("GET", "/api/v1/connectors/status"), ("GET", "/api/v1/dependencies/blast-radius"), ("GET", "/api/v1/esign/verify"), ("GET", "/api/v1/evidence/artifacts/{aid}"), ("GET", "/api/v1/exec/board-packs/{pack_id}"), ("GET", "/api/v1/exec/personas/{persona}"), ("GET", "/api/v1/exec/summary"), ("GET", "/api/v1/oscal/diffs/{did}"), ("GET", "/api/v1/pathtrace/{tid}"), ("GET", "/api/v1/proposals/{oid}/price"), ("GET", "/api/v1/report-builder/saved/{rid}"), ("GET", "/api/v1/report-builder/schema"), ("GET", "/api/v1/systems/{sid}/poam")}   # 'object' kinds allowed: each is one document
 
 def _limit_param():
     return {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": apiq.MAX_PAGE, "default": apiq.DEFAULT_PAGE},
@@ -630,7 +686,8 @@ def _op(method, path, m, op):
         out["responses"] = {"200": {"description": "The record", "headers": ok_hdr, "content": {"application/json": {"schema": {"type": "object", "properties": _props(m["cols"])}}}}, "304": {"description": "Not modified"}}
     elif k == "create":
         _MODS = {"TicketIn": apiq.TicketIn, "IntelAwardsImportIn": INT.IntelAwardsImportIn, "IntelWatchIn": INT.IntelWatchIn,
-         "AiEvaluateIn": AIE.AiEvaluateIn, "AiRedactPreviewIn": AIE.AiRedactPreviewIn, "AiKillIn": AIE.AiKillIn, "AiGoldenRunIn": AIE.AiGoldenRunIn, "TilePrefIn": EXD.TilePrefIn, "BoardPackCreateIn": EXD.BoardPackCreateIn, "AssetIn": apiq.AssetIn, "InboundEventIn": inbound_webhooks.InboundEventIn,
+         "AiEvaluateIn": AIE.AiEvaluateIn, "AiRedactPreviewIn": AIE.AiRedactPreviewIn, "AiKillIn": AIE.AiKillIn, "AiGoldenRunIn": AIE.AiGoldenRunIn, "TilePrefIn": EXD.TilePrefIn, "BoardPackCreateIn": EXD.BoardPackCreateIn, "AssetIn": apiq.AssetIn, "InboundEventIn": inbound_webhooks.InboundEventIn, "ChatopsTargetIn": CIT.ChatopsTargetIn, "ChatopsTestIn": CIT.ChatopsTestIn, "ChatopsDeliverIn": CIT.ChatopsDeliverIn, "ChatopsSyncIn": CIT.ChatopsSyncIn,
+         "TilePrefIn": EXD.TilePrefIn, "BoardPackCreateIn": EXD.BoardPackCreateIn, "AssetIn": apiq.AssetIn, "InboundEventIn": inbound_webhooks.InboundEventIn, "ItentialTriggerIn": IT.ItentialTriggerIn, "ItentialCallbackIn": IT.ItentialCallbackIn,
                  "TicketPatchIn": apiwrite.TicketPatchIn, "TicketNoteIn": apiwrite.TicketNoteIn,
                  "ChangeIn": apiwrite.ChangeIn, "ChangePatchIn": apiwrite.ChangePatchIn, "ChangeEvidenceIn": apiwrite.ChangeEvidenceIn,
                  "AssetPatchIn": apiwrite.AssetPatchIn, "FindingsBulkIn": apiwrite.FindingsBulkIn, "FindingPatchIn": apiwrite.FindingPatchIn, "CatalogOrderIn": catfulfill.CatalogOrderIn, "CatalogExecuteIn": catfulfill.CatalogExecuteIn, "PbcCreateIn": auditview.PbcCreateIn, "DependencyIn": SD.DependencyIn, "PathTraceRunIn": PT.PathTraceRunIn, "PathTraceLinkIn": PT.PathTraceLinkIn, "ArtifactVerifyIn": EA.ArtifactVerifyIn, "ClassCCreateIn": EA.ClassCCreateIn, "OscalDiffIn": EA.OscalDiffIn, "ReportPreviewIn": RB.ReportPreviewIn, "SavedReportIn": RB.SavedReportIn, "ShredRequestIn": RFP.ShredRequestIn, "RequirementCreateIn": RFP.RequirementCreateIn, "OutlineCreateIn": RFP.OutlineCreateIn, "ReviewCreateIn": RFP.ReviewCreateIn, "LibItemIn": PCL.LibItemIn, "PastPerfIn": PCL.PastPerfIn, "KeyPersonnelIn": PCL.KeyPersonnelIn, "RateSetIn": PRC.RateSetIn, "LcatIn": PRC.LcatIn, "LcatBenchmarkIn": PRC.LcatBenchmarkIn, "LaborLineIn": PRC.LaborLineIn, "OdcLineIn": PRC.OdcLineIn, "TeamingIn": PRC.TeamingIn, "AgencyChecklistImportIn": AGCHK.AgencyChecklistImportIn}

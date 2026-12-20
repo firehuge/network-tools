@@ -31,6 +31,9 @@ A.promptConfirm=function(ev,msg){var c=prompt(msg);if(!c)return false;this.confi
 A.togglePassword=function(ev,id){var p=byId(id);p.type=p.type==='password'?'text':'password'};
 A.showIfChecked=function(ev,id){byId(id).style.display=this.checked?'':'none'};
 A.printPage=function(){window.print();return false};
+A.setGalleryTheme=function(ev,mode){var m=mode==='dark'?'dark':(mode==='light'?'light':'system');document.documentElement.setAttribute('data-theme',m);all('[data-gallery-theme]').forEach(function(b){b.setAttribute('aria-pressed',b.getAttribute('data-gallery-theme')===m?'true':'false')});return false};
+A.openDialog=function(ev,id){var d=byId(id);if(d&&typeof d.showModal==='function'){d._opener=this;d.showModal()}return false};
+A.closeDialog=function(ev,id){var d=byId(id);if(d&&typeof d.close==='function'){d.close();if(d._opener&&typeof d._opener.focus==='function'){d._opener.focus()}}return false};
 A.resetFieldsSubmit=function(ev,pairs){var f=this.form;pairs.forEach(function(p){f[p[0]].value=p[1]});f.submit()};
 A.dcimPrefill=function(){var o=this;if(!o.value)return;var m=JSON.parse(o.value),f=byId('placeform');
   f.kind.value=m.kind;if(m.u_size)f.u_size.value=m.u_size;f.power_w.value=m.power_w;f.ports.value=m.ports;

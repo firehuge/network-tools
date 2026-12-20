@@ -1,0 +1,235 @@
+{% extends "base.html" %}
+{% block title %}UI component gallery{% endblock %}
+{% block body %}
+<div class="ph">
+  <div>
+    <h1>UI component gallery</h1>
+    <p class="sub">Reference showcase of core interface components, button hierarchy, accessible tables, dialogs, and light/dark theme tokens.</p>
+  </div>
+  <div class="gal-theme-bar" role="group" aria-label="Preview theme mode">
+    <button type="button" class="btn sec sm" data-onclick="setGalleryTheme" data-args='["light"]' data-gallery-theme="light" aria-pressed="false">Light theme</button>
+    <button type="button" class="btn sec sm" data-onclick="setGalleryTheme" data-args='["dark"]' data-gallery-theme="dark" aria-pressed="false">Dark theme</button>
+    <button type="button" class="btn sec sm" data-onclick="setGalleryTheme" data-args='["system"]' data-gallery-theme="system" aria-pressed="true">System default</button>
+  </div>
+</div>
+
+<section class="card gal-sec" id="gal-typography" aria-labelledby="gal-h-type">
+  <h2 id="gal-h-type">1. Typography &amp; scale</h2>
+  <p>Standard body copy uses the system sans-serif stack for instant offline rendering. Secondary helper text uses <span class="muted">muted foreground tokens</span>, inline references use <a href="#gal-typography">standard underlined links</a>, identifiers use <code>monospaced code</code>, and keyboard shortcuts use <kbd class="kbd">Ctrl</kbd> + <kbd class="kbd">K</kbd>.</p>
+  <div class="gal-type-stack">
+    <h3>Section sub-heading (H3)</h3>
+    <h4>Card sub-heading (H4)</h4>
+  </div>
+</section>
+
+<section class="card gal-sec" id="gal-buttons" aria-labelledby="gal-h-btn">
+  <h2 id="gal-h-btn">2. Button hierarchy</h2>
+  <p class="muted">One primary action per view or dialog; secondary, subtle ghost, and destructive actions follow a clear visual order.</p>
+  <div class="gal-row">
+    <button type="button" class="btn">Primary action</button>
+    <button type="button" class="btn sec">Secondary action</button>
+    <button type="button" class="btn ghost">Subtle action</button>
+    <button type="button" class="btn red">Destructive action</button>
+    <button type="button" class="btn sm">Compact primary</button>
+    <button type="button" class="btn sec sm">Compact secondary</button>
+    <button type="button" class="btn" disabled>Disabled primary</button>
+  </div>
+</section>
+
+<section class="card gal-sec" id="gal-badges" aria-labelledby="gal-h-badges">
+  <h2 id="gal-h-badges">3. Badges, pills &amp; status indicators</h2>
+  <div class="gal-row">
+    <span class="pill ok">Healthy</span>
+    <span class="pill warn">Warning</span>
+    <span class="pill bad">Critical</span>
+    <span class="pill info">Informational</span>
+    <span class="pill grey">Neutral</span>
+  </div>
+</section>
+
+<section class="gal-sec" id="gal-kpis" aria-labelledby="gal-h-kpis">
+  <h2 id="gal-h-kpis">4. KPI tiles &amp; progress indicators</h2>
+  <div class="kpis">
+    {% for k in kpis %}
+    <div class="kpi {{ k.tone }}">
+      <span class="kl">{{ k.label }}</span>
+      <span class="kn">{{ k.value }}</span>
+      <span class="kd">{{ k.detail }}</span>
+    </div>
+    {% endfor %}
+  </div>
+  <div class="card gal-prog-wrap">
+    <div class="gal-prog-item">
+      <label for="gal-prog-ok">Control coverage (88%)</label>
+      <progress id="gal-prog-ok" value="88" max="100" aria-label="Control coverage 88 percent">88%</progress>
+    </div>
+    <div class="gal-prog-item">
+      <label for="gal-prog-warn">Patch cycle completion (64%)</label>
+      <progress id="gal-prog-warn" value="64" max="100" aria-label="Patch cycle completion 64 percent">64%</progress>
+    </div>
+  </div>
+</section>
+
+<section class="gal-sec" id="gal-cards" aria-labelledby="gal-h-cards">
+  <h2 id="gal-h-cards">5. Cards &amp; layout grid</h2>
+  <div class="gal-grid-2">
+    <article class="card">
+      <h3>Summary card</h3>
+      <p>Cards group related status metrics, metadata, and actions with consistent padding and border contrast in both themes.</p>
+      <p class="muted">Updated 2 minutes ago</p>
+    </article>
+    <article class="card">
+      <h3>Metadata card</h3>
+      <dl class="gal-dl">
+        <dt>Theme mode</dt><dd>Light / Dark / System</dd>
+        <dt>Contrast floor</dt><dd>4.5:1 text / 3.0:1 UI</dd>
+        <dt>Content security</dt><dd>Strict nonce, zero inline style</dd>
+      </dl>
+    </article>
+  </div>
+</section>
+
+<section class="card gal-sec" id="gal-alerts" aria-labelledby="gal-h-alerts">
+  <h2 id="gal-h-alerts">6. Alerts &amp; banners</h2>
+  <div class="gal-stack">
+    <div class="msg gal-banner-info" role="status"><strong>Informational:</strong> Scheduled maintenance window starts Sunday at 02:00 UTC.</div>
+    <div class="msg gal-banner-ok" role="status"><strong>Success:</strong> Configuration backup verified and stored with checksum.</div>
+    <div class="msg gal-banner-warn" role="status"><strong>Warning:</strong> Two certificates expire within 14 days.</div>
+    <div class="msg gal-banner-bad" role="alert"><strong>Error:</strong> Outbound connection test failed; inspect delivery logs for details.</div>
+  </div>
+</section>
+
+<section class="card gal-sec" id="gal-forms" aria-labelledby="gal-h-forms">
+  <h2 id="gal-h-forms">7. Forms, inputs &amp; validation states</h2>
+  <form class="gal-form-grid" method="get" action="/admin/ui-gallery" aria-label="Sample form controls">
+    <div class="gal-field">
+      <label for="gal-in-text">Display name</label>
+      <input id="gal-in-text" type="text" value="Primary operations channel" autocomplete="off">
+      <small class="muted">Standard text input with accessible label.</small>
+    </div>
+    <div class="gal-field">
+      <label for="gal-in-select">Severity threshold</label>
+      <select id="gal-in-select">
+        <option value="critical">Critical only</option>
+        <option value="high" selected>High and above</option>
+        <option value="warning">Warning and above</option>
+      </select>
+    </div>
+    <div class="gal-field">
+      <label for="gal-in-valid">Validated endpoint (valid)</label>
+      <input id="gal-in-valid" type="url" class="field-valid" value="https://hooks.example.org/alerts" aria-invalid="false">
+      <small class="gal-help-ok">HTTPS endpoint passes egress validation.</small>
+    </div>
+    <div class="gal-field">
+      <label for="gal-in-invalid">Validated endpoint (invalid)</label>
+      <input id="gal-in-invalid" type="url" class="field-invalid" value="http://169.254.169.254/latest" aria-invalid="true" aria-describedby="gal-in-invalid-msg">
+      <small id="gal-in-invalid-msg" class="gal-help-bad">Plain HTTP and link-local addresses are blocked.</small>
+    </div>
+    <div class="gal-field gal-span-2">
+      <label for="gal-in-notes">Notes</label>
+      <textarea id="gal-in-notes" rows="2">Offline-safe form textarea with clear border contrast.</textarea>
+    </div>
+    <div class="gal-field">
+      <label class="gal-check" for="gal-in-check">
+        <input id="gal-in-check" type="checkbox" checked>
+        <span>Enable dry-run preview before delivery</span>
+      </label>
+    </div>
+    <div class="gal-field">
+      <label for="gal-in-disabled">Read-only identifier</label>
+      <input id="gal-in-disabled" type="text" value="org-default" disabled>
+    </div>
+  </form>
+</section>
+
+<section class="card gal-sec" id="gal-tables" aria-labelledby="gal-h-tables">
+  <h2 id="gal-h-tables">8. Scoped data table</h2>
+  <div class="tblwrap">
+    <table class="dense">
+      <caption>Sample infrastructure compliance posture by asset</caption>
+      <thead>
+        <tr>
+          <th scope="col">Asset</th>
+          <th scope="col">Role</th>
+          <th scope="col">Status</th>
+          <th scope="col">Compliance score</th>
+          <th scope="col">Owner</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in rows %}
+        <tr>
+          <th scope="row">{{ r.name }}</th>
+          <td>{{ r.role }}</td>
+          <td><span class="pill {{ r.tone }}">{{ r.status }}</span></td>
+          <td>{{ r.compliance }}%</td>
+          <td>{{ r.owner }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="card gal-sec" id="gal-dialogs" aria-labelledby="gal-h-dialogs">
+  <h2 id="gal-h-dialogs">9. Dialogs &amp; modals</h2>
+  <p class="muted">Native HTML dialog with keyboard Escape close, focus entry, and focus restore.</p>
+  <div class="gal-row">
+    <button type="button" class="btn sec" data-onclick="openDialog" data-args='["gallery-sample-dialog"]'>Open sample dialog</button>
+  </div>
+  <dialog id="gallery-sample-dialog" class="gal-dialog" aria-labelledby="gallery-dlg-title" aria-describedby="gallery-dlg-desc">
+    <h3 id="gallery-dlg-title">Confirm maintenance action</h3>
+    <p id="gallery-dlg-desc">This sample dialog demonstrates high-contrast surfaces, clear action hierarchy, and keyboard focus management.</p>
+    <div class="gal-row gal-dlg-acts">
+      <button type="button" class="btn" data-onclick="closeDialog" data-args='["gallery-sample-dialog"]'>Confirm</button>
+      <button type="button" class="btn sec" data-onclick="closeDialog" data-args='["gallery-sample-dialog"]'>Cancel</button>
+    </div>
+  </dialog>
+</section>
+
+<section class="gal-sec" id="gal-empty" aria-labelledby="gal-h-empty">
+  <h2 id="gal-h-empty">10. Empty states</h2>
+  <div class="empty empty-state">
+    <h3 class="es-title">No connector targets configured yet</h3>
+    <p class="es-why">Add a target to test formatting, dry-run delivery, and audit logging without enabling live egress.</p>
+    <p class="es-acts"><a class="btn" href="/integrations/chatops-itsm">Configure integrations</a></p>
+  </div>
+</section>
+
+<section class="card gal-sec" id="gal-charts" aria-labelledby="gal-h-charts">
+  <h2 id="gal-h-charts">11. Accessible chart &amp; theme tokens</h2>
+  <div class="gal-grid-2">
+    <figure class="gal-figure">
+      <svg class="gal-chart-svg" viewBox="0 0 330 150" role="img" aria-labelledby="gallery-chart-title gallery-chart-desc">
+        <title id="gallery-chart-title">Asset health distribution</title>
+        <desc id="gallery-chart-desc">Bar chart showing 96 healthy, 48 warning, 20 critical, and 64 informational assets.</desc>
+        <line class="gal-axis" x1="12" y1="120" x2="318" y2="120"></line>
+        {% for c in chart %}
+        <rect class="{{ c.cls }}" x="{{ c.x }}" y="{{ c.y }}" width="46" height="{{ c.h }}" rx="4"></rect>
+        <text class="gal-chart-lbl" x="{{ c.x + 23 }}" y="138" text-anchor="middle">{{ c.label }}</text>
+        {% endfor %}
+      </svg>
+      <figcaption class="muted">Text alternative: Healthy 96, Warning 48, Critical 20, Info 64.</figcaption>
+    </figure>
+    <div class="tblwrap">
+      <table class="dense">
+        <caption>Core CSS theme tokens verified in light and dark modes</caption>
+        <thead>
+          <tr>
+            <th scope="col">Token</th>
+            <th scope="col">Role</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for tok, desc in tokens %}
+          <tr>
+            <th scope="row"><code>{{ tok }}</code></th>
+            <td>{{ desc }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+{% endblock %}

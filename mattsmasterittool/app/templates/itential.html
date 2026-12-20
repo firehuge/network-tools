@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% block title %}Itential Integration — MMIT{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Itential Automation Integration</h1>
+    <p class="muted">Off by default. Triggers HMAC-signed outbound workflows on approved changes or failed compliance checks, and attaches HMAC-verified inbound results as evidence.</p>
+  </div>
+  <div class="badges">
+    {% if cfg.enabled %}
+      <span class="badge ok">Enabled</span>
+    {% else %}
+      <span class="badge">Off (default)</span>
+    {% endif %}
+  </div>
+</div>
+
+{% if new_secrets %}
+<div class="card notice-warn">
+  <h3>New HMAC Signing Secrets (shown once)</h3>
+  <p class="muted">Store these secrets in Itential Operations Manager now. They are encrypted at rest and will not be shown again.</p>
+  {% if new_secrets.outbound_secret %}
+    <p><strong>Outbound signing secret:</strong> <code>{{ new_secrets.outbound_secret }}</code></p>
+  {% endif %}
+  {% if new_secrets.inbound_secret %}
+    <p><strong>Inbound callback secret:</strong> <code>{{ new_secrets.inbound_secret }}</code></p>
+  {% endif %}
+</div>
+{% endif %}
+
+<div class="card">
+  <h2>Configuration</h2>
+  <form method="post" action="/integrations/itential/save" class="form-grid">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="chk">
+      <input type="checkbox" name="enabled" value="1" {% if cfg.enabled %}checked{% endif %}>
+      Enable Itential integration (off by default)
+    </label>
+    <label>
+      Itential Base URL (HTTPS)
+      <input type="url" name="base_url" value="{{ cfg.base_url }}" placeholder="https://itential.example.com">
+    </label>
+    <label>
+      Approved Change Endpoint Path
+      <input type="text" name="change_trigger_path" value="{{ cfg.change_trigger_path }}">
+    </label>
+    <label>
+      Failed Compliance Endpoint Path
+      <input type="text" name="compliance_trigger_path" value="{{ cfg.compliance_trigger_path }}">
+    </label>
+    <label class="chk">
+      <input type="checkbox" name="trigger_on_approved_change" value="1" {% if cfg.trigger_on_approved_change %}checked{% endif %}>
+      Trigger outbound webhook on approved change
+    </label>
+    <label class="chk">
+      <input type="checkbox" name="trigger_on_failed_compliance" value="1" {% if cfg.trigger_on_failed_compliance %}checked{% endif %}>
+      Trigger outbound webhook on failed compliance check
+    </label>
+    <div class="actions">
+      <button type="submit" class="btn primary">Save Settings</button>
+    </div>
+  </form>
+  <form method="post" action="/integrations/itential/rotate-secrets" class="actions">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button type="submit" class="btn">Rotate HMAC Secrets</button>
+  </form>
+</div>
+
+<div class="card">
+  <h2>Recent Outbound Triggers &amp; Inbound Evidence Callbacks</h2>
+  {% if runs %}
+  <table class="tbl">
+    <thead>
+      <tr>
+        <th scope="col">Time</th>
+        <th scope="col">Direction</th>
+        <th scope="col">Trigger</th>
+        <th scope="col">Ref</th>
+        <th scope="col">Job ID</th>
+        <th scope="col">Status</th>
+        <th scope="col">Evidence Note</th>
+        <th scope="col">Summary</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in runs %}
+      <tr>
+        <td>{{ r.ts }}</td>
+        <td>{{ r.direction }}</td>
+        <td>{{ r.trigger_type }}</td>
+        <td>{{ r.ref_type }}{% if r.ref_id %} #{{ r.ref_id }}{% endif %}</td>
+        <td><code>{{ r.job_id or "—" }}</code></td>
+        <td><span class="badge">{{ r.status }}</span></td>
+        <td>{% if r.evidence_note_id %}#{{ r.evidence_note_id }}{% else %}—{% endif %}</td>
+        <td>{{ r.summary }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No Itential runs recorded yet.</p>
+  {% endif %}
+</div>
+{% endblock %}

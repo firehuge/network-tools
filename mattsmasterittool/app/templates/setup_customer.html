@@ -27,12 +27,12 @@
 <form method="post" action="/setup/customer/admin" class="card u-c1766a60">
 <input type="hidden" name="setup_id" value="{{d.id}}"><input type="hidden" name="mode" value="create">
 <h3>Create new user</h3>
-<label>Username <input name="username" required></label>
-<label>Full name <input name="full_name"></label>
-<label>Email (optional, not emailed) <input name="email" type="email"></label>
+<label>Username <input name="username" autocomplete="username" required></label>
+<label>Full name <input name="full_name" autocomplete="name"></label>
+<label>Email (optional, not emailed) <input name="email" type="email" autocomplete="email"></label>
 <fieldset class="u-a06eae45"><legend>Roles</legend>{% for g in role_choices %}<label class="u-cdb7bd10"><input type="checkbox" name="groups" value="{{g}}" {{'checked' if g in ('Network', 'Finance') else ''}}> {{g}}</label>{% endfor %}
 <p class="muted u-63e775fe">IT-staff roles open the matching pages for this customer. <b>Customer</b> only (or no role) gives the customer portal: tickets, the service catalog, the knowledge base and contacts.</p></fieldset>
-<label>Password (12+) <input name="password" type="password" required minlength="12"></label>
+<label>Password (12+) <input name="password" type="password" required minlength="12" autocomplete="new-password"></label>
 <button class="btn">Create administrator</button>
 </form>
 <form method="post" action="/setup/customer/admin" class="card">

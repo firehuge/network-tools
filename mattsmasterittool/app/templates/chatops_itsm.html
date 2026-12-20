@@ -1,0 +1,198 @@
+{% extends "base.html" %}
+{% block title %}ChatOps &amp; incident sync{% endblock %}
+{% block body %}
+<div class="ph">
+  <div>
+    <h1>ChatOps &amp; incident sync</h1>
+    <p class="sub">Configure off-by-default Slack and Microsoft Teams alerting plus Jira and PagerDuty live incident sync. Secrets are stored encrypted and never displayed.</p>
+  </div>
+</div>
+
+{% if msg %}<div class="msg gal-banner-ok" role="status">{{ msg }}</div>{% endif %}
+{% if err %}<div class="msg gal-banner-bad" role="alert">{{ err }}</div>{% endif %}
+
+<section class="card gal-sec" aria-labelledby="ci-add-h">
+  <h2 id="ci-add-h">Add connector target</h2>
+  <form method="post" action="/integrations/chatops-itsm/targets" class="gal-form-grid">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="gal-field">
+      <label for="ci-provider">Provider</label>
+      <select id="ci-provider" name="provider" required>
+        <option value="jira">Jira</option>
+        <option value="teams">Microsoft Teams</option>
+        <option value="pagerduty">PagerDuty</option>
+        <option value="slack">Slack</option>
+      </select>
+    </div>
+    <div class="gal-field">
+      <label for="ci-name">Target name</label>
+      <input id="ci-name" name="name" type="text" required maxlength="120" placeholder="Operations alerts">
+    </div>
+    <div class="gal-field gal-span-2">
+      <label for="ci-url">HTTPS endpoint or API base URL</label>
+      <input id="ci-url" name="endpoint_url" type="url" placeholder="https://hooks.slack.com/services/... or https://org.atlassian.net">
+      <small class="muted">Must use HTTPS. Localhost, link-local, metadata, and private IPs are blocked by default.</small>
+    </div>
+    <div class="gal-field">
+      <label for="ci-secret">API token / Bot token / Routing key</label>
+      <input id="ci-secret" name="secret" type="password" autocomplete="new-password" placeholder="Stored encrypted in keyvault">
+    </div>
+    <div class="gal-field">
+      <label for="ci-whsec">Inbound HMAC webhook secret (PagerDuty)</label>
+      <input id="ci-whsec" name="webhook_secret" type="password" autocomplete="new-password" placeholder="Optional for inbound webhooks">
+    </div>
+    <div class="gal-field">
+      <label for="ci-email">Jira account email (optional)</label>
+      <input id="ci-email" name="account_email" type="email" maxlength="200" placeholder="ops@example.org">
+    </div>
+    <div class="gal-field">
+      <label for="ci-proj">Jira project key (optional)</label>
+      <input id="ci-proj" name="project_key" type="text" maxlength="40" placeholder="OPS">
+    </div>
+    <div class="gal-field">
+      <label for="ci-sevs">Routing severities (CSV)</label>
+      <input id="ci-sevs" name="routing_severities" type="text" value="critical,high" maxlength="120">
+    </div>
+    <div class="gal-field">
+      <label for="ci-evts">Routing events (CSV)</label>
+      <input id="ci-evts" name="routing_events" type="text" value="alert,incident,poam" maxlength="120">
+    </div>
+    <div class="gal-field">
+      <label class="gal-check" for="ci-enabled">
+        <input id="ci-enabled" name="enabled" type="checkbox" value="1">
+        <span>Enable live egress (off by default)</span>
+      </label>
+    </div>
+    <div class="gal-field">
+      <label class="gal-check" for="ci-priv">
+        <input id="ci-priv" name="allow_private_egress" type="checkbox" value="1">
+        <span>Allow private / RFC1918 endpoint (self-hosted policy)</span>
+      </label>
+    </div>
+    <div class="gal-field gal-span-2">
+      <button type="submit" class="btn">Save target</button>
+    </div>
+  </form>
+</section>
+
+<section class="card gal-sec" aria-labelledby="ci-targets-h">
+  <h2 id="ci-targets-h">Configured targets</h2>
+  {% if targets %}
+  <div class="tblwrap">
+    <table class="dense">
+      <thead>
+        <tr>
+          <th scope="col">Provider</th>
+          <th scope="col">Name</th>
+          <th scope="col">State</th>
+          <th scope="col">Endpoint</th>
+          <th scope="col">Routing</th>
+          <th scope="col">Last test</th>
+          <th scope="col">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for t in targets %}
+        <tr>
+          <th scope="row">{{ provider_label.get(t.provider, t.provider) }}</th>
+          <td>{{ t.name }}</td>
+          <td><span class="pill {{ 'ok' if t.enabled else 'grey' }}">{{ 'Enabled' if t.enabled else 'Disabled' }}</span></td>
+          <td><code>{{ t.endpoint_masked or '—' }}</code></td>
+          <td>{{ t.routing_severities }} / {{ t.routing_events }}</td>
+          <td>{{ t.last_test_msg or 'Not tested' }}</td>
+          <td class="gal-row">
+            <form method="post" action="/integrations/chatops-itsm/targets/{{ t.id }}/test">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <input type="hidden" name="dry_run" value="1">
+              <button type="submit" class="btn sec sm">Dry-run test</button>
+            </form>
+            <form method="post" action="/integrations/chatops-itsm/targets/{{ t.id }}/toggle">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <button type="submit" class="btn sec sm">{{ 'Disable' if t.enabled else 'Enable' }}</button>
+            </form>
+            <form method="post" action="/integrations/chatops-itsm/targets/{{ t.id }}/delete" data-confirm="Remove this integration target?">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <button type="submit" class="btn red sm">Delete</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty empty-state">
+    <h3 class="es-title">No targets configured</h3>
+    <p class="es-why">All ChatOps and incident sync connectors are disabled by default until an administrator adds and enables a target.</p>
+  </div>
+  {% endif %}
+</section>
+
+<section class="card gal-sec" aria-labelledby="ci-links-h">
+  <h2 id="ci-links-h">Linked Jira issues &amp; PagerDuty incidents</h2>
+  {% if links %}
+  <div class="tblwrap">
+    <table class="dense">
+      <thead>
+        <tr>
+          <th scope="col">Provider</th>
+          <th scope="col">Local record</th>
+          <th scope="col">External key</th>
+          <th scope="col">Remote status</th>
+          <th scope="col">Last synced</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for l in links %}
+        <tr>
+          <th scope="row">{{ provider_label.get(l.provider, l.provider) }}</th>
+          <td>{{ l.local_kind }} #{{ l.local_id }}</td>
+          <td><code>{{ l.external_key }}</code></td>
+          <td><span class="pill info">{{ l.remote_status }}</span></td>
+          <td>{{ l.last_sync_ts }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="muted">No synced Jira issues or PagerDuty incidents yet.</p>
+  {% endif %}
+</section>
+
+<section class="card gal-sec" aria-labelledby="ci-deliv-h">
+  <h2 id="ci-deliv-h">Recent delivery &amp; webhook audit log</h2>
+  {% if deliveries %}
+  <div class="tblwrap">
+    <table class="dense">
+      <thead>
+        <tr>
+          <th scope="col">Time</th>
+          <th scope="col">Provider</th>
+          <th scope="col">Direction</th>
+          <th scope="col">Event</th>
+          <th scope="col">Status</th>
+          <th scope="col">HTTP</th>
+          <th scope="col">Summary</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for d in deliveries %}
+        <tr>
+          <th scope="row">{{ d.ts }}</th>
+          <td>{{ provider_label.get(d.provider, d.provider) }}</td>
+          <td>{{ d.direction }}</td>
+          <td>{{ d.event_type }} ({{ d.severity }})</td>
+          <td><span class="pill {{ 'ok' if d.status in ('sent','retried','received','dry_run') else 'bad' }}">{{ d.status }}</span></td>
+          <td>{{ d.http_status or '—' }}</td>
+          <td>{{ d.message }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="muted">No deliveries recorded yet.</p>
+  {% endif %}
+</section>
+{% endblock %}

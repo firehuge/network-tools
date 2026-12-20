@@ -516,6 +516,9 @@ def crypto_inventory_payload() -> dict:
     pwt = _pwt()
     bkc = _bkc()
     fmt = keyvault.write_format()
+    from . import atrest_posture
+    at_rest = atrest_posture.at_rest_posture()
+    inv = inv + atrest_posture.inventory_rows(at_rest)
     return {
         "runtime_switch": det["runtime_switch"],
         "runtime_switch_source": det["runtime_switch_source"],
@@ -545,4 +548,5 @@ def crypto_inventory_payload() -> dict:
         "self_test": [{"name": n, "ok": o, "detail": d} for n, o, d in tests],
         "inventory": inv,
         "inventory_count": len(inv),
+        "at_rest_posture": at_rest,
     }

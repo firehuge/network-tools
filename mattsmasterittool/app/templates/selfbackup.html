@@ -2,7 +2,7 @@
 <h1>MMIT backup, restore &amp; HA</h1>
 {% if role=='standby' %}<div class="msg u-4d8c0133">⚠ This node is a <b>read-only warm standby</b>. Last sync: {{ha.last_sync and (ha.lag_s|string + ' s ago') or 'never'}} {% if ha.last_error %}· last error: {{ha.last_error}}{% endif %}</div>{% endif %}
 <p class="muted">Backups contain the database and the server files (session secret, CA keys) but <b>not the master key ring</b> that decrypts stored secrets: export the key escrow under <a href="/admin/crypto">Crypto &amp; keys</a> and keep it apart from the backups, or a restore on a new server cannot open the vault. Keep downloads safe; set a passphrase to encrypt them. Downloads are audited.</p>
-<form method="post" action="/settings/backup/run"><button>Back up now</button></form>
+<form method="post" action="/settings/backup/run"><button>Back up now</button> <a class="btn" href="/backups/restore-tests">Restore verification tests</a></form>
 
 <form method="post" action="/settings/backup/download-full" class="card"><h3>Download full backup (encrypted)</h3>
 <p class="muted">One-click FortiGate-style archive: database, settings and uploaded files (not the master key ring: keep the key escrow from Crypto &amp; keys with it, stored separately). Always password-encrypted (.mmitbk). Keep it safe.</p>

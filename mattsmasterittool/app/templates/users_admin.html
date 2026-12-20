@@ -18,7 +18,7 @@
 <select name="template" aria-label="Bulk template"><option value="">(template)</option>{% for t in tpls %}<option value="{{t.key}}">{{t.name}}</option>{% endfor %}</select>
 <select name="org_ids" multiple size="2" aria-label="Bulk customers">{% for o in orgs %}<option value="{{o.id}}">{{o.name}}</option>{% endfor %}</select><button class="btn sm sec">Apply to selected</button></div></form>
 <div class="card"><h3>Create user</h3><form method="post" action="/admin/users/new" class="row u-ca6f5db4"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-<input name="username" placeholder="username" required aria-label="Username"><input name="name" placeholder="full name" aria-label="Full name"><input name="email" placeholder="email" aria-label="Email">
+<input name="username" placeholder="username" required aria-label="Username" autocomplete="username"><input name="name" placeholder="full name" aria-label="Full name" autocomplete="name"><input name="email" placeholder="email" aria-label="Email" autocomplete="email">
 <select name="template" aria-label="Role template">{% for t in tpls %}<option value="{{t.key}}">{{t.name}}</option>{% endfor %}</select>
 {% if glob %}<select name="scope" aria-label="Scope"><option value="">template default</option><option value="all">all customers</option><option value="assigned">assigned customers</option></select>{% endif %}
 <select name="org_ids" multiple size="3" aria-label="Customers">{% for o in orgs %}<option value="{{o.id}}">{{o.name}}</option>{% endfor %}</select>

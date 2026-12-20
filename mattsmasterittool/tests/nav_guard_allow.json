@@ -1,24 +1,22 @@
 {
- "_comment": "B-70 ratchet. Only ever shrink this list: delete an entry when its page gets a home / its id is removed (the guard fails on a stale entry). Expected to reach empty when B-70 items 4, 8, 10 and 11 have landed.",
- "orphans": [],
- "detail_orphans": [
-  "/cases/{cid}",
-  "/checklist/{aid}/{fid}",
-  "/checklist/{aid}/{fid}/export",
-  "/cis/stage/{tok}",
-  "/devices/{aid:int}/checklist",
-  "/devices/{aid:int}/checklist.csv",
-  "/devices/{aid:int}/checklist/artifact/{xid:int}",
-  "/devices/{aid:int}/checklist/evidence",
-  "/devices/{aid:int}/checklist/manual",
-  "/devices/{aid:int}/checklist/manual-plan",
-  "/evidence/{iid:int}",
-  "/evidence/{iid:int}/download",
-  "/harden/{aid:int}",
-  "/page/{token}"
- ],
- "visible_ids": [],
- "strip_dead_rows": [
-  "/settings/webauthn"
- ]
+  "_comment": "B-70 ratchet. Only ever shrink this list: delete an entry when its page gets a home / its id is removed (the guard fails on a stale entry). Expected to reach empty when B-70 items 4, 8, 10 and 11 have landed.",
+  "orphans": [],
+  "detail_orphans": [
+    "/cases/{cid}",
+    "/checklist/{aid}/{fid}",
+    "/checklist/{aid}/{fid}/export",
+    "/cis/stage/{tok}",
+    "/devices/{aid:int}/checklist",
+    "/devices/{aid:int}/checklist.csv",
+    "/devices/{aid:int}/checklist/artifact/{xid:int}",
+    "/devices/{aid:int}/checklist/evidence",
+    "/devices/{aid:int}/checklist/manual",
+    "/devices/{aid:int}/checklist/manual-plan",
+    "/evidence/{iid:int}",
+    "/evidence/{iid:int}/download",
+    "/harden/{aid:int}",
+    "/page/{token}"
+  ],
+  "visible_ids": [],
+  "strip_dead_rows": []
 }

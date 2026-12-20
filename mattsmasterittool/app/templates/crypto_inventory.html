@@ -44,6 +44,33 @@
 </div>
 
 <div class="card">
+  <h2>Encryption at Rest
+    <span class="pill {{ 'green' if at_rest.layers_encrypted == 3 else 'amber' if at_rest.layers_encrypted else 'grey' }}">{{ at_rest.layers_encrypted or 0 }} of {{ at_rest.layers_total or 3 }} layers encrypted</span>
+  </h2>
+  <p class="muted">Three layers protect stored data: application secret-field encryption, optional SQLCipher database encryption, and host volume encryption (dm-crypt / LUKS). Cloud or hypervisor volume encryption is not visible from inside the guest. See the Encryption at Rest guide in the documentation.</p>
+  <table>
+    <thead><tr><th scope="col">Layer</th><th scope="col">Status</th><th scope="col">Detail</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>Application secret fields (vault, SSO, webhook, cloud, PSK)</td>
+        <td><span class="pill {{ 'green' if at_rest.field_secrets.encrypted else 'amber' }}">{{ 'Encrypted' if at_rest.field_secrets.encrypted else 'Unknown' }}</span></td>
+        <td>{{ at_rest.field_secrets.cipher }}; self-backup {{ at_rest.field_secrets.backup_format }}</td>
+      </tr>
+      <tr>
+        <td>Database file (SQLCipher)</td>
+        <td><span class="pill {{ 'green' if at_rest.database.sqlcipher_active else 'grey' }}">{{ 'SQLCipher active' if at_rest.database.sqlcipher_active else 'Standard SQLite' }}</span></td>
+        <td>{% if at_rest.database.sqlcipher_active %}PRAGMA cipher_version: {{ at_rest.database.cipher_version }}{% else %}PRAGMA cipher_version not reported; rely on host volume encryption{% endif %}</td>
+      </tr>
+      <tr>
+        <td>Host volume (dm-crypt / LUKS)</td>
+        <td><span class="pill {{ 'green' if at_rest.host_volume.encrypted else 'grey' if at_rest.host_volume.status == 'unknown' else 'amber' }}">{% if at_rest.host_volume.status == 'luks2' %}Encrypted (LUKS2){% elif at_rest.host_volume.status == 'luks1' %}Encrypted (LUKS1){% elif at_rest.host_volume.status == 'dm-crypt' %}Encrypted (dm-crypt){% elif at_rest.host_volume.status == 'unknown' %}Unknown{% else %}Not detected{% endif %}</span></td>
+        <td>{{ at_rest.host_volume.detail }}{% if at_rest.host_volume.mountpoint %} Mount point: <code>{{ at_rest.host_volume.mountpoint }}</code>, filesystem: <code>{{ at_rest.host_volume.fstype }}</code>.{% endif %} {{ '/etc/crypttab present' if at_rest.host_volume.crypttab_present else '/etc/crypttab not present' }}.</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+
+<div class="card">
   <h2>Cryptographic Primitives ({{ inv|length }})</h2>
   <table>
     <thead>

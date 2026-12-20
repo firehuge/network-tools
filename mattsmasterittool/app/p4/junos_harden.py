@@ -45,7 +45,7 @@ def _r(i, title, status, detail, fix=()):
     return {"id": i, "title": title, "status": status, "detail": detail, "fix": list(fix) if status == "Fail" else []}
 
 
-def assess(text, idle_limit=None, profile=None):
+def assess(text, idle_limit=None, profile=None, banner_ref=""):
     p = active_lines(text)
     if not p:
         return [_r(f"JUN-{n:02d}", t, "Unknown", "no set-form configuration to read (expected 'show configuration | display set')") for n, t in TITLES]
@@ -88,9 +88,19 @@ def assess(text, idle_limit=None, profile=None):
     hosts = sorted({t[1] for t in _under(p, "system syslog") if len(t) >= 2 and t[0] == "host"})
     res.append(_r("JUN-06", TITLES[5][1], "Pass" if hosts else "Fail", f"{len(hosts)} remote syslog host(s)" if hosts else "logs stay on the device only (no remote syslog host)",
                   ["set system syslog host <syslog-server> any notice", "set system syslog host <syslog-server> authorization info", "set system syslog host <syslog-server> interactive-commands info"]))
-    # 07 banner
-    ban = any(t[:1] in (["message"], ["announcement"]) for t in _under(p, "system login"))
-    res.append(_r("JUN-07", TITLES[6][1], "Pass" if ban else "Fail", "login message is set" if ban else "no login message (banner)", [f'set system login message "{BANNER}"']))
+    # 07 banner (profile-aware text comparison under STIG/federal profiles; presence-only under baseline)
+    from ..compliance import banner_check as _bc
+    approved_ban = _bc.approved_banners(profile, banner_ref)
+    target_ban = _bc.default_banner_for_profile(profile, banner_ref, BANNER)
+    fix_ban = target_ban.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
+    ban_txt = _bc.extract_junos_banner(p)
+    if not ban_txt:
+        res.append(_r("JUN-07", TITLES[6][1], "Fail", "no login message (banner)", [f'set system login message "{fix_ban}"']))
+    elif approved_ban and not _bc.banner_matches(ban_txt, approved_ban):
+        res.append(_r("JUN-07", TITLES[6][1], "Fail", f"login banner text does not match approved wording for profile {profile or banner_ref}", [f'set system login message "{fix_ban}"']))
+    else:
+        detail7 = f"login message matches approved banner for profile {profile}" if approved_ban else "login message is set"
+        res.append(_r("JUN-07", TITLES[6][1], "Pass", detail7, [f'set system login message "{fix_ban}"']))
     # 08 idle timeout (custom classes only: the built-in classes cannot be changed)
     idle = {}
     for t in _under(p, "system login class"):

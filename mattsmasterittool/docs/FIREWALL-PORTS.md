@@ -1,6 +1,6 @@
 # MMIT Firewall & Network Port Requirements
 
-**Applies to:** Matt's Master IT Tool (MMIT) Public Beta (`0.53.0-beta.1`+)  
+**Applies to:** Matt's Master IT Tool (MMIT) Public Beta (`0.54.0-beta.1`+)  
 **Audience:** Network engineers, firewall administrators, and ISSOs deploying MMIT into segmented or air-gapped networks.
 
 All ports below use **industry-standard defaults**. Only open the rules needed for the features, agents, and integrations you actually enable — MMIT is offline-first and makes **zero** external connections unless an administrator explicitly configures an integration or clicks **Check for updates**.
@@ -13,11 +13,11 @@ All ports below use **industry-standard defaults**. Only open the rules needed f
 
 | Feature / Source | Direction | Protocol | Default Port | Notes |
 |---|---|---|---|---|
-| **Web UI, Customer Portal, REST API (`/api/v1/*`) & Inbound Webhooks** | Clients / External callers -> MMIT Reverse Proxy | **TCP** | **443** | Terminates TLS 1.3 at Nginx/Caddy and proxies to `127.0.0.1:8000` (never expose port `8000` directly). |
+| **Web UI, Customer Portal, REST API (`/api/v1/*`) & Inbound Webhooks** | Clients / External callers -> MMIT Reverse Proxy | **TCP** | **443** | Terminates TLS 1.3 at Nginx/Caddy and proxies to `127.0.0.1:8000` (never expose port `8000` directly). Includes opt-in HMAC-verified inbound callbacks (`/api/v1/integrations/itential/callback`, PagerDuty webhooks) with no extra inbound ports. |
 | **MMIT Agents** (Linux, macOS, Windows) | Managed endpoints -> MMIT Server | **TCP** | **443** *(or custom proxy port **8443**)* | **Outbound-only** from endpoints (`agent/mmit_agent.py`, `agent/mmit-agent.sh`, `agent/mmit-agent.ps1`) for enrollment, telemetry suite check-ins (B-92: `/api/agent/telemetry`), host firewall desired-state polling & drift reporting (B-91), approval-gated service restart job polling & reporting (B-94: `/api/agent/service-restart/*`), and signed agent self-updates. **Zero inbound ports needed on endpoints.** |
 | **MMIT Container & Kubernetes Agents** (Node DaemonSet & Sidecar) | Container nodes / pods -> MMIT Server | **TCP** | **443** | **Outbound-only** HTTPS (`agent/mmit_container_agent.py`) to `POST /api/v1/containers/checkin` with `X-Agent-Token`. Monitor-only by default; zero inbound ports needed on nodes or pods. |
 | **SNMP Trap Receiver** *(optional, `ITOPS_TRAPS=1`)* | Network devices / servers -> MMIT Server | **UDP** | **162** | Standard SNMP trap port. When running unprivileged, MMIT falls back to **UDP 1162** (redirect `162 -> 1162` at host firewall or grant `cap_net_bind_service`). SNMPv3 `authPriv` recommended. |
-| **Syslog Receiver** *(optional, `ITOPS_SYSLOG_PORT`)* | Network devices / servers -> MMIT Server | **UDP / TCP** | **5514** *(or **514** via redirect)* | Defaults to `5514` for non-root operation; redirect standard **UDP/TCP 514 -> 5514** if devices cannot target `5514`. |
+| **Syslog Receiver** *(optional, `ITOPS_SYSLOG_PORT`)* | Network devices / servers -> MMIT Server | **UDP / TCP** | **5514** *(or **514** via redirect)* | Defaults to `5514` for non-root operation; redirect standard **UDP/TCP 514 -> 5514** if devices cannot target `514`. |
 | **NetFlow v5 / v9 / IPFIX** *(optional, `ITOPS_NETFLOW_PORT`)* | Routers / Firewalls -> MMIT Server | **UDP** | **2055** | Set `ITOPS_NETFLOW_PORT=0` to disable. |
 | **sFlow** *(optional, `ITOPS_SFLOW_PORT`)* | Switches / Routers -> MMIT Server | **UDP** | **6343** | Set `ITOPS_SFLOW_PORT=0` to disable. |
 
@@ -31,20 +31,21 @@ All ports below use **industry-standard defaults**. Only open the rules needed f
 
 | Device / Target Type | Direction | Protocol | Standard Port | Custom Port? | Purpose |
 |---|---|---|---|---|---|
-| **Reachability / Up-Down Probes** *(optional)* | MMIT -> Managed assets | **ICMP** | Echo Request / Reply | N/A | Availability / latency health checks. |
-| **SNMP Polling** (switches, routers, firewalls, servers, PDUs/UPS) | MMIT -> Managed assets | **UDP** | **161** | Yes | Inventory, interface stats, health & compliance polling (SNMPv3 `authPriv` preferred; v2c optional). |
-| **Linux / Unix Servers** (RHEL, Rocky, Ubuntu, Debian) | MMIT -> Servers | **TCP** | **22** | Yes | Agentless SSHv2 compliance collection, patching checks, config capture, and approval-gated Service Catalog actions. |
-| **Windows Servers & Active Directory** (WinRM) | MMIT -> Windows hosts | **TCP** | **5986** *(HTTPS)* | Yes | WinRM over HTTPS for Windows compliance checks and approval-gated internal CA certificate issuance (`5985` HTTP only if unencrypted WinRM is explicitly configured). |
 | **Active Directory / LDAP** *(optional)* | MMIT -> Domain Controllers | **TCP** | **636** *(LDAPS)* | Yes | Read-only AD/LDAP directory sync, group lookups, and internal DNS zone discovery (`389` LDAP/StartTLS if LDAPS is unavailable). |
-| **Palo Alto PAN-OS** | MMIT -> Firewalls / Panorama | **TCP** | **443** *(API)*, **22** *(SSH)* | Yes | XML/REST API + SSH config backup, compliance rollups, and approval-gated rules. |
+| **Ansible Automation Runner** *(opt-in, `MMIT_ANSIBLE_ENABLED=1`)* | MMIT -> Managed hosts / devices | **TCP** | **22** *(SSH)*, **5986** *(WinRM HTTPS)* | Yes | Opt-in playbook execution (`--check` default) against Linux/network targets over SSH or Windows targets over WinRM HTTPS (`5985` HTTP only if explicitly configured). |
+| **Cisco FTD / FMC / DNA Center / SD-WAN** | MMIT -> Controllers / Appliances | **TCP** | **443** | Yes | HTTPS REST API inventory and compliance evidence. |
+| **Cisco IOS-XE / Switches / Routers / WLC** | MMIT -> Cisco devices | **TCP** | **22** *(SSH)*, **443** *(RESTCONF)*, **830** *(NETCONF)* | Yes | Config backup, switch-port catalog fulfillment, and compliance checks. |
+| **F5 BIG-IP** | MMIT -> BIG-IP | **TCP** | **443** *(iControl REST)*, **22** *(SSH)* | Yes | VIP/pool inventory, certificate monitoring, compliance checks, and catalog actions. |
 | **Fortinet FortiGate** | MMIT -> FortiGate / FortiManager | **TCP** | **443** *(API)*, **22** *(SSH)* | Yes | REST API + SSH config backup, compliance rollups, and approval-gated rules. |
 | **Juniper Junos / vSRX / EX / SRX** | MMIT -> Junos devices | **TCP** | **830** *(NETCONF)*, **22** *(SSH)* | Yes | NETCONF-over-SSH (`830`) for EoL/logs/config/dry-run/rollback hardening + SSH (`22`). |
-| **Cisco IOS-XE / Switches / Routers / WLC** | MMIT -> Cisco devices | **TCP** | **22** *(SSH)*, **443** *(RESTCONF)*, **830** *(NETCONF)* | Yes | Config backup, switch-port catalog fulfillment, and compliance checks. |
-| **Cisco FTD / FMC / DNA Center / SD-WAN** | MMIT -> Controllers / Appliances | **TCP** | **443** | Yes | HTTPS REST API inventory and compliance evidence. |
-| **pfSense / OPNsense** | MMIT -> Firewalls | **TCP** | **443** *(HTTPS)*, **22** *(SSH)* | Yes | Config backup, compliance rollups, and rule management. |
-| **F5 BIG-IP** | MMIT -> BIG-IP | **TCP** | **443** *(iControl REST)*, **22** *(SSH)* | Yes | VIP/pool inventory, certificate monitoring, compliance checks, and catalog actions. |
+| **Linux / Unix Servers** (RHEL, Rocky, Ubuntu, Debian) | MMIT -> Servers | **TCP** | **22** | Yes | Agentless SSHv2 compliance collection, patching checks, config capture, and approval-gated Service Catalog actions. |
 | **MikroTik RouterOS / VyOS / Other Network Gear** | MMIT -> Routers / Switches | **TCP** | **22** *(SSH)*, **443** *(HTTPS)* | Yes | Config backup and inventory. |
+| **Palo Alto PAN-OS** | MMIT -> Firewalls / Panorama | **TCP** | **443** *(API)*, **22** *(SSH)* | Yes | XML/REST API + SSH config backup, compliance rollups, and approval-gated rules. |
+| **pfSense / OPNsense** | MMIT -> Firewalls | **TCP** | **443** *(HTTPS)*, **22** *(SSH)* | Yes | Config backup, compliance rollups, and rule management. |
+| **Reachability / Up-Down Probes** *(optional)* | MMIT -> Managed assets | **ICMP** | Echo Request / Reply | N/A | Availability / latency health checks. |
+| **SNMP Polling** (switches, routers, firewalls, servers, PDUs/UPS) | MMIT -> Managed assets | **UDP** | **161** | Yes | Inventory, interface stats, health & compliance polling (SNMPv3 `authPriv` preferred; v2c optional). |
 | **TLS Certificate Expiry Probes (`certmon`)** | MMIT -> Internal/External TLS endpoints | **TCP** | **443** *(or target port)* | Yes | Read-only TLS handshake inspection to track expiring certificates. |
+| **Windows Servers & Active Directory** (WinRM) | MMIT -> Windows hosts | **TCP** | **5986** *(HTTPS)* | Yes | WinRM over HTTPS for Windows compliance checks and approval-gated internal CA certificate issuance (`5985` HTTP only if unencrypted WinRM is explicitly configured). |
 
 ---
 
@@ -54,26 +55,29 @@ All ports below use **industry-standard defaults**. Only open the rules needed f
 |---|---|---|---|---|
 | **DNS Resolution** | MMIT -> Internal DNS | **UDP / TCP** | **53** | Hostname resolution and SSRF pinned-IP validation. |
 | **NTP Time Sync & Drift Checks** | MMIT -> NTP Servers | **UDP** | **123** | Clock accuracy for audit timestamps, MFA/TOTP, and OIDC/JWT validation. |
-| **Syslog / SIEM Audit Forwarding** *(optional, B-04)* | MMIT -> SIEM | **UDP / TCP** | **514** *(or **6514** TLS)* | Forwards hash-chained MMIT audit events in CEF or RFC 5424 format. |
-| **SMTP Email Alerts & Reports** *(optional)* | MMIT -> Mail Relay | **TCP** | **587** *(STARTTLS)* / **465** *(SMTPS)* | Alert notifications and scheduled report delivery (`25` only for internal relays). |
 | **PostgreSQL Database** *(optional enterprise backend)* | MMIT -> PostgreSQL Server | **TCP** | **5432** | Required only when using external PostgreSQL over TLS (`sslmode=verify-full`); default SQLite/SQLCipher requires no DB port. |
+| **SMTP Email Alerts & Reports** *(optional)* | MMIT -> Mail Relay | **TCP** | **587** *(STARTTLS)* / **465** *(SMTPS)* | Alert notifications and scheduled report delivery (`25` only for internal relays). |
+| **Syslog / SIEM Audit Forwarding** *(optional, B-04)* | MMIT -> SIEM | **UDP / TCP** | **514** *(or **6514** TLS)* | Forwards hash-chained MMIT audit events in CEF or RFC 5424 format. |
 
 ---
 
 ## 4. Outbound from MMIT Server to Optional External / Cloud Integrations
 
-All external integrations are **opt-in and disabled by default**, communicating exclusively over **HTTPS (TCP 443)**:
+All external integrations are **opt-in and disabled by default**, communicating exclusively over **HTTPS (TCP 443)** (or loopback `11434` for local Ollama):
 
 | Integration Category | Direction | Protocol / Port | Destinations (Only If Configured) |
 |---|---|---|---|
-| **Cloud Posture & Public DNS** | MMIT -> Cloud APIs | **TCP 443** | AWS (IAM/S3/EC2/CloudTrail/KMS/Route 53), Microsoft Azure (Commercial & Azure Gov), Google Cloud (GCP), Cloudflare |
-| **ITSM / CMDB / Incident Management** | MMIT -> SaaS / Self-Hosted APIs | **TCP 443** | ServiceNow, NetBox, Jira Cloud, PagerDuty, Cisco Meraki, Juniper Mist |
-| **Enterprise SSO (OIDC)** | MMIT -> Identity Provider | **TCP 443** | Okta, Microsoft Entra ID, Keycloak, ADFS (OIDC discovery, JWKS, token exchange) |
-| **Certificate Automation (ACME)** | MMIT -> ACME CA | **TCP 443** | Let's Encrypt or internal ACME CA |
-| **Outbound Webhooks & Report Delivery** | MMIT -> Webhook Target | **TCP 443** | Administrator-configured HTTPS endpoints (SSRF-hardened; HTTP/redirects/private IPs blocked by default) |
 | **AI Compliance Evaluator** *(optional, B-23, off by default)* | MMIT -> Local / BYO LLM | **TCP 11434** *(loopback Ollama)* / **TCP 443** *(HTTPS BYO)* | Localhost Ollama (`127.0.0.1:11434`) or admin-configured OpenAI-compatible HTTPS endpoint; gated by admin kill switch, SSRF controls, and pre-egress redaction |
+| **Certificate Automation (ACME)** | MMIT -> ACME CA | **TCP 443** | Let's Encrypt or internal ACME CA |
+| **ChatOps Alerting** *(off by default)* | MMIT -> SaaS Webhook / Bot APIs | **TCP 443** | Microsoft Teams (`outlook.office.com` / Power Automate), Slack (`hooks.slack.com` / `slack.com/api`) |
+| **Cloud Inventory, Posture & Public DNS** *(off by default)* | MMIT -> Cloud APIs | **TCP 443** | AWS (EC2/IAM/S3/CloudTrail/KMS/Route 53), Cloudflare, Google Cloud (GCP Compute/IAM/Storage), Microsoft Azure (ARM/Graph, Commercial & Azure Gov) |
+| **CrowdStrike Falcon (Read-Only Inventory)** *(off by default)* | MMIT -> Falcon Cloud API | **TCP 443** | `api.crowdstrike.com`, `api.us-2.crowdstrike.com`, `api.eu-1.crowdstrike.com`, `api.laggar.gcw.crowdstrike.com` (GovCloud); strict allowlist + SSRF guard |
+| **Enterprise SSO (OIDC)** | MMIT -> Identity Provider | **TCP 443** | ADFS, Keycloak, Microsoft Entra ID, Okta (OIDC discovery, JWKS, token exchange) |
 | **GSA CALC+ Rate Benchmarking** *(optional, E-05, user-initiated only)* | MMIT -> Federal Data API | **TCP 443** | `calc.gsa.gov` (off by default; SSRF-hardened, manual click only) |
+| **Itential Automation Platform** *(off by default)* | MMIT <-> Itential API | **TCP 443** | Admin-configured HTTPS Itential webhook endpoint (SSRF-hardened outbound triggers; HMAC-verified inbound callback rides on existing TCP 443 reverse proxy at `/api/v1/integrations/itential/callback`) |
+| **ITSM / CMDB / Incident Management** *(off by default)* | MMIT -> SaaS / Self-Hosted APIs | **TCP 443** | Cisco Meraki, Jira (Cloud/Server), Juniper Mist, NetBox, PagerDuty (`api.pagerduty.com`, `events.pagerduty.com`), ServiceNow |
 | **Market & Competitor Intelligence** *(optional, user-initiated only)* | MMIT -> Federal Data APIs | **TCP 443** | `api.usaspending.gov` (no key required) and `api.sam.gov` (optional user-supplied API key); never auto-polled in the background |
+| **Outbound Webhooks & Report Delivery** | MMIT -> Webhook Target | **TCP 443** | Administrator-configured HTTPS endpoints (SSRF-hardened; HTTP/redirects/private IPs blocked by default) |
 | **Signed Update Checks** *(manual click only)* | MMIT -> GitHub | **TCP 443** | `github.com/firehuge/network-tools` (only when an admin clicks **About > Check for updates**) |
 
 ---

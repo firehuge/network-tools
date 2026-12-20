@@ -38,9 +38,10 @@ PAN_FIXES = {
                          "steps": [("dev", "deviceconfig/setting/management", "idle-timeout", "10")]},
     "pan-login-banner": {"title": "Login banner", "rules": ["PAN-03"], "params": {"banner": DEFAULT_BANNER},
                          "steps": [("dev", "deviceconfig/system", "login-banner", "{banner}")]},
-    "pan-password-complexity": {"title": "Minimum password complexity (length 15, upper/lower/number/special, history 24)",
+    "pan-password-complexity": {"title": "Minimum password complexity (length 15 under STIG, upper/lower/number/special, history 24)",
                                 "rules": ["PAN-08", "PAN-11", "PAN-12", "PAN-13", "PAN-14", "PAN-15", "PAN-16"],
-                                "steps": [("mgt", "password-complexity", k, v) for k, v in (("enabled", "yes"), ("minimum-length", "15"),
+                                "params": {"pw_min_len": "15"},
+                                "steps": [("mgt", "password-complexity", k, v) for k, v in (("enabled", "yes"), ("minimum-length", "{pw_min_len}"),
                                           ("minimum-uppercase-letters", "1"), ("minimum-lowercase-letters", "1"), ("minimum-numeric-letters", "1"),
                                           ("minimum-special-characters", "1"), ("password-history-count", "24"))]},
     "pan-ntp": {"title": "Primary and secondary NTP servers (two servers; STIG finding if only one)", "rules": ["PAN-06"], "params": {"ntp": "", "ntp2": ""},
@@ -267,7 +268,7 @@ def _short(s): return (s or "")[:40] + ("…" if s and len(s) > 40 else "")
 
 
 # ---------------- FortiGate run ----------------
-def fgt_apply(host, key, fix_ids=None, snapshot=None, verify=False, port=None, log=print):
+def fgt_apply(host, key, fix_ids=None, snapshot=None, verify=False, port=None, log=print, params=None):
     base = f"https://{host}:{port or 443}/api/v2/cmdb/"; h = {"Authorization": f"Bearer {key}"}
     with httpx.Client(verify=verify, timeout=30, **({"transport": _transport} if _transport else {})) as c:
         def get(path, field):
@@ -281,8 +282,13 @@ def fgt_apply(host, key, fix_ids=None, snapshot=None, verify=False, port=None, l
             if r.status_code >= 400 or (r.json() or {}).get("status") != "success": raise RuntimeError(f"PUT {path} {field}: HTTP {r.status_code} {r.text[:160]}")
         if snapshot is None:
             snap = []
+            p_ov = dict(params or {})
             for fid in fix_ids:
                 for path, field, val in FGT_FIXES[fid]["steps"]:
+                    if fid == "fgt-admin-lockout" and field == "admin-lockout-threshold" and p_ov.get("lockout_attempts"):
+                        val = int(p_ov["lockout_attempts"])
+                    elif fid == "fgt-admin-lockout" and field == "admin-lockout-duration" and p_ov.get("lockout_seconds"):
+                        val = int(p_ov["lockout_seconds"])
                     prev = get(path, field)
                     if str(prev) == str(val): log(f"{path} {field} already {val} — no change"); continue
                     snap.append(dict(fix=fid, path=path, field=field, value=val, prev=prev))
@@ -335,12 +341,30 @@ def run(asset_id, fix_ids, who, params=None, change_id=None, revert_of=None):
         det = detect(a); log(f"detected {det.get('vendor')} mode={det.get('mode')} serial={det.get('serial') or '-'} version={det.get('version') or '-'}")
         if not det.get("mode"): raise Refused(det.get("why") or "unsupported")
         prev = None; ntp_refusal = None
+        params = dict(params or {})
+        if not revert_of:
+            from ..compliance import banner_check as _bc
+            from ..compliance.evaluate import _resolve_profile_context, _pget
+            _pctx = _resolve_profile_context(asset_id=asset_id)
+            _pid = _pctx["id"] if _pctx else None
+            if "pan-login-banner" in (fix_ids or []) and not (params.get("banner") or "").strip():
+                bref = str(_pget(_pctx, "login_banner_text_ref", "") or "")
+                params["banner"] = _bc.default_banner_for_profile(_pid, bref, DEFAULT_BANNER)
+            if "pan-password-complexity" in (fix_ids or []) and not params.get("pw_min_len"):
+                params["pw_min_len"] = str(int(_pget(_pctx, "password_min_length", 15)))
+            if "fgt-admin-lockout" in (fix_ids or []):
+                params.setdefault("lockout_attempts", int(_pget(_pctx, "lockout_attempts", 3)))
+                params.setdefault("lockout_seconds", int(_pget(_pctx, "lockout_seconds", 900)))
         if not revert_of and "pan-ntp" in (fix_ids or []):
             servers = ntp_pair(params)
+            if not servers:
+                row_ntp = q("SELECT v FROM settings WHERE k IN ('profile_ntp_servers','ntp_servers') AND TRIM(COALESCE(v,''))!='' ORDER BY CASE k WHEN 'profile_ntp_servers' THEN 0 ELSE 1 END LIMIT 1", one=True)
+                if row_ntp and row_ntp["v"]:
+                    servers = ntp_pair({"ntp": row_ntp["v"]})
             if len(servers) != 2 or servers[0] == servers[1]:
                 ntp_refusal = "the NTP fix needs two different NTP servers (primary and secondary); the STIG counts a single NTP server as a finding. Enter both, for example 'ntp1.example, ntp2.example'. Nothing changed"
             else:
-                params = dict(params or {}, ntp=servers[0], ntp2=servers[1])
+                params = dict(params, ntp=servers[0], ntp2=servers[1])
         if revert_of:
             pr = q("SELECT * FROM harden_runs WHERE id=? AND asset_id=?", (revert_of, asset_id), one=True)
             if not pr or pr["status"] not in ("Applied", "Applied (verify open)"): raise Refused("only an applied run can be reverted")
@@ -349,7 +373,7 @@ def run(asset_id, fix_ids, who, params=None, change_id=None, revert_of=None):
         if det["vendor"] == "fortinet":
             target_id = asset_id; d, cr = _dc(asset_id, "api_write")
             if not d: raise Refused("no write API credential (device credential 'api_write') on this FortiGate")
-            snap = fgt_apply(d["host"], cr.get("api_key"), fix_ids, prev, bool(d["verify_tls"]), d["port"], log)
+            snap = fgt_apply(d["host"], cr.get("api_key"), fix_ids, prev, bool(d["verify_tls"]), d["port"], log, params)
         else:
             push, template = None, None
             if det["mode"] == "managed":
@@ -394,7 +418,7 @@ def recheck(a, fix_ids, vendor, log):
     rules = [r for f in fix_ids for r in FIXES[vendor][f]["rules"]]
     try:
         cfg = scanner.fetch_config(J(), a, vendor)
-        res = {r.id: r.result for r in evaluate_vendor_config(vendor, cfg or "") if r.id in rules}
+        res = {r.id: r.result for r in evaluate_vendor_config(vendor, cfg or "", asset_id=a["id"]) if r.id in rules}
     except Exception as e:
         log(f"verify failed: {type(e).__name__}: {str(e)[:120]}"); return {}
     log("verify: " + ", ".join(f"{k}={v}" for k, v in sorted(res.items())))
@@ -420,8 +444,13 @@ def junos_report(aid):
     v = netcfg.latest(aid)
     if not v: return None
     from . import profiles
-    lim, prof = profiles.param(aid, "admin_idle_timeout_minutes", J.MAX_IDLE_MINUTES)
-    res = J.assess(v["body"], lim, prof)
+    lim, prof = profiles.param(aid, "junos_idle_max_min", J.MAX_IDLE_MINUTES)
+    if prof == "baseline":
+        lim2, prof2 = profiles.param(aid, "admin_idle_timeout_minutes", J.MAX_IDLE_MINUTES)
+        if prof2 != "baseline":
+            lim, prof = lim2, prof2
+    bref, _ = profiles.param(aid, "login_banner_text_ref", "")
+    res = J.assess(v["body"], lim, prof, banner_ref=str(bref or ""))
     return {"results": res, "summary": J.summary(res), "script": J.fix_script(res), "version_id": v["id"], "ts": v["ts"]}
 
 

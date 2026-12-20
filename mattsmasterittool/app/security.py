@@ -44,6 +44,7 @@ SAFE_METHODS = {"GET", "HEAD", "OPTIONS", "TRACE"}
 # tests/test_api_csrf.py walks every mutating route and fails if an exempt route depends on the session user.
 CSRF_EXEMPT_PREFIXES = (
     "/api/meraki/webhook/",  # Meraki webhook receiver (no session; URL token + sharedSecret checked in constant time)
+    "/api/v1/integrations/chatops-itsm/pagerduty/webhook/",  # PagerDuty v3 webhook receiver (no session; HMAC-SHA256 verified in constant time)
     "/page/",  # on-call token ack links (no session; bearer is the URL token)
 )
 # Exact exempt (machine callbacks may POST without browser CSRF), alphabetical.

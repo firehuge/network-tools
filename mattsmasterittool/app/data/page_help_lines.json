@@ -11,6 +11,10 @@
     "label": "Encryption",
     "help": "See which encryption MMIT uses, and back up the encryption keys (key escrow)."
   },
+  "/admin/ui-gallery": {
+    "label": "Component gallery",
+    "help": "Reference showcase of buttons, tables, forms, dialogs, badges, alerts, and light/dark theme tokens."
+  },
   "/admin/users": {
     "label": "Users",
     "help": "Add people, give them a role, and turn off accounts that are no longer needed."
@@ -431,9 +435,21 @@
     "label": "New HR request",
     "help": "Choose the kind of HR request, fill in the details, and send it."
   },
+  "/integrations/chatops-itsm": {
+    "label": "Chat & incident sync",
+    "help": "Configure off-by-default Slack and Microsoft Teams alerting and Jira and PagerDuty live incident sync."
+  },
   "/integrations/device-sources": {
     "label": "Device sources",
     "help": "Connect read-only to network controllers such as Cisco Catalyst Center and SD-WAN so their devices show up in the asset list."
+  },
+  "/integrations/enterprise": {
+    "label": "Enterprise connectors",
+    "help": "Configure opt-in enterprise connectors for CrowdStrike Falcon inventory, Ansible playbooks, and cloud resource discovery."
+  },
+  "/integrations/itential": {
+    "label": "Itential automation",
+    "help": "Configure opt-in Itential outbound webhook triggers and HMAC-verified inbound execution callbacks."
   },
   "/integrations/jira-pagerduty": {
     "label": "Jira & pager duty",
@@ -502,6 +518,14 @@
   "/library": {
     "label": "Control libraries",
     "help": "Import official security standards and benchmarks, then assign them to your devices."
+  },
+  "/library/past-performance": {
+    "label": "Past performance",
+    "help": "Past performance records, CPARS ratings, and contract references for proposal volumes."
+  },
+  "/library/resumes": {
+    "label": "Resumes",
+    "help": "Key personnel resumes, certifications, and tailored proposal exports."
   },
   "/licenses": {
     "label": "Licenses",
@@ -670,6 +694,10 @@
   "/posture/cve": {
     "label": "Patch status report",
     "help": "See which known vulnerabilities are still open and which devices need patches."
+  },
+  "/pricing/lcats": {
+    "label": "Labor categories",
+    "help": "Labor category definitions, direct rate bands, and GSA CALC+ market benchmarks."
   },
   "/pricing/rates": {
     "label": "Rates and pricing",
@@ -939,17 +967,5 @@
     "label": "Windows computers",
     "help": "Save Windows computer settings as proof, and see which checks failed and why."
   },
-  "_about": "Help lines shown under each page title (plain words). Keyed by route; each label matches app/nav_registry.py.",
-  "/library/past-performance": {
-    "label": "Past performance",
-    "help": "Past performance records, CPARS ratings, and contract references for proposal volumes."
-  },
-  "/library/resumes": {
-    "label": "Resumes",
-    "help": "Key personnel resumes, certifications, and tailored proposal exports."
-  },
-  "/pricing/lcats": {
-    "label": "Labor categories",
-    "help": "Labor category definitions, direct rate bands, and GSA CALC+ market benchmarks."
-  }
+  "_about": "Help lines shown under each page title (plain words). Keyed by route; each label matches app/nav_registry.py."
 }

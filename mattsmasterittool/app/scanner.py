@@ -1225,7 +1225,7 @@ def compliance_network(job, a):
         from .compliance import net_proofs; net_proofs.run_asset(a["id"], cfg, None, job.id, f"scan job #{job.id}")
     except Exception as e: job.log(f"  network proofs skipped: {type(e).__name__}")
     from .compliance.evaluate import evaluate_vendor_config
-    eres = evaluate_vendor_config(vendor, cfg)
+    eres = evaluate_vendor_config(vendor, cfg, asset_id=a["id"])
     fills = []
     try:
         from .p4 import stigview; stigview.rule_artifacts(a["id"], cfg, f"scan job #{job.id}")

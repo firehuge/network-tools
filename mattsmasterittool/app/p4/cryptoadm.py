@@ -139,6 +139,7 @@ COLS_CRYPTO_INVENTORY = [
     ("self_test", "Known-answer cryptographic self-test results", "list"),
     ("inventory", "Structured table of cryptographic primitives used by MMIT", "list"),
     ("inventory_count", "Number of rows in the cryptographic algorithm inventory", "int"),
+    ("at_rest_posture", "Encryption-at-rest posture: application secret-field encryption (key vault), database encryption (SQLCipher PRAGMA cipher_version) and host volume encryption (dm-crypt/LUKS), with layers_encrypted and summary", "object"),
 ]
 
 
@@ -161,6 +162,21 @@ def _crypto_inventory_csv(payload: dict) -> str:
             _csv_safe(row["runtime_status"]),
             _csv_safe(row["module"]),
         ])
+    ar = payload.get("at_rest_posture") or {}
+    if ar:
+        f, d, h = ar.get("field_secrets") or {}, ar.get("database") or {}, ar.get("host_volume") or {}
+        w.writerow([])
+        w.writerow(["At-rest posture", "Layer", "Value", "Detail", "", "", ""])
+        for layer, value, detail in (
+            ("Application secret fields", f.get("cipher"), "Encrypted" if f.get("encrypted") else "Not encrypted"),
+            ("Self-backup encryption", f.get("backup_format"), ""),
+            ("Database (SQLCipher)", d.get("engine"), ("SQLCipher " + str(d.get("cipher_version"))) if d.get("sqlcipher_active") else "Standard SQLite (PRAGMA cipher_version not reported)"),
+            ("Host volume (dm-crypt / LUKS)", h.get("status"), h.get("detail")),
+            ("Host volume mount point", h.get("mountpoint"), "Filesystem: " + str(h.get("fstype") or "unknown")),
+            ("Host volume device-mapper type", h.get("dm_type"), "/etc/crypttab present" if h.get("crypttab_present") else "/etc/crypttab not present"),
+            ("Layers encrypted", f"{ar.get('layers_encrypted')} of {ar.get('layers_total')}", ar.get("summary")),
+        ):
+            w.writerow([_csv_safe("At-rest posture"), _csv_safe(layer), _csv_safe(value), _csv_safe(detail), "", "", ""])
     return buf.getvalue()
 
 
@@ -177,7 +193,7 @@ def compliance_crypto_inventory(request: Request, u=Depends(user)):
             media_type="text/csv; charset=utf-8",
             headers={"Content-Disposition": "attachment; filename=mmit-crypto-inventory.csv"},
         )
-    return render(request, "crypto_inventory.html", u, posture=payload, inv=payload["inventory"], tests=payload["self_test"])
+    return render(request, "crypto_inventory.html", u, posture=payload, inv=payload["inventory"], tests=payload["self_test"], at_rest=payload.get("at_rest_posture") or {})
 
 
 @router.get("/compliance/crypto-inventory.csv")

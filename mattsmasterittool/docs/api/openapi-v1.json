@@ -323,6 +323,7 @@
               "ai:read": "Optional AI compliance evaluator status, egress policy, golden-set gate status, redaction preview, and advisory evaluation runs",
               "ai:write": "Trigger optional AI advisory evaluations (never auto-attests), run golden-set checks, and activate the AI kill switch",
               "alerts:read": "Alerts (monitoring and security) with state and timing",
+              "alerts:write": "Manage ChatOps/ITSM alerting targets and trigger outbound delivery or sync",
               "assets:read": "Devices (assets): name, type, vendor, model, OS, address, site, status",
               "assets:write": "Create and update assets (allow-listed fields)",
               "audit:read": "Audit log entries by this customer's people (with hash chain fields)",
@@ -4380,6 +4381,411 @@
         "summary": "Get enterprise OIDC SSO and mTLS authentication status (no secrets)",
         "tags": [
           "Security"
+        ]
+      }
+    },
+    "/api/v1/backups/restore-tests": {
+      "get": {
+        "description": "Returns organization-scoped non-destructive backup restore verification runs (PRAGMA integrity_check, table/row parity, audit hash-chain verification, scratch cleanup, and CP-9 Evidence Vault SHA-256 digest) plus a summary rollup. Supports optional status (pass|fail), org_id, and q query parameters.",
+        "operationId": "listBackupRestoreTests",
+        "parameters": [
+          {
+            "description": "Exact match on status (older filter, kept for v1)",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "org_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Page size: 100 by default, at most 1000 (larger values are reduced to 1000).",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "1-based page.",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Keywords across every column: words are ANDed, \"quoted phrase\", -word excludes.",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Column, or -column for descending; up to 3, comma separated. Default id ascending.",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Restore verification run ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Organization ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_org_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Backup artifact filename (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_backup_name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on SHA-256 digest of the backup artifact (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_backup_sha256",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Detected backup format (mmitbk2, mmitbk1, mmit-tar-gz, sqlite-gz, sqlite) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_backup_format",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Overall verification status (pass or fail) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_status",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on 1 if PRAGMA integrity_check returned ok, else 0 (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_integrity_ok",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on PRAGMA integrity_check output or failure reason (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_integrity_detail",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Number of user tables restored in scratch DB (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_table_count",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Table and row parity status (pass, warn, fail) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_parity_status",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on JSON details of table/row parity comparison (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_parity_json",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Audit hash-chain status (pass, fail, empty) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_audit_chain_status",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Number of sealed audit rows verified (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_audit_rows_checked",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Verification duration in milliseconds (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_duration_ms",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on 1 if isolated scratch directory was removed cleanly (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_scratch_cleaned",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Evidence Vault artifact ID for CP-9 report (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_evidence_artifact_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on SHA-256 digest of the emitted CP-9 evidence report (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_evidence_sha256",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on User or system actor that initiated the verification (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_actor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on UTC timestamp of the verification run (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_created_at",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "count": {
+                      "description": "Rows in this page",
+                      "type": "integer"
+                    },
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "actor": {
+                            "description": "User or system actor that initiated the verification",
+                            "type": "string"
+                          },
+                          "audit_chain_status": {
+                            "description": "Audit hash-chain status (pass, fail, empty)",
+                            "type": "string"
+                          },
+                          "audit_rows_checked": {
+                            "description": "Number of sealed audit rows verified",
+                            "type": "integer"
+                          },
+                          "backup_format": {
+                            "description": "Detected backup format (mmitbk2, mmitbk1, mmit-tar-gz, sqlite-gz, sqlite)",
+                            "type": "string"
+                          },
+                          "backup_name": {
+                            "description": "Backup artifact filename",
+                            "type": "string"
+                          },
+                          "backup_sha256": {
+                            "description": "SHA-256 digest of the backup artifact",
+                            "type": "string"
+                          },
+                          "created_at": {
+                            "description": "UTC timestamp of the verification run",
+                            "type": "string"
+                          },
+                          "duration_ms": {
+                            "description": "Verification duration in milliseconds",
+                            "type": "integer"
+                          },
+                          "evidence_artifact_id": {
+                            "description": "Evidence Vault artifact ID for CP-9 report",
+                            "type": "integer"
+                          },
+                          "evidence_sha256": {
+                            "description": "SHA-256 digest of the emitted CP-9 evidence report",
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "Restore verification run ID",
+                            "type": "integer"
+                          },
+                          "integrity_detail": {
+                            "description": "PRAGMA integrity_check output or failure reason",
+                            "type": "string"
+                          },
+                          "integrity_ok": {
+                            "description": "1 if PRAGMA integrity_check returned ok, else 0",
+                            "type": "integer"
+                          },
+                          "org_id": {
+                            "description": "Organization ID",
+                            "type": "integer"
+                          },
+                          "parity_json": {
+                            "description": "JSON details of table/row parity comparison",
+                            "type": "string"
+                          },
+                          "parity_status": {
+                            "description": "Table and row parity status (pass, warn, fail)",
+                            "type": "string"
+                          },
+                          "scratch_cleaned": {
+                            "description": "1 if isolated scratch directory was removed cleanly",
+                            "type": "integer"
+                          },
+                          "status": {
+                            "description": "Overall verification status (pass or fail)",
+                            "type": "string"
+                          },
+                          "table_count": {
+                            "description": "Number of user tables restored in scratch DB",
+                            "type": "integer"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next_after_id": {
+                      "description": "Pass as after_id for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "next_page": {
+                      "description": "Pass as page for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "total": {
+                      "description": "Rows matching the filters, all pages",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "count"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of rows. The Link header (rel=next) carries the next page's URL.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Link": {
+                "description": "rel=next URL when more rows follow",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-Total-Count": {
+                "description": "Same as total",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matched ETag)"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List non-destructive backup restore verification runs (NIST CP-9)",
+        "tags": [
+          "Compliance"
         ]
       }
     },
@@ -11597,6 +12003,432 @@
         ]
       }
     },
+    "/api/v1/compliance/cloud-posture": {
+      "get": {
+        "description": "Returns organization-scoped deterministic posture findings evaluated offline from cloud_inv_resources across IAM & MFA, Audit Logging, Encryption at Rest, and Public Exposure, plus a summary rollup and SHA-256 evidence hashes. Supports optional provider (aws|azure|gcp), domain (iam_mfa|audit_logging|encryption_at_rest|public_exposure), status (pass|fail|not_applicable), severity (critical|high|medium|low), org_id, and q query parameters.",
+        "operationId": "listComplianceCloudPosture",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "provider",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "domain",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Exact match on status (older filter, kept for v1)",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "severity",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "org_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Page size: 100 by default, at most 1000 (larger values are reduced to 1000).",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "1-based page.",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Keywords across every column: words are ANDed, \"quoted phrase\", -word excludes.",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Column, or -column for descending; up to 3, comma separated. Default id ascending.",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Finding row ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Organization ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_org_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Posture evaluation run ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_run_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Cloud provider (aws, azure, gcp) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_provider",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Cloud account, subscription, or project identifier (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_account_or_project",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Cloud region or location (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_region",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Cloud resource identifier (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_resource_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Cloud resource type (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_resource_type",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Deterministic posture rule identifier (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_rule_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Control domain (iam_mfa, audit_logging, encryption_at_rest, public_exposure) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_domain",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Finding severity (critical, high, medium, low) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_severity",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Evaluation status (pass, fail, not_applicable) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_status",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Mapped NIST SP 800-53 control identifiers (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_nist_controls",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Mapped CIS benchmark identifier (ID only) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_cis_benchmark_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Short factual evaluation result (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_summary",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Deterministic SHA-256 digest of the canonical finding (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_evidence_hash",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on UTC timestamp of the evaluation run (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_evaluated_at",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "count": {
+                      "description": "Rows in this page",
+                      "type": "integer"
+                    },
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "account_or_project": {
+                            "description": "Cloud account, subscription, or project identifier",
+                            "type": "string"
+                          },
+                          "cis_benchmark_id": {
+                            "description": "Mapped CIS benchmark identifier (ID only)",
+                            "type": "string"
+                          },
+                          "domain": {
+                            "description": "Control domain (iam_mfa, audit_logging, encryption_at_rest, public_exposure)",
+                            "type": "string"
+                          },
+                          "evaluated_at": {
+                            "description": "UTC timestamp of the evaluation run",
+                            "type": "string"
+                          },
+                          "evidence_hash": {
+                            "description": "Deterministic SHA-256 digest of the canonical finding",
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "Finding row ID",
+                            "type": "integer"
+                          },
+                          "nist_controls": {
+                            "description": "Mapped NIST SP 800-53 control identifiers",
+                            "type": "string"
+                          },
+                          "org_id": {
+                            "description": "Organization ID",
+                            "type": "integer"
+                          },
+                          "provider": {
+                            "description": "Cloud provider (aws, azure, gcp)",
+                            "type": "string"
+                          },
+                          "region": {
+                            "description": "Cloud region or location",
+                            "type": "string"
+                          },
+                          "resource_id": {
+                            "description": "Cloud resource identifier",
+                            "type": "string"
+                          },
+                          "resource_type": {
+                            "description": "Cloud resource type",
+                            "type": "string"
+                          },
+                          "rule_id": {
+                            "description": "Deterministic posture rule identifier",
+                            "type": "string"
+                          },
+                          "run_id": {
+                            "description": "Posture evaluation run ID",
+                            "type": "integer"
+                          },
+                          "severity": {
+                            "description": "Finding severity (critical, high, medium, low)",
+                            "type": "string"
+                          },
+                          "status": {
+                            "description": "Evaluation status (pass, fail, not_applicable)",
+                            "type": "string"
+                          },
+                          "summary": {
+                            "description": "Short factual evaluation result",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next_after_id": {
+                      "description": "Pass as after_id for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "next_page": {
+                      "description": "Pass as page for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "total": {
+                      "description": "Rows matching the filters, all pages",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "count"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of rows. The Link header (rel=next) carries the next page's URL.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Link": {
+                "description": "rel=next URL when more rows follow",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-Total-Count": {
+                "description": "Same as total",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matched ETag)"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List deterministic multi-cloud posture findings across AWS, Azure, and GCP inventory",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/crosswalks": {
       "get": {
         "description": "Returns all available crosswalk frameworks with per-organization enablement and live NIST 800-53 rollup counts.",
@@ -12125,7 +12957,7 @@
     },
     "/api/v1/compliance/crypto-inventory": {
       "get": {
-        "description": "Returns live FIPS runtime posture (MMIT_FIPS, kernel FIPS, OpenSSL FIPS provider, TLS profile, active KDFs and ciphers, non-FIPS blockers, known-answer self-test) and the structured cryptographic algorithm inventory.",
+        "description": "Returns live FIPS runtime posture (MMIT_FIPS, kernel FIPS, OpenSSL FIPS provider, TLS profile, active KDFs and ciphers, non-FIPS blockers, known-answer self-test), the structured cryptographic algorithm inventory (including the encryption-at-rest layers), and the additive at_rest_posture object (application secret-field encryption, SQLCipher database encryption via PRAGMA cipher_version, and host volume dm-crypt/LUKS detection).",
         "operationId": "getComplianceCryptoInventory",
         "parameters": [],
         "responses": {
@@ -12153,6 +12985,10 @@
                     "api_token_hashing": {
                       "description": "API token and client secret hashing algorithm",
                       "type": "string"
+                    },
+                    "at_rest_posture": {
+                      "description": "Encryption-at-rest posture: application secret-field encryption (key vault), database encryption (SQLCipher PRAGMA cipher_version) and host volume encryption (dm-crypt/LUKS), with layers_encrypted and summary",
+                      "type": "object"
                     },
                     "crypto_policy": {
                       "description": "Host system crypto policy (/etc/crypto-policies/state/current)",
@@ -12891,6 +13727,414 @@
           }
         ],
         "summary": "Get IRS Pub 1075 FTI safeguard status for this organization",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/itil-iso20k": {
+      "get": {
+        "description": "Returns IDs, short factual topic labels, MMIT module crosswalks, NIST SP 800-53 tags, live org record counts, and optional org-scoped auditor notes (zero copyrighted prose). Supports optional framework (itil4|iso20000-1), status (evidenced|partial|gap), org_id, and q query parameters.",
+        "operationId": "listComplianceItilIso20k",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "framework",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Exact match on status (older filter, kept for v1)",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "org_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Page size: 100 by default, at most 1000 (larger values are reduced to 1000).",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "1-based page.",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Keywords across every column: words are ANDed, \"quoted phrase\", -word excludes.",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Column, or -column for descending; up to 3, comma separated. Default id ascending.",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Framework key (itil4 or iso20000-1) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_framework",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Practice or clause identifier (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_code",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Short factual practice or clause topic label (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_title",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Practice group or ISO/IEC 20000-1 clause section (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_category",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Linked ISO 20000-1 clauses or ITIL 4 practices (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_crosswalk_refs",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Mapped MMIT application routes (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_mmit_modules",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Mapped NIST SP 800-53 control family tags (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_nist_controls",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Organization ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_org_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Live operational record count for this organization (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_live_records",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Matching controls count in compliance catalog (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_linked_controls",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Attached or vaulted evidence count for this organization (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_evidence_count",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Most recent evidence or assessment timestamp (UTC) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_last_evidence_at",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Readiness status (evidenced, partial, gap) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_status",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Status origin (auto or manual_override) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_status_source",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Assigned owner group for this organization (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_owner_group",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Org-scoped auditor assessment notes (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_auditor_notes",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Last user who updated the org assessment (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_updated_by",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Last org assessment update timestamp (UTC) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_updated_at",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "count": {
+                      "description": "Rows in this page",
+                      "type": "integer"
+                    },
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "auditor_notes": {
+                            "description": "Org-scoped auditor assessment notes",
+                            "type": "string"
+                          },
+                          "category": {
+                            "description": "Practice group or ISO/IEC 20000-1 clause section",
+                            "type": "string"
+                          },
+                          "code": {
+                            "description": "Practice or clause identifier",
+                            "type": "string"
+                          },
+                          "crosswalk_refs": {
+                            "description": "Linked ISO 20000-1 clauses or ITIL 4 practices",
+                            "type": "string"
+                          },
+                          "evidence_count": {
+                            "description": "Attached or vaulted evidence count for this organization",
+                            "type": "integer"
+                          },
+                          "framework": {
+                            "description": "Framework key (itil4 or iso20000-1)",
+                            "type": "string"
+                          },
+                          "last_evidence_at": {
+                            "description": "Most recent evidence or assessment timestamp (UTC)",
+                            "type": "string"
+                          },
+                          "linked_controls": {
+                            "description": "Matching controls count in compliance catalog",
+                            "type": "integer"
+                          },
+                          "live_records": {
+                            "description": "Live operational record count for this organization",
+                            "type": "integer"
+                          },
+                          "mmit_modules": {
+                            "description": "Mapped MMIT application routes",
+                            "type": "string"
+                          },
+                          "nist_controls": {
+                            "description": "Mapped NIST SP 800-53 control family tags",
+                            "type": "string"
+                          },
+                          "org_id": {
+                            "description": "Organization ID",
+                            "type": "integer"
+                          },
+                          "owner_group": {
+                            "description": "Assigned owner group for this organization",
+                            "type": "string"
+                          },
+                          "status": {
+                            "description": "Readiness status (evidenced, partial, gap)",
+                            "type": "string"
+                          },
+                          "status_source": {
+                            "description": "Status origin (auto or manual_override)",
+                            "type": "string"
+                          },
+                          "title": {
+                            "description": "Short factual practice or clause topic label",
+                            "type": "string"
+                          },
+                          "updated_at": {
+                            "description": "Last org assessment update timestamp (UTC)",
+                            "type": "string"
+                          },
+                          "updated_by": {
+                            "description": "Last user who updated the org assessment",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next_after_id": {
+                      "description": "Pass as after_id for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "next_page": {
+                      "description": "Pass as page for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "total": {
+                      "description": "Rows matching the filters, all pages",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "count"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of rows. The Link header (rel=next) carries the next page's URL.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Link": {
+                "description": "rel=next URL when more rows follow",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-Total-Count": {
+                "description": "Same as total",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matched ETag)"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List ITIL 4 practice mappings and ISO/IEC 20000-1:2018 clause crosswalks with org-scoped readiness",
         "tags": [
           "Compliance"
         ]
@@ -14171,6 +15415,962 @@
         "summary": "Get one configuration backup",
         "tags": [
           "Configurations"
+        ]
+      }
+    },
+    "/api/v1/connectors/ansible/runs": {
+      "get": {
+        "description": "Lists tenant-scoped opt-in Ansible runner execution records with masked extra-vars and check-mode status.",
+        "operationId": "listAnsibleRunnerRuns",
+        "parameters": [
+          {
+            "description": "Page size: 100 by default, at most 1000 (larger values are reduced to 1000).",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "1-based page.",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Keywords across every column: words are ANDed, \"quoted phrase\", -word excludes.",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Column, or -column for descending; up to 3, comma separated. Default id ascending.",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Run ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Customer (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_org_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Linked automation queue job ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_queue_job_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Relative playbook path (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_playbook",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Run status (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_status",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Process return code (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_rc",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Number of validated targets (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_target_count",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Whether dry-run check mode was enforced (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_check_mode",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on User or service triggering the run (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_actor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Start timestamp (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_started_at",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Completion timestamp (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_finished_at",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "count": {
+                      "description": "Rows in this page",
+                      "type": "integer"
+                    },
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "actor": {
+                            "description": "User or service triggering the run",
+                            "type": "string"
+                          },
+                          "check_mode": {
+                            "description": "Whether dry-run check mode was enforced",
+                            "type": "integer"
+                          },
+                          "finished_at": {
+                            "description": "Completion timestamp",
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "Run ID",
+                            "type": "integer"
+                          },
+                          "org_id": {
+                            "description": "Customer",
+                            "type": "integer"
+                          },
+                          "playbook": {
+                            "description": "Relative playbook path",
+                            "type": "string"
+                          },
+                          "queue_job_id": {
+                            "description": "Linked automation queue job ID",
+                            "type": "integer"
+                          },
+                          "rc": {
+                            "description": "Process return code",
+                            "type": "integer"
+                          },
+                          "started_at": {
+                            "description": "Start timestamp",
+                            "type": "string"
+                          },
+                          "status": {
+                            "description": "Run status",
+                            "type": "string"
+                          },
+                          "target_count": {
+                            "description": "Number of validated targets",
+                            "type": "integer"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next_after_id": {
+                      "description": "Pass as after_id for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "next_page": {
+                      "description": "Pass as page for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "total": {
+                      "description": "Rows matching the filters, all pages",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "count"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of rows. The Link header (rel=next) carries the next page's URL.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Link": {
+                "description": "rel=next URL when more rows follow",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-Total-Count": {
+                "description": "Same as total",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matched ETag)"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "assets:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List Ansible runner execution history",
+        "tags": [
+          "Enterprise Connectors"
+        ]
+      }
+    },
+    "/api/v1/connectors/cloud/resources": {
+      "get": {
+        "description": "Lists tenant-scoped read-only cloud resources synced from AWS, Azure, or GCP live inventory connectors.",
+        "operationId": "listCloudInventoryResources",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "provider",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Page size: 100 by default, at most 1000 (larger values are reduced to 1000).",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "1-based page.",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Keywords across every column: words are ANDed, \"quoted phrase\", -word excludes.",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Column, or -column for descending; up to 3, comma separated. Default id ascending.",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Resource record ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Customer (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_org_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Cloud provider (aws, azure, gcp) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_provider",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Account, subscription, or project identifier (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_account_or_project",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Cloud region or location (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_region",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Normalized resource type (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_resource_type",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Provider resource identifier (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_resource_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Resource display name (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Observed resource state (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_state",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Last sync timestamp (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_synced_at",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "count": {
+                      "description": "Rows in this page",
+                      "type": "integer"
+                    },
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "account_or_project": {
+                            "description": "Account, subscription, or project identifier",
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "Resource record ID",
+                            "type": "integer"
+                          },
+                          "name": {
+                            "description": "Resource display name",
+                            "type": "string"
+                          },
+                          "org_id": {
+                            "description": "Customer",
+                            "type": "integer"
+                          },
+                          "provider": {
+                            "description": "Cloud provider (aws, azure, gcp)",
+                            "type": "string"
+                          },
+                          "region": {
+                            "description": "Cloud region or location",
+                            "type": "string"
+                          },
+                          "resource_id": {
+                            "description": "Provider resource identifier",
+                            "type": "string"
+                          },
+                          "resource_type": {
+                            "description": "Normalized resource type",
+                            "type": "string"
+                          },
+                          "state": {
+                            "description": "Observed resource state",
+                            "type": "string"
+                          },
+                          "synced_at": {
+                            "description": "Last sync timestamp",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next_after_id": {
+                      "description": "Pass as after_id for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "next_page": {
+                      "description": "Pass as page for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "total": {
+                      "description": "Rows matching the filters, all pages",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "count"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of rows. The Link header (rel=next) carries the next page's URL.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Link": {
+                "description": "rel=next URL when more rows follow",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-Total-Count": {
+                "description": "Same as total",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matched ETag)"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "assets:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List synced AWS/Azure/GCP live inventory resources",
+        "tags": [
+          "Enterprise Connectors"
+        ]
+      }
+    },
+    "/api/v1/connectors/falcon/hosts": {
+      "get": {
+        "description": "Lists tenant-scoped endpoints synced from CrowdStrike Falcon read-only inventory.",
+        "operationId": "listFalconHosts",
+        "parameters": [
+          {
+            "description": "Page size: 100 by default, at most 1000 (larger values are reduced to 1000).",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "1-based page.",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Keywords across every column: words are ANDed, \"quoted phrase\", -word excludes.",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Column, or -column for descending; up to 3, comma separated. Default id ascending.",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Host record ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Customer (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_org_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on CrowdStrike Falcon agent/device ID (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_device_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Linked MMIT asset ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_asset_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Endpoint hostname (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_hostname",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Operating system platform (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_platform",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on OS version (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_os_version",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Falcon sensor version (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_sensor_version",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Local IP address (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_local_ip",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on External IP address (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_external_ip",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Host containment status (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_containment_status",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Open Spotlight vulnerability count (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_spotlight_vulns",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Last seen timestamp (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_last_seen",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Last sync timestamp (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_synced_at",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "count": {
+                      "description": "Rows in this page",
+                      "type": "integer"
+                    },
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "asset_id": {
+                            "description": "Linked MMIT asset ID",
+                            "type": "integer"
+                          },
+                          "containment_status": {
+                            "description": "Host containment status",
+                            "type": "string"
+                          },
+                          "device_id": {
+                            "description": "CrowdStrike Falcon agent/device ID",
+                            "type": "string"
+                          },
+                          "external_ip": {
+                            "description": "External IP address",
+                            "type": "string"
+                          },
+                          "hostname": {
+                            "description": "Endpoint hostname",
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "Host record ID",
+                            "type": "integer"
+                          },
+                          "last_seen": {
+                            "description": "Last seen timestamp",
+                            "type": "string"
+                          },
+                          "local_ip": {
+                            "description": "Local IP address",
+                            "type": "string"
+                          },
+                          "org_id": {
+                            "description": "Customer",
+                            "type": "integer"
+                          },
+                          "os_version": {
+                            "description": "OS version",
+                            "type": "string"
+                          },
+                          "platform": {
+                            "description": "Operating system platform",
+                            "type": "string"
+                          },
+                          "sensor_version": {
+                            "description": "Falcon sensor version",
+                            "type": "string"
+                          },
+                          "spotlight_vulns": {
+                            "description": "Open Spotlight vulnerability count",
+                            "type": "integer"
+                          },
+                          "synced_at": {
+                            "description": "Last sync timestamp",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next_after_id": {
+                      "description": "Pass as after_id for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "next_page": {
+                      "description": "Pass as page for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "total": {
+                      "description": "Rows matching the filters, all pages",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "count"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of rows. The Link header (rel=next) carries the next page's URL.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Link": {
+                "description": "rel=next URL when more rows follow",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-Total-Count": {
+                "description": "Same as total",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matched ETag)"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "assets:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List synced CrowdStrike Falcon hosts",
+        "tags": [
+          "Enterprise Connectors"
+        ]
+      }
+    },
+    "/api/v1/connectors/status": {
+      "get": {
+        "description": "Returns enabled/configured status and last sync timestamps for CrowdStrike Falcon, Ansible runner, and AWS/Azure/GCP live inventory hooks. Secrets are never returned.",
+        "operationId": "getEnterpriseConnectorsStatus",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "assets:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Get enterprise connector configuration status",
+        "tags": [
+          "Enterprise Connectors"
         ]
       }
     },
@@ -21247,6 +23447,2733 @@
         "summary": "List host firewall agent sync reports",
         "tags": [
           "Host firewall"
+        ]
+      }
+    },
+    "/api/v1/integrations/chatops-itsm/deliveries": {
+      "get": {
+        "operationId": "listChatopsItsmDeliveries",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "provider",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Page size: 100 by default, at most 1000 (larger values are reduced to 1000).",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "1-based page.",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Keywords across every column: words are ANDed, \"quoted phrase\", -word excludes.",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Column, or -column for descending; up to 3, comma separated. Default id ascending.",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Delivery audit row ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Organization ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_org_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Target ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_target_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Provider (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_provider",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on outbound or inbound (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_direction",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Event category (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_event_type",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Event severity (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_severity",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Local entity kind (alert, incident, poam) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_local_kind",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Local entity ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_local_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on sent, dry_run, failed, retried, or received (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_status",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on HTTP status code (0 for dry-run or network error) (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_http_status",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Delivery attempt count (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_attempts",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on External issue key or incident ID (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_external_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Delivery outcome summary (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_message",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Initiating actor (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_who",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Timestamp (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_ts",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "count": {
+                      "description": "Rows in this page",
+                      "type": "integer"
+                    },
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "attempts": {
+                            "description": "Delivery attempt count",
+                            "type": "integer"
+                          },
+                          "direction": {
+                            "description": "outbound or inbound",
+                            "type": "string"
+                          },
+                          "event_type": {
+                            "description": "Event category",
+                            "type": "string"
+                          },
+                          "external_id": {
+                            "description": "External issue key or incident ID",
+                            "type": "string"
+                          },
+                          "http_status": {
+                            "description": "HTTP status code (0 for dry-run or network error)",
+                            "type": "integer"
+                          },
+                          "id": {
+                            "description": "Delivery audit row ID",
+                            "type": "integer"
+                          },
+                          "local_id": {
+                            "description": "Local entity ID",
+                            "type": "integer"
+                          },
+                          "local_kind": {
+                            "description": "Local entity kind (alert, incident, poam)",
+                            "type": "string"
+                          },
+                          "message": {
+                            "description": "Delivery outcome summary",
+                            "type": "string"
+                          },
+                          "org_id": {
+                            "description": "Organization ID",
+                            "type": "integer"
+                          },
+                          "provider": {
+                            "description": "Provider",
+                            "type": "string"
+                          },
+                          "severity": {
+                            "description": "Event severity",
+                            "type": "string"
+                          },
+                          "status": {
+                            "description": "sent, dry_run, failed, retried, or received",
+                            "type": "string"
+                          },
+                          "target_id": {
+                            "description": "Target ID",
+                            "type": "integer"
+                          },
+                          "ts": {
+                            "description": "Timestamp",
+                            "type": "string"
+                          },
+                          "who": {
+                            "description": "Initiating actor",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next_after_id": {
+                      "description": "Pass as after_id for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "next_page": {
+                      "description": "Pass as page for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "total": {
+                      "description": "Rows matching the filters, all pages",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "count"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of rows. The Link header (rel=next) carries the next page's URL.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Link": {
+                "description": "rel=next URL when more rows follow",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-Total-Count": {
+                "description": "Same as total",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matched ETag)"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "alerts:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List ChatOps/ITSM outbound deliveries and inbound webhook receipts",
+        "tags": [
+          "Integrations"
+        ]
+      }
+    },
+    "/api/v1/integrations/chatops-itsm/links": {
+      "get": {
+        "operationId": "listChatopsItsmLinks",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "provider",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Page size: 100 by default, at most 1000 (larger values are reduced to 1000).",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "1-based page.",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Keywords across every column: words are ANDed, \"quoted phrase\", -word excludes.",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Column, or -column for descending; up to 3, comma separated. Default id ascending.",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Sync link ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Organization ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_org_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Target ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_target_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on jira or pagerduty (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_provider",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on alert, incident, or poam (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_local_kind",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Local entity ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_local_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Jira issue key or PagerDuty dedup/incident key (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_external_key",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Remote issue or incident URL (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_external_url",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Last synced remote status (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_remote_status",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Timestamp of last sync (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_last_sync_ts",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "count": {
+                      "description": "Rows in this page",
+                      "type": "integer"
+                    },
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "external_key": {
+                            "description": "Jira issue key or PagerDuty dedup/incident key",
+                            "type": "string"
+                          },
+                          "external_url": {
+                            "description": "Remote issue or incident URL",
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "Sync link ID",
+                            "type": "integer"
+                          },
+                          "last_sync_ts": {
+                            "description": "Timestamp of last sync",
+                            "type": "string"
+                          },
+                          "local_id": {
+                            "description": "Local entity ID",
+                            "type": "integer"
+                          },
+                          "local_kind": {
+                            "description": "alert, incident, or poam",
+                            "type": "string"
+                          },
+                          "org_id": {
+                            "description": "Organization ID",
+                            "type": "integer"
+                          },
+                          "provider": {
+                            "description": "jira or pagerduty",
+                            "type": "string"
+                          },
+                          "remote_status": {
+                            "description": "Last synced remote status",
+                            "type": "string"
+                          },
+                          "target_id": {
+                            "description": "Target ID",
+                            "type": "integer"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next_after_id": {
+                      "description": "Pass as after_id for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "next_page": {
+                      "description": "Pass as page for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "total": {
+                      "description": "Rows matching the filters, all pages",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "count"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of rows. The Link header (rel=next) carries the next page's URL.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Link": {
+                "description": "rel=next URL when more rows follow",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-Total-Count": {
+                "description": "Same as total",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matched ETag)"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "alerts:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List MMIT-to-Jira/PagerDuty sync links",
+        "tags": [
+          "Integrations"
+        ]
+      }
+    },
+    "/api/v1/integrations/chatops-itsm/pagerduty/webhook/{tid}": {
+      "post": {
+        "description": "Validates X-PagerDuty-Signature (v1=<hex HMAC-SHA256>) with a strict 256 KiB body cap and updates linked PagerDuty incident statuses.",
+        "operationId": "receivePagerDutyWebhook",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tid",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Optional client-supplied idempotency key; check-ins are naturally idempotent upserts.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          }
+        },
+        "security": [],
+        "summary": "Receive an HMAC-verified PagerDuty v3 inbound webhook",
+        "tags": [
+          "Integrations"
+        ]
+      }
+    },
+    "/api/v1/integrations/chatops-itsm/targets": {
+      "get": {
+        "operationId": "listChatopsItsmTargets",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "provider",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Page size: 100 by default, at most 1000 (larger values are reduced to 1000).",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "1-based page.",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Keywords across every column: words are ANDed, \"quoted phrase\", -word excludes.",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Column, or -column for descending; up to 3, comma separated. Default id ascending.",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Target ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Organization ID (null for platform scope) (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_org_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Connector provider (jira, pagerduty, slack, teams) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_provider",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Target display name (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Whether live egress is enabled (off by default) (bool). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_enabled",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Scheme and host only (secret paths redacted) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_endpoint_masked",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Jira Cloud account email (optional) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_account_email",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Jira project key (optional) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_project_key",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Jira issue type (default Task) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_issue_type",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Comma-separated severity filter (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_routing_severities",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Comma-separated event filter (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_routing_events",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Admin policy allowing private/RFC1918 egress (bool). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_allow_private_egress",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Whether API token or routing key is stored (bool). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_secret_set",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Whether inbound HMAC webhook secret is stored (bool). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_webhook_secret_set",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Timestamp of last connection or dry-run test (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_last_test_ts",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Result of last test (bool). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_last_test_ok",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Summary of last test (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_last_test_msg",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "count": {
+                      "description": "Rows in this page",
+                      "type": "integer"
+                    },
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "account_email": {
+                            "description": "Jira Cloud account email (optional)",
+                            "type": "string"
+                          },
+                          "allow_private_egress": {
+                            "description": "Admin policy allowing private/RFC1918 egress",
+                            "type": "boolean"
+                          },
+                          "enabled": {
+                            "description": "Whether live egress is enabled (off by default)",
+                            "type": "boolean"
+                          },
+                          "endpoint_masked": {
+                            "description": "Scheme and host only (secret paths redacted)",
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "Target ID",
+                            "type": "integer"
+                          },
+                          "issue_type": {
+                            "description": "Jira issue type (default Task)",
+                            "type": "string"
+                          },
+                          "last_test_msg": {
+                            "description": "Summary of last test",
+                            "type": "string"
+                          },
+                          "last_test_ok": {
+                            "description": "Result of last test",
+                            "type": "boolean"
+                          },
+                          "last_test_ts": {
+                            "description": "Timestamp of last connection or dry-run test",
+                            "type": "string"
+                          },
+                          "name": {
+                            "description": "Target display name",
+                            "type": "string"
+                          },
+                          "org_id": {
+                            "description": "Organization ID (null for platform scope)",
+                            "type": "integer"
+                          },
+                          "project_key": {
+                            "description": "Jira project key (optional)",
+                            "type": "string"
+                          },
+                          "provider": {
+                            "description": "Connector provider (jira, pagerduty, slack, teams)",
+                            "type": "string"
+                          },
+                          "routing_events": {
+                            "description": "Comma-separated event filter",
+                            "type": "string"
+                          },
+                          "routing_severities": {
+                            "description": "Comma-separated severity filter",
+                            "type": "string"
+                          },
+                          "secret_set": {
+                            "description": "Whether API token or routing key is stored",
+                            "type": "boolean"
+                          },
+                          "webhook_secret_set": {
+                            "description": "Whether inbound HMAC webhook secret is stored",
+                            "type": "boolean"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next_after_id": {
+                      "description": "Pass as after_id for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "next_page": {
+                      "description": "Pass as page for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "total": {
+                      "description": "Rows matching the filters, all pages",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "count"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of rows. The Link header (rel=next) carries the next page's URL.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Link": {
+                "description": "rel=next URL when more rows follow",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-Total-Count": {
+                "description": "Same as total",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matched ETag)"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "alerts:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List ChatOps (Slack/Teams) and ITSM (Jira/PagerDuty) targets (no secrets)",
+        "tags": [
+          "Integrations"
+        ]
+      },
+      "post": {
+        "operationId": "createChatopsItsmTarget",
+        "parameters": [
+          {
+            "description": "Unique per create. Repeating the same request with the same key returns the first answer (Idempotent-Replayed: true) and creates nothing; keys last 24 hours.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "account_email": {
+                    "default": "",
+                    "maxLength": 200,
+                    "type": "string"
+                  },
+                  "allow_private_egress": {
+                    "default": false,
+                    "description": "Admin policy override for private/RFC1918 hosts",
+                    "type": "boolean"
+                  },
+                  "enabled": {
+                    "default": false,
+                    "description": "Disabled by default; must be explicitly enabled for live egress",
+                    "type": "boolean"
+                  },
+                  "endpoint_url": {
+                    "default": "",
+                    "description": "HTTPS webhook URL (Slack/Teams) or API base URL (Jira/PagerDuty)",
+                    "type": "string"
+                  },
+                  "issue_type": {
+                    "default": "Task",
+                    "maxLength": 40,
+                    "type": "string"
+                  },
+                  "name": {
+                    "maxLength": 120,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "project_key": {
+                    "default": "",
+                    "maxLength": 40,
+                    "type": "string"
+                  },
+                  "provider": {
+                    "description": "One of: jira, pagerduty, slack, teams",
+                    "type": "string"
+                  },
+                  "routing_events": {
+                    "default": "alert,incident,poam",
+                    "maxLength": 120,
+                    "type": "string"
+                  },
+                  "routing_severities": {
+                    "default": "critical,high",
+                    "maxLength": 120,
+                    "type": "string"
+                  },
+                  "secret": {
+                    "default": "",
+                    "description": "API token, bot token, or PagerDuty routing key (stored encrypted)",
+                    "type": "string"
+                  },
+                  "webhook_secret": {
+                    "default": "",
+                    "description": "Optional inbound HMAC secret for PagerDuty webhooks (stored encrypted)",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "provider",
+                  "name"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "account_email": {
+                      "description": "Jira Cloud account email (optional)",
+                      "type": "string"
+                    },
+                    "allow_private_egress": {
+                      "description": "Admin policy allowing private/RFC1918 egress",
+                      "type": "boolean"
+                    },
+                    "enabled": {
+                      "description": "Whether live egress is enabled (off by default)",
+                      "type": "boolean"
+                    },
+                    "endpoint_masked": {
+                      "description": "Scheme and host only (secret paths redacted)",
+                      "type": "string"
+                    },
+                    "id": {
+                      "description": "Target ID",
+                      "type": "integer"
+                    },
+                    "issue_type": {
+                      "description": "Jira issue type (default Task)",
+                      "type": "string"
+                    },
+                    "last_test_msg": {
+                      "description": "Summary of last test",
+                      "type": "string"
+                    },
+                    "last_test_ok": {
+                      "description": "Result of last test",
+                      "type": "boolean"
+                    },
+                    "last_test_ts": {
+                      "description": "Timestamp of last connection or dry-run test",
+                      "type": "string"
+                    },
+                    "name": {
+                      "description": "Target display name",
+                      "type": "string"
+                    },
+                    "org_id": {
+                      "description": "Organization ID (null for platform scope)",
+                      "type": "integer"
+                    },
+                    "project_key": {
+                      "description": "Jira project key (optional)",
+                      "type": "string"
+                    },
+                    "provider": {
+                      "description": "Connector provider (jira, pagerduty, slack, teams)",
+                      "type": "string"
+                    },
+                    "routing_events": {
+                      "description": "Comma-separated event filter",
+                      "type": "string"
+                    },
+                    "routing_severities": {
+                      "description": "Comma-separated severity filter",
+                      "type": "string"
+                    },
+                    "secret_set": {
+                      "description": "Whether API token or routing key is stored",
+                      "type": "boolean"
+                    },
+                    "webhook_secret_set": {
+                      "description": "Whether inbound HMAC webhook secret is stored",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Created. Location points at the new record.",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true when this is a stored answer for a repeated key",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "alerts:write"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create a ChatOps/ITSM target (disabled by default)",
+        "tags": [
+          "Integrations"
+        ]
+      }
+    },
+    "/api/v1/integrations/chatops-itsm/targets/{tid}/deliver": {
+      "post": {
+        "operationId": "deliverChatopsItsmEvent",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tid",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Unique per create. Repeating the same request with the same key returns the first answer (Idempotent-Replayed: true) and creates nothing; keys last 24 hours.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "action": {
+                    "default": "trigger",
+                    "description": "For PagerDuty: trigger, acknowledge, or resolve",
+                    "type": "string"
+                  },
+                  "dry_run": {
+                    "default": true,
+                    "type": "boolean"
+                  },
+                  "event_type": {
+                    "default": "alert",
+                    "maxLength": 40,
+                    "type": "string"
+                  },
+                  "local_id": {
+                    "default": 0,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "local_kind": {
+                    "default": "alert",
+                    "maxLength": 32,
+                    "type": "string"
+                  },
+                  "severity": {
+                    "default": "high",
+                    "maxLength": 20,
+                    "type": "string"
+                  },
+                  "summary": {
+                    "default": "",
+                    "maxLength": 2000,
+                    "type": "string"
+                  },
+                  "title": {
+                    "maxLength": 240,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "title"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "http_status": {
+                      "description": "HTTP status from remote or 0 for dry-run",
+                      "type": "integer"
+                    },
+                    "message": {
+                      "description": "Human-readable result summary",
+                      "type": "string"
+                    },
+                    "ok": {
+                      "description": "Whether the action succeeded",
+                      "type": "boolean"
+                    },
+                    "status": {
+                      "description": "Outcome state",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Created. Location points at the new record.",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true when this is a stored answer for a repeated key",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "alerts:write"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Deliver a Slack/Teams alert, create a Jira issue, or send a PagerDuty event",
+        "tags": [
+          "Integrations"
+        ]
+      }
+    },
+    "/api/v1/integrations/chatops-itsm/targets/{tid}/sync": {
+      "post": {
+        "operationId": "syncChatopsItsmTarget",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tid",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Unique per create. Repeating the same request with the same key returns the first answer (Idempotent-Replayed: true) and creates nothing; keys last 24 hours.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "comment": {
+                    "default": "",
+                    "maxLength": 1000,
+                    "type": "string"
+                  },
+                  "dry_run": {
+                    "default": false,
+                    "type": "boolean"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "http_status": {
+                      "description": "HTTP status from remote or 0 for dry-run",
+                      "type": "integer"
+                    },
+                    "message": {
+                      "description": "Human-readable result summary",
+                      "type": "string"
+                    },
+                    "ok": {
+                      "description": "Whether the action succeeded",
+                      "type": "boolean"
+                    },
+                    "status": {
+                      "description": "Outcome state",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Created. Location points at the new record.",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true when this is a stored answer for a repeated key",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "alerts:write"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Sync linked Jira issue statuses or PagerDuty incidents",
+        "tags": [
+          "Integrations"
+        ]
+      }
+    },
+    "/api/v1/integrations/chatops-itsm/targets/{tid}/test": {
+      "post": {
+        "operationId": "testChatopsItsmTarget",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tid",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Unique per create. Repeating the same request with the same key returns the first answer (Idempotent-Replayed: true) and creates nothing; keys last 24 hours.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "dry_run": {
+                    "default": true,
+                    "description": "When true, validates config and builds sample payload without network I/O",
+                    "type": "boolean"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "http_status": {
+                      "description": "HTTP status from remote or 0 for dry-run",
+                      "type": "integer"
+                    },
+                    "message": {
+                      "description": "Human-readable result summary",
+                      "type": "string"
+                    },
+                    "ok": {
+                      "description": "Whether the action succeeded",
+                      "type": "boolean"
+                    },
+                    "status": {
+                      "description": "Outcome state",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Created. Location points at the new record.",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true when this is a stored answer for a repeated key",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "alerts:write"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Run a dry-run or live connection test for a ChatOps/ITSM target",
+        "tags": [
+          "Integrations"
+        ]
+      }
+    },
+    "/api/v1/integrations/itential/callback": {
+      "post": {
+        "description": "Verifies X-MMIT-Signature (t=<unix>,v1=<hex>) against the customer inbound secret with replay protection and attaches redacted workflow results as change or compliance evidence. Requires Idempotency-Key.",
+        "operationId": "receiveItentialCallback",
+        "parameters": [
+          {
+            "description": "HMAC-SHA256 signature using the customer's inbound webhook secret: t=<unix>,v1=<hex HMAC-SHA256(secret, 't.raw_body')>. Timestamp must be within 300 seconds.",
+            "in": "header",
+            "name": "X-MMIT-Signature",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional inbound webhook configuration ID within the target customer.",
+            "in": "header",
+            "name": "X-MMIT-Webhook-Id",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Unique per create. Repeating the same request with the same key returns the first answer (Idempotent-Replayed: true) and creates nothing; keys last 24 hours.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "asset_id": {
+                    "anyOf": [
+                      {
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Optional device ID within the target customer"
+                  },
+                  "change_id": {
+                    "anyOf": [
+                      {
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Change ID to attach evidence to"
+                  },
+                  "check_id": {
+                    "anyOf": [
+                      {
+                        "maxLength": 120,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Compliance check or control ID"
+                  },
+                  "details": {
+                    "default": "",
+                    "description": "Masked execution logs or verification output",
+                    "maxLength": 12000,
+                    "type": "string"
+                  },
+                  "job_id": {
+                    "description": "Itential workflow/job identifier",
+                    "maxLength": 120,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "org_id": {
+                    "anyOf": [
+                      {
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Customer ID; defaults to token customer"
+                  },
+                  "status": {
+                    "description": "Workflow execution outcome",
+                    "enum": [
+                      "pass",
+                      "fail",
+                      "partial",
+                      "error"
+                    ],
+                    "type": "string"
+                  },
+                  "summary": {
+                    "description": "Short execution result summary",
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "workflow_name": {
+                    "default": "",
+                    "description": "Itential workflow name",
+                    "maxLength": 120,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "job_id",
+                  "status",
+                  "summary"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "actor": {
+                      "description": "Initiating user, API client, or itential callback",
+                      "type": "string"
+                    },
+                    "direction": {
+                      "description": "outbound or inbound",
+                      "type": "string"
+                    },
+                    "endpoint_url": {
+                      "description": "Target endpoint URL for outbound triggers",
+                      "type": "string"
+                    },
+                    "evidence_note_id": {
+                      "description": "Attached change_notes evidence row ID, if linked to a change",
+                      "type": "integer"
+                    },
+                    "http_code": {
+                      "description": "HTTP status code from outbound trigger",
+                      "type": "integer"
+                    },
+                    "id": {
+                      "description": "Run record ID",
+                      "type": "integer"
+                    },
+                    "job_id": {
+                      "description": "Itential workflow job ID",
+                      "type": "string"
+                    },
+                    "org_id": {
+                      "description": "Customer ID",
+                      "type": "integer"
+                    },
+                    "ref_id": {
+                      "description": "Linked object ID",
+                      "type": "integer"
+                    },
+                    "ref_type": {
+                      "description": "Linked object type (change, compliance_check, finding)",
+                      "type": "string"
+                    },
+                    "status": {
+                      "description": "skipped_disabled, dispatched, failed, blocked, pass, fail, or partial",
+                      "type": "string"
+                    },
+                    "summary": {
+                      "description": "Short redacted run summary",
+                      "type": "string"
+                    },
+                    "trigger_type": {
+                      "description": "change.approved, compliance.failed, manual.test, or callback",
+                      "type": "string"
+                    },
+                    "ts": {
+                      "description": "Event timestamp",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Created. Location points at the new record.",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true when this is a stored answer for a repeated key",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "events:write"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Receive an HMAC-signed Itential execution result",
+        "tags": [
+          "Integrations"
+        ]
+      }
+    },
+    "/api/v1/integrations/itential/config": {
+      "get": {
+        "description": "Returns the customer Itential configuration without exposing encrypted HMAC signing secrets. Off by default.",
+        "operationId": "getItentialConfig",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "base_url": {
+                      "description": "Configured Itential base URL (https://)",
+                      "type": "string"
+                    },
+                    "change_trigger_path": {
+                      "description": "Endpoint trigger path for approved changes",
+                      "type": "string"
+                    },
+                    "compliance_trigger_path": {
+                      "description": "Endpoint trigger path for failed compliance checks",
+                      "type": "string"
+                    },
+                    "enabled": {
+                      "description": "Whether the Itential integration is enabled (off by default)",
+                      "type": "boolean"
+                    },
+                    "has_inbound_secret": {
+                      "description": "Whether an inbound HMAC verification secret is configured",
+                      "type": "boolean"
+                    },
+                    "has_outbound_secret": {
+                      "description": "Whether an outbound HMAC signing secret is configured",
+                      "type": "boolean"
+                    },
+                    "org_id": {
+                      "description": "Customer ID",
+                      "type": "integer"
+                    },
+                    "trigger_on_approved_change": {
+                      "description": "Trigger workflow when a change is approved",
+                      "type": "boolean"
+                    },
+                    "trigger_on_failed_compliance": {
+                      "description": "Trigger workflow when a compliance check fails",
+                      "type": "boolean"
+                    },
+                    "updated_by": {
+                      "description": "Last user who updated the configuration",
+                      "type": "string"
+                    },
+                    "updated_ts": {
+                      "description": "Last configuration update timestamp",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "changes:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Get Itential integration configuration (off by default)",
+        "tags": [
+          "Integrations"
+        ]
+      }
+    },
+    "/api/v1/integrations/itential/runs": {
+      "get": {
+        "description": "Returns outbound workflow triggers and HMAC-verified inbound execution results recorded for allowed customers.",
+        "operationId": "listItentialRuns",
+        "parameters": [
+          {
+            "description": "Page size: 100 by default, at most 1000 (larger values are reduced to 1000).",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "1-based page.",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Keywords across every column: words are ANDed, \"quoted phrase\", -word excludes.",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Column, or -column for descending; up to 3, comma separated. Default id ascending.",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Run record ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Customer ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_org_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on outbound or inbound (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_direction",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on change.approved, compliance.failed, manual.test, or callback (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_trigger_type",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Linked object type (change, compliance_check, finding) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_ref_type",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Linked object ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_ref_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Itential workflow job ID (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_job_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Target endpoint URL for outbound triggers (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_endpoint_url",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on skipped_disabled, dispatched, failed, blocked, pass, fail, or partial (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_status",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on HTTP status code from outbound trigger (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_http_code",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Short redacted run summary (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_summary",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Attached change_notes evidence row ID, if linked to a change (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_evidence_note_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Initiating user, API client, or itential callback (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_actor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Event timestamp (datetime). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull, :today :-7d :+30d relative dates.",
+            "in": "query",
+            "name": "f_ts",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "count": {
+                      "description": "Rows in this page",
+                      "type": "integer"
+                    },
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "actor": {
+                            "description": "Initiating user, API client, or itential callback",
+                            "type": "string"
+                          },
+                          "direction": {
+                            "description": "outbound or inbound",
+                            "type": "string"
+                          },
+                          "endpoint_url": {
+                            "description": "Target endpoint URL for outbound triggers",
+                            "type": "string"
+                          },
+                          "evidence_note_id": {
+                            "description": "Attached change_notes evidence row ID, if linked to a change",
+                            "type": "integer"
+                          },
+                          "http_code": {
+                            "description": "HTTP status code from outbound trigger",
+                            "type": "integer"
+                          },
+                          "id": {
+                            "description": "Run record ID",
+                            "type": "integer"
+                          },
+                          "job_id": {
+                            "description": "Itential workflow job ID",
+                            "type": "string"
+                          },
+                          "org_id": {
+                            "description": "Customer ID",
+                            "type": "integer"
+                          },
+                          "ref_id": {
+                            "description": "Linked object ID",
+                            "type": "integer"
+                          },
+                          "ref_type": {
+                            "description": "Linked object type (change, compliance_check, finding)",
+                            "type": "string"
+                          },
+                          "status": {
+                            "description": "skipped_disabled, dispatched, failed, blocked, pass, fail, or partial",
+                            "type": "string"
+                          },
+                          "summary": {
+                            "description": "Short redacted run summary",
+                            "type": "string"
+                          },
+                          "trigger_type": {
+                            "description": "change.approved, compliance.failed, manual.test, or callback",
+                            "type": "string"
+                          },
+                          "ts": {
+                            "description": "Event timestamp",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next_after_id": {
+                      "description": "Pass as after_id for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "next_page": {
+                      "description": "Pass as page for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "total": {
+                      "description": "Rows matching the filters, all pages",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "count"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of rows. The Link header (rel=next) carries the next page's URL.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Link": {
+                "description": "rel=next URL when more rows follow",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-Total-Count": {
+                "description": "Same as total",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matched ETag)"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "changes:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List Itential outbound triggers and inbound evidence callbacks",
+        "tags": [
+          "Integrations"
+        ]
+      }
+    },
+    "/api/v1/integrations/itential/trigger": {
+      "post": {
+        "description": "Dispatches an HMAC-SHA256 signed outbound webhook to Itential for an approved change or failed compliance check when enabled. Requires Idempotency-Key.",
+        "operationId": "triggerItentialWorkflow",
+        "parameters": [
+          {
+            "description": "Unique per create. Repeating the same request with the same key returns the first answer (Idempotent-Replayed: true) and creates nothing; keys last 24 hours.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "asset_id": {
+                    "anyOf": [
+                      {
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Optional device ID within the target customer"
+                  },
+                  "change_id": {
+                    "anyOf": [
+                      {
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Approved change ID (for change.approved)"
+                  },
+                  "check_id": {
+                    "anyOf": [
+                      {
+                        "maxLength": 120,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Failed compliance check or control ID"
+                  },
+                  "details": {
+                    "default": "",
+                    "description": "Additional redacted context for the workflow",
+                    "maxLength": 8000,
+                    "type": "string"
+                  },
+                  "org_id": {
+                    "anyOf": [
+                      {
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Customer ID; defaults to token customer"
+                  },
+                  "severity": {
+                    "default": "high",
+                    "enum": [
+                      "critical",
+                      "high",
+                      "medium",
+                      "low",
+                      "info"
+                    ],
+                    "type": "string"
+                  },
+                  "title": {
+                    "default": "",
+                    "description": "Short event summary",
+                    "maxLength": 160,
+                    "type": "string"
+                  },
+                  "trigger_type": {
+                    "description": "Trigger event type",
+                    "enum": [
+                      "change.approved",
+                      "compliance.failed",
+                      "manual.test"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "trigger_type"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "actor": {
+                      "description": "Initiating user, API client, or itential callback",
+                      "type": "string"
+                    },
+                    "direction": {
+                      "description": "outbound or inbound",
+                      "type": "string"
+                    },
+                    "endpoint_url": {
+                      "description": "Target endpoint URL for outbound triggers",
+                      "type": "string"
+                    },
+                    "evidence_note_id": {
+                      "description": "Attached change_notes evidence row ID, if linked to a change",
+                      "type": "integer"
+                    },
+                    "http_code": {
+                      "description": "HTTP status code from outbound trigger",
+                      "type": "integer"
+                    },
+                    "id": {
+                      "description": "Run record ID",
+                      "type": "integer"
+                    },
+                    "job_id": {
+                      "description": "Itential workflow job ID",
+                      "type": "string"
+                    },
+                    "org_id": {
+                      "description": "Customer ID",
+                      "type": "integer"
+                    },
+                    "ref_id": {
+                      "description": "Linked object ID",
+                      "type": "integer"
+                    },
+                    "ref_type": {
+                      "description": "Linked object type (change, compliance_check, finding)",
+                      "type": "string"
+                    },
+                    "status": {
+                      "description": "skipped_disabled, dispatched, failed, blocked, pass, fail, or partial",
+                      "type": "string"
+                    },
+                    "summary": {
+                      "description": "Short redacted run summary",
+                      "type": "string"
+                    },
+                    "trigger_type": {
+                      "description": "change.approved, compliance.failed, manual.test, or callback",
+                      "type": "string"
+                    },
+                    "ts": {
+                      "description": "Event timestamp",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Created. Location points at the new record.",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true when this is a stored answer for a repeated key",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "changes:write"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Trigger an outbound Itential workflow",
+        "tags": [
+          "Integrations"
         ]
       }
     },
@@ -40513,6 +45440,9 @@
     },
     {
       "name": "Docs"
+    },
+    {
+      "name": "Enterprise Connectors"
     },
     {
       "name": "Events"

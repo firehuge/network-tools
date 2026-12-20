@@ -6,7 +6,7 @@
 <div class="card"><b>Add destination</b>
 <form method="post" action="/netcfg/destinations" class="grid2">
 <label>Label <input name="label" required placeholder="Lab MinIO"></label>
-<label>Kind <select name="kind"><option value="s3">S3-compatible</option><option value="azure">Azure Blob (stub)</option><option value="oracle">Oracle Object Storage (stub)</option></select></label>
+<label>Kind <select name="kind"><option value="azure">Azure Blob (stub)</option><option value="oracle">Oracle Object Storage (stub)</option><option value="s3" selected>S3-compatible</option></select></label>
 <label>Organization <input name="org_id" placeholder="org id (required for tenants; blank = platform / global-admin only)"></label>
 <label>Bucket <input name="bucket" required></label>
 <label>Region <input name="region" value="us-east-1"></label>

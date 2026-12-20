@@ -3,9 +3,9 @@
 {% if msg %}<div class="msg">{{msg}}</div>{% endif %}
 <p class="muted">Give an outside or internal auditor a sign-in that can <b>look but not change</b> anything, only sees the customers you pick, and <b>stops working on its end date</b> (at most {{max_days}} days; you can extend it). Everything they open is in the <a href="/audit">audit log</a>.</p>
 <form method="post" action="/auditors/new" class="card"><h3 class="u-d462248a">Add an auditor</h3><div class="grid2">
-<div><label>Username</label><input name="username" required pattern="[a-z0-9._-]{3,40}" placeholder="e.g. jdoe.audit"></div>
-<div><label>Full name</label><input name="name" required></div>
-<div><label>Email</label><input name="email" type="email"></div>
+<div><label>Username</label><input name="username" autocomplete="username" required pattern="[a-z0-9._-]{3,40}" placeholder="e.g. jdoe.audit"></div>
+<div><label>Full name</label><input name="name" autocomplete="name" required></div>
+<div><label>Email</label><input name="email" type="email" autocomplete="email"></div>
 <div><label>Password (12+ characters; give it to them privately)</label><input name="password" type="password" minlength="12" required autocomplete="new-password"></div>
 <div><label>Access ends</label><input name="expires" type="date" value="{{default_exp}}" max="{{max_exp}}" required></div>
 <div><label>Customers they can see</label><select name="org_ids" multiple size="5" required>{% for o in orgs %}<option value="{{o.id}}">{{o.name}}</option>{% endfor %}</select></div>

@@ -1,0 +1,135 @@
+{% extends "base.html" %}{% block body %}
+{% if msg %}<div class="msg">{{ msg }}</div>{% endif %}
+<h1>Backup Restore Verification</h1>
+<p class="muted">Non-destructive automated backup restore testing (NIST SP 800-53 CP-9). Each run restores a selected backup into an isolated temporary directory, verifies database integrity, table and row parity, and audit log hash-chain continuity, deletes the scratch directory, and records signed evidence in the Evidence Vault.</p>
+
+<div class="kpi-grid">
+  <div class="card kpi">
+    <div class="kpi-label">Total Runs</div>
+    <div class="kpi-value">{{ summary.total_runs }}</div>
+    <div class="muted">{{ summary.org_name }}</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Passed</div>
+    <div class="kpi-value">{{ summary.passed }}</div>
+    <div class="muted">{{ summary.pass_rate_pct }}% pass rate</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Failed</div>
+    <div class="kpi-value">{{ summary.failed }}</div>
+    <div class="muted">Integrity, parity, or chain issues</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Available Backups</div>
+    <div class="kpi-value">{{ backups | length }}</div>
+    <div class="muted">Ready for scratch verification</div>
+  </div>
+</div>
+
+{% if can_write %}
+<div class="card">
+  <h2>Run Non-Destructive Restore Test</h2>
+  <p class="muted">Live production databases and data directories are never modified. Passphrases for encrypted archives are used in memory only and never logged or stored.</p>
+  {% if backups %}
+  <form method="post" action="/backups/restore-tests/run">
+    <label for="backup_name">Backup artifact</label>
+    <select id="backup_name" name="backup_name" required>
+      {% for b in backups %}
+      <option value="{{ b.name }}">{{ b.name }} ({{ (b.size / 1024) | round(1) }} KB, {{ b.mtime }} UTC{% if b.encrypted %}, encrypted{% endif %})</option>
+      {% endfor %}
+    </select>
+    <label for="passphrase">Passphrase (optional; blank uses saved backup passphrase for encrypted archives)</label>
+    <input id="passphrase" type="password" name="passphrase" autocomplete="off">
+    <button type="submit" class="btn primary">Verify Backup Restore</button>
+  </form>
+  {% else %}
+  <p class="muted">No local backup files found in the configured backup directory. Create a backup from <a href="/settings/backup">Backup and restore</a> first.</p>
+  {% endif %}
+</div>
+{% endif %}
+
+<div class="card">
+  <h2>Available Local Backups</h2>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Filename</th>
+        <th scope="col">Format</th>
+        <th scope="col">Size</th>
+        <th scope="col">Modified (UTC)</th>
+        <th scope="col">Encrypted</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for b in backups %}
+      <tr>
+        <td><code>{{ b.name }}</code></td>
+        <td>{{ b.format_hint }}</td>
+        <td>{{ (b.size / 1024) | round(1) }} KB</td>
+        <td>{{ b.mtime }}</td>
+        <td>{{ "Yes" if b.encrypted else "No" }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="5" class="muted">No verifiable backup files present.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<div class="card">
+  <h2>Verification Run History</h2>
+  <div class="row">
+    <form method="get" action="/backups/restore-tests">
+      <label for="filter_status">Status</label>
+      <select id="filter_status" name="status">
+        <option value=""{% if not filter_status %} selected{% endif %}>All</option>
+        <option value="pass"{% if filter_status == "pass" %} selected{% endif %}>Pass</option>
+        <option value="fail"{% if filter_status == "fail" %} selected{% endif %}>Fail</option>
+      </select>
+      <label for="filter_q">Search</label>
+      <input id="filter_q" type="text" name="q" value="{{ filter_q }}" placeholder="Backup name, actor, digest...">
+      <button type="submit" class="btn">Filter</button>
+    </form>
+    <a class="btn" href="/backups/restore-tests/export.csv?status={{ filter_status }}&amp;q={{ filter_q | urlencode }}">Export CSV</a>
+    <a class="btn" href="/backups/restore-tests/export.json?status={{ filter_status }}&amp;q={{ filter_q | urlencode }}">Export JSON</a>
+  </div>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Run</th>
+        <th scope="col">Backup</th>
+        <th scope="col">Format</th>
+        <th scope="col">Status</th>
+        <th scope="col">Integrity</th>
+        <th scope="col">Parity</th>
+        <th scope="col">Audit Chain</th>
+        <th scope="col">Tables</th>
+        <th scope="col">Duration</th>
+        <th scope="col">Evidence SHA-256</th>
+        <th scope="col">Actor</th>
+        <th scope="col">Verified At</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in runs %}
+      <tr>
+        <td>#{{ r.id }}</td>
+        <td><code>{{ r.backup_name }}</code></td>
+        <td>{{ r.backup_format }}</td>
+        <td><span class="badge {{ 'ok' if r.status == 'pass' else 'bad' }}">{{ r.status | upper }}</span></td>
+        <td><span class="badge {{ 'ok' if r.integrity_ok else 'bad' }}">{{ "OK" if r.integrity_ok else "FAIL" }}</span></td>
+        <td><span class="badge {{ 'ok' if r.parity_status == 'pass' else ('warn' if r.parity_status == 'warn' else 'bad') }}">{{ r.parity_status | upper }}</span></td>
+        <td><span class="badge {{ 'ok' if r.audit_chain_status == 'pass' else ('muted' if r.audit_chain_status == 'empty' else 'bad') }}">{{ r.audit_chain_status | upper }} ({{ r.audit_rows_checked }})</span></td>
+        <td>{{ r.table_count }}</td>
+        <td>{{ r.duration_ms }} ms</td>
+        <td>{% if r.evidence_sha256 %}<code>{{ r.evidence_sha256[:16] }}</code>{% else %}-{% endif %}</td>
+        <td>{{ r.actor }}</td>
+        <td>{{ r.created_at }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="12" class="muted">No restore verification runs recorded yet.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

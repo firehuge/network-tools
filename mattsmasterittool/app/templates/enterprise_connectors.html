@@ -1,0 +1,266 @@
+{% extends "base.html" %}
+{% block body %}
+<div class="hd">
+  <div>
+    <h1>Enterprise connectors</h1>
+    <p class="mut">Opt-in, disabled by default per organization. Credentials are encrypted at rest and never returned in responses or logs.</p>
+  </div>
+</div>
+
+{% if msg %}
+<div class="card"><p><strong>{{ msg }}</strong></p></div>
+{% endif %}
+
+{% if orgs and orgs|length > 1 %}
+<div class="card">
+  <form method="get" action="/integrations/enterprise">
+    <label>Organization
+      <select name="org_id">
+        {% for o in orgs %}
+        <option value="{{ o.id }}"{% if o.id == org_id %} selected{% endif %}>{{ o.name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <button type="submit">Switch organization</button>
+  </form>
+</div>
+{% endif %}
+
+<div class="grid2">
+  <section class="card">
+    <h2>CrowdStrike Falcon read-only inventory</h2>
+    <p class="mut">Status: <strong>{{ 'Enabled' if falcon.enabled else 'Disabled' }}</strong>{% if falcon.last_sync_at %} · Last sync: {{ falcon.last_sync_at }}{% endif %}{% if falcon.last_message %} · {{ falcon.last_message }}{% endif %}</p>
+    <form method="post" action="/integrations/enterprise/falcon/save">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="org_id" value="{{ org_id }}">
+      <label>Cloud base URL
+        <select name="base_url">
+          {% for u_opt in falcon_urls %}
+          <option value="{{ u_opt }}"{% if falcon.base_url == u_opt %} selected{% endif %}>{{ u_opt }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>Client ID
+        <input type="text" name="client_id" value="{{ falcon.client_id }}" autocomplete="off">
+      </label>
+      <label>Client secret {% if falcon.secret_set %}<span class="badge">Stored</span>{% endif %}
+        <input type="password" name="client_secret" placeholder="{{ 'Leave blank to keep stored secret' if falcon.secret_set else 'OAuth2 client secret' }}" autocomplete="new-password">
+      </label>
+      <label>
+        <input type="checkbox" name="sync_spotlight" value="1"{% if falcon.sync_spotlight %} checked{% endif %}> Include read-only Spotlight vulnerability summary
+      </label>
+      <label>
+        <input type="checkbox" name="enabled" value="1"{% if falcon.enabled %} checked{% endif %}> Enable connector for this organization
+      </label>
+      <button type="submit">Save Falcon settings</button>
+    </form>
+    <form method="post" action="/integrations/enterprise/falcon/sync">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="org_id" value="{{ org_id }}">
+      <button type="submit" name="dry_run" value="1">Test connection (dry run)</button>
+      <button type="submit" name="dry_run" value="">Sync inventory now</button>
+    </form>
+  </section>
+
+  <section class="card">
+    <h2>Ansible runner (automation queue)</h2>
+    <p class="mut">Server gate (<code>MMIT_ANSIBLE_ENABLED=1</code>): <strong>{{ 'Enabled' if ansible.env_enabled else 'Disabled' }}</strong> · Org opt-in: <strong>{{ 'Enabled' if ansible.enabled else 'Disabled' }}</strong></p>
+    <form method="post" action="/integrations/enterprise/ansible/save">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="org_id" value="{{ org_id }}">
+      <label>Allowlisted playbook root
+        <input type="text" name="playbook_root" value="{{ ansible.playbook_root }}">
+      </label>
+      <label>Default timeout (seconds)
+        <input type="number" name="default_timeout_sec" min="5" max="600" value="{{ ansible.default_timeout_sec }}">
+      </label>
+      <label>Max output bytes
+        <input type="number" name="max_output_bytes" min="1024" max="262144" value="{{ ansible.max_output_bytes }}">
+      </label>
+      <label>
+        <input type="checkbox" name="enabled" value="1"{% if ansible.enabled %} checked{% endif %}> Enable Ansible runner for this organization
+      </label>
+      <button type="submit">Save runner settings</button>
+    </form>
+    <form method="post" action="/integrations/enterprise/ansible/run">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="org_id" value="{{ org_id }}">
+      <label>Relative playbook path (.yml / .yaml)
+        <input type="text" name="playbook" placeholder="hardening/baseline.yml" required>
+      </label>
+      <label>Targets (hostnames or IPs, comma or space separated)
+        <input type="text" name="targets" placeholder="192.0.2.10, web-01.example.com" required>
+      </label>
+      <label>Extra vars (JSON object; sensitive keys masked in logs)
+        <input type="text" name="extra_vars_json" value="{}">
+      </label>
+      <label>Mode
+        <select name="check_mode">
+          <option value="1" selected>Dry-run (--check)</option>
+          <option value="0">Apply changes</option>
+        </select>
+      </label>
+      <button type="submit">Run playbook</button>
+    </form>
+  </section>
+</div>
+
+<section class="card">
+  <h2>Cloud live inventory connectors (AWS, Azure, GCP)</h2>
+  <p class="mut">Read-only resource discovery hooks. Optional provider SDKs are loaded lazily; zero outbound traffic occurs while disabled.</p>
+  <div class="grid3">
+    {% for prov in cloud_providers %}
+    {% set c = clouds[prov] %}
+    <div class="card">
+      <h3>{{ prov|upper }}</h3>
+      <p class="mut">Status: <strong>{{ 'Enabled' if c.enabled else 'Disabled' }}</strong>{% if c.last_status %} · {{ c.last_status }}{% endif %}</p>
+      {% if c.last_message %}<p class="mut">{{ c.last_message }}</p>{% endif %}
+      <form method="post" action="/integrations/enterprise/cloud/save">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="org_id" value="{{ org_id }}">
+        <input type="hidden" name="provider" value="{{ prov }}">
+        <label>Label
+          <input type="text" name="label" value="{{ c.label }}">
+        </label>
+        <label>Auth mode
+          <select name="auth_mode">
+            {% for am in cloud_auth_modes %}
+            <option value="{{ am }}"{% if c.auth_mode == am %} selected{% endif %}>{{ am }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>Account / subscription / project
+          <input type="text" name="account_or_project" value="{{ c.account_or_project }}">
+        </label>
+        <label>Region
+          <input type="text" name="region" value="{{ c.region }}">
+        </label>
+        <label>Partition
+          <select name="partition">
+            {% for pt in cloud_partitions %}
+            <option value="{{ pt }}"{% if c.partition == pt %} selected{% endif %}>{{ pt }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>Credentials JSON {% if c.secret_set %}<span class="badge">Stored</span>{% endif %}
+          <input type="password" name="credentials_secret" placeholder="{{ 'Leave blank to keep stored secret' if c.secret_set else 'Optional encrypted JSON credentials' }}" autocomplete="new-password">
+        </label>
+        <label>
+          <input type="checkbox" name="enabled" value="1"{% if c.enabled %} checked{% endif %}> Enable {{ prov|upper }} live inventory
+        </label>
+        <button type="submit">Save {{ prov|upper }}</button>
+      </form>
+      <form method="post" action="/integrations/enterprise/cloud/sync">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="org_id" value="{{ org_id }}">
+        <input type="hidden" name="provider" value="{{ prov }}">
+        <button type="submit" name="dry_run" value="1">Dry-run test</button>
+        <button type="submit" name="dry_run" value="">Sync now</button>
+      </form>
+    </div>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="card">
+  <h2>Synced CrowdStrike Falcon endpoints</h2>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Hostname</th>
+        <th scope="col">Device ID</th>
+        <th scope="col">Platform</th>
+        <th scope="col">Sensor</th>
+        <th scope="col">Local IP</th>
+        <th scope="col">Containment</th>
+        <th scope="col">Spotlight</th>
+        <th scope="col">Last seen</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for h in falcon_hosts %}
+      <tr>
+        <td>{{ h.hostname }}</td>
+        <td><code>{{ h.device_id }}</code></td>
+        <td>{{ h.platform }} {{ h.os_version }}</td>
+        <td>{{ h.sensor_version }}</td>
+        <td>{{ h.local_ip }}</td>
+        <td>{{ h.containment_status }}</td>
+        <td>{{ h.spotlight_vulns }}</td>
+        <td>{{ h.last_seen }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="8" class="mut">No CrowdStrike Falcon hosts synced yet.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<section class="card">
+  <h2>Ansible runner history</h2>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">ID</th>
+        <th scope="col">Playbook</th>
+        <th scope="col">Mode</th>
+        <th scope="col">Targets</th>
+        <th scope="col">Status</th>
+        <th scope="col">RC</th>
+        <th scope="col">Actor</th>
+        <th scope="col">Finished</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in ansible_runs %}
+      <tr>
+        <td>{{ r.id }}</td>
+        <td><code>{{ r.playbook }}</code></td>
+        <td>{{ 'Check' if r.check_mode else 'Apply' }}</td>
+        <td>{{ r.target_count }}</td>
+        <td>{{ r.status }}</td>
+        <td>{{ r.rc }}</td>
+        <td>{{ r.actor }}</td>
+        <td>{{ r.finished_at }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="8" class="mut">No Ansible runs recorded yet.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<section class="card">
+  <h2>Synced cloud resources</h2>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Provider</th>
+        <th scope="col">Account / project</th>
+        <th scope="col">Region</th>
+        <th scope="col">Type</th>
+        <th scope="col">Resource ID</th>
+        <th scope="col">Name</th>
+        <th scope="col">State</th>
+        <th scope="col">Synced</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for cr in cloud_resources %}
+      <tr>
+        <td>{{ cr.provider|upper }}</td>
+        <td>{{ cr.account_or_project }}</td>
+        <td>{{ cr.region }}</td>
+        <td><code>{{ cr.resource_type }}</code></td>
+        <td><code>{{ cr.resource_id }}</code></td>
+        <td>{{ cr.name }}</td>
+        <td>{{ cr.state }}</td>
+        <td>{{ cr.synced_at }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="8" class="mut">No cloud inventory resources synced yet.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}
