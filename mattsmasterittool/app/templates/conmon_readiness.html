@@ -1,6 +1,9 @@
 {% extends "base.html" %}{% block body %}
 <h1>FedRAMP / NIST CA-7 Continuous Monitoring Readiness</h1>
 <p class="muted">Monthly continuous monitoring (ConMon) readiness rollup for <strong>{{ summary.org_name }}</strong> as of <code>{{ summary.as_of }}</code> (stale evidence threshold: {{ summary.stale_days }} days). Rolls up overdue POA&amp;Ms, expiring or stale evidence artifacts, scheduled backup restore verification health, and open High/Critical findings.</p>
+{% if msg %}
+<div class="card"><strong>{{ msg }}</strong></div>
+{% endif %}
 
 <div class="kpi-grid">
   <div class="card kpi">
@@ -39,6 +42,123 @@
 </div>
 
 <div class="card">
+  <h2>SLA Tracker &amp; Policy</h2>
+  <p class="muted">Organization SLA windows: <strong>Critical {{ sla_status.policy.critical_days }}d</strong> &middot; <strong>High {{ sla_status.policy.high_days }}d</strong> &middot; <strong>Medium {{ sla_status.policy.medium_days }}d</strong> &middot; Opt-in Auto-Promote: <strong>{% if sla_status.policy.auto_promote_enabled %}Enabled{% else %}Disabled{% endif %}</strong></p>
+  <div class="kpi-grid">
+    <div class="card kpi">
+      <div class="kpi-label">SLA Compliance</div>
+      <div class="kpi-value">{{ sla_status.compliance_pct }}%</div>
+      <div class="muted">{{ sla_status.total_tracked }} tracked &middot; avg age {{ sla_status.average_age_days }}d</div>
+    </div>
+    <div class="card kpi">
+      <div class="kpi-label">Within SLA</div>
+      <div class="kpi-value">{{ sla_status.within_sla_count }}</div>
+      <div class="muted">More than 5 days remaining</div>
+    </div>
+    <div class="card kpi">
+      <div class="kpi-label">Approaching Due (&le; 5d)</div>
+      <div class="kpi-value">{{ sla_status.approaching_due_count }}</div>
+      <div class="muted">Due within 5 days</div>
+    </div>
+    <div class="card kpi">
+      <div class="kpi-label">Breached / Overdue</div>
+      <div class="kpi-value">{{ sla_status.breached_count }}</div>
+      <div class="muted">Past SLA deadline</div>
+    </div>
+  </div>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Severity</th>
+        <th scope="col">SLA Window (Days)</th>
+        <th scope="col">Open</th>
+        <th scope="col">Within SLA</th>
+        <th scope="col">Approaching Due</th>
+        <th scope="col">Breached</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for sev in ("critical", "high", "medium") %}
+      {% set row = sla_status.by_severity[sev] %}
+      <tr>
+        <td>{{ sev | title }}</td>
+        <td>{{ row.sla_days }}d</td>
+        <td>{{ row.open }}</td>
+        <td>{{ row.within_sla }}</td>
+        <td>{{ row.approaching_due }}</td>
+        <td>{{ row.breached }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% if can_manage_conmon %}
+  <form method="post" action="/compliance/conmon/sla" class="row">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label for="sla_critical_days">Critical (days)</label>
+    <input id="sla_critical_days" type="number" name="critical_days" min="1" max="365" value="{{ sla_status.policy.critical_days }}">
+    <label for="sla_high_days">High (days)</label>
+    <input id="sla_high_days" type="number" name="high_days" min="1" max="365" value="{{ sla_status.policy.high_days }}">
+    <label for="sla_medium_days">Medium (days)</label>
+    <input id="sla_medium_days" type="number" name="medium_days" min="1" max="365" value="{{ sla_status.policy.medium_days }}">
+    <label for="sla_auto_promote">
+      <input id="sla_auto_promote" type="checkbox" name="auto_promote_enabled" value="1"{% if sla_status.policy.auto_promote_enabled %} checked{% endif %}>
+      Enable opt-in auto-promote
+    </label>
+    <button type="submit" class="btn">Save SLA Policy</button>
+  </form>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h2>Finding-to-POA&amp;M Action Loop</h2>
+  <p class="muted">Active promoted links: <strong>{{ sla_status.active_links_count }}</strong> &middot; Unlinked High/Critical findings: <strong>{{ sla_status.unlinked_findings_count }}</strong> &middot; Closure suggestions: <strong>{{ closure_suggestions | length }}</strong> &middot; Closed links: <strong>{{ sla_status.closed_links_count }}</strong></p>
+  {% if can_manage_conmon %}
+  <div class="row">
+    <form method="post" action="/compliance/conmon/promote-poam">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button type="submit" class="btn">Promote Open High/Critical Findings to POA&amp;M</button>
+    </form>
+  </div>
+  {% endif %}
+  <h3>POA&amp;M Closure Suggestions ({{ closure_suggestions | length }})</h3>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Source Key</th>
+        <th scope="col">Severity</th>
+        <th scope="col">Finding Title</th>
+        <th scope="col">POA&amp;M Item</th>
+        <th scope="col">Cleared At</th>
+        <th scope="col">Action</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for s in closure_suggestions %}
+      <tr>
+        <td><code>{{ s.source_key }}</code></td>
+        <td>{{ s.severity | title }}</td>
+        <td>{{ s.title }}</td>
+        <td><code>{{ s.item_key or ('POAM-' ~ s.poam_id) }}</code></td>
+        <td><code>{{ s.cleared_at }}</code></td>
+        <td>
+          {% if can_manage_conmon %}
+          <form method="post" action="/compliance/conmon/poam-links/{{ s.id }}/close">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button type="submit" class="btn sm">Accept Closure</button>
+          </form>
+          {% else %}
+          <span class="muted">Admin/ISSO review required</span>
+          {% endif %}
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="6" class="muted">No cleared findings pending POA&amp;M closure review.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<div class="card">
   <h2>Actionable ConMon Readiness Items ({{ items | length }})</h2>
   <div class="row">
     <form method="get" action="/compliance/conmon">
@@ -67,6 +187,7 @@
     <a class="btn" href="/compliance/conmon/export.csv?pillar={{ filter_pillar }}&amp;severity={{ filter_severity }}&amp;stale_days={{ filter_stale_days }}&amp;q={{ filter_q | urlencode }}">Export CSV</a>
     <a class="btn" href="/compliance/conmon/export.json?pillar={{ filter_pillar }}&amp;severity={{ filter_severity }}&amp;stale_days={{ filter_stale_days }}&amp;q={{ filter_q | urlencode }}">Export JSON</a>
     <a class="btn" href="/compliance/conmon/export.pdf?pillar={{ filter_pillar }}&amp;severity={{ filter_severity }}&amp;stale_days={{ filter_stale_days }}&amp;q={{ filter_q | urlencode }}">Export PDF</a>
+    <a class="btn primary" href="/compliance/audit-bundle">Build Assessor Audit Bundle</a>
   </div>
   <table>
     <thead>

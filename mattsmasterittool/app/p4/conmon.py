@@ -15,8 +15,36 @@ CREATE TABLE IF NOT EXISTS conmon_dr(id INTEGER PRIMARY KEY, system_id INTEGER, 
 CREATE TABLE IF NOT EXISTS conmon_runs(id INTEGER PRIMARY KEY, system_id INTEGER, month TEXT, ts TEXT, by TEXT, summary TEXT);
 CREATE TABLE IF NOT EXISTS sprs_assess(id INTEGER PRIMARY KEY, system_id INTEGER, name TEXT, ts TEXT, by TEXT, answers TEXT, score INTEGER, has_ssp INTEGER,
   confidence TEXT DEFAULT 'Basic', notes TEXT, poam_date TEXT);
+CREATE TABLE IF NOT EXISTS conmon_sla_policies(
+  org_id INTEGER PRIMARY KEY,
+  critical_days INTEGER NOT NULL DEFAULT 15,
+  high_days INTEGER NOT NULL DEFAULT 30,
+  medium_days INTEGER NOT NULL DEFAULT 90,
+  auto_promote_enabled INTEGER NOT NULL DEFAULT 0,
+  updated_by TEXT DEFAULT '',
+  updated_at TEXT DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS conmon_poam_links(
+  id INTEGER PRIMARY KEY,
+  org_id INTEGER NOT NULL,
+  source_key TEXT NOT NULL,
+  source_table TEXT NOT NULL,
+  source_id TEXT NOT NULL,
+  poam_id INTEGER NOT NULL,
+  severity TEXT NOT NULL DEFAULT 'high',
+  title TEXT DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'active',
+  promoted_by TEXT DEFAULT '',
+  promoted_at TEXT DEFAULT '',
+  cleared_at TEXT DEFAULT '',
+  closed_at TEXT DEFAULT '',
+  UNIQUE(org_id, source_key)
+);
+CREATE INDEX IF NOT EXISTS ix_conmon_poam_links_org_status ON conmon_poam_links(org_id, status);
 """
-def migrate(): pass
+def migrate():
+    with _db.conn() as c:
+        _ensure_action_loop_schema(c)
 REQS = json.load(open(os.path.join(os.path.dirname(__file__), "data", "sprs_800171r2.json")))
 DR_TYPES = {"FP": "False Positive", "RA": "Risk Adjustment", "OR": "Operational Requirement", "VD": "Vendor Dependency"}
 from . import remedpolicy as RP   # deadlines come from the system's remediation policy (no hard-coded windows)
@@ -971,6 +999,7 @@ def ui_conmon_readiness(
     severity: str = "",
     stale_days: int = 30,
     q: str = "",
+    msg: str = "",
     u=Depends(user),
 ):
     org_id = _conmon_active_org(u)
@@ -986,6 +1015,13 @@ def ui_conmon_readiness(
         severity=s_clean,
         q_text=q_clean,
     )
+    with _db.conn() as c:
+        _ensure_action_loop_schema(c)
+        suggestions = detect_poam_closure_suggestions(c, org_id)
+        sla_status = build_conmon_sla_status(c, org_id)
+    raw_groups = u.get("groups") or ()
+    u_groups = {g.strip() for g in raw_groups.split(",") if g.strip()} if isinstance(raw_groups, str) else {str(g).strip() for g in raw_groups}
+    can_manage = bool(u.get("is_platform_admin") or (u_groups & CONMON_WRITE_ROLES))
     return render(
         request,
         "conmon_readiness.html",
@@ -993,6 +1029,10 @@ def ui_conmon_readiness(
         readiness=data,
         summary=data["summary"],
         items=data["items"],
+        sla_status=sla_status,
+        closure_suggestions=suggestions,
+        can_manage_conmon=can_manage,
+        msg=msg,
         pillar_labels=PILLAR_LABELS,
         filter_pillar=p_clean,
         filter_severity=s_clean,
@@ -1113,3 +1153,997 @@ def api_compliance_conmon(
     payload["summary"] = res["summary"]
     hdrs = {k: v for k, v in resp.headers.items() if k.lower() not in ("content-length", "content-type")}
     return JSONResponse(payload, headers=hdrs)
+
+
+# ==============================================================================
+# ConMon Action Loop: Finding-to-POA&M Auto-Promotion & SLA Tracker
+# ==============================================================================
+
+from pydantic import BaseModel, Field
+
+CONMON_WRITE_ROLES = frozenset({"Admin", "ISSO"})
+DEFAULT_SLA_CRITICAL_DAYS = 15
+DEFAULT_SLA_HIGH_DAYS = 30
+DEFAULT_SLA_MEDIUM_DAYS = 90
+SLA_APPROACHING_DAYS = 5
+_CLEARED_FINDING_STATUSES = _CLOSED_FINDING_STATUSES | frozenset({"pass", "passed", "not_a_finding", "notafinding", "not_applicable", "na"})
+_OPEN_COMPLIANCE_STATUSES = frozenset({"fail", "open", "non_compliant", "non-compliant"})
+
+_ACTION_LOOP_DDL = """
+CREATE TABLE IF NOT EXISTS conmon_sla_policies(
+  org_id INTEGER PRIMARY KEY,
+  critical_days INTEGER NOT NULL DEFAULT 15,
+  high_days INTEGER NOT NULL DEFAULT 30,
+  medium_days INTEGER NOT NULL DEFAULT 90,
+  auto_promote_enabled INTEGER NOT NULL DEFAULT 0,
+  updated_by TEXT DEFAULT '',
+  updated_at TEXT DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS conmon_poam_links(
+  id INTEGER PRIMARY KEY,
+  org_id INTEGER NOT NULL,
+  source_key TEXT NOT NULL,
+  source_table TEXT NOT NULL,
+  source_id TEXT NOT NULL,
+  poam_id INTEGER NOT NULL,
+  severity TEXT NOT NULL DEFAULT 'high',
+  title TEXT DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'active',
+  promoted_by TEXT DEFAULT '',
+  promoted_at TEXT DEFAULT '',
+  cleared_at TEXT DEFAULT '',
+  closed_at TEXT DEFAULT '',
+  UNIQUE(org_id, source_key)
+);
+CREATE INDEX IF NOT EXISTS ix_conmon_poam_links_org_status ON conmon_poam_links(org_id, status);
+"""
+
+COLS_CONMON_PROMOTE = (
+    ("org_id", "Organization ID", "int"),
+    ("dry_run", "Dry Run Preview", "bool"),
+    ("severities", "Severities Scanned", "text"),
+    ("promoted", "POA&M Items Created", "int"),
+    ("would_promote", "Candidate Items Count", "int"),
+    ("skipped_existing", "Already Linked Findings Skipped", "int"),
+    ("closure_suggestions", "Closure Suggestions Detected", "int"),
+    ("items", "Promoted or Candidate Items", "text"),
+)
+
+
+class ConmonPromotePoamIn(BaseModel):
+    org_id: Optional[int] = Field(default=None, description="Target organization ID within token scope")
+    severities: list[str] = Field(
+        default_factory=lambda: ["critical", "high"],
+        description="Finding severities to promote (critical, high, medium)",
+    )
+    dry_run: bool = Field(default=False, description="Preview candidates without creating POA&M items")
+
+
+def _ensure_action_loop_schema(conn: sqlite3.Connection) -> None:
+    conn.executescript(_ACTION_LOOP_DDL)
+
+
+def _clamp_sla_days(val: Any, default: int) -> int:
+    try:
+        n = int(val)
+    except (TypeError, ValueError):
+        n = default
+    return max(1, min(365, n))
+
+
+def _sla_days_for_severity(policy: dict[str, Any], severity: str) -> int:
+    sev = _norm_severity(severity, "medium")
+    if sev == "critical":
+        return int(policy["critical_days"])
+    if sev == "high":
+        return int(policy["high_days"])
+    return int(policy["medium_days"])
+
+
+def _poam_risk_label(severity: str) -> str:
+    sev = _norm_severity(severity, "high")
+    if sev == "critical":
+        return "Critical"
+    if sev == "high":
+        return "High"
+    if sev == "medium":
+        return "Med"
+    return "Low"
+
+
+def _record_conmon_audit(conn: sqlite3.Connection, org_id: int, actor: str, action: str, ts_iso: str) -> None:
+    try:
+        conn.execute(
+            "INSERT INTO audit(ts, who, action, org_id) VALUES(?,?,?,?)",
+            (ts_iso, str(actor or "system"), action, int(org_id)),
+        )
+    except sqlite3.OperationalError:
+        try:
+            conn.execute(
+                "INSERT INTO audit(ts, who, action) VALUES(?,?,?)",
+                (ts_iso, str(actor or "system"), action),
+            )
+        except sqlite3.OperationalError:
+            pass
+
+
+def get_conmon_sla_policy(conn: sqlite3.Connection, org_id: int) -> dict[str, Any]:
+    oid = int(org_id)
+    rows = _safe_query(
+        conn,
+        "SELECT org_id, critical_days, high_days, medium_days, auto_promote_enabled, updated_by, updated_at "
+        "FROM conmon_sla_policies WHERE org_id=?",
+        (oid,),
+    )
+    if not rows:
+        return {
+            "org_id": oid,
+            "critical_days": DEFAULT_SLA_CRITICAL_DAYS,
+            "high_days": DEFAULT_SLA_HIGH_DAYS,
+            "medium_days": DEFAULT_SLA_MEDIUM_DAYS,
+            "auto_promote_enabled": False,
+            "updated_by": "",
+            "updated_at": "",
+        }
+    r = rows[0]
+    return {
+        "org_id": oid,
+        "critical_days": _clamp_sla_days(_row_get(r, "critical_days", 1, DEFAULT_SLA_CRITICAL_DAYS), DEFAULT_SLA_CRITICAL_DAYS),
+        "high_days": _clamp_sla_days(_row_get(r, "high_days", 2, DEFAULT_SLA_HIGH_DAYS), DEFAULT_SLA_HIGH_DAYS),
+        "medium_days": _clamp_sla_days(_row_get(r, "medium_days", 3, DEFAULT_SLA_MEDIUM_DAYS), DEFAULT_SLA_MEDIUM_DAYS),
+        "auto_promote_enabled": bool(int(_row_get(r, "auto_promote_enabled", 4, 0))),
+        "updated_by": str(_row_get(r, "updated_by", 5, "") or ""),
+        "updated_at": str(_row_get(r, "updated_at", 6, "") or ""),
+    }
+
+
+def save_conmon_sla_policy(
+    conn: sqlite3.Connection,
+    org_id: int,
+    *,
+    critical_days: Any = DEFAULT_SLA_CRITICAL_DAYS,
+    high_days: Any = DEFAULT_SLA_HIGH_DAYS,
+    medium_days: Any = DEFAULT_SLA_MEDIUM_DAYS,
+    auto_promote_enabled: bool = False,
+    updated_by: str = "system",
+    as_of: Optional[str] = None,
+) -> dict[str, Any]:
+    _ensure_action_loop_schema(conn)
+    oid = int(org_id)
+    c_days = _clamp_sla_days(critical_days, DEFAULT_SLA_CRITICAL_DAYS)
+    h_days = _clamp_sla_days(high_days, DEFAULT_SLA_HIGH_DAYS)
+    m_days = _clamp_sla_days(medium_days, DEFAULT_SLA_MEDIUM_DAYS)
+    auto_flag = 1 if auto_promote_enabled else 0
+    ts_dt = _parse_iso_dt(as_of) if as_of else datetime.now(timezone.utc)
+    if ts_dt is None:
+        ts_dt = datetime.now(timezone.utc)
+    ts_iso = ts_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+    actor = str(updated_by or "system")
+    conn.execute(
+        "INSERT INTO conmon_sla_policies(org_id, critical_days, high_days, medium_days, auto_promote_enabled, updated_by, updated_at) "
+        "VALUES(?,?,?,?,?,?,?) "
+        "ON CONFLICT(org_id) DO UPDATE SET "
+        "critical_days=excluded.critical_days, high_days=excluded.high_days, medium_days=excluded.medium_days, "
+        "auto_promote_enabled=excluded.auto_promote_enabled, updated_by=excluded.updated_by, updated_at=excluded.updated_at",
+        (oid, c_days, h_days, m_days, auto_flag, actor, ts_iso),
+    )
+    _record_conmon_audit(
+        conn,
+        oid,
+        actor,
+        f"ConMon SLA policy updated (critical={c_days}d high={h_days}d medium={m_days}d auto_promote={bool(auto_flag)})",
+        ts_iso,
+    )
+    return get_conmon_sla_policy(conn, oid)
+
+
+def _collect_open_findings(
+    conn: sqlite3.Connection,
+    org_id: int,
+    *,
+    severities: tuple[str, ...] = ("critical", "high"),
+    as_of_date: str = "",
+) -> list[dict[str, Any]]:
+    """Collect open org-scoped findings across cloud posture, compliance/scan, vuln scanner, and network/STIG compliance."""
+    oid = int(org_id)
+    wanted = {_norm_severity(s, "high") for s in severities}
+    out: list[dict[str, Any]] = []
+
+    # 1. Cloud inventory posture findings
+    for r in _safe_query(
+        conn,
+        "SELECT id, provider, account_or_project, region, resource_type, resource_id, "
+        "rule_id, domain, severity, nist_controls, summary, evaluated_at "
+        "FROM cloud_inv_posture_findings "
+        "WHERE org_id=? AND lower(COALESCE(status, ''))='fail' "
+        "ORDER BY id ASC",
+        (oid,),
+    ):
+        sev = _norm_severity(_row_get(r, "severity", 8, "high"), "high")
+        if sev not in wanted:
+            continue
+        rid = int(_row_get(r, "id", 0, 0))
+        prov = str(_row_get(r, "provider", 1, "cloud") or "cloud").upper()
+        acct = str(_row_get(r, "account_or_project", 2, "") or "")
+        reg = str(_row_get(r, "region", 3, "") or "")
+        rtype = str(_row_get(r, "resource_type", 4, "") or "")
+        resid = str(_row_get(r, "resource_id", 5, "") or "")
+        rule_id = str(_row_get(r, "rule_id", 6, "") or "")
+        domain = str(_row_get(r, "domain", 7, "") or "")
+        nist_raw = str(_row_get(r, "nist_controls", 9, "") or "")
+        ctrl = nist_raw.split(",")[0].strip() if nist_raw.strip() else "SC-7"
+        summ = str(_row_get(r, "summary", 10, "") or "").strip()
+        obs = str(_row_get(r, "evaluated_at", 11, "") or "").strip() or as_of_date
+        out.append({
+            "source_key": f"cloud_inv:{rid}",
+            "source_table": "cloud_inv_posture_findings",
+            "source_id": str(rid),
+            "severity": sev,
+            "control": ctrl,
+            "title": f"[{prov}] {rule_id}: {rtype} {resid}"[:140],
+            "detail": summ or f"{domain} failure ({acct or reg or prov})",
+            "observed_at": obs,
+            "asset_id": None,
+            "finding_id": None,
+        })
+
+    # 2. Scan / compliance findings
+    for r in _safe_query(
+        conn,
+        "SELECT f.id, f.source, f.ref, f.title, f.severity, f.status, f.cve, f.ts, f.asset_id, a.name AS asset_name "
+        "FROM findings f JOIN assets a ON a.id = f.asset_id "
+        "WHERE a.org_id=? ORDER BY f.id ASC",
+        (oid,),
+    ):
+        st = str(_row_get(r, "status", 5, "open") or "open").strip().lower()
+        if st in _CLEARED_FINDING_STATUSES:
+            continue
+        sev = _norm_severity(_row_get(r, "severity", 4, "medium"), "medium")
+        if sev not in wanted:
+            continue
+        rid = int(_row_get(r, "id", 0, 0))
+        src = str(_row_get(r, "source", 1, "scan") or "scan")
+        ref = str(_row_get(r, "ref", 2, "") or "")
+        ftitle = str(_row_get(r, "title", 3, "") or ref or f"Finding #{rid}")
+        cve = str(_row_get(r, "cve", 6, "") or "")
+        fts = str(_row_get(r, "ts", 7, "") or "").strip() or as_of_date
+        aid = _row_get(r, "asset_id", 8, None)
+        aname = str(_row_get(r, "asset_name", 9, "") or "")
+        out.append({
+            "source_key": f"finding:{rid}",
+            "source_table": "findings",
+            "source_id": str(rid),
+            "severity": sev,
+            "control": "RA-5" if cve else "SI-2",
+            "title": f"[{src}] {ftitle}"[:140],
+            "detail": f"Asset: {aname}" + (f" ({cve})" if cve else ""),
+            "observed_at": fts,
+            "asset_id": int(aid) if aid is not None else None,
+            "finding_id": rid,
+        })
+
+    # 3. Vulnerability scanner findings
+    for r in _safe_query(
+        conn,
+        "SELECT v.id, v.cve, v.vuln_id, v.pkg, v.cvss, v.priority, v.status, v.last_seen, v.asset_id, a.name AS asset_name "
+        "FROM vs_findings v JOIN assets a ON a.id = v.asset_id "
+        "WHERE a.org_id=? ORDER BY v.id ASC",
+        (oid,),
+    ):
+        st = str(_row_get(r, "status", 6, "open") or "open").strip().lower()
+        if st in _CLEARED_FINDING_STATUSES:
+            continue
+        cvss_raw = _row_get(r, "cvss", 4, 0.0)
+        try:
+            cvss = float(cvss_raw or 0.0)
+        except (TypeError, ValueError):
+            cvss = 0.0
+        prio = str(_row_get(r, "priority", 5, "") or "").strip().lower()
+        if prio == "critical" or cvss >= 9.0:
+            sev = "critical"
+        elif prio == "high" or cvss >= 7.0:
+            sev = "high"
+        elif prio in ("medium", "moderate") or cvss >= 4.0:
+            sev = "medium"
+        else:
+            sev = "low"
+        if sev not in wanted:
+            continue
+        rid = int(_row_get(r, "id", 0, 0))
+        cve = str(_row_get(r, "cve", 1, "") or _row_get(r, "vuln_id", 2, f"VULN-{rid}"))
+        pkg = str(_row_get(r, "pkg", 3, "") or "")
+        seen = str(_row_get(r, "last_seen", 7, "") or "").strip() or as_of_date
+        aid = _row_get(r, "asset_id", 8, None)
+        aname = str(_row_get(r, "asset_name", 9, "") or "")
+        out.append({
+            "source_key": f"vs:{rid}",
+            "source_table": "vs_findings",
+            "source_id": str(rid),
+            "severity": sev,
+            "control": "RA-5",
+            "title": f"[Vuln] {cve}" + (f" ({pkg})" if pkg else "")[:140],
+            "detail": f"Asset: {aname} (CVSS {cvss:.1f})",
+            "observed_at": seen,
+            "asset_id": int(aid) if aid is not None else None,
+            "finding_id": None,
+        })
+
+    # 4. Network / device compliance findings (compliance + controls)
+    for r in _safe_query(
+        conn,
+        "SELECT r.asset_id, r.control_pk, c.framework, c.control_id, c.title, c.severity, r.status, r.ts, a.name AS asset_name "
+        "FROM compliance r "
+        "JOIN controls c ON c.id = r.control_pk "
+        "JOIN assets a ON a.id = r.asset_id "
+        "WHERE a.org_id=? AND lower(COALESCE(r.status, '')) IN ('fail', 'open', 'non_compliant', 'non-compliant') "
+        "ORDER BY r.asset_id ASC, r.control_pk ASC",
+        (oid,),
+    ):
+        sev = _norm_severity(_row_get(r, "severity", 5, "high"), "high")
+        if sev not in wanted:
+            continue
+        aid = int(_row_get(r, "asset_id", 0, 0))
+        cpk = int(_row_get(r, "control_pk", 1, 0))
+        fw = str(_row_get(r, "framework", 2, "Compliance") or "Compliance")
+        ctrl_id = str(_row_get(r, "control_id", 3, "") or "CM-6")
+        ctitle = str(_row_get(r, "title", 4, "") or ctrl_id)
+        rts = str(_row_get(r, "ts", 7, "") or "").strip() or as_of_date
+        aname = str(_row_get(r, "asset_name", 8, "") or "")
+        out.append({
+            "source_key": f"compliance:{aid}:{cpk}",
+            "source_table": "compliance",
+            "source_id": f"{aid}:{cpk}",
+            "severity": sev,
+            "control": ctrl_id,
+            "title": f"[{fw}] {ctrl_id}: {ctitle}"[:140],
+            "detail": f"Device: {aname}",
+            "observed_at": rts,
+            "asset_id": aid,
+            "finding_id": None,
+        })
+
+    # 5. Network / STIG checklist findings (checklist + fw_controls)
+    for r in _safe_query(
+        conn,
+        "SELECT k.asset_id, k.control_pk, fc.ctrl_id, fc.title, fc.severity, fc.nist, k.status, k.ts, a.name AS asset_name "
+        "FROM checklist k "
+        "JOIN fw_controls fc ON fc.id = k.control_pk "
+        "JOIN assets a ON a.id = k.asset_id "
+        "WHERE a.org_id=? AND lower(COALESCE(k.status, '')) IN ('open', 'fail') "
+        "ORDER BY k.asset_id ASC, k.control_pk ASC",
+        (oid,),
+    ):
+        sev = _norm_severity(_row_get(r, "severity", 4, "high"), "high")
+        if sev not in wanted:
+            continue
+        aid = int(_row_get(r, "asset_id", 0, 0))
+        cpk = int(_row_get(r, "control_pk", 1, 0))
+        ctrl_id = str(_row_get(r, "ctrl_id", 2, "") or "CM-6")
+        ctitle = str(_row_get(r, "title", 3, "") or ctrl_id)
+        nist_raw = str(_row_get(r, "nist", 5, "") or "")
+        ctrl = nist_raw.split(",")[0].strip() if nist_raw.strip() else ctrl_id
+        kts = str(_row_get(r, "ts", 7, "") or "").strip() or as_of_date
+        aname = str(_row_get(r, "asset_name", 8, "") or "")
+        out.append({
+            "source_key": f"checklist:{aid}:{cpk}",
+            "source_table": "checklist",
+            "source_id": f"{aid}:{cpk}",
+            "severity": sev,
+            "control": ctrl,
+            "title": f"[STIG] {ctrl_id}: {ctitle}"[:140],
+            "detail": f"Asset: {aname}",
+            "observed_at": kts,
+            "asset_id": aid,
+            "finding_id": None,
+        })
+
+    return out
+
+
+def _is_finding_still_open(conn: sqlite3.Connection, org_id: int, source_table: str, source_id: str) -> bool:
+    oid = int(org_id)
+    tbl = str(source_table or "").strip()
+    sid = str(source_id or "").strip()
+    if tbl == "cloud_inv_posture_findings":
+        if not sid.isdigit():
+            return False
+        rows = _safe_query(
+            conn,
+            "SELECT status FROM cloud_inv_posture_findings WHERE id=? AND org_id=?",
+            (int(sid), oid),
+        )
+        if not rows:
+            return False
+        return str(_row_get(rows[0], "status", 0, "") or "").strip().lower() == "fail"
+
+    if tbl == "findings":
+        if not sid.isdigit():
+            return False
+        rows = _safe_query(
+            conn,
+            "SELECT f.status FROM findings f JOIN assets a ON a.id = f.asset_id WHERE f.id=? AND a.org_id=?",
+            (int(sid), oid),
+        )
+        if not rows:
+            return False
+        st = str(_row_get(rows[0], "status", 0, "") or "").strip().lower()
+        return st not in _CLEARED_FINDING_STATUSES
+
+    if tbl == "vs_findings":
+        if not sid.isdigit():
+            return False
+        rows = _safe_query(
+            conn,
+            "SELECT v.status FROM vs_findings v JOIN assets a ON a.id = v.asset_id WHERE v.id=? AND a.org_id=?",
+            (int(sid), oid),
+        )
+        if not rows:
+            return False
+        st = str(_row_get(rows[0], "status", 0, "") or "").strip().lower()
+        return st not in _CLEARED_FINDING_STATUSES
+
+    if tbl == "compliance":
+        parts = sid.split(":", 1)
+        if len(parts) != 2 or not (parts[0].isdigit() and parts[1].isdigit()):
+            return False
+        rows = _safe_query(
+            conn,
+            "SELECT r.status FROM compliance r JOIN assets a ON a.id = r.asset_id "
+            "WHERE r.asset_id=? AND r.control_pk=? AND a.org_id=?",
+            (int(parts[0]), int(parts[1]), oid),
+        )
+        if not rows:
+            return False
+        st = str(_row_get(rows[0], "status", 0, "") or "").strip().lower()
+        return st in _OPEN_COMPLIANCE_STATUSES
+
+    if tbl == "checklist":
+        parts = sid.split(":", 1)
+        if len(parts) != 2 or not (parts[0].isdigit() and parts[1].isdigit()):
+            return False
+        rows = _safe_query(
+            conn,
+            "SELECT k.status FROM checklist k JOIN assets a ON a.id = k.asset_id "
+            "WHERE k.asset_id=? AND k.control_pk=? AND a.org_id=?",
+            (int(parts[0]), int(parts[1]), oid),
+        )
+        if not rows:
+            return False
+        st = str(_row_get(rows[0], "status", 0, "") or "").strip().lower()
+        return st in ("open", "fail")
+
+    return False
+
+
+def _ensure_org_poam_plan(conn: sqlite3.Connection, org_id: int, actor: str, as_of_date: str, as_of_iso: str) -> int:
+    oid = int(org_id)
+    rows = _safe_query(conn, "SELECT id FROM poam_plans WHERE org_id=? ORDER BY id ASC LIMIT 1", (oid,))
+    if rows:
+        return int(_row_get(rows[0], "id", 0, 1))
+    org_rows = _safe_query(conn, "SELECT name FROM orgs WHERE id=?", (oid,))
+    org_name = str(_row_get(org_rows[0], "name", 0, f"Org #{oid}")) if org_rows else f"Org #{oid}"
+    cur = conn.execute(
+        "INSERT INTO poam_plans(org_id, system_name, org_display, date_this, date_last_update, date_original, created, updated, created_by) "
+        "VALUES(?,?,?,?,?,?,?,?,?)",
+        (oid, f"ConMon Auto-POA&M ({org_name})", org_name, as_of_date, as_of_date, as_of_date, as_of_iso, as_of_iso, actor),
+    )
+    return int(cur.lastrowid)
+
+
+def detect_poam_closure_suggestions(
+    conn: sqlite3.Connection,
+    org_id: int,
+    *,
+    as_of: Optional[str] = None,
+) -> list[dict[str, Any]]:
+    """Mark active conmon_poam_links as 'closure_suggested' when backing findings clear. Never auto-closes poam_items."""
+    _ensure_action_loop_schema(conn)
+    oid = int(org_id)
+    as_of_dt = _parse_iso_dt(as_of) if as_of else datetime.now(timezone.utc)
+    if as_of_dt is None:
+        as_of_dt = datetime.now(timezone.utc)
+    as_of_iso = as_of_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    active_rows = _safe_query(
+        conn,
+        "SELECT id, source_key, source_table, source_id, poam_id, severity, title "
+        "FROM conmon_poam_links WHERE org_id=? AND status='active' ORDER BY id ASC",
+        (oid,),
+    )
+    for r in active_rows:
+        lid = int(_row_get(r, "id", 0, 0))
+        stbl = str(_row_get(r, "source_table", 2, "") or "")
+        sid = str(_row_get(r, "source_id", 3, "") or "")
+        if not _is_finding_still_open(conn, oid, stbl, sid):
+            conn.execute(
+                "UPDATE conmon_poam_links SET status='closure_suggested', cleared_at=? WHERE id=? AND org_id=?",
+                (as_of_iso, lid, oid),
+            )
+
+    sugg_rows = _safe_query(
+        conn,
+        "SELECT l.id, l.org_id, l.source_key, l.source_table, l.source_id, l.poam_id, l.severity, l.title, "
+        "l.status, l.promoted_by, l.promoted_at, l.cleared_at, "
+        "COALESCE(p.item_key, '') AS item_key, COALESCE(p.status, '') AS poam_status "
+        "FROM conmon_poam_links l LEFT JOIN poam_items p ON p.id = l.poam_id "
+        "WHERE l.org_id=? AND l.status='closure_suggested' ORDER BY l.id ASC",
+        (oid,),
+    )
+    return [
+        {
+            "id": int(_row_get(r, "id", 0, 0)),
+            "org_id": int(_row_get(r, "org_id", 1, oid)),
+            "source_key": str(_row_get(r, "source_key", 2, "") or ""),
+            "source_table": str(_row_get(r, "source_table", 3, "") or ""),
+            "source_id": str(_row_get(r, "source_id", 4, "") or ""),
+            "poam_id": int(_row_get(r, "poam_id", 5, 0)),
+            "severity": str(_row_get(r, "severity", 6, "high") or "high"),
+            "title": str(_row_get(r, "title", 7, "") or ""),
+            "status": str(_row_get(r, "status", 8, "closure_suggested") or "closure_suggested"),
+            "promoted_by": str(_row_get(r, "promoted_by", 9, "") or ""),
+            "promoted_at": str(_row_get(r, "promoted_at", 10, "") or ""),
+            "cleared_at": str(_row_get(r, "cleared_at", 11, "") or ""),
+            "item_key": str(_row_get(r, "item_key", 12, "") or ""),
+            "poam_status": str(_row_get(r, "poam_status", 13, "") or ""),
+        }
+        for r in sugg_rows
+    ]
+
+
+def accept_poam_closure_suggestion(
+    conn: sqlite3.Connection,
+    org_id: int,
+    link_id: int,
+    *,
+    actor: str = "system",
+    as_of: Optional[str] = None,
+) -> dict[str, Any]:
+    """Human-approved closure of a linked POA&M item after its backing finding cleared."""
+    _ensure_action_loop_schema(conn)
+    oid = int(org_id)
+    lid = int(link_id)
+    as_of_dt = _parse_iso_dt(as_of) if as_of else datetime.now(timezone.utc)
+    if as_of_dt is None:
+        as_of_dt = datetime.now(timezone.utc)
+    as_of_iso = as_of_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    rows = _safe_query(
+        conn,
+        "SELECT id, org_id, source_key, poam_id, status, title FROM conmon_poam_links WHERE id=? AND org_id=?",
+        (lid, oid),
+    )
+    if not rows:
+        raise LookupError(f"ConMon POA&M link {lid} not found for org {oid}")
+    r = rows[0]
+    poam_id = int(_row_get(r, "poam_id", 3, 0))
+    source_key = str(_row_get(r, "source_key", 2, "") or "")
+    title = str(_row_get(r, "title", 5, "") or "")
+
+    conn.execute(
+        "UPDATE poam_items SET status='Completed', completed_ts=?, updated=? WHERE id=? AND org_id=?",
+        (as_of_iso, as_of_iso, poam_id, oid),
+    )
+    conn.execute(
+        "UPDATE conmon_poam_links SET status='closed', closed_at=? WHERE id=? AND org_id=?",
+        (as_of_iso, lid, oid),
+    )
+    _record_conmon_audit(
+        conn,
+        oid,
+        actor,
+        f"ConMon accepted POA&M closure link={lid} poam_id={poam_id} source={source_key}",
+        as_of_iso,
+    )
+    return {
+        "id": lid,
+        "org_id": oid,
+        "source_key": source_key,
+        "poam_id": poam_id,
+        "title": title,
+        "status": "closed",
+        "closed_at": as_of_iso,
+    }
+
+
+def promote_findings_to_poam(
+    conn: sqlite3.Connection,
+    org_id: int,
+    *,
+    severities: tuple[str, ...] = ("critical", "high"),
+    actor: str = "system",
+    dry_run: bool = False,
+    as_of: Optional[str] = None,
+) -> dict[str, Any]:
+    """Opt-in, idempotent promotion of open findings into poam_items deduped by (org_id, source_key)."""
+    _ensure_action_loop_schema(conn)
+    oid = int(org_id)
+    as_of_dt = _parse_iso_dt(as_of) if as_of else datetime.now(timezone.utc)
+    if as_of_dt is None:
+        as_of_dt = datetime.now(timezone.utc)
+    as_of_date = as_of_dt.strftime("%Y-%m-%d")
+    as_of_iso = as_of_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    sev_list = tuple(dict.fromkeys(_norm_severity(s, "high") for s in (severities or ("critical", "high"))))
+    policy = get_conmon_sla_policy(conn, oid)
+
+    if not dry_run:
+        suggestions = detect_poam_closure_suggestions(conn, oid, as_of=as_of_iso)
+    else:
+        existing_sugg = _safe_query(
+            conn,
+            "SELECT id FROM conmon_poam_links WHERE org_id=? AND status='closure_suggested'",
+            (oid,),
+        )
+        suggestions = [{"id": int(_row_get(r, "id", 0, 0))} for r in existing_sugg]
+
+    existing_keys = {
+        str(_row_get(r, "source_key", 0, ""))
+        for r in _safe_query(conn, "SELECT source_key FROM conmon_poam_links WHERE org_id=?", (oid,))
+    }
+
+    candidates = _collect_open_findings(conn, oid, severities=sev_list, as_of_date=as_of_date)
+    skipped_existing = 0
+    out_items: list[dict[str, Any]] = []
+    plan_id: Optional[int] = None
+    next_seq = 0
+
+    for cand in candidates:
+        skey = cand["source_key"]
+        if skey in existing_keys:
+            skipped_existing += 1
+            continue
+        sev = cand["severity"]
+        sla_days = _sla_days_for_severity(policy, sev)
+        due_date = (as_of_dt + timedelta(days=sla_days)).strftime("%Y-%m-%d")
+
+        if dry_run:
+            out_items.append({
+                "source_key": skey,
+                "source_table": cand["source_table"],
+                "source_id": cand["source_id"],
+                "severity": sev,
+                "control": cand["control"],
+                "title": cand["title"],
+                "due_date": due_date,
+                "sla_days": sla_days,
+                "poam_id": None,
+                "item_key": "",
+                "dry_run": True,
+            })
+            continue
+
+        if plan_id is None:
+            plan_id = _ensure_org_poam_plan(conn, oid, actor, as_of_date, as_of_iso)
+            cnt_rows = _safe_query(conn, "SELECT COUNT(*) AS c FROM poam_items WHERE plan_id=?", (plan_id,))
+            next_seq = int(_row_get(cnt_rows[0], "c", 0, 0)) if cnt_rows else 0
+
+        next_seq += 1
+        item_key = f"POAM-{plan_id}-{next_seq:04d}"
+        cur = conn.execute(
+            "INSERT INTO poam_items("
+            "plan_id, org_id, item_key, weakness, security_control, poc, resources, "
+            "scheduled_completion, milestones, identified_by, risk_level, status, comments, "
+            "asset_id, finding_id, created, updated, created_by"
+            ") VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                plan_id,
+                oid,
+                item_key,
+                cand["title"],
+                cand["control"],
+                actor,
+                "Remediation team",
+                due_date,
+                f"Auto-promoted from {skey} (SLA {sla_days}d)",
+                "ConMon Action Loop",
+                _poam_risk_label(sev),
+                "Ongoing",
+                cand["detail"],
+                cand["asset_id"],
+                cand["finding_id"],
+                as_of_iso,
+                as_of_iso,
+                actor,
+            ),
+        )
+        poam_id = int(cur.lastrowid)
+        conn.execute(
+            "INSERT INTO conmon_poam_links("
+            "org_id, source_key, source_table, source_id, poam_id, severity, title, status, promoted_by, promoted_at"
+            ") VALUES(?,?,?,?,?,?,?,'active',?,?)",
+            (oid, skey, cand["source_table"], cand["source_id"], poam_id, sev, cand["title"], actor, as_of_iso),
+        )
+        existing_keys.add(skey)
+        out_items.append({
+            "source_key": skey,
+            "source_table": cand["source_table"],
+            "source_id": cand["source_id"],
+            "severity": sev,
+            "control": cand["control"],
+            "title": cand["title"],
+            "due_date": due_date,
+            "sla_days": sla_days,
+            "poam_id": poam_id,
+            "item_key": item_key,
+            "dry_run": False,
+        })
+
+    if not dry_run and out_items:
+        _record_conmon_audit(
+            conn,
+            oid,
+            actor,
+            f"ConMon promoted {len(out_items)} finding(s) to POA&M (skipped={skipped_existing})",
+            as_of_iso,
+        )
+
+    return {
+        "org_id": oid,
+        "dry_run": bool(dry_run),
+        "severities": list(sev_list),
+        "promoted": 0 if dry_run else len(out_items),
+        "would_promote": len(out_items),
+        "skipped_existing": skipped_existing,
+        "closure_suggestions": len(suggestions),
+        "items": out_items,
+    }
+
+
+def build_conmon_sla_status(
+    conn: sqlite3.Connection,
+    org_id: int,
+    *,
+    as_of: Optional[str] = None,
+) -> dict[str, Any]:
+    """Compute live SLA posture across open poam_items and unlinked open High/Critical findings."""
+    oid = int(org_id)
+    as_of_dt = _parse_iso_dt(as_of) if as_of else datetime.now(timezone.utc)
+    if as_of_dt is None:
+        as_of_dt = datetime.now(timezone.utc)
+    as_of_date = as_of_dt.strftime("%Y-%m-%d")
+    as_of_iso = as_of_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    org_rows = _safe_query(conn, "SELECT name FROM orgs WHERE id=?", (oid,))
+    org_name = str(_row_get(org_rows[0], "name", 0, f"Org #{oid}")) if org_rows else f"Org #{oid}"
+
+    policy = get_conmon_sla_policy(conn, oid)
+
+    by_sev: dict[str, dict[str, int]] = {
+        "critical": {"sla_days": int(policy["critical_days"]), "open": 0, "within_sla": 0, "approaching_due": 0, "breached": 0},
+        "high": {"sla_days": int(policy["high_days"]), "open": 0, "within_sla": 0, "approaching_due": 0, "breached": 0},
+        "medium": {"sla_days": int(policy["medium_days"]), "open": 0, "within_sla": 0, "approaching_due": 0, "breached": 0},
+    }
+
+    within_sla = 0
+    approaching_due = 0
+    breached = 0
+    ages: list[int] = []
+    open_poam_count = 0
+
+    def _bucket_sev(raw_sev: str) -> str:
+        s = _norm_severity(raw_sev, "medium")
+        return s if s in by_sev else "medium"
+
+    def _classify(sev_bucket: str, due_dt: Optional[datetime], created_dt: Optional[datetime]) -> None:
+        nonlocal within_sla, approaching_due, breached
+        age = max(0, (as_of_dt.date() - created_dt.date()).days) if created_dt is not None else 0
+        ages.append(age)
+        sla_d = by_sev[sev_bucket]["sla_days"]
+        if due_dt is not None:
+            remaining = (due_dt.date() - as_of_dt.date()).days
+        else:
+            remaining = sla_d - age
+        by_sev[sev_bucket]["open"] += 1
+        if remaining < 0:
+            breached += 1
+            by_sev[sev_bucket]["breached"] += 1
+        elif remaining <= SLA_APPROACHING_DAYS:
+            approaching_due += 1
+            by_sev[sev_bucket]["approaching_due"] += 1
+        else:
+            within_sla += 1
+            by_sev[sev_bucket]["within_sla"] += 1
+
+    # 1. Open poam_items for this org
+    for r in _safe_query(
+        conn,
+        "SELECT id, scheduled_completion, risk_level, status, created "
+        "FROM poam_items WHERE org_id=? ORDER BY id ASC",
+        (oid,),
+    ):
+        st = str(_row_get(r, "status", 3, "Ongoing") or "Ongoing").strip().lower()
+        if st in _CLOSED_POAM_STATUSES:
+            continue
+        open_poam_count += 1
+        sev_b = _bucket_sev(str(_row_get(r, "risk_level", 2, "medium") or "medium"))
+        due_dt = _parse_iso_dt(_row_get(r, "scheduled_completion", 1, ""))
+        created_dt = _parse_iso_dt(_row_get(r, "created", 4, "")) or as_of_dt
+        _classify(sev_b, due_dt, created_dt)
+
+    # 2. Link counts
+    active_keys: set[str] = set()
+    active_links = 0
+    closure_suggestions = 0
+    closed_links = 0
+    for r in _safe_query(
+        conn,
+        "SELECT source_key, status FROM conmon_poam_links WHERE org_id=?",
+        (oid,),
+    ):
+        skey = str(_row_get(r, "source_key", 0, "") or "")
+        lst = str(_row_get(r, "status", 1, "active") or "active").strip().lower()
+        if lst == "active":
+            active_links += 1
+            active_keys.add(skey)
+        elif lst == "closure_suggested":
+            closure_suggestions += 1
+            active_keys.add(skey)
+        elif lst == "closed":
+            closed_links += 1
+
+    # 3. Unlinked open High/Critical findings (avoid double-counting already linked findings)
+    open_findings = _collect_open_findings(conn, oid, severities=("critical", "high"), as_of_date=as_of_date)
+    unlinked_findings = 0
+    for f in open_findings:
+        if f["source_key"] in active_keys:
+            continue
+        unlinked_findings += 1
+        sev_b = _bucket_sev(f["severity"])
+        obs_dt = _parse_iso_dt(f["observed_at"]) or as_of_dt
+        due_dt = obs_dt + timedelta(days=by_sev[sev_b]["sla_days"])
+        _classify(sev_b, due_dt, obs_dt)
+
+    total_tracked = within_sla + approaching_due + breached
+    avg_age = round(sum(ages) / len(ages), 1) if ages else 0.0
+    comp_pct = round(((within_sla + approaching_due) / total_tracked) * 100.0, 1) if total_tracked > 0 else 100.0
+
+    return {
+        "org_id": oid,
+        "org_name": org_name,
+        "as_of": as_of_iso,
+        "policy": policy,
+        "total_tracked": total_tracked,
+        "open_poam_count": open_poam_count,
+        "open_findings_count": len(open_findings),
+        "unlinked_findings_count": unlinked_findings,
+        "within_sla_count": within_sla,
+        "approaching_due_count": approaching_due,
+        "breached_count": breached,
+        "average_age_days": avg_age,
+        "compliance_pct": comp_pct,
+        "by_severity": by_sev,
+        "active_links_count": active_links,
+        "closure_suggestions_count": closure_suggestions,
+        "closed_links_count": closed_links,
+    }
+
+
+# ---------------- Action Loop UI POST Routes ----------------
+
+@router.post("/compliance/conmon/sla")
+def ui_conmon_sla_save(
+    critical_days: int = Form(DEFAULT_SLA_CRITICAL_DAYS),
+    high_days: int = Form(DEFAULT_SLA_HIGH_DAYS),
+    medium_days: int = Form(DEFAULT_SLA_MEDIUM_DAYS),
+    auto_promote_enabled: str = Form(""),
+    u=Depends(user),
+):
+    require(u, *CONMON_WRITE_ROLES)
+    org_id = _conmon_active_org(u)
+    auto_on = str(auto_promote_enabled or "").strip().lower() in ("1", "true", "on", "yes")
+    actor = str(u.get("username") or "unknown")
+    with _db.conn() as c:
+        pol = save_conmon_sla_policy(
+            c,
+            org_id,
+            critical_days=critical_days,
+            high_days=high_days,
+            medium_days=medium_days,
+            auto_promote_enabled=auto_on,
+            updated_by=actor,
+        )
+    audit(
+        u,
+        f"Updated ConMon SLA policy (org {org_id}: critical={pol['critical_days']}d high={pol['high_days']}d medium={pol['medium_days']}d auto={pol['auto_promote_enabled']})",
+    )
+    return go("/compliance/conmon", "ConMon SLA policy updated")
+
+
+@router.post("/compliance/conmon/promote-poam")
+def ui_conmon_promote_poam(u=Depends(user)):
+    require(u, *CONMON_WRITE_ROLES)
+    org_id = _conmon_active_org(u)
+    actor = str(u.get("username") or "unknown")
+    with _db.conn() as c:
+        res = promote_findings_to_poam(
+            c,
+            org_id,
+            severities=("critical", "high"),
+            actor=actor,
+            dry_run=False,
+        )
+    audit(
+        u,
+        f"ConMon promoted {res['promoted']} finding(s) to POA&M (org {org_id}, skipped={res['skipped_existing']})",
+    )
+    return go(
+        "/compliance/conmon",
+        f"Promoted {res['promoted']} finding(s) to POA&M ({res['skipped_existing']} already linked, {res['closure_suggestions']} closure suggestion(s))",
+    )
+
+
+@router.post("/compliance/conmon/poam-links/{link_id}/close")
+def ui_conmon_close_poam_link(link_id: int, u=Depends(user)):
+    require(u, *CONMON_WRITE_ROLES)
+    org_id = _conmon_active_org(u)
+    actor = str(u.get("username") or "unknown")
+    with _db.conn() as c:
+        try:
+            closed = accept_poam_closure_suggestion(c, org_id, link_id, actor=actor)
+        except LookupError:
+            raise HTTPException(status_code=404, detail="ConMon POA&M link not found")
+    audit(u, f"ConMon accepted POA&M closure for link #{link_id} / POA&M #{closed['poam_id']} (org {org_id})")
+    return go("/compliance/conmon", f"Closed POA&M #{closed['poam_id']} for cleared finding")
+
+
+# ---------------- Action Loop Integrator REST API ----------------
+
+@router.get("/api/v1/compliance/conmon/sla")
+def api_compliance_conmon_sla(request: Request, org_id: Optional[int] = None):
+    tok = apiq.authenticate(request, "compliance:read")
+    allowed = apiq.allowed_orgs(tok)
+    if not allowed:
+        raise ApiError(403, "forbidden", "Token has no organization access")
+    if org_id is not None:
+        if int(org_id) not in allowed:
+            raise ApiError(403, "forbidden", "Organization outside token scope")
+        target_org = int(org_id)
+    else:
+        target_org = min(allowed)
+
+    with _db.conn() as c:
+        data = build_conmon_sla_status(c, target_org)
+    apiq.log_read(tok, "conmon-sla", 1)
+    return JSONResponse(data)
+
+
+@router.post("/api/v1/compliance/conmon/promote-poam")
+def api_compliance_conmon_promote_poam(request: Request, body: ConmonPromotePoamIn):
+    tok = apiq.authenticate(request, "compliance:write")
+    allowed = apiq.allowed_orgs(tok)
+    if not allowed:
+        raise ApiError(403, "forbidden", "Token has no organization access")
+    if body.org_id is not None:
+        if int(body.org_id) not in allowed:
+            raise ApiError(403, "forbidden", "Organization outside token scope")
+        target_org = int(body.org_id)
+    else:
+        target_org = min(allowed)
+
+    clean_sevs: list[str] = []
+    for raw_s in (body.severities or ["critical", "high"]):
+        sn = str(raw_s or "").strip().lower()
+        if sn not in ("critical", "high", "medium"):
+            raise ApiError(400, "invalid_parameter", "severities entries must be 'critical', 'high', or 'medium'")
+        if sn not in clean_sevs:
+            clean_sevs.append(sn)
+    if not clean_sevs:
+        raise ApiError(400, "invalid_parameter", "severities must not be empty")
+
+    def _run():
+        with _db.conn() as c:
+            res = promote_findings_to_poam(
+                c,
+                target_org,
+                severities=tuple(clean_sevs),
+                actor=f"api:{tok['client_id']}",
+                dry_run=bool(body.dry_run),
+            )
+        apiq.log_write(
+            tok,
+            f"conmon: promote-poam org={target_org} dry_run={bool(body.dry_run)} promoted={res['promoted']} skipped={res['skipped_existing']}",
+            target_org,
+        )
+        return 201, res, {"Location": f"/api/v1/compliance/conmon/sla?org_id={target_org}"}
+
+    return apiq.idempotent(request, tok, body.model_dump(), _run)

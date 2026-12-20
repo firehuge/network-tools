@@ -10190,6 +10190,557 @@
         ]
       }
     },
+    "/api/v1/compliance/audit-bundle": {
+      "get": {
+        "description": "Returns organization-scoped assessor audit bundle generation history (bundle_id, filename, sections, artifact_count, size_bytes, SHA-256 digests, Ed25519 signature status, actor, source) plus a summary rollup. Supports optional org_id query parameter.",
+        "operationId": "listComplianceAuditBundles",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "org_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Page size: 100 by default, at most 1000 (larger values are reduced to 1000).",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "1-based page.",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Keywords across every column: words are ANDed, \"quoted phrase\", -word excludes.",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Column, or -column for descending; up to 3, comma separated. Default id ascending.",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Run ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Org ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_org_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Bundle ID (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_bundle_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Filename (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_filename",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Sections (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_sections",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Artifact Count (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_artifact_count",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Size (Bytes) (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_size_bytes",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Bundle SHA-256 (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_bundle_sha256",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Manifest SHA-256 (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_manifest_sha256",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Signed (bool). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_signed",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Signer Fingerprint (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_signer_fingerprint",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Actor (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_actor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Source (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_source",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Created At (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_created_at",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "count": {
+                      "description": "Rows in this page",
+                      "type": "integer"
+                    },
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "actor": {
+                            "description": "Actor",
+                            "type": "string"
+                          },
+                          "artifact_count": {
+                            "description": "Artifact Count",
+                            "type": "integer"
+                          },
+                          "bundle_id": {
+                            "description": "Bundle ID",
+                            "type": "string"
+                          },
+                          "bundle_sha256": {
+                            "description": "Bundle SHA-256",
+                            "type": "string"
+                          },
+                          "created_at": {
+                            "description": "Created At",
+                            "type": "string"
+                          },
+                          "filename": {
+                            "description": "Filename",
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "Run ID",
+                            "type": "integer"
+                          },
+                          "manifest_sha256": {
+                            "description": "Manifest SHA-256",
+                            "type": "string"
+                          },
+                          "org_id": {
+                            "description": "Org ID",
+                            "type": "integer"
+                          },
+                          "sections": {
+                            "description": "Sections",
+                            "type": "string"
+                          },
+                          "signed": {
+                            "description": "Signed",
+                            "type": "boolean"
+                          },
+                          "signer_fingerprint": {
+                            "description": "Signer Fingerprint",
+                            "type": "string"
+                          },
+                          "size_bytes": {
+                            "description": "Size (Bytes)",
+                            "type": "integer"
+                          },
+                          "source": {
+                            "description": "Source",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next_after_id": {
+                      "description": "Pass as after_id for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "next_page": {
+                      "description": "Pass as page for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "total": {
+                      "description": "Rows matching the filters, all pages",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "count"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of rows. The Link header (rel=next) carries the next page's URL.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Link": {
+                "description": "rel=next URL when more rows follow",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-Total-Count": {
+                "description": "Same as total",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matched ETag)"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List generated assessor audit bundle runs",
+        "tags": [
+          "Compliance"
+        ]
+      },
+      "post": {
+        "description": "Packages organization-scoped assessor artifacts (ConMon JSON/PDF, Crypto & At-Rest Inventory JSON, OSCAL assessment-results, POA&M CSV/XLSX, ITIL/ISO 20000-1 crosswalk XLSX, CP-9 restore tests, Auto-Evidence index) with manifest.json, SHA256SUMS, and optional Ed25519 signature. Returns JSON metadata by default, or streams application/zip when ?format=zip or Accept: application/zip is set.",
+        "operationId": "buildComplianceAuditBundle",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "org_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Unique per create. Repeating the same request with the same key returns the first answer (Idempotent-Replayed: true) and creates nothing; keys last 24 hours.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "org_id": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Target organization ID (must be allowed for token)"
+                  },
+                  "sections": {
+                    "anyOf": [
+                      {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Optional list of artifact section keys to include (defaults to all 7 sections)"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "actor": {
+                      "description": "Actor",
+                      "type": "string"
+                    },
+                    "artifact_count": {
+                      "description": "Artifact Count",
+                      "type": "integer"
+                    },
+                    "bundle_id": {
+                      "description": "Bundle ID",
+                      "type": "string"
+                    },
+                    "bundle_sha256": {
+                      "description": "Bundle SHA-256",
+                      "type": "string"
+                    },
+                    "created_at": {
+                      "description": "Created At",
+                      "type": "string"
+                    },
+                    "filename": {
+                      "description": "Filename",
+                      "type": "string"
+                    },
+                    "id": {
+                      "description": "Run ID",
+                      "type": "integer"
+                    },
+                    "manifest_sha256": {
+                      "description": "Manifest SHA-256",
+                      "type": "string"
+                    },
+                    "org_id": {
+                      "description": "Org ID",
+                      "type": "integer"
+                    },
+                    "sections": {
+                      "description": "Sections",
+                      "type": "string"
+                    },
+                    "signed": {
+                      "description": "Signed",
+                      "type": "boolean"
+                    },
+                    "signer_fingerprint": {
+                      "description": "Signer Fingerprint",
+                      "type": "string"
+                    },
+                    "size_bytes": {
+                      "description": "Size (Bytes)",
+                      "type": "integer"
+                    },
+                    "source": {
+                      "description": "Source",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Created. Location points at the new record.",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true when this is a stored answer for a repeated key",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Build a verifiable offline assessor audit bundle ZIP",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/audit-windows": {
       "get": {
         "description": "Time-bounded read-only assessment windows of the token's customers, with stored and effective status.",
@@ -13075,6 +13626,256 @@
           }
         ],
         "summary": "Get FedRAMP / NIST CA-7 Continuous Monitoring (ConMon) readiness rollup",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/conmon/promote-poam": {
+      "post": {
+        "description": "Opt-in, idempotent promotion of open High/Critical compliance, cloud, and network findings into poam_items deduped by (org_id, source_key) with org SLA due dates. Supports dry_run preview and detects auto-closure suggestions when backing findings clear. Requires Idempotency-Key.",
+        "operationId": "promoteConmonFindingsToPoam",
+        "parameters": [
+          {
+            "description": "Unique per create. Repeating the same request with the same key returns the first answer (Idempotent-Replayed: true) and creates nothing; keys last 24 hours.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "dry_run": {
+                    "default": false,
+                    "description": "Preview candidates without creating POA&M items",
+                    "type": "boolean"
+                  },
+                  "org_id": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Target organization ID within token scope"
+                  },
+                  "severities": {
+                    "description": "Finding severities to promote (critical, high, medium)",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "closure_suggestions": {
+                      "description": "Closure Suggestions Detected",
+                      "type": "integer"
+                    },
+                    "dry_run": {
+                      "description": "Dry Run Preview",
+                      "type": "boolean"
+                    },
+                    "items": {
+                      "description": "Promoted or Candidate Items",
+                      "type": "string"
+                    },
+                    "org_id": {
+                      "description": "Organization ID",
+                      "type": "integer"
+                    },
+                    "promoted": {
+                      "description": "POA&M Items Created",
+                      "type": "integer"
+                    },
+                    "severities": {
+                      "description": "Severities Scanned",
+                      "type": "string"
+                    },
+                    "skipped_existing": {
+                      "description": "Already Linked Findings Skipped",
+                      "type": "integer"
+                    },
+                    "would_promote": {
+                      "description": "Candidate Items Count",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Created. Location points at the new record.",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true when this is a stored answer for a repeated key",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:write"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Promote open High/Critical findings into POA&M items (idempotent)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/conmon/sla": {
+      "get": {
+        "description": "Returns organization-scoped ConMon SLA policy windows (Critical/High/Medium days and opt-in auto-promote setting), live SLA compliance metrics (within-SLA, approaching-due within 5 days, breached, average age, compliance percentage, per-severity breakdown), and active/closure-suggested POA&M promotion link counts.",
+        "operationId": "getComplianceConmonSla",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "org_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Get FedRAMP / NIST CA-7 ConMon SLA policy, posture metrics, and POA&M link counts",
         "tags": [
           "Compliance"
         ]
@@ -35161,6 +35962,411 @@
         "summary": "Convert collected Junos logs to CEF, RFC 5424, JSON, or CSV",
         "tags": [
           "Inventory"
+        ]
+      }
+    },
+    "/api/v1/network/rule-hygiene": {
+      "get": {
+        "description": "Deterministic, tenant-scoped firewall rule hygiene findings across PAN-OS, FortiGate, Juniper Junos, pfSense, and Cisco FTD (shadowed, redundant, disabled/stale, overly permissive any-any, exposed admin ports 22/23/80/3389, missing logging, missing descriptions). Filter with vendor, finding_type, severity, org_id, and q.",
+        "operationId": "listNetworkRuleHygiene",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "vendor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "finding_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "severity",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "org_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Page size: 100 by default, at most 1000 (larger values are reduced to 1000).",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "1-based page.",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Keywords across every column: words are ANDed, \"quoted phrase\", -word excludes.",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Column, or -column for descending; up to 3, comma separated. Default id ascending.",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Deterministic finding identifier (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_finding_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Organization ID (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_org_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Firewall asset ID (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_asset_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Firewall device name (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_device_name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Vendor key: panos, fortigate, junos, pfsense, ftd (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_vendor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Human-readable vendor name (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_vendor_label",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Firewall rule name or identifier (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_rule_name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on 1-based position of the rule in the rulebase (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_rule_position",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Normalized rule action: allow or deny (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_action",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Whether the rule is enabled (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_enabled",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Hygiene finding type: shadowed, redundant, disabled_stale, overly_permissive, exposed_admin_port, missing_logging, missing_description (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_finding_type",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Human-readable finding category (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_finding_label",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Severity: critical, high, medium, low (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_severity",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Earlier covering rule name for shadowed or redundant findings (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_related_rule",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Deterministic plain-English explanation of the rule hygiene issue (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_detail",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Actionable remediation recommendation (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_remediation",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "count": {
+                      "description": "Rows in this page",
+                      "type": "integer"
+                    },
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "action": {
+                            "description": "Normalized rule action: allow or deny",
+                            "type": "string"
+                          },
+                          "asset_id": {
+                            "description": "Firewall asset ID",
+                            "type": "string"
+                          },
+                          "detail": {
+                            "description": "Deterministic plain-English explanation of the rule hygiene issue",
+                            "type": "string"
+                          },
+                          "device_name": {
+                            "description": "Firewall device name",
+                            "type": "string"
+                          },
+                          "enabled": {
+                            "description": "Whether the rule is enabled",
+                            "type": "string"
+                          },
+                          "finding_id": {
+                            "description": "Deterministic finding identifier",
+                            "type": "string"
+                          },
+                          "finding_label": {
+                            "description": "Human-readable finding category",
+                            "type": "string"
+                          },
+                          "finding_type": {
+                            "description": "Hygiene finding type: shadowed, redundant, disabled_stale, overly_permissive, exposed_admin_port, missing_logging, missing_description",
+                            "type": "string"
+                          },
+                          "org_id": {
+                            "description": "Organization ID",
+                            "type": "string"
+                          },
+                          "related_rule": {
+                            "description": "Earlier covering rule name for shadowed or redundant findings",
+                            "type": "string"
+                          },
+                          "remediation": {
+                            "description": "Actionable remediation recommendation",
+                            "type": "string"
+                          },
+                          "rule_name": {
+                            "description": "Firewall rule name or identifier",
+                            "type": "string"
+                          },
+                          "rule_position": {
+                            "description": "1-based position of the rule in the rulebase",
+                            "type": "string"
+                          },
+                          "severity": {
+                            "description": "Severity: critical, high, medium, low",
+                            "type": "string"
+                          },
+                          "vendor": {
+                            "description": "Vendor key: panos, fortigate, junos, pfsense, ftd",
+                            "type": "string"
+                          },
+                          "vendor_label": {
+                            "description": "Human-readable vendor name",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next_after_id": {
+                      "description": "Pass as after_id for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "next_page": {
+                      "description": "Pass as page for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "total": {
+                      "description": "Rows matching the filters, all pages",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "count"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of rows. The Link header (rel=next) carries the next page's URL.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Link": {
+                "description": "rel=next URL when more rows follow",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-Total-Count": {
+                "description": "Same as total",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matched ETag)"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List cross-vendor firewall rule hygiene findings",
+        "tags": [
+          "Firewall"
         ]
       }
     },

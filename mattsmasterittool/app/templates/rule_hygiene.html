@@ -1,0 +1,110 @@
+{% extends "base.html" %}{% block body %}
+<h1>Cross-Vendor Firewall Rule Hygiene Analyzer</h1>
+<p class="muted">Deterministic read-only firewall rule hygiene across Palo Alto PAN-OS, Fortinet FortiGate, Juniper Junos, pfSense, and Cisco FTD for <strong>{{ summary.org_name }}</strong> as of <code>{{ summary.as_of }}</code>. Detects shadowed, redundant/duplicate, disabled/stale, overly permissive <code>any -&gt; any</code>, exposed admin-port (<code>22</code>/<code>23</code>/<code>80</code>/<code>3389</code>), missing logging, and missing description findings.</p>
+
+<div class="kpi-grid">
+  <div class="card kpi">
+    <div class="kpi-label">Devices &amp; Rules Analyzed</div>
+    <div class="kpi-value">{{ summary.devices_analyzed }}</div>
+    <div class="muted">{{ summary.rules_analyzed }} rules evaluated</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Total Hygiene Findings</div>
+    <div class="kpi-value">{{ summary.total_findings }}</div>
+    <div class="muted">{{ summary.by_severity.critical }} critical &middot; {{ summary.by_severity.high }} high</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Shadowed &amp; Redundant</div>
+    <div class="kpi-value">{{ summary.by_type.shadowed + summary.by_type.redundant }}</div>
+    <div class="muted">{{ summary.by_type.shadowed }} shadowed &middot; {{ summary.by_type.redundant }} redundant</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Permissive &amp; Admin Ports</div>
+    <div class="kpi-value">{{ summary.by_type.overly_permissive + summary.by_type.exposed_admin_port }}</div>
+    <div class="muted">{{ summary.by_type.overly_permissive }} any-any &middot; {{ summary.by_type.exposed_admin_port }} admin ports</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Logging &amp; Documentation</div>
+    <div class="kpi-value">{{ summary.by_type.missing_logging + summary.by_type.missing_description }}</div>
+    <div class="muted">{{ summary.by_type.missing_logging }} no logging &middot; {{ summary.by_type.missing_description }} no description &middot; {{ summary.by_type.disabled_stale }} disabled/stale</div>
+  </div>
+</div>
+
+<div class="card">
+  <h2>Rule Hygiene Findings ({{ items | length }})</h2>
+  <div class="row">
+    <form method="get" action="/network/rule-hygiene">
+      <label for="filter_vendor">Vendor</label>
+      <select id="filter_vendor" name="vendor">
+        <option value=""{% if not filter_vendor %} selected{% endif %}>All</option>
+        <option value="ftd"{% if filter_vendor == "ftd" %} selected{% endif %}>Cisco FTD</option>
+        <option value="fortigate"{% if filter_vendor == "fortigate" %} selected{% endif %}>Fortinet FortiGate</option>
+        <option value="junos"{% if filter_vendor == "junos" %} selected{% endif %}>Juniper Junos</option>
+        <option value="panos"{% if filter_vendor == "panos" %} selected{% endif %}>Palo Alto PAN-OS</option>
+        <option value="pfsense"{% if filter_vendor == "pfsense" %} selected{% endif %}>pfSense</option>
+      </select>
+      <label for="filter_finding_type">Finding</label>
+      <select id="filter_finding_type" name="finding_type">
+        <option value=""{% if not filter_finding_type %} selected{% endif %}>All</option>
+        <option value="disabled_stale"{% if filter_finding_type == "disabled_stale" %} selected{% endif %}>Disabled / stale rule</option>
+        <option value="exposed_admin_port"{% if filter_finding_type == "exposed_admin_port" %} selected{% endif %}>Exposed admin port</option>
+        <option value="missing_description"{% if filter_finding_type == "missing_description" %} selected{% endif %}>Missing description</option>
+        <option value="missing_logging"{% if filter_finding_type == "missing_logging" %} selected{% endif %}>Missing logging</option>
+        <option value="overly_permissive"{% if filter_finding_type == "overly_permissive" %} selected{% endif %}>Overly permissive (any-any)</option>
+        <option value="redundant"{% if filter_finding_type == "redundant" %} selected{% endif %}>Redundant / duplicate rule</option>
+        <option value="shadowed"{% if filter_finding_type == "shadowed" %} selected{% endif %}>Shadowed rule</option>
+      </select>
+      <label for="filter_severity">Severity</label>
+      <select id="filter_severity" name="severity">
+        <option value=""{% if not filter_severity %} selected{% endif %}>All</option>
+        <option value="critical"{% if filter_severity == "critical" %} selected{% endif %}>Critical</option>
+        <option value="high"{% if filter_severity == "high" %} selected{% endif %}>High</option>
+        <option value="low"{% if filter_severity == "low" %} selected{% endif %}>Low</option>
+        <option value="medium"{% if filter_severity == "medium" %} selected{% endif %}>Medium</option>
+      </select>
+      <label for="filter_q">Search</label>
+      <input id="filter_q" type="text" name="q" value="{{ filter_q }}" placeholder="Device, rule, detail...">
+      <button type="submit" class="btn">Filter</button>
+    </form>
+    <a class="btn sm sec" href="/network/rule-hygiene">Reset</a>
+    <a class="btn" href="/network/rule-hygiene/export.csv?vendor={{ filter_vendor }}&amp;finding_type={{ filter_finding_type }}&amp;severity={{ filter_severity }}&amp;q={{ filter_q | urlencode }}">Export CSV</a>
+    <a class="btn" href="/network/rule-hygiene/export.json?vendor={{ filter_vendor }}&amp;finding_type={{ filter_finding_type }}&amp;severity={{ filter_severity }}&amp;q={{ filter_q | urlencode }}">Export JSON</a>
+  </div>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Severity</th>
+        <th scope="col">Vendor</th>
+        <th scope="col">Device</th>
+        <th scope="col">Rule (#)</th>
+        <th scope="col">Finding</th>
+        <th scope="col">Detail</th>
+        <th scope="col">Remediation</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for it in items %}
+      <tr>
+        <td>
+          {% if it.severity == "critical" %}
+          <span class="badge bad">Critical</span>
+          {% elif it.severity == "high" %}
+          <span class="badge warn">High</span>
+          {% else %}
+          <span class="badge">{{ it.severity | title }}</span>
+          {% endif %}
+        </td>
+        <td>{{ it.vendor_label }}</td>
+        <td>{{ it.device_name }}</td>
+        <td><code>{{ it.rule_name }}</code> (#{{ it.rule_position }})</td>
+        <td>{{ it.finding_label }}</td>
+        <td>{{ it.detail }}</td>
+        <td>{{ it.remediation }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="7" class="muted">No firewall rule hygiene findings detected for the selected filters.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

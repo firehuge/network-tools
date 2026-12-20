@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 0.56.0-beta.1 - 2026-12-20 (Public Beta)
+
+### Added
+- **One-Click Assessor Audit Bundle Builder (`/compliance/audit-bundle`, `GET/POST /api/v1/compliance/audit-bundle`):** Packages org-scoped assessor artifacts (ConMon readiness PDF/JSON, Crypto & At-Rest Inventory JSON, OSCAL assessment-results, POA&M CSV/XLSX, ITIL/ISO 20000-1 crosswalk XLSX, CP-9 restore-test log, and Auto-Evidence index) into a single verifiable offline ZIP with `SHA256SUMS` and an optional Ed25519 manifest signature, with download history, zero secrets, and formula-safe exports.
+- **Cross-Vendor Firewall Rule Hygiene Analyzer (N-07, `/network/rule-hygiene`, `GET /api/v1/network/rule-hygiene`):** Deterministic rule-hygiene checks across PAN-OS, FortiGate, Juniper Junos, pfSense, and Cisco FTD detecting shadowed, redundant/duplicate, disabled/stale, overly permissive `any -> any`, exposed admin-port (22/23/80/3389), missing logging, and missing description rules, with formula-safe `.csv`/`.json` exports.
+- **ConMon Action Loop — Finding-to-POA&M Auto-Promotion & SLA Tracker (`/compliance/conmon`, `POST /api/v1/compliance/conmon/promote-poam`, `GET /api/v1/compliance/conmon/sla`):** Opt-in, idempotent promotion of open High/Critical compliance, cloud, and network findings into `poam_items` (deduped by `(org_id, source_key)`), configurable org SLA windows (defaults Critical 15d, High 30d, Medium 90d), SLA breach/approaching-due tracking, and auto-closure suggestions when findings clear.
+
+### Notes
+- **FIPS:** Tested on Rocky 9 FIPS; Rocky 10 untested.
+- **Release channel:** Public Beta (`RELEASE_CHANNEL = "Public Beta"`).
+
 ## 0.55.0-beta.1 - 2026-12-20 (Public Beta)
 
 ### Added

@@ -183,6 +183,10 @@
     "label": "Agency checklists",
     "help": "Import customer-supplied SCSEM, custom agency, CKLB, or XCCDF checklists, track item status and assessor notes, and export formula-safe results."
   },
+  "/compliance/audit-bundle": {
+    "label": "Assessor audit bundle",
+    "help": "Package organization-scoped ConMon, crypto inventory, OSCAL assessment-results, POA&M, ITIL/ISO 20000-1, CP-9 restore tests, and auto-evidence into one verifiable offline ZIP."
+  },
   "/compliance/audit-windows": {
     "label": "Auditor assessments",
     "help": "Open time-bounded read-only assessment windows for auditors and track the documents they request."

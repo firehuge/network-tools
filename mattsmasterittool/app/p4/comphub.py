@@ -121,7 +121,7 @@ def controls_tab(request: Request, u=Depends(user)):
             rows = [r for r in rowmap.get(d["id"], []) if (not std or r["standard"] == std) and (not st or r["status"] == st)]
             if rows or not st: bydev.append(dict(d, rows=rows))
     summ = {lab: sum(1 for c in ctrls if c["status"] == lab) for lab in DC.LABELS}
-    more = _links(u, [("/compliance/coverage", "Coverage"), ("/frameworks", "Frameworks"), ("/compliance/csf", "NIST CSF"), ("/compliance/cis-controls", "CIS Controls"), ("/compliance/crypto-inventory", "Crypto inventory"), ("/compliance/agency-checklists", "Agency checklists")])
+    more = _links(u, [("/compliance/coverage", "Coverage"), ("/frameworks", "Frameworks"), ("/compliance/csf", "NIST CSF"), ("/compliance/cis-controls", "CIS Controls"), ("/compliance/crypto-inventory", "Crypto inventory"), ("/compliance/agency-checklists", "Agency checklists"), ("/compliance/audit-bundle", "Assessor audit bundle")])
     return render(request, "comp_controls.html", u, purpose=_purpose("/compliance/controls"), ctrls=ctrls, bydev=bydev, by=by, org=org, dev=dev, std=std, st=st,
                   orgs=_orgs(allv), devices=allv, standards=standards, labels=DC.LABELS, summ=summ, can_export=can_export(u), undated_note=cstatus.UNDATED_NOTE, more=more)
 

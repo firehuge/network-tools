@@ -682,6 +682,7 @@ PII_KEYS = frozenset({"acked_by", "approved_by", "approver", "assigned_to", "ass
                       "poc", "proposed_by", "requester", "reviewed_by", "signer", "telephone-numbers", "updated_by", "username", "who", "work_email", "work_phone"})
 CONFIG_KEYS = frozenset({"cfg_body", "config", "config_text", "running_config", "startup_config"})
 API_FIELD_EXEMPT = ("/oauth/token",)   # the token answer is the one place a secret (the new access token) is meant to be returned
+BINARY_ZIP_ALLOW = frozenset({("POST", "/api/v1/compliance/audit-bundle")})
 
 def is_secret_key(k: str) -> bool:
     k = k.lower(); return k in SECRET_KEYS or k.endswith(SECRET_SUFFIXES)
@@ -791,7 +792,9 @@ class ApiQualityMiddleware:
             known, tree = _route_tree(scope, method)
             try: d = json.loads(body) if "json" in ctype else None
             except ValueError: d = None
-            if not known or (d is None and tree is not None):   # fail closed: an undocumented answer, or one that is not JSON, returns nothing to a key
+            r_path = getattr(scope.get("route"), "path", "")
+            is_allowed_zip = (method, r_path) in BINARY_ZIP_ALLOW and ctype.startswith("application/zip")
+            if not known or (d is None and tree is not None and not is_allowed_zip):   # fail closed: an undocumented answer, or one that is not JSON, returns nothing to a key
                 status, ctype = 500, "application/json"; h = [(k, v) for k, v in h if k.lower() != b"content-type"] + [(b"content-type", b"application/json")]
                 body = json.dumps({"detail": "This answer has no field allow-list", "error": {"code": "field_policy_missing", "message": "This answer has no field allow-list",
                                    "status": 500, "request_id": rid}, "request_id": rid}).encode()

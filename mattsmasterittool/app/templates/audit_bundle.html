@@ -1,0 +1,129 @@
+{% extends "base.html" %}{% block body %}
+{% if msg %}<div class="msg">{{ msg }}</div>{% endif %}
+<h1>Assessor Audit Bundle Builder</h1>
+<p class="muted">Package organization-scoped assessor artifacts into a single verifiable offline ZIP archive with <code>manifest.json</code>, <code>SHA256SUMS</code>, and optional Ed25519 manifest signature. Formula-safe exports, zero secrets, strictly tenant-isolated.</p>
+
+<div class="kpi-grid">
+  <div class="card kpi">
+    <div class="kpi-label">Bundles Generated</div>
+    <div class="kpi-value">{{ summary.total_runs }}</div>
+    <div class="muted">Selected organization history</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Signed Bundles</div>
+    <div class="kpi-value">{{ summary.signed_runs }}</div>
+    <div class="muted">{{ summary.unsigned_runs }} unsigned</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Manifest Signing</div>
+    <div class="kpi-value">
+      {% if signing.configured %}
+      <span class="badge ok">Ed25519 Ready</span>
+      {% else %}
+      <span class="badge muted">Unsigned (Optional)</span>
+      {% endif %}
+    </div>
+    <div class="muted">
+      {% if signing.configured %}
+      Fingerprint: <code>{{ signing.fingerprint }}</code>
+      {% else %}
+      Configure <code>MMIT_AUDIT_BUNDLE_ED25519_KEY_FILE</code> to sign manifests
+      {% endif %}
+    </div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Latest Bundle</div>
+    <div class="kpi-value">{{ summary.latest_created_at[:10] if summary.latest_created_at else "-" }}</div>
+    <div class="muted">{{ summary.latest_bundle_id or "No bundles generated yet" }}</div>
+  </div>
+</div>
+
+<div class="card">
+  <h2>Build Offline Assessor Audit Bundle</h2>
+  <form method="post" action="/compliance/audit-bundle/build">
+    {% if org_choices | length > 1 %}
+    <label for="org_id">Organization</label>
+    <select id="org_id" name="org_id">
+      {% for o in org_choices %}
+      <option value="{{ o.id }}"{% if o.id == selected_org %} selected{% endif %}>{{ o.name }} (#{{ o.id }})</option>
+      {% endfor %}
+    </select>
+    {% else %}
+    <input type="hidden" name="org_id" value="{{ selected_org }}">
+    {% endif %}
+
+    <fieldset>
+      <legend>Included Artifact Sections (Alphabetical)</legend>
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Include</th>
+            <th scope="col">Artifact Section</th>
+            <th scope="col">Contents</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for key, label, desc in sections %}
+          <tr>
+            <td>
+              <input id="sec_{{ key }}" type="checkbox" name="sections" value="{{ key }}" checked>
+            </td>
+            <td><label for="sec_{{ key }}"><strong>{{ label }}</strong></label></td>
+            <td class="muted">{{ desc }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </fieldset>
+
+    <div class="row">
+      <button type="submit" class="btn primary">Build &amp; Download Audit Bundle (.zip)</button>
+      <a class="btn" href="/compliance/conmon">ConMon Readiness</a>
+      <a class="btn" href="/compliance/auto-evidence">Auto-Evidence Pipeline</a>
+      <a class="btn" href="/compliance/crypto-inventory">Crypto Inventory</a>
+    </div>
+  </form>
+</div>
+
+<div class="card">
+  <h2>Bundle Generation History ({{ runs | length }})</h2>
+  {% if runs %}
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Created (UTC)</th>
+        <th scope="col">Bundle ID</th>
+        <th scope="col">Artifacts</th>
+        <th scope="col">Size</th>
+        <th scope="col">Signature</th>
+        <th scope="col">Bundle SHA-256</th>
+        <th scope="col">Actor</th>
+        <th scope="col">Source</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in runs %}
+      <tr>
+        <td><code>{{ r.created_at }}</code></td>
+        <td><code>{{ r.bundle_id }}</code></td>
+        <td>{{ r.artifact_count }}</td>
+        <td>{{ (r.size_bytes / 1024) | round(1) }} KB</td>
+        <td>
+          {% if r.signed %}
+          <span class="badge ok">Ed25519</span>
+          {% else %}
+          <span class="badge muted">Unsigned</span>
+          {% endif %}
+        </td>
+        <td><code>{{ r.bundle_sha256[:16] }}&hellip;</code></td>
+        <td>{{ r.actor }}</td>
+        <td>{{ r.source }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No audit bundles have been generated for this organization yet.</p>
+  {% endif %}
+</div>
+{% endblock %}

@@ -42,8 +42,9 @@ from . import propcontent as PCL
 from . import pricing as PRC
 from . import aieval as AIE
 from . import enterprise_connectors as EC
-from . import itil_iso20k as ITIL20K, cloud_posture as CLDPOST, backup_verify as BKVER, auto_evidence as AUTOEV, integrations_hub as IHUB, conmon as CONMON
+from . import itil_iso20k as ITIL20K, cloud_posture as CLDPOST, backup_verify as BKVER, auto_evidence as AUTOEV, integrations_hub as IHUB, conmon as CONMON, audit_bundle as AUDBND
 from . import itential as IT
+from . import rule_hygiene as RHYG
 
 MACHINE = "machine endpoint with its own shared token (agents, collectors, device reports); not the integrator API"
 UI = "browser JSON for MMIT's own pages (session sign-in, CSRF); not a stable integration surface"
@@ -210,6 +211,16 @@ PUBLIC = {
                                                     desc="Returns organization-scoped SHA-256-sealed compliance evidence events automatically emitted when approved changes, host firewall pushes, service restarts, Ansible playbook runs, or backup restore verification runs complete, plus a summary rollup by workflow and control. Supports optional event_type, control, org_id, and q query parameters."),
     ("GET", "/api/v1/compliance/conmon"): _P("getComplianceConmonReadiness", "Get FedRAMP / NIST CA-7 Continuous Monitoring (ConMon) readiness rollup", "compliance:read", "Compliance", CONMON.COLS_CONMON,
                                              desc="Returns organization-scoped FedRAMP / NIST SP 800-53 CA-7 monthly continuous monitoring readiness score, status, pillar summary, and actionable items across overdue POA&Ms, expiring/stale evidence artifacts, CP-9 backup restore verification health, and open High/Critical findings. Supports optional pillar, severity, stale_days, org_id, and q query parameters."),
+    ("GET", "/api/v1/compliance/audit-bundle"): _P("listComplianceAuditBundles", "List generated assessor audit bundle runs", "compliance:read", "Compliance", AUDBND.COLS_AUDIT_BUNDLE,
+                                                   desc="Returns organization-scoped assessor audit bundle generation history (bundle_id, filename, sections, artifact_count, size_bytes, SHA-256 digests, Ed25519 signature status, actor, source) plus a summary rollup. Supports optional org_id query parameter."),
+    ("POST", "/api/v1/compliance/audit-bundle"): dict(id="buildComplianceAuditBundle", kind="create", summary="Build a verifiable offline assessor audit bundle ZIP", scope="compliance:read", tag="Compliance",
+                                                      model="AuditBundleIn", cols=AUDBND.COLS_AUDIT_BUNDLE,
+                                                      desc="Packages organization-scoped assessor artifacts (ConMon JSON/PDF, Crypto & At-Rest Inventory JSON, OSCAL assessment-results, POA&M CSV/XLSX, ITIL/ISO 20000-1 crosswalk XLSX, CP-9 restore tests, Auto-Evidence index) with manifest.json, SHA256SUMS, and optional Ed25519 signature. Returns JSON metadata by default, or streams application/zip when ?format=zip or Accept: application/zip is set."),
+    ("GET", "/api/v1/compliance/conmon/sla"): _O("getComplianceConmonSla", "Get FedRAMP / NIST CA-7 ConMon SLA policy, posture metrics, and POA&M link counts", "compliance:read", "Compliance",
+                                                 desc="Returns organization-scoped ConMon SLA policy windows (Critical/High/Medium days and opt-in auto-promote setting), live SLA compliance metrics (within-SLA, approaching-due within 5 days, breached, average age, compliance percentage, per-severity breakdown), and active/closure-suggested POA&M promotion link counts."),
+    ("POST", "/api/v1/compliance/conmon/promote-poam"): dict(id="promoteConmonFindingsToPoam", kind="create", summary="Promote open High/Critical findings into POA&M items (idempotent)", scope="compliance:write", tag="Compliance",
+                                                             model="ConmonPromotePoamIn", cols=CONMON.COLS_CONMON_PROMOTE,
+                                                             desc="Opt-in, idempotent promotion of open High/Critical compliance, cloud, and network findings into poam_items deduped by (org_id, source_key) with org SLA due dates. Supports dry_run preview and detects auto-closure suggestions when backing findings clear. Requires Idempotency-Key."),
     ("GET", "/api/v1/compliance/checklists/imported/{cid}"): _I("getImportedComplianceChecklist", "Get one imported agency checklist with items and rollup", "compliance:read", "Compliance", AGCHK.COLS_CHECKLIST_DETAIL,
                                                                 desc="Returns checklist metadata, rollup counts, and all imported items with status, severity, NIST 800-53 crosswalks, and assessor notes."),
         ("GET", "/api/v1/compliance"): _P("listCompliance", "Control status per device", "compliance:read", "Compliance", R.COLS_COMPLIANCE,
@@ -274,6 +285,10 @@ PUBLIC = {
     ("GET", "/api/v1/firewall/exposure-audit"): _P("listExposureAudit", "List perimeter vs. host exposure findings", "compliance:read", "Firewall", EXP.COLS_EXPOSURE,
                                                    desc="Read-only, tenant-scoped cross-check of PAN-OS, FortiGate and Junos perimeter allow rules against server listening ports and host firewall rules. "
                                                         "Filter with finding_type, severity, vendor and asset_id."),
+    ("GET", "/api/v1/network/rule-hygiene"): _P("listNetworkRuleHygiene", "List cross-vendor firewall rule hygiene findings", "compliance:read", "Firewall", RHYG.COLS_RULE_HYGIENE,
+                                                desc="Deterministic, tenant-scoped firewall rule hygiene findings across PAN-OS, FortiGate, Juniper Junos, pfSense, and Cisco FTD "
+                                                     "(shadowed, redundant, disabled/stale, overly permissive any-any, exposed admin ports 22/23/80/3389, missing logging, missing descriptions). "
+                                                     "Filter with vendor, finding_type, severity, org_id, and q."),
     ("GET", "/api/v1/evidence/artifacts"): _P("listEvidenceArtifacts", "List evidence vault artifacts", "compliance:read", "Compliance", EA.COLS_ARTIFACTS,
                                               desc="List tenant-scoped evidence vault artifacts with SHA-256 digests and offline OCR/text extraction status."),
     ("GET", "/api/v1/evidence/artifacts/{aid}"): dict(id="getEvidenceArtifact", kind="object", summary="Get one evidence vault artifact with links and extracted text", scope="compliance:read", tag="Compliance",
@@ -445,9 +460,29 @@ _EXTRA_TREES = {
     ("GET", "/api/v1/compliance/cloud-posture"): {"items": {c[0]: True for c in CLDPOST.COLS_CLOUD_POSTURE}, "summary": True, **_ENV},
     ("GET", "/api/v1/compliance/auto-evidence"): {"items": {c[0]: True for c in AUTOEV.COLS_AUTO_EVIDENCE}, "summary": True, **_ENV},
     ("GET", "/api/v1/compliance/conmon"): {"items": {c[0]: True for c in CONMON.COLS_CONMON}, "readiness_score": True, "readiness_status": True, "summary": True, **_ENV},
+    ("GET", "/api/v1/compliance/audit-bundle"): {"items": {c[0]: True for c in AUDBND.COLS_AUDIT_BUNDLE}, "summary": True, **_ENV},
+    ("POST", "/api/v1/compliance/audit-bundle"): {
+        "bundle_id": True, "org_id": True, "filename": True, "artifact_count": True, "size_bytes": True,
+        "bundle_sha256": True, "manifest_sha256": True, "signed": True, "signer_fingerprint": True,
+        "created_at": True, "manifest": True, "sha256sums": True,
+    },
+    ("GET", "/api/v1/compliance/conmon/sla"): {
+        "org_id": True, "org_name": True, "as_of": True,
+        "policy": {"org_id": True, "critical_days": True, "high_days": True, "medium_days": True, "auto_promote_enabled": True, "updated_by": True, "updated_at": True},
+        "total_tracked": True, "open_poam_count": True, "open_findings_count": True, "unlinked_findings_count": True,
+        "within_sla_count": True, "approaching_due_count": True, "breached_count": True,
+        "average_age_days": True, "compliance_pct": True, "by_severity": True,
+        "active_links_count": True, "closure_suggestions_count": True, "closed_links_count": True,
+    },
+    ("POST", "/api/v1/compliance/conmon/promote-poam"): {
+        "org_id": True, "dry_run": True, "severities": True,
+        "promoted": True, "would_promote": True, "skipped_existing": True,
+        "closure_suggestions": True, "items": True,
+    },
     ("GET", "/api/v1/compliance/crosswalks/{key}"): True,
     ("GET", "/api/v1/compliance/overlays"): {"items": {**{c[0]: True for c in crosswalks.COLS_OVERLAY}, "counts": True}, **_ENV},
     ("GET", "/api/v1/integrations/health"): {"items": {c[0]: True for c in IHUB.COLS_INTEGRATION_HEALTH}, "summary": True, **_ENV},
+    ("GET", "/api/v1/network/rule-hygiene"): {"items": {c[0]: True for c in RHYG.COLS_RULE_HYGIENE}, "summary": True, **_ENV},
     ("GET", "/api/v1/integrations/jira-pagerduty"): {"items": {c[0]: True for c in jirapd.COLS_CONN}, **_ENV},
     ("GET", "/api/v1/integrations/jira-pagerduty/items"): {"items": {c[0]: True for c in jirapd.COLS_ITEM}, **_ENV},
     ("GET", "/api/v1/integrations/chatops-itsm/targets"): {"items": {c[0]: True for c in CIT.COLS_TARGET}, **_ENV},
@@ -639,7 +674,7 @@ def _props(cols):
 
 PAGED = ("keyset", "list", "list_py", "paged_object")   # every collection kind: limit default DEFAULT_PAGE, at most MAX_PAGE
 SINGLE = ("create", "doc", "item", "oauth", "object", "update", "whoami")   # one record or one document, nothing to page
-SINGLE_OBJECTS = {("DELETE", "/api/v1/dependencies/{dep_id}"), ("DELETE", "/api/v1/report-builder/saved/{rid}"), ("GET", "/api/v1/ai/runs/{run_id}"), ("GET", "/api/v1/ai/status"), ("GET", "/api/v1/changes/{cid}/blast-radius"), ("GET", "/api/v1/connectors/status"), ("GET", "/api/v1/dependencies/blast-radius"), ("GET", "/api/v1/esign/verify"), ("GET", "/api/v1/evidence/artifacts/{aid}"), ("GET", "/api/v1/exec/board-packs/{pack_id}"), ("GET", "/api/v1/exec/personas/{persona}"), ("GET", "/api/v1/exec/summary"), ("GET", "/api/v1/oscal/diffs/{did}"), ("GET", "/api/v1/pathtrace/{tid}"), ("GET", "/api/v1/proposals/{oid}/price"), ("GET", "/api/v1/report-builder/saved/{rid}"), ("GET", "/api/v1/report-builder/schema"), ("GET", "/api/v1/systems/{sid}/poam")}   # 'object' kinds allowed: each is one document
+SINGLE_OBJECTS = {("DELETE", "/api/v1/dependencies/{dep_id}"), ("DELETE", "/api/v1/report-builder/saved/{rid}"), ("GET", "/api/v1/ai/runs/{run_id}"), ("GET", "/api/v1/ai/status"), ("GET", "/api/v1/changes/{cid}/blast-radius"), ("GET", "/api/v1/connectors/status"), ("GET", "/api/v1/dependencies/blast-radius"), ("GET", "/api/v1/esign/verify"), ("GET", "/api/v1/evidence/artifacts/{aid}"), ("GET", "/api/v1/exec/board-packs/{pack_id}"), ("GET", "/api/v1/exec/personas/{persona}"), ("GET", "/api/v1/exec/summary"), ("GET", "/api/v1/oscal/diffs/{did}"), ("GET", "/api/v1/pathtrace/{tid}"), ("GET", "/api/v1/proposals/{oid}/price"), ("GET", "/api/v1/report-builder/saved/{rid}"), ("GET", "/api/v1/report-builder/schema"), ("GET", "/api/v1/systems/{sid}/poam"), ("GET", "/api/v1/compliance/conmon/sla")}   # 'object' kinds allowed: each is one document
 
 def _limit_param():
     return {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": apiq.MAX_PAGE, "default": apiq.DEFAULT_PAGE},
@@ -699,7 +734,7 @@ def _op(method, path, m, op):
          "TilePrefIn": EXD.TilePrefIn, "BoardPackCreateIn": EXD.BoardPackCreateIn, "AssetIn": apiq.AssetIn, "InboundEventIn": inbound_webhooks.InboundEventIn, "ItentialTriggerIn": IT.ItentialTriggerIn, "ItentialCallbackIn": IT.ItentialCallbackIn,
                  "TicketPatchIn": apiwrite.TicketPatchIn, "TicketNoteIn": apiwrite.TicketNoteIn,
                  "ChangeIn": apiwrite.ChangeIn, "ChangePatchIn": apiwrite.ChangePatchIn, "ChangeEvidenceIn": apiwrite.ChangeEvidenceIn,
-                 "AssetPatchIn": apiwrite.AssetPatchIn, "FindingsBulkIn": apiwrite.FindingsBulkIn, "FindingPatchIn": apiwrite.FindingPatchIn, "CatalogOrderIn": catfulfill.CatalogOrderIn, "CatalogExecuteIn": catfulfill.CatalogExecuteIn, "PbcCreateIn": auditview.PbcCreateIn, "DependencyIn": SD.DependencyIn, "PathTraceRunIn": PT.PathTraceRunIn, "PathTraceLinkIn": PT.PathTraceLinkIn, "ArtifactVerifyIn": EA.ArtifactVerifyIn, "ClassCCreateIn": EA.ClassCCreateIn, "OscalDiffIn": EA.OscalDiffIn, "ReportPreviewIn": RB.ReportPreviewIn, "SavedReportIn": RB.SavedReportIn, "ShredRequestIn": RFP.ShredRequestIn, "RequirementCreateIn": RFP.RequirementCreateIn, "OutlineCreateIn": RFP.OutlineCreateIn, "ReviewCreateIn": RFP.ReviewCreateIn, "LibItemIn": PCL.LibItemIn, "PastPerfIn": PCL.PastPerfIn, "KeyPersonnelIn": PCL.KeyPersonnelIn, "RateSetIn": PRC.RateSetIn, "LcatIn": PRC.LcatIn, "LcatBenchmarkIn": PRC.LcatBenchmarkIn, "LaborLineIn": PRC.LaborLineIn, "OdcLineIn": PRC.OdcLineIn, "TeamingIn": PRC.TeamingIn, "AgencyChecklistImportIn": AGCHK.AgencyChecklistImportIn}
+                 "AssetPatchIn": apiwrite.AssetPatchIn, "FindingsBulkIn": apiwrite.FindingsBulkIn, "FindingPatchIn": apiwrite.FindingPatchIn, "CatalogOrderIn": catfulfill.CatalogOrderIn, "CatalogExecuteIn": catfulfill.CatalogExecuteIn, "PbcCreateIn": auditview.PbcCreateIn, "DependencyIn": SD.DependencyIn, "PathTraceRunIn": PT.PathTraceRunIn, "PathTraceLinkIn": PT.PathTraceLinkIn, "ArtifactVerifyIn": EA.ArtifactVerifyIn, "ClassCCreateIn": EA.ClassCCreateIn, "OscalDiffIn": EA.OscalDiffIn, "ReportPreviewIn": RB.ReportPreviewIn, "SavedReportIn": RB.SavedReportIn, "ShredRequestIn": RFP.ShredRequestIn, "RequirementCreateIn": RFP.RequirementCreateIn, "OutlineCreateIn": RFP.OutlineCreateIn, "ReviewCreateIn": RFP.ReviewCreateIn, "LibItemIn": PCL.LibItemIn, "PastPerfIn": PCL.PastPerfIn, "KeyPersonnelIn": PCL.KeyPersonnelIn, "RateSetIn": PRC.RateSetIn, "LcatIn": PRC.LcatIn, "LcatBenchmarkIn": PRC.LcatBenchmarkIn, "LaborLineIn": PRC.LaborLineIn, "OdcLineIn": PRC.OdcLineIn, "TeamingIn": PRC.TeamingIn, "AuditBundleIn": AUDBND.AuditBundleIn, "AgencyChecklistImportIn": AGCHK.AgencyChecklistImportIn, "ConmonPromotePoamIn": CONMON.ConmonPromotePoamIn}
         mod = _MODS[m["model"]].model_json_schema()
         if m.get("hmac"):
             ps.append({"name": "X-MMIT-Signature", "in": "header", "required": True, "schema": {"type": "string"},
