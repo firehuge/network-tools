@@ -1,0 +1,297 @@
+{% extends "base.html" %}{% block body %}
+{% import "_ui.html" as ui with context %}
+{{ ui.page_header("Privacy assessments", page_help("/compliance/pia-register")) }}
+{% if msg %}<div class="msg">{{ msg }}</div>{% endif %}
+{% if err %}<div class="err">{{ err }}</div>{% endif %}
+
+<p class="muted">
+  Org-scoped NIST SP 800-53 <code>PT-2</code> (Authority to Process Personally Identifiable Information) and
+  <code>RA-8</code> (Privacy Impact Assessments) register. Maps systems to regulated data classes
+  (<code>CUI</code>, <code>FTI</code>, <code>PCI</code>, <code>PHI</code>, <code>PII</code>), tracks retention
+  and encryption posture, enforces strict separation of duties on PIA approvals, and emits SHA-256 evidence into
+  the Evidence Vault.
+  <a href="/compliance/access-reviews">Access reviews</a> ·
+  <a href="/compliance/auto-evidence">Auto-Evidence Log</a>
+</p>
+
+<div class="card">
+  <form method="get" action="/compliance/pia-register">
+    {% if org_choices | length > 1 %}
+    <label for="f-org">Organization</label>
+    <select id="f-org" name="org_id">
+      {% for o in org_choices %}
+      <option value="{{ o.id }}"{% if o.id == active_org %} selected{% endif %}>{{ o.name }}</option>
+      {% endfor %}
+    </select>
+    {% endif %}
+    <label for="f-status">Status</label>
+    <select id="f-status" name="status">
+      <option value="">All statuses</option>
+      {% for st in statuses %}
+      <option value="{{ st }}"{% if status == st %} selected{% endif %}>{{ st | replace("_", " ") | title }}</option>
+      {% endfor %}
+    </select>
+    <label for="f-bucket">Review bucket</label>
+    <select id="f-bucket" name="review_bucket">
+      <option value="">All buckets</option>
+      {% for bkt in review_buckets %}
+      <option value="{{ bkt }}"{% if review_bucket == bkt %} selected{% endif %}>{{ bkt | replace("_", " ") | title }}</option>
+      {% endfor %}
+    </select>
+    <label for="f-class">Data class</label>
+    <select id="f-class" name="data_class">
+      <option value="">All classes</option>
+      {% for dc in data_classes %}
+      <option value="{{ dc }}"{% if data_class == dc %} selected{% endif %}>{{ dc }}</option>
+      {% endfor %}
+    </select>
+    <label for="f-risk">Risk level</label>
+    <select id="f-risk" name="risk_level">
+      <option value="">All levels</option>
+      {% for rk in risk_levels %}
+      <option value="{{ rk }}"{% if risk_level == rk %} selected{% endif %}>{{ rk | title }}</option>
+      {% endfor %}
+    </select>
+    <label for="f-enc">Encryption</label>
+    <select id="f-enc" name="encryption_gap">
+      <option value="">All postures</option>
+      <option value="1"{% if encryption_gap == "1" %} selected{% endif %}>Encryption gaps only</option>
+    </select>
+    <label for="f-q">Search</label>
+    <input id="f-q" name="q" value="{{ q }}" placeholder="Code, system, owner, authority">
+    <button type="submit" class="btn">Filter</button>
+    <a class="btn sec" href="/compliance/pia-register/export.csv?org_id={{ active_org }}&amp;status={{ status }}&amp;review_bucket={{ review_bucket }}&amp;data_class={{ data_class }}&amp;risk_level={{ risk_level }}&amp;encryption_gap={{ encryption_gap }}&amp;q={{ q }}">Export CSV</a>
+    <a class="btn sec" href="/compliance/pia-register/export.json?org_id={{ active_org }}&amp;status={{ status }}&amp;review_bucket={{ review_bucket }}&amp;data_class={{ data_class }}&amp;risk_level={{ risk_level }}&amp;encryption_gap={{ encryption_gap }}&amp;q={{ q }}">Export JSON</a>
+  </form>
+</div>
+
+<div class="kpi-grid">
+  <div class="card kpi">
+    <div class="kpi-label">Total systems</div>
+    <div class="kpi-value">{{ summary.total }}</div>
+    <div class="muted">{{ summary.third_party_sharing }} with third-party sharing</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Approved</div>
+    <div class="kpi-value">{{ summary.approved }}</div>
+    <div class="muted">{{ summary.rejected }} rejected · {{ summary.retired }} retired</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Pending review</div>
+    <div class="kpi-value">{{ summary.pending_review }}</div>
+    <div class="muted">{{ summary.in_review }} in review · {{ summary.draft }} draft</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Overdue</div>
+    <div class="kpi-value">{{ summary.bucket_overdue }}</div>
+    <div class="muted">Annual review past due</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Due &lt;= 30d</div>
+    <div class="kpi-value">{{ summary.bucket_due_30d }}</div>
+    <div class="muted">{{ summary.bucket_due_90d }} due in 31-90d</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Encryption gaps</div>
+    <div class="kpi-value">{{ summary.encryption_gaps }}</div>
+    <div class="muted">{{ summary.poam_linked }} POA&amp;M linked</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Evidence emitted</div>
+    <div class="kpi-value">{{ summary.evidence_emitted }}</div>
+    <div class="muted">NIST PT-2 / RA-8 sealed</div>
+  </div>
+</div>
+
+{% if selected_pia %}
+<div class="card">
+  <h2>{{ selected_pia.pia_code }}: {{ selected_pia.system_name }}</h2>
+  <p class="muted">
+    <strong>Data Classes:</strong> <code>{{ selected_pia.data_classes }}</code> ·
+    <strong>Risk:</strong> <span class="badge">{{ selected_pia.privacy_risk_level | upper }}</span> ·
+    <strong>Status:</strong> <span class="badge">{{ selected_pia.status | replace("_", " ") }}</span> ·
+    <strong>Next Review Due:</strong> {{ selected_pia.next_review_due }}
+    (<code>{{ selected_pia.review_bucket }}</code>)
+    {% if selected_pia.encryption_gap %} · <span class="badge warn">Encryption Gap</span>{% endif %}
+  </p>
+  <p>
+    <strong>Data Owner:</strong> {{ selected_pia.data_owner or "-" }} ·
+    <strong>Third-Party Sharing:</strong> {{ "Yes" if selected_pia.third_party_sharing else "No" }}<br>
+    <strong>Lawful Authority (PT-2):</strong> {{ selected_pia.lawful_authority or "-" }}<br>
+    <strong>Collection Purpose:</strong> {{ selected_pia.collection_purpose or "-" }}<br>
+    <strong>Data Subjects:</strong> {{ selected_pia.data_subjects or "-" }}<br>
+    <strong>Retention &amp; Disposal:</strong> {{ selected_pia.retention_days }} days — {{ selected_pia.disposal_method or "-" }}<br>
+    <strong>Encryption Posture:</strong> At rest: <code>{{ selected_pia.encryption_at_rest }}</code> · In transit: <code>{{ selected_pia.encryption_in_transit }}</code><br>
+    <strong>Mitigations:</strong> {{ selected_pia.mitigations or "-" }}<br>
+    <strong>Submitted By:</strong> {{ selected_pia.submitted_by }} ({{ selected_pia.submitted_at }})
+    {% if selected_pia.decided_by %} · <strong>Decided By:</strong> {{ selected_pia.decided_by }} ({{ selected_pia.decided_at }}){% endif %}
+    {% if selected_pia.decision_rationale %}<br><strong>Decision Rationale:</strong> {{ selected_pia.decision_rationale }}{% endif %}
+  </p>
+  <p>
+    <a class="btn sec" href="/compliance/pia-register/{{ selected_pia.id }}/report.pdf?org_id={{ active_org }}">Download PIA Report PDF</a>
+    {% if selected_pia.evidence_artifact_id %}
+    <span class="badge ok">Evidence Vault #{{ selected_pia.evidence_artifact_id }} (PT-2, RA-8)</span>
+    <code>SHA-256: {{ selected_pia.report_sha256[:16] }}...</code>
+    {% endif %}
+    {% if selected_pia.linked_poam_id %}
+    <span class="badge">POA&amp;M #{{ selected_pia.linked_poam_id }}</span>
+    {% elif can_write %}
+    <form method="post" action="/compliance/pia-register/{{ selected_pia.id }}/promote-poam">
+      <input type="hidden" name="org_id" value="{{ active_org }}">
+      <button type="submit" class="btn sec sm">Promote Gap to POA&amp;M</button>
+    </form>
+    {% endif %}
+  </p>
+
+  {% if can_write %}
+  <details class="card">
+    <summary><strong>Record Human PIA Decision (Separation of Duties Enforced)</strong></summary>
+    <form method="post" action="/compliance/pia-register/{{ selected_pia.id }}/decide">
+      <input type="hidden" name="org_id" value="{{ active_org }}">
+      <label for="dec-choice">Decision</label>
+      <select id="dec-choice" name="decision">
+        {% for d in decisions %}
+        <option value="{{ d }}">{{ d | title }}</option>
+        {% endfor %}
+      </select>
+      <label for="dec-rat">Decision rationale</label>
+      <input id="dec-rat" name="decision_rationale" value="{{ selected_pia.decision_rationale }}" placeholder="Document privacy review rationale and conditions">
+      <button type="submit" class="btn">Save Decision &amp; Emit PT-2/RA-8 Evidence</button>
+    </form>
+  </details>
+  {% endif %}
+
+  {% if selected_pia.events %}
+  <h3>Audit Event Trail</h3>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Timestamp (UTC)</th>
+        <th scope="col">Event</th>
+        <th scope="col">Actor</th>
+        <th scope="col">Details</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for ev in selected_pia.events %}
+      <tr>
+        <td><small>{{ ev.created_at }}</small></td>
+        <td><code>{{ ev.event_type }}</code></td>
+        <td>{{ ev.actor }}</td>
+        <td>{{ ev.details }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+</div>
+{% endif %}
+
+<div class="card">
+  <h2>PIA &amp; Regulated Data Inventory Register</h2>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Code</th>
+        <th scope="col">System / Owner</th>
+        <th scope="col">Data Classes</th>
+        <th scope="col">Encryption</th>
+        <th scope="col">Risk</th>
+        <th scope="col">Next Review (UTC)</th>
+        <th scope="col">Status</th>
+        <th scope="col">Links</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in records %}
+      <tr>
+        <td><a href="/compliance/pia-register?org_id={{ active_org }}&amp;pia_id={{ r.id }}"><strong>{{ r.pia_code }}</strong></a></td>
+        <td>{{ r.system_name }}<br><small class="muted">{{ r.data_owner or "Unassigned owner" }}</small></td>
+        <td><code>{{ r.data_classes }}</code></td>
+        <td>
+          <small>Rest: {{ r.encryption_at_rest }} · Transit: {{ r.encryption_in_transit }}</small>
+          {% if r.encryption_gap %}<br><span class="badge warn">Gap</span>{% endif %}
+        </td>
+        <td><span class="badge">{{ r.privacy_risk_level | upper }}</span></td>
+        <td>
+          {{ r.next_review_due }}<br>
+          <small class="muted">{{ r.review_bucket }}</small>
+        </td>
+        <td><span class="badge">{{ r.status | replace("_", " ") }}</span></td>
+        <td>
+          {% if r.linked_poam_id %}<span class="badge">POA&amp;M #{{ r.linked_poam_id }}</span>{% endif %}
+          {% if r.evidence_artifact_id %}<span class="badge ok">EV #{{ r.evidence_artifact_id }}</span>{% endif %}
+        </td>
+      </tr>
+      {% else %}
+      <tr>
+        <td colspan="8" class="muted">No privacy impact assessments recorded for this organization yet.</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+{% if can_write %}
+<div class="card">
+  <h2>Register New System PIA &amp; Data Inventory Entry</h2>
+  <form method="post" action="/compliance/pia-register/create">
+    <input type="hidden" name="org_id" value="{{ active_org }}">
+    <label for="c-sys">System or service name *</label>
+    <input id="c-sys" name="system_name" required placeholder="HR Payroll &amp; Benefits Portal">
+    <label for="c-owner">Data owner</label>
+    <input id="c-owner" name="data_owner" placeholder="Director of Human Resources">
+    <fieldset>
+      <legend>Regulated data classes (select at least one) *</legend>
+      {% for dc in data_classes %}
+      <label><input type="checkbox" name="data_classes" value="{{ dc }}"> {{ dc }}</label>
+      {% endfor %}
+    </fieldset>
+    <label for="c-auth">Lawful authority (NIST PT-2)</label>
+    <input id="c-auth" name="lawful_authority" placeholder="5 U.S.C. 301 / Employment Contract / HIPAA">
+    <label for="c-purpose">Collection purpose</label>
+    <textarea id="c-purpose" name="collection_purpose" rows="2" placeholder="Document why regulated data is collected and processed"></textarea>
+    <label for="c-subjects">Data subjects</label>
+    <input id="c-subjects" name="data_subjects" placeholder="Employees, contractors, beneficiaries">
+    <label for="c-ret">Retention period (days) *</label>
+    <input id="c-ret" type="number" name="retention_days" min="1" value="365" required>
+    <label for="c-disp">Disposal / sanitization method</label>
+    <input id="c-disp" name="disposal_method" placeholder="NIST SP 800-88 cryptographic erasure and purge">
+    <label for="c-rest">Encryption at rest</label>
+    <select id="c-rest" name="encryption_at_rest">
+      {% for es in encryption_states %}
+      <option value="{{ es }}"{% if es == "yes" %} selected{% endif %}>{{ es | title }}</option>
+      {% endfor %}
+    </select>
+    <label for="c-transit">Encryption in transit</label>
+    <select id="c-transit" name="encryption_in_transit">
+      {% for es in encryption_states %}
+      <option value="{{ es }}"{% if es == "yes" %} selected{% endif %}>{{ es | title }}</option>
+      {% endfor %}
+    </select>
+    <label for="c-share">Third-party data sharing</label>
+    <select id="c-share" name="third_party_sharing">
+      <option value="0" selected>No</option>
+      <option value="1">Yes</option>
+    </select>
+    <label for="c-risk">Privacy risk level</label>
+    <select id="c-risk" name="privacy_risk_level">
+      {% for rk in risk_levels %}
+      <option value="{{ rk }}"{% if rk == "medium" %} selected{% endif %}>{{ rk | title }}</option>
+      {% endfor %}
+    </select>
+    <label for="c-mit">Privacy mitigations &amp; safeguards</label>
+    <textarea id="c-mit" name="mitigations" rows="2" placeholder="Field-level encryption, RBAC least privilege, quarterly access audits"></textarea>
+    <label for="c-due">Next annual review due (YYYY-MM-DD) *</label>
+    <input id="c-due" type="date" name="next_review_due" value="{{ default_due }}" required>
+    <label for="c-status">Initial status</label>
+    <select id="c-status" name="status">
+      {% for st in creatable_statuses %}
+      <option value="{{ st }}"{% if st == "in_review" %} selected{% endif %}>{{ st | replace("_", " ") | title }}</option>
+      {% endfor %}
+    </select>
+    <button type="submit" class="btn">Submit PIA for Review</button>
+  </form>
+</div>
+{% endif %}
+{% endblock %}

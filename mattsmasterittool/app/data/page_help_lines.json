@@ -268,6 +268,7 @@
     "label": "Policies & training",
     "help": "Keep security policies and track who has read them and completed training."
   },
+  "/compliance/pia-register": "Track org-scoped Privacy Impact Assessments (NIST PT-2 / RA-8), regulated PII/PHI/CUI/FTI/PCI data inventories, encryption posture, and annual review expiry.",
   "/compliance/risk-waivers": {
     "label": "Risk waivers",
     "help": "Manage org-scoped NIST PM-9/CA-5 policy exceptions and risk waivers with mandatory compensating controls, separation of duties, hard expiry alerts, POA&M promotion, and SHA-256 Evidence Vault sealing."

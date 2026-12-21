@@ -13811,6 +13811,909 @@
         ]
       }
     },
+    "/api/v1/compliance/config-baselines": {
+      "get": {
+        "description": "Returns organization-scoped golden configuration baselines for servers, containers, network devices, and golden images with automatic drift evaluation against recorded checks and live org-scoped cfg_versions snapshots, attestation cadence staleness, ConMon POA&M linkage, and summary KPIs. Filter with drift_status, target_type, org_id, and q.",
+        "operationId": "listComplianceConfigBaselines",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "drift_status",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "target_type",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "org_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Page size: 100 by default, at most 1000 (larger values are reduced to 1000).",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "1-based page.",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Keywords across every column: words are ANDed, \"quoted phrase\", -word excludes.",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Column, or -column for descending; up to 3, comma separated. Default id ascending.",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Golden baseline ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Organization ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_org_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Baseline name (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Target type (server|container|network_device|golden_image) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_target_type",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Optional linked assets.id (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_asset_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Optional linked asset display name (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_asset_name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Optional linked cfg_versions asset/version ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_cfg_source_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Optional golden image, AMI, or OCI reference (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_image_ref",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Approved 64-hex SHA-256 baseline digest (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_pinned_sha256",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Latest observed 64-hex SHA-256 digest (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_observed_sha256",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Source of latest observed digest (cfg_versions|host_fim|manual|api) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_observed_source",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Reference for latest observed digest (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_observed_source_ref",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Baseline version label (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_baseline_version",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Responsible system or baseline owner (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_owner_name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Attestation review cadence in days (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_review_cadence_days",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Last attestation date or UTC timestamp (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_last_attested_at",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Days elapsed since last attestation (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_days_since_attested",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Baseline lifecycle status (active|retired) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_status",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Evaluated drift state (drifted|acknowledged|stale_attestation|aligned|unchecked) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_drift_status",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Risk severity (critical|high|medium|low|info) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_severity",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Remediation priority (P0-Drifted|P1-Stale|P2-Acknowledged|P2-Unchecked|P3-Aligned) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_priority",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Latest config_baseline_checks.id if recorded (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_latest_check_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Timestamp of latest drift check or cfg_versions pull (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_latest_checked_at",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Drift acknowledgement justification if acknowledged (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_ack_reason",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Actor who acknowledged drift (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_ack_by",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Stable ConMon POA&M deduplication key (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_source_key",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Linked POA&M item ID if promoted (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_poam_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Actor who pinned the golden baseline (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_approved_by",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on UTC timestamp when baseline was pinned (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_created_at",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on UTC timestamp when baseline was last updated (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_updated_at",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "count": {
+                      "description": "Rows in this page",
+                      "type": "integer"
+                    },
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "ack_by": {
+                            "description": "Actor who acknowledged drift",
+                            "type": "string"
+                          },
+                          "ack_reason": {
+                            "description": "Drift acknowledgement justification if acknowledged",
+                            "type": "string"
+                          },
+                          "approved_by": {
+                            "description": "Actor who pinned the golden baseline",
+                            "type": "string"
+                          },
+                          "asset_id": {
+                            "description": "Optional linked assets.id",
+                            "type": "integer"
+                          },
+                          "asset_name": {
+                            "description": "Optional linked asset display name",
+                            "type": "string"
+                          },
+                          "baseline_version": {
+                            "description": "Baseline version label",
+                            "type": "string"
+                          },
+                          "cfg_source_id": {
+                            "description": "Optional linked cfg_versions asset/version ID",
+                            "type": "integer"
+                          },
+                          "created_at": {
+                            "description": "UTC timestamp when baseline was pinned",
+                            "type": "string"
+                          },
+                          "days_since_attested": {
+                            "description": "Days elapsed since last attestation",
+                            "type": "integer"
+                          },
+                          "drift_status": {
+                            "description": "Evaluated drift state (drifted|acknowledged|stale_attestation|aligned|unchecked)",
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "Golden baseline ID",
+                            "type": "integer"
+                          },
+                          "image_ref": {
+                            "description": "Optional golden image, AMI, or OCI reference",
+                            "type": "string"
+                          },
+                          "last_attested_at": {
+                            "description": "Last attestation date or UTC timestamp",
+                            "type": "string"
+                          },
+                          "latest_check_id": {
+                            "description": "Latest config_baseline_checks.id if recorded",
+                            "type": "integer"
+                          },
+                          "latest_checked_at": {
+                            "description": "Timestamp of latest drift check or cfg_versions pull",
+                            "type": "string"
+                          },
+                          "name": {
+                            "description": "Baseline name",
+                            "type": "string"
+                          },
+                          "observed_sha256": {
+                            "description": "Latest observed 64-hex SHA-256 digest",
+                            "type": "string"
+                          },
+                          "observed_source": {
+                            "description": "Source of latest observed digest (cfg_versions|host_fim|manual|api)",
+                            "type": "string"
+                          },
+                          "observed_source_ref": {
+                            "description": "Reference for latest observed digest",
+                            "type": "string"
+                          },
+                          "org_id": {
+                            "description": "Organization ID",
+                            "type": "integer"
+                          },
+                          "owner_name": {
+                            "description": "Responsible system or baseline owner",
+                            "type": "string"
+                          },
+                          "pinned_sha256": {
+                            "description": "Approved 64-hex SHA-256 baseline digest",
+                            "type": "string"
+                          },
+                          "poam_id": {
+                            "description": "Linked POA&M item ID if promoted",
+                            "type": "integer"
+                          },
+                          "priority": {
+                            "description": "Remediation priority (P0-Drifted|P1-Stale|P2-Acknowledged|P2-Unchecked|P3-Aligned)",
+                            "type": "string"
+                          },
+                          "review_cadence_days": {
+                            "description": "Attestation review cadence in days",
+                            "type": "integer"
+                          },
+                          "severity": {
+                            "description": "Risk severity (critical|high|medium|low|info)",
+                            "type": "string"
+                          },
+                          "source_key": {
+                            "description": "Stable ConMon POA&M deduplication key",
+                            "type": "string"
+                          },
+                          "status": {
+                            "description": "Baseline lifecycle status (active|retired)",
+                            "type": "string"
+                          },
+                          "target_type": {
+                            "description": "Target type (server|container|network_device|golden_image)",
+                            "type": "string"
+                          },
+                          "updated_at": {
+                            "description": "UTC timestamp when baseline was last updated",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next_after_id": {
+                      "description": "Pass as after_id for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "next_page": {
+                      "description": "Pass as page for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "total": {
+                      "description": "Rows matching the filters, all pages",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "count"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of rows. The Link header (rel=next) carries the next page's URL.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Link": {
+                "description": "rel=next URL when more rows follow",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-Total-Count": {
+                "description": "Same as total",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matched ETag)"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List golden configuration baselines and drift evaluation results (NIST CM-2 / CM-6)",
+        "tags": [
+          "Compliance"
+        ]
+      },
+      "post": {
+        "description": "Pins an org-scoped golden configuration baseline enforcing strict 64-hex SHA-256 validation, optional org-scoped asset/cfg_versions linkage, and optional initial observed_sha256 check. Supports Idempotency-Key replay.",
+        "operationId": "createComplianceConfigBaseline",
+        "parameters": [
+          {
+            "description": "Unique per create. Repeating the same request with the same key returns the first answer (Idempotent-Replayed: true) and creates nothing; keys last 24 hours.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "description": "Input payload for POST /api/v1/compliance/config-baselines.",
+                "properties": {
+                  "asset_id": {
+                    "anyOf": [
+                      {
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Optional org-scoped assets.id"
+                  },
+                  "baseline_version": {
+                    "default": "1.0",
+                    "description": "Baseline version label",
+                    "maxLength": 40,
+                    "type": "string"
+                  },
+                  "cfg_source_id": {
+                    "anyOf": [
+                      {
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Optional org-scoped cfg_versions asset_id or version id"
+                  },
+                  "diff_summary": {
+                    "default": "",
+                    "description": "Optional diff summary for initial check",
+                    "maxLength": 500,
+                    "type": "string"
+                  },
+                  "image_ref": {
+                    "default": "",
+                    "description": "Optional golden image, AMI, or OCI reference",
+                    "maxLength": 240,
+                    "type": "string"
+                  },
+                  "last_attested_at": {
+                    "default": "",
+                    "description": "Optional ISO date/timestamp (defaults to today UTC)",
+                    "maxLength": 40,
+                    "type": "string"
+                  },
+                  "name": {
+                    "description": "Golden baseline name",
+                    "maxLength": 160,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "notes": {
+                    "default": "",
+                    "description": "Optional factual baseline notes",
+                    "maxLength": 1000,
+                    "type": "string"
+                  },
+                  "observed_sha256": {
+                    "default": "",
+                    "description": "Optional initial observed 64-hex SHA-256 check",
+                    "maxLength": 64,
+                    "type": "string"
+                  },
+                  "observed_source": {
+                    "default": "api",
+                    "description": "Source for optional initial check (cfg_versions|host_fim|manual|api)",
+                    "maxLength": 32,
+                    "type": "string"
+                  },
+                  "observed_source_ref": {
+                    "default": "",
+                    "description": "Optional reference for initial check",
+                    "maxLength": 240,
+                    "type": "string"
+                  },
+                  "org_id": {
+                    "anyOf": [
+                      {
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Optional target organization ID within token scope"
+                  },
+                  "owner_name": {
+                    "default": "",
+                    "description": "Baseline owner name",
+                    "maxLength": 120,
+                    "type": "string"
+                  },
+                  "pinned_sha256": {
+                    "description": "Strict 64-hex SHA-256 baseline digest",
+                    "maxLength": 64,
+                    "minLength": 64,
+                    "type": "string"
+                  },
+                  "review_cadence_days": {
+                    "default": 90,
+                    "description": "Attestation review cadence in days",
+                    "maximum": 3650,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "status": {
+                    "default": "active",
+                    "description": "active|retired",
+                    "maxLength": 20,
+                    "type": "string"
+                  },
+                  "target_type": {
+                    "default": "server",
+                    "description": "server|container|network_device|golden_image",
+                    "maxLength": 32,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "pinned_sha256"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "ack_by": {
+                      "description": "Actor who acknowledged drift",
+                      "type": "string"
+                    },
+                    "ack_reason": {
+                      "description": "Drift acknowledgement justification if acknowledged",
+                      "type": "string"
+                    },
+                    "approved_by": {
+                      "description": "Actor who pinned the golden baseline",
+                      "type": "string"
+                    },
+                    "asset_id": {
+                      "description": "Optional linked assets.id",
+                      "type": "integer"
+                    },
+                    "asset_name": {
+                      "description": "Optional linked asset display name",
+                      "type": "string"
+                    },
+                    "baseline_version": {
+                      "description": "Baseline version label",
+                      "type": "string"
+                    },
+                    "cfg_source_id": {
+                      "description": "Optional linked cfg_versions asset/version ID",
+                      "type": "integer"
+                    },
+                    "created_at": {
+                      "description": "UTC timestamp when baseline was pinned",
+                      "type": "string"
+                    },
+                    "days_since_attested": {
+                      "description": "Days elapsed since last attestation",
+                      "type": "integer"
+                    },
+                    "drift_status": {
+                      "description": "Evaluated drift state (drifted|acknowledged|stale_attestation|aligned|unchecked)",
+                      "type": "string"
+                    },
+                    "id": {
+                      "description": "Golden baseline ID",
+                      "type": "integer"
+                    },
+                    "image_ref": {
+                      "description": "Optional golden image, AMI, or OCI reference",
+                      "type": "string"
+                    },
+                    "last_attested_at": {
+                      "description": "Last attestation date or UTC timestamp",
+                      "type": "string"
+                    },
+                    "latest_check_id": {
+                      "description": "Latest config_baseline_checks.id if recorded",
+                      "type": "integer"
+                    },
+                    "latest_checked_at": {
+                      "description": "Timestamp of latest drift check or cfg_versions pull",
+                      "type": "string"
+                    },
+                    "name": {
+                      "description": "Baseline name",
+                      "type": "string"
+                    },
+                    "observed_sha256": {
+                      "description": "Latest observed 64-hex SHA-256 digest",
+                      "type": "string"
+                    },
+                    "observed_source": {
+                      "description": "Source of latest observed digest (cfg_versions|host_fim|manual|api)",
+                      "type": "string"
+                    },
+                    "observed_source_ref": {
+                      "description": "Reference for latest observed digest",
+                      "type": "string"
+                    },
+                    "org_id": {
+                      "description": "Organization ID",
+                      "type": "integer"
+                    },
+                    "owner_name": {
+                      "description": "Responsible system or baseline owner",
+                      "type": "string"
+                    },
+                    "pinned_sha256": {
+                      "description": "Approved 64-hex SHA-256 baseline digest",
+                      "type": "string"
+                    },
+                    "poam_id": {
+                      "description": "Linked POA&M item ID if promoted",
+                      "type": "integer"
+                    },
+                    "priority": {
+                      "description": "Remediation priority (P0-Drifted|P1-Stale|P2-Acknowledged|P2-Unchecked|P3-Aligned)",
+                      "type": "string"
+                    },
+                    "review_cadence_days": {
+                      "description": "Attestation review cadence in days",
+                      "type": "integer"
+                    },
+                    "severity": {
+                      "description": "Risk severity (critical|high|medium|low|info)",
+                      "type": "string"
+                    },
+                    "source_key": {
+                      "description": "Stable ConMon POA&M deduplication key",
+                      "type": "string"
+                    },
+                    "status": {
+                      "description": "Baseline lifecycle status (active|retired)",
+                      "type": "string"
+                    },
+                    "target_type": {
+                      "description": "Target type (server|container|network_device|golden_image)",
+                      "type": "string"
+                    },
+                    "updated_at": {
+                      "description": "UTC timestamp when baseline was last updated",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Created. Location points at the new record.",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true when this is a stored answer for a repeated key",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:write"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Pin a golden configuration baseline with optional initial SHA-256 drift check (NIST CM-2 / CM-6)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/conmon": {
       "get": {
         "description": "Returns organization-scoped FedRAMP / NIST SP 800-53 CA-7 monthly continuous monitoring readiness score, status, pillar summary, and actionable items across overdue POA&Ms, expiring/stale evidence artifacts, CP-9 backup restore verification health, and open High/Critical findings. Supports optional pillar, severity, stale_days, org_id, and q query parameters.",
@@ -17405,6 +18308,940 @@
           }
         ],
         "summary": "Evaluate one FedRAMP/DoD overlay or export its OSCAL 1.2.3 profile",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/pia-register": {
+      "get": {
+        "description": "Returns organization-scoped Privacy Impact Assessments (PIAs) and PII/PHI/CUI/FTI/PCI data inventory records with annual review expiry buckets (overdue, due_30d, due_90d, current), automatic encryption gap detection, POA&M links, Evidence Vault artifact links, and a summary rollup. Filter with org_id, status, review_bucket, data_class, risk_level, encryption_gap, and q.",
+        "operationId": "listPiaRegister",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "org_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Exact match on status (older filter, kept for v1)",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "review_bucket",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "data_class",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "risk_level",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "encryption_gap",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Page size: 100 by default, at most 1000 (larger values are reduced to 1000).",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "1-based page.",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Keywords across every column: words are ANDed, \"quoted phrase\", -word excludes.",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Column, or -column for descending; up to 3, comma separated. Default id ascending.",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on PIA record ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Organization ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_org_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Deterministic readable PIA code (e.g. PIA-0001) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_pia_code",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on System or service name (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_system_name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Designated data owner or business steward (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_data_owner",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Comma-separated canonical regulated data classes (CUI, FTI, PCI, PHI, PII) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_data_classes",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Statutory, regulatory, or contractual authority for collection (PT-2) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_lawful_authority",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Documented purpose for collecting/processing regulated data (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_collection_purpose",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Categories of individuals/subjects whose data is processed (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_data_subjects",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Authorized retention period in calendar days (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_retention_days",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Approved sanitization or disposal method at end of retention (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_disposal_method",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Encryption at rest posture (yes, partial, no) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_encryption_at_rest",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Encryption in transit posture (yes, partial, no) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_encryption_in_transit",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on True when regulated data lacks full encryption at rest or in transit (bool). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_encryption_gap",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Whether regulated data is shared with third parties (0 or 1) (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_third_party_sharing",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Assessed privacy risk level (critical, high, medium, low) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_privacy_risk_level",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Privacy risk mitigations and safeguards (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_mitigations",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Annual PIA review due date (YYYY-MM-DD UTC) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_next_review_due",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Whole calendar days remaining until next_review_due (negative if overdue) (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_days_until_review",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Annual review expiry bucket (overdue, due_30d, due_90d, current) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_review_bucket",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Workflow status (draft, in_review, approved, rejected, retired) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_status",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Submitter username or API actor (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_submitted_by",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on UTC submission timestamp (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_submitted_at",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Human privacy reviewer username (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_decided_by",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on UTC decision timestamp (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_decided_at",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Decision rationale recorded by reviewer (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_decision_rationale",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Linked org-scoped POA&M item ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_linked_poam_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Linked Evidence Vault artifact ID (NIST PT-2 / RA-8) (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_evidence_artifact_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Deterministic SHA-256 digest of the sealed PT-2 / RA-8 decision payload (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_report_sha256",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on UTC last updated timestamp (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_updated_at",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "count": {
+                      "description": "Rows in this page",
+                      "type": "integer"
+                    },
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "collection_purpose": {
+                            "description": "Documented purpose for collecting/processing regulated data",
+                            "type": "string"
+                          },
+                          "data_classes": {
+                            "description": "Comma-separated canonical regulated data classes (CUI, FTI, PCI, PHI, PII)",
+                            "type": "string"
+                          },
+                          "data_owner": {
+                            "description": "Designated data owner or business steward",
+                            "type": "string"
+                          },
+                          "data_subjects": {
+                            "description": "Categories of individuals/subjects whose data is processed",
+                            "type": "string"
+                          },
+                          "days_until_review": {
+                            "description": "Whole calendar days remaining until next_review_due (negative if overdue)",
+                            "type": "integer"
+                          },
+                          "decided_at": {
+                            "description": "UTC decision timestamp",
+                            "type": "string"
+                          },
+                          "decided_by": {
+                            "description": "Human privacy reviewer username",
+                            "type": "string"
+                          },
+                          "decision_rationale": {
+                            "description": "Decision rationale recorded by reviewer",
+                            "type": "string"
+                          },
+                          "disposal_method": {
+                            "description": "Approved sanitization or disposal method at end of retention",
+                            "type": "string"
+                          },
+                          "encryption_at_rest": {
+                            "description": "Encryption at rest posture (yes, partial, no)",
+                            "type": "string"
+                          },
+                          "encryption_gap": {
+                            "description": "True when regulated data lacks full encryption at rest or in transit",
+                            "type": "boolean"
+                          },
+                          "encryption_in_transit": {
+                            "description": "Encryption in transit posture (yes, partial, no)",
+                            "type": "string"
+                          },
+                          "evidence_artifact_id": {
+                            "description": "Linked Evidence Vault artifact ID (NIST PT-2 / RA-8)",
+                            "type": "integer"
+                          },
+                          "id": {
+                            "description": "PIA record ID",
+                            "type": "integer"
+                          },
+                          "lawful_authority": {
+                            "description": "Statutory, regulatory, or contractual authority for collection (PT-2)",
+                            "type": "string"
+                          },
+                          "linked_poam_id": {
+                            "description": "Linked org-scoped POA&M item ID",
+                            "type": "integer"
+                          },
+                          "mitigations": {
+                            "description": "Privacy risk mitigations and safeguards",
+                            "type": "string"
+                          },
+                          "next_review_due": {
+                            "description": "Annual PIA review due date (YYYY-MM-DD UTC)",
+                            "type": "string"
+                          },
+                          "org_id": {
+                            "description": "Organization ID",
+                            "type": "integer"
+                          },
+                          "pia_code": {
+                            "description": "Deterministic readable PIA code (e.g. PIA-0001)",
+                            "type": "string"
+                          },
+                          "privacy_risk_level": {
+                            "description": "Assessed privacy risk level (critical, high, medium, low)",
+                            "type": "string"
+                          },
+                          "report_sha256": {
+                            "description": "Deterministic SHA-256 digest of the sealed PT-2 / RA-8 decision payload",
+                            "type": "string"
+                          },
+                          "retention_days": {
+                            "description": "Authorized retention period in calendar days",
+                            "type": "integer"
+                          },
+                          "review_bucket": {
+                            "description": "Annual review expiry bucket (overdue, due_30d, due_90d, current)",
+                            "type": "string"
+                          },
+                          "status": {
+                            "description": "Workflow status (draft, in_review, approved, rejected, retired)",
+                            "type": "string"
+                          },
+                          "submitted_at": {
+                            "description": "UTC submission timestamp",
+                            "type": "string"
+                          },
+                          "submitted_by": {
+                            "description": "Submitter username or API actor",
+                            "type": "string"
+                          },
+                          "system_name": {
+                            "description": "System or service name",
+                            "type": "string"
+                          },
+                          "third_party_sharing": {
+                            "description": "Whether regulated data is shared with third parties (0 or 1)",
+                            "type": "integer"
+                          },
+                          "updated_at": {
+                            "description": "UTC last updated timestamp",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next_after_id": {
+                      "description": "Pass as after_id for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "next_page": {
+                      "description": "Pass as page for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "total": {
+                      "description": "Rows matching the filters, all pages",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "count"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of rows. The Link header (rel=next) carries the next page's URL.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Link": {
+                "description": "rel=next URL when more rows follow",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-Total-Count": {
+                "description": "Same as total",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matched ETag)"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List Privacy Impact Assessments, regulated data inventory, and NIST PT-2/RA-8 summary",
+        "tags": [
+          "Compliance"
+        ]
+      },
+      "post": {
+        "description": "Creates an org-scoped Privacy Impact Assessment (draft or in_review) mapping regulated data classes (CUI, FTI, PCI, PHI, PII), retention, encryption posture, and annual review due date. Final approval, rejection, or retirement remains human-in-UI with strict separation of duties. Supports Idempotency-Key.",
+        "operationId": "createPiaRecord",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "org_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Unique per create. Repeating the same request with the same key returns the first answer (Idempotent-Replayed: true) and creates nothing; keys last 24 hours.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "action": {
+                    "anyOf": [
+                      {
+                        "maxLength": 32,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Must not request approve/reject/retire via API"
+                  },
+                  "collection_purpose": {
+                    "default": "",
+                    "description": "Purpose for collecting and processing data",
+                    "maxLength": 1000,
+                    "type": "string"
+                  },
+                  "data_classes": {
+                    "default": "",
+                    "description": "Regulated data classes as list or comma-separated string from CUI, FTI, PCI, PHI, PII"
+                  },
+                  "data_owner": {
+                    "default": "",
+                    "description": "Designated data owner or steward",
+                    "maxLength": 160,
+                    "type": "string"
+                  },
+                  "data_subjects": {
+                    "default": "",
+                    "description": "Data subject categories (e.g. employees, patients, customers)",
+                    "maxLength": 500,
+                    "type": "string"
+                  },
+                  "disposal_method": {
+                    "default": "",
+                    "description": "Approved media sanitization or disposal method",
+                    "maxLength": 300,
+                    "type": "string"
+                  },
+                  "encryption_at_rest": {
+                    "default": "yes",
+                    "description": "Encryption at rest: yes, partial, or no",
+                    "maxLength": 16,
+                    "type": "string"
+                  },
+                  "encryption_in_transit": {
+                    "default": "yes",
+                    "description": "Encryption in transit: yes, partial, or no",
+                    "maxLength": 16,
+                    "type": "string"
+                  },
+                  "lawful_authority": {
+                    "default": "",
+                    "description": "Lawful authority or policy basis for collection (NIST PT-2)",
+                    "maxLength": 500,
+                    "type": "string"
+                  },
+                  "mitigations": {
+                    "default": "",
+                    "description": "Privacy safeguards and risk mitigations",
+                    "maxLength": 2000,
+                    "type": "string"
+                  },
+                  "next_review_due": {
+                    "default": "",
+                    "description": "Next annual review due date (YYYY-MM-DD UTC; defaults to +365 days)",
+                    "maxLength": 32,
+                    "type": "string"
+                  },
+                  "org_id": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Target organization ID within token scope"
+                  },
+                  "privacy_risk_level": {
+                    "default": "medium",
+                    "description": "Privacy risk level: critical, high, medium, or low",
+                    "maxLength": 32,
+                    "type": "string"
+                  },
+                  "retention_days": {
+                    "default": 365,
+                    "description": "Positive retention period in calendar days",
+                    "type": "integer"
+                  },
+                  "status": {
+                    "anyOf": [
+                      {
+                        "maxLength": 32,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Initial status: draft or in_review (approvals are human-in-UI only)"
+                  },
+                  "system_name": {
+                    "default": "",
+                    "description": "Name of the system, application, or service",
+                    "maxLength": 200,
+                    "type": "string"
+                  },
+                  "third_party_sharing": {
+                    "default": false,
+                    "description": "True if regulated data is shared with third parties",
+                    "type": "boolean"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "collection_purpose": {
+                      "description": "Documented purpose for collecting/processing regulated data",
+                      "type": "string"
+                    },
+                    "data_classes": {
+                      "description": "Comma-separated canonical regulated data classes (CUI, FTI, PCI, PHI, PII)",
+                      "type": "string"
+                    },
+                    "data_owner": {
+                      "description": "Designated data owner or business steward",
+                      "type": "string"
+                    },
+                    "data_subjects": {
+                      "description": "Categories of individuals/subjects whose data is processed",
+                      "type": "string"
+                    },
+                    "days_until_review": {
+                      "description": "Whole calendar days remaining until next_review_due (negative if overdue)",
+                      "type": "integer"
+                    },
+                    "decided_at": {
+                      "description": "UTC decision timestamp",
+                      "type": "string"
+                    },
+                    "decided_by": {
+                      "description": "Human privacy reviewer username",
+                      "type": "string"
+                    },
+                    "decision_rationale": {
+                      "description": "Decision rationale recorded by reviewer",
+                      "type": "string"
+                    },
+                    "disposal_method": {
+                      "description": "Approved sanitization or disposal method at end of retention",
+                      "type": "string"
+                    },
+                    "encryption_at_rest": {
+                      "description": "Encryption at rest posture (yes, partial, no)",
+                      "type": "string"
+                    },
+                    "encryption_gap": {
+                      "description": "True when regulated data lacks full encryption at rest or in transit",
+                      "type": "boolean"
+                    },
+                    "encryption_in_transit": {
+                      "description": "Encryption in transit posture (yes, partial, no)",
+                      "type": "string"
+                    },
+                    "evidence_artifact_id": {
+                      "description": "Linked Evidence Vault artifact ID (NIST PT-2 / RA-8)",
+                      "type": "integer"
+                    },
+                    "id": {
+                      "description": "PIA record ID",
+                      "type": "integer"
+                    },
+                    "lawful_authority": {
+                      "description": "Statutory, regulatory, or contractual authority for collection (PT-2)",
+                      "type": "string"
+                    },
+                    "linked_poam_id": {
+                      "description": "Linked org-scoped POA&M item ID",
+                      "type": "integer"
+                    },
+                    "mitigations": {
+                      "description": "Privacy risk mitigations and safeguards",
+                      "type": "string"
+                    },
+                    "next_review_due": {
+                      "description": "Annual PIA review due date (YYYY-MM-DD UTC)",
+                      "type": "string"
+                    },
+                    "org_id": {
+                      "description": "Organization ID",
+                      "type": "integer"
+                    },
+                    "pia_code": {
+                      "description": "Deterministic readable PIA code (e.g. PIA-0001)",
+                      "type": "string"
+                    },
+                    "privacy_risk_level": {
+                      "description": "Assessed privacy risk level (critical, high, medium, low)",
+                      "type": "string"
+                    },
+                    "report_sha256": {
+                      "description": "Deterministic SHA-256 digest of the sealed PT-2 / RA-8 decision payload",
+                      "type": "string"
+                    },
+                    "retention_days": {
+                      "description": "Authorized retention period in calendar days",
+                      "type": "integer"
+                    },
+                    "review_bucket": {
+                      "description": "Annual review expiry bucket (overdue, due_30d, due_90d, current)",
+                      "type": "string"
+                    },
+                    "status": {
+                      "description": "Workflow status (draft, in_review, approved, rejected, retired)",
+                      "type": "string"
+                    },
+                    "submitted_at": {
+                      "description": "UTC submission timestamp",
+                      "type": "string"
+                    },
+                    "submitted_by": {
+                      "description": "Submitter username or API actor",
+                      "type": "string"
+                    },
+                    "system_name": {
+                      "description": "System or service name",
+                      "type": "string"
+                    },
+                    "third_party_sharing": {
+                      "description": "Whether regulated data is shared with third parties (0 or 1)",
+                      "type": "integer"
+                    },
+                    "updated_at": {
+                      "description": "UTC last updated timestamp",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Created. Location points at the new record.",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true when this is a stored answer for a repeated key",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:write"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create a Privacy Impact Assessment and regulated data inventory record",
         "tags": [
           "Compliance"
         ]
@@ -41739,6 +43576,345 @@
           }
         ],
         "summary": "Run a firewall policy diff and pre-flight change impact simulation",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/routing-audit": {
+      "get": {
+        "description": "Audits Cisco IOS-XE, Juniper Junos, PAN-OS, FortiGate, VyOS, and MikroTik configs for BGP TTL security (GTSM), maximum-prefix limits, prefix-list/RPKI filtering, BGP peer auth, OSPF passive-interface default & area auth, Control Plane Policing (CoPP), and edge uRPF.",
+        "operationId": "listNetworkRoutingAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "vendor",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "finding_type",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "severity",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "org_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Page size: 100 by default, at most 1000 (larger values are reduced to 1000).",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "1-based page.",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Keywords across every column: words are ANDed, \"quoted phrase\", -word excludes.",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Column, or -column for descending; up to 3, comma separated. Default id ascending.",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Deterministic finding identifier (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_finding_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Organization ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_org_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Router or firewall asset ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_asset_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Device name (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_device_name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Normalized vendor: cisco, junos, panos, fortigate, vyos, mikrotik (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_vendor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Human-readable vendor label (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_vendor_label",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Subsystem: bgp, ospf, control_plane, urpf (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_protocol",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Finding category (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_finding_type",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Primary NIST 800-53 control mapping (SC-5 or SC-7) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_nist_control",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Severity: critical, high, medium, low (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_severity",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Neighbor, area, peer group, or device control plane (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_object_name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Human-readable routing & control-plane hardening explanation (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_detail",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "count": {
+                      "description": "Rows in this page",
+                      "type": "integer"
+                    },
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "asset_id": {
+                            "description": "Router or firewall asset ID",
+                            "type": "integer"
+                          },
+                          "detail": {
+                            "description": "Human-readable routing & control-plane hardening explanation",
+                            "type": "string"
+                          },
+                          "device_name": {
+                            "description": "Device name",
+                            "type": "string"
+                          },
+                          "finding_id": {
+                            "description": "Deterministic finding identifier",
+                            "type": "string"
+                          },
+                          "finding_type": {
+                            "description": "Finding category",
+                            "type": "string"
+                          },
+                          "nist_control": {
+                            "description": "Primary NIST 800-53 control mapping (SC-5 or SC-7)",
+                            "type": "string"
+                          },
+                          "object_name": {
+                            "description": "Neighbor, area, peer group, or device control plane",
+                            "type": "string"
+                          },
+                          "org_id": {
+                            "description": "Organization ID",
+                            "type": "integer"
+                          },
+                          "protocol": {
+                            "description": "Subsystem: bgp, ospf, control_plane, urpf",
+                            "type": "string"
+                          },
+                          "severity": {
+                            "description": "Severity: critical, high, medium, low",
+                            "type": "string"
+                          },
+                          "vendor": {
+                            "description": "Normalized vendor: cisco, junos, panos, fortigate, vyos, mikrotik",
+                            "type": "string"
+                          },
+                          "vendor_label": {
+                            "description": "Human-readable vendor label",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next_after_id": {
+                      "description": "Pass as after_id for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "next_page": {
+                      "description": "Pass as page for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "total": {
+                      "description": "Rows matching the filters, all pages",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "count"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of rows. The Link header (rel=next) carries the next page's URL.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Link": {
+                "description": "rel=next URL when more rows follow",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-Total-Count": {
+                "description": "Same as total",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matched ETag)"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List routing-protocol and control-plane hardening audit findings (NIST SC-5 / SC-7)",
         "tags": [
           "Firewall"
         ]

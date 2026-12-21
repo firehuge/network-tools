@@ -65,7 +65,7 @@ ORG_TABLES = ["assets", "tickets", "changes", "catalog_fulfillments", "grc_syste
               "vs_runs", "esign",
               # Milestone reminders (0.39): notices and daily digests carry their owner (NULL = global admin only)
               "ms_notices", "ms_digests",
-              "price_rates", "price_lcats", "price_models", "price_labor", "price_odcs", "teaming", "agency_checklists", "agency_checklist_items", "access_review_campaigns", "access_review_items", "risk_waivers", "risk_waiver_events", "ssp_system_profiles", "ssp_control_narratives", "ssp_narrative_revisions"]
+              "price_rates", "price_lcats", "price_models", "price_labor", "price_odcs", "teaming", "agency_checklists", "agency_checklist_items", "access_review_campaigns", "access_review_items", "risk_waivers", "risk_waiver_events", "ssp_system_profiles", "ssp_control_narratives", "ssp_narrative_revisions", "pia_records", "pia_review_events"]
 # Shared facility: NULL org_id is VISIBLE to tenants (structure only). Other NULL-org tables stay hidden.
 SHARED_FACILITY_TABLES = frozenset({
     "dcim_sites", "dcim_rooms", "dcim_rows", "dcim_racks", "dcim_circuits", "dcim_pdus",

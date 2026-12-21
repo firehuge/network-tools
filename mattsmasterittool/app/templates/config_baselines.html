@@ -1,0 +1,326 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block body %}
+{{ ui.page_header("Configuration baselines & golden-image attestation", page_help("/compliance/config-baselines")) }}
+
+<p class="muted">
+  Org-scoped Configuration Baseline Drift &amp; Golden-Image Attestation Register (NIST SP 800-53 CM-2 / CM-6).
+  Pin approved SHA-256 baseline snapshots for servers, containers, network devices, and golden images,
+  correlate live <code>cfg_versions</code> and host/FIM checks automatically, acknowledge authorized drift
+  with justification, promote drifted baselines to POA&amp;M, and seal SHA-256 CM-2/CM-6 evidence into the Evidence Vault.
+</p>
+
+{% if msg %}
+<div class="alert ok" role="status">{{ msg }}</div>
+{% endif %}
+{% if err %}
+<div class="alert err" role="alert">{{ err }}</div>
+{% endif %}
+
+<div class="tiles">
+  <a class="tile" href="/compliance/config-baselines">
+    <div class="n">{{ summary.active_baselines }}</div>
+    <div class="l">Active Baselines ({{ summary.total_baselines }} total)</div>
+  </a>
+  <a class="tile {{ 'green' if summary.aligned_pct >= 90 else 'yellow' if summary.aligned_pct >= 70 else 'red' if summary.active_baselines else '' }}" href="/compliance/config-baselines?drift_status=aligned">
+    <div class="n">{{ summary.aligned_count }}</div>
+    <div class="l">Aligned ({{ summary.aligned_pct }}%)</div>
+  </a>
+  <a class="tile {{ 'red' if summary.drifted_count else 'green' }}" href="/compliance/config-baselines?drift_status=drifted">
+    <div class="n">{{ summary.drifted_count }}</div>
+    <div class="l">Drifted</div>
+  </a>
+  <a class="tile" href="/compliance/config-baselines?drift_status=acknowledged">
+    <div class="n">{{ summary.acknowledged_count }}</div>
+    <div class="l">Acknowledged</div>
+  </a>
+  <a class="tile {{ 'yellow' if summary.stale_count else 'green' }}" href="/compliance/config-baselines?drift_status=stale_attestation">
+    <div class="n">{{ summary.stale_count }}</div>
+    <div class="l">Stale Attestation</div>
+  </a>
+  <a class="tile" href="/poam">
+    <div class="n">{{ summary.promoted_poam_count }}</div>
+    <div class="l">Promoted to POA&amp;M</div>
+  </a>
+</div>
+
+<div class="card">
+  <h2>Filter &amp; Exports</h2>
+  <form method="get" action="/compliance/config-baselines" class="row">
+    <label>
+      Drift Status
+      <select name="drift_status">
+        <option value="">All statuses</option>
+        <option value="at_risk"{% if filter_drift_status == 'at_risk' %} selected{% endif %}>At Risk (Drifted / Stale)</option>
+        {% for ds in valid_drift_statuses %}
+        <option value="{{ ds }}"{% if filter_drift_status == ds %} selected{% endif %}>{{ drift_status_labels[ds] }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>
+      Target Type
+      <select name="target_type">
+        <option value="">All targets</option>
+        {% for tt in valid_target_types %}
+        <option value="{{ tt }}"{% if filter_target_type == tt %} selected{% endif %}>{{ target_type_labels[tt] }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>
+      Search
+      <input type="text" name="q" value="{{ filter_q }}" placeholder="Baseline, SHA-256, image ref, owner...">
+    </label>
+    <button class="btn" type="submit">Apply Filters</button>
+    <a class="btn sec" href="/compliance/config-baselines">Reset</a>
+  </form>
+  <p class="muted">
+    As of {{ as_of }} (UTC) ·
+    <a class="btn sm sec" href="/compliance/config-baselines/export.csv?drift_status={{ filter_drift_status }}&amp;target_type={{ filter_target_type }}&amp;q={{ filter_q|urlencode }}">Export CSV</a>
+    <a class="btn sm sec" href="/compliance/config-baselines/export.json?drift_status={{ filter_drift_status }}&amp;target_type={{ filter_target_type }}&amp;q={{ filter_q|urlencode }}">Export SHA-256 JSON</a>
+    <a class="btn sm sec" href="/compliance/config-baselines/export.pdf?drift_status={{ filter_drift_status }}&amp;target_type={{ filter_target_type }}&amp;q={{ filter_q|urlencode }}">Export CM-2/CM-6 PDF</a>
+  </p>
+</div>
+
+{% if can_manage %}
+<div class="card">
+  <h2>Compliance Actions</h2>
+  <div class="row">
+    <form method="post" action="/compliance/config-baselines/evidence">
+      <button class="btn" type="submit">Emit CM-2/CM-6 Evidence Snapshot</button>
+    </form>
+    <form method="post" action="/compliance/config-baselines/promote">
+      <button class="btn sec" type="submit">Promote All Drifted to POA&amp;M</button>
+    </form>
+  </div>
+</div>
+
+<div class="card">
+  <h2>Pin Golden Baseline</h2>
+  <form method="post" action="/compliance/config-baselines/create" class="row">
+    <label>
+      Baseline Name
+      <input type="text" name="name" required maxlength="160" placeholder="RHEL 9 Hardened Web Image">
+    </label>
+    <label>
+      Target Type
+      <select name="target_type">
+        {% for tt in valid_target_types %}
+        <option value="{{ tt }}">{{ target_type_labels[tt] }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>
+      Linked Asset (optional)
+      <select name="asset_id">
+        <option value="">None</option>
+        {% for a in org_assets %}
+        <option value="{{ a.id }}">{{ a.name }} (#{{ a.id }})</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>
+      cfg_versions Source ID (optional)
+      <input type="number" name="cfg_source_id" min="1" placeholder="Asset or version ID">
+    </label>
+    <label>
+      Golden Image / OCI / AMI Ref
+      <input type="text" name="image_ref" maxlength="240" placeholder="registry.example.test/golden/rhel9:2026.12">
+    </label>
+    <label>
+      Pinned SHA-256 (64 hex)
+      <input type="text" name="pinned_sha256" required minlength="64" maxlength="64" placeholder="64-character lowercase hex SHA-256">
+    </label>
+    <label>
+      Version
+      <input type="text" name="baseline_version" maxlength="40" value="1.0">
+    </label>
+    <label>
+      Owner
+      <input type="text" name="owner_name" maxlength="120" placeholder="Platform Engineering">
+    </label>
+    <label>
+      Review Cadence (days)
+      <input type="number" name="review_cadence_days" min="1" max="3650" value="90" required>
+    </label>
+    <label>
+      Last Attested Date
+      <input type="date" name="last_attested_at" value="{{ as_of }}">
+    </label>
+    <label>
+      Initial Observed SHA-256 (optional)
+      <input type="text" name="observed_sha256" maxlength="64" placeholder="Optional initial check digest">
+    </label>
+    <label>
+      Notes
+      <input type="text" name="notes" maxlength="1000" placeholder="Optional factual baseline notes">
+    </label>
+    <button class="btn" type="submit">Pin Golden Baseline</button>
+  </form>
+</div>
+
+<div class="card">
+  <h2>Record Drift Check / Sync cfg_versions</h2>
+  <form method="post" action="/compliance/config-baselines/check" class="row">
+    <label>
+      Baseline
+      <select name="baseline_id" required>
+        <option value="">Select baseline...</option>
+        {% for b in all_baselines %}
+        <option value="{{ b.id }}">{{ b.name }} ({{ b.target_type }} v{{ b.baseline_version }})</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>
+      Source
+      <select name="source">
+        {% for src in valid_check_sources %}
+        <option value="{{ src }}">{{ check_source_labels[src] }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>
+      Observed SHA-256 (leave blank if syncing cfg_versions)
+      <input type="text" name="observed_sha256" maxlength="64" placeholder="64-character hex SHA-256">
+    </label>
+    <label>
+      Source Ref
+      <input type="text" name="source_ref" maxlength="240" placeholder="host-fim:/etc/ssh/sshd_config">
+    </label>
+    <label>
+      Diff Summary
+      <input type="text" name="diff_summary" maxlength="500" placeholder="Optional factual summary">
+    </label>
+    <label>
+      Sync live cfg_versions
+      <select name="sync_cfg_versions">
+        <option value="0" selected>No (use entered SHA-256)</option>
+        <option value="1">Yes (pull latest org cfg_versions)</option>
+      </select>
+    </label>
+    <button class="btn" type="submit">Record Check</button>
+  </form>
+</div>
+{% endif %}
+
+<div class="card">
+  <h2>Baselines &amp; Drift Register ({{ baselines|length }})</h2>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Baseline</th>
+        <th scope="col">Target &amp; Ref</th>
+        <th scope="col">Pinned SHA-256</th>
+        <th scope="col">Observed SHA-256</th>
+        <th scope="col">Drift Status</th>
+        <th scope="col">Attestation</th>
+        <th scope="col">Actions &amp; POA&amp;M</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for b in baselines %}
+      <tr>
+        <td>
+          <strong>{{ b.name }}</strong>
+          <br><small class="muted">v{{ b.baseline_version }}{% if b.owner_name %} · {{ b.owner_name }}{% endif %}</small>
+        </td>
+        <td>
+          <span class="pill">{{ b.target_type_label }}</span>
+          {% if b.asset_name %}<br><small class="muted">Asset: {{ b.asset_name }}</small>{% endif %}
+          {% if b.image_ref %}<br><small class="muted">{{ b.image_ref }}</small>{% endif %}
+        </td>
+        <td><code>{{ b.pinned_sha256[:16] }}...</code></td>
+        <td>
+          {% if b.observed_sha256 %}
+          <code>{{ b.observed_sha256[:16] }}...</code>
+          <br><small class="muted">{{ b.observed_source }}{% if b.observed_source_ref %} · {{ b.observed_source_ref }}{% endif %}</small>
+          {% else %}
+          <span class="muted">Not checked</span>
+          {% endif %}
+        </td>
+        <td>
+          <span class="pill {{ 'red' if b.drift_status == 'drifted' else 'yellow' if b.drift_status == 'stale_attestation' else 'blue' if b.drift_status in ('acknowledged', 'unchecked') else 'green' }}">
+            {{ b.drift_status_label }} · {{ b.priority }}
+          </span>
+          {% if b.ack_reason %}
+          <br><small class="muted">Ack by {{ b.ack_by }}: {{ b.ack_reason }}</small>
+          {% endif %}
+        </td>
+        <td>
+          {{ b.last_attested_at }}
+          <br><small class="muted">{{ b.days_since_attested }}d / {{ b.review_cadence_days }}d</small>
+        </td>
+        <td>
+          {% if b.poam_id %}
+          <a class="pill" href="/poam">POA&amp;M #{{ b.poam_id }}</a>
+          {% elif can_manage and b.drift_status in ('drifted', 'stale_attestation') %}
+          <form method="post" action="/compliance/config-baselines/promote">
+            <input type="hidden" name="baseline_id" value="{{ b.id }}">
+            <button class="btn sm sec" type="submit">Promote to POA&amp;M</button>
+          </form>
+          {% endif %}
+          {% if can_manage and b.drift_status == 'drifted' %}
+          <form method="post" action="/compliance/config-baselines/ack">
+            <input type="hidden" name="baseline_id" value="{{ b.id }}">
+            {% if b.latest_check_id %}<input type="hidden" name="check_id" value="{{ b.latest_check_id }}">{% endif %}
+            <input type="text" name="ack_reason" required maxlength="500" placeholder="Ack justification...">
+            <button class="btn sm sec" type="submit">Acknowledge Drift</button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+      {% else %}
+      <tr>
+        <td colspan="7" class="muted">No configuration baselines match the current filters.</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<div class="card">
+  <h2>Recent Drift Checks ({{ recent_checks|length }})</h2>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Check ID</th>
+        <th scope="col">Baseline</th>
+        <th scope="col">Source</th>
+        <th scope="col">Observed SHA-256</th>
+        <th scope="col">Status</th>
+        <th scope="col">Summary / Ack</th>
+        <th scope="col">Checked</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for chk in recent_checks %}
+      <tr>
+        <td>#{{ chk.id }}</td>
+        <td>{{ chk.baseline_name }}</td>
+        <td>
+          {{ chk.source_label }}
+          {% if chk.source_ref %}<br><small class="muted">{{ chk.source_ref }}</small>{% endif %}
+        </td>
+        <td><code>{{ chk.observed_sha256[:16] }}...</code></td>
+        <td>
+          <span class="pill {{ 'red' if chk.drift_status == 'drifted' else 'blue' if chk.drift_status == 'acknowledged' else 'green' }}">
+            {{ chk.drift_status }}
+          </span>
+        </td>
+        <td>
+          {{ chk.diff_summary or '—' }}
+          {% if chk.ack_reason %}<br><small class="muted">Ack ({{ chk.ack_by }}): {{ chk.ack_reason }}</small>{% endif %}
+        </td>
+        <td>
+          {{ chk.checked_at }}
+          <br><small class="muted">{{ chk.checked_by }}</small>
+        </td>
+      </tr>
+      {% else %}
+      <tr>
+        <td colspan="7" class="muted">No drift checks recorded yet.</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

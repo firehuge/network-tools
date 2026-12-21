@@ -1,0 +1,97 @@
+{% extends "base.html" %}{% block body %}
+<h1>Routing-Protocol &amp; Control-Plane Hardening Audit</h1>
+<p class="muted">Deterministic NIST SC-5 / SC-7 auditor across Cisco IOS-XE, Juniper Junos, PAN-OS, FortiGate, VyOS, and MikroTik. Checks BGP TTL security (GTSM), maximum-prefix limits, prefix-list/RPKI filtering, BGP peer auth, OSPF passive-interface default &amp; area auth, Control Plane Policing (CoPP), and edge uRPF.</p>
+
+<p>
+  <a class="btn sm" href="/network/routing-audit/export.csv?vendor={{ f_vendor }}&amp;finding_type={{ f_type }}&amp;severity={{ f_severity }}&amp;q={{ f_q | urlencode }}">Export CSV</a>
+  <a class="btn sm sec" href="/network/routing-audit/export.json?vendor={{ f_vendor }}&amp;finding_type={{ f_type }}&amp;severity={{ f_severity }}&amp;q={{ f_q | urlencode }}">Export JSON (SHA-256)</a>
+  <a class="btn sm sec" href="/fwrules">&larr; Firewall Rules</a>
+</p>
+
+<div class="tiles">
+  <div class="tile"><div class="n">{{ summary.devices_audited }}</div><div class="l">Devices audited</div></div>
+  <div class="tile {{ 'red' if summary.total_findings else 'green' }}"><div class="n">{{ summary.total_findings }}</div><div class="l">Total findings</div></div>
+  <div class="tile {{ 'red' if summary.by_severity.critical else 'green' }}"><div class="n">{{ summary.by_severity.critical }}</div><div class="l">Critical</div></div>
+  <div class="tile {{ 'yellow' if summary.by_severity.high else 'green' }}"><div class="n">{{ summary.by_severity.high }}</div><div class="l">High</div></div>
+  <div class="tile {{ 'yellow' if summary.by_severity.medium else 'green' }}"><div class="n">{{ summary.by_severity.medium }}</div><div class="l">Medium</div></div>
+</div>
+
+<section class="card">
+  <h2>Filter Routing &amp; Control-Plane Findings</h2>
+  <form method="get" action="/network/routing-audit" class="row">
+    <label for="ra-vendor">Vendor
+      <select id="ra-vendor" name="vendor">
+        <option value="">All vendors</option>
+        <option value="cisco" {% if f_vendor == 'cisco' %}selected{% endif %}>Cisco IOS-XE</option>
+        <option value="fortigate" {% if f_vendor == 'fortigate' %}selected{% endif %}>Fortinet FortiGate</option>
+        <option value="junos" {% if f_vendor == 'junos' %}selected{% endif %}>Juniper Junos</option>
+        <option value="mikrotik" {% if f_vendor == 'mikrotik' %}selected{% endif %}>MikroTik RouterOS</option>
+        <option value="panos" {% if f_vendor == 'panos' %}selected{% endif %}>Palo Alto PAN-OS</option>
+        <option value="vyos" {% if f_vendor == 'vyos' %}selected{% endif %}>VyOS</option>
+      </select>
+    </label>
+    <label for="ra-type">Finding Type
+      <select id="ra-type" name="finding_type">
+        <option value="">All types</option>
+        <option value="bgp_missing_max_prefix" {% if f_type == 'bgp_missing_max_prefix' %}selected{% endif %}>BGP missing maximum-prefix</option>
+        <option value="bgp_missing_peer_auth" {% if f_type == 'bgp_missing_peer_auth' %}selected{% endif %}>BGP missing peer auth</option>
+        <option value="bgp_missing_prefix_or_rpki_filter" {% if f_type == 'bgp_missing_prefix_or_rpki_filter' %}selected{% endif %}>BGP missing prefix / RPKI filter</option>
+        <option value="bgp_missing_ttl_security" {% if f_type == 'bgp_missing_ttl_security' %}selected{% endif %}>BGP missing TTL security (GTSM)</option>
+        <option value="missing_copp" {% if f_type == 'missing_copp' %}selected{% endif %}>Missing CoPP</option>
+        <option value="missing_edge_urpf" {% if f_type == 'missing_edge_urpf' %}selected{% endif %}>Missing edge uRPF</option>
+        <option value="ospf_missing_passive_or_auth" {% if f_type == 'ospf_missing_passive_or_auth' %}selected{% endif %}>OSPF missing passive / auth</option>
+      </select>
+    </label>
+    <label for="ra-sev">Severity
+      <select id="ra-sev" name="severity">
+        <option value="">All severities</option>
+        <option value="critical" {% if f_severity == 'critical' %}selected{% endif %}>Critical</option>
+        <option value="high" {% if f_severity == 'high' %}selected{% endif %}>High</option>
+        <option value="low" {% if f_severity == 'low' %}selected{% endif %}>Low</option>
+        <option value="medium" {% if f_severity == 'medium' %}selected{% endif %}>Medium</option>
+      </select>
+    </label>
+    <label for="ra-q">Search
+      <input id="ra-q" type="text" name="q" value="{{ f_q }}" placeholder="Device, neighbor, protocol...">
+    </label>
+    <button type="submit" class="btn sm">Apply</button>
+    <a class="btn sm sec" href="/network/routing-audit">Reset</a>
+  </form>
+</section>
+
+<section class="card">
+  <h2>Findings ({{ summary.total_findings }})</h2>
+  {% if items %}
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Severity</th>
+        <th scope="col">Device</th>
+        <th scope="col">Vendor</th>
+        <th scope="col">Subsystem</th>
+        <th scope="col">Control</th>
+        <th scope="col">Finding Type</th>
+        <th scope="col">Object / Peer</th>
+        <th scope="col">Detail</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for it in items %}
+      <tr>
+        <td><span class="badge">{{ it.severity | upper }}</span></td>
+        <td>{{ it.device_name }}</td>
+        <td>{{ it.vendor_label }}</td>
+        <td><code>{{ it.protocol }}</code></td>
+        <td><code>{{ it.nist_control }}</code></td>
+        <td><code>{{ it.finding_type }}</code></td>
+        <td><code>{{ it.object_name }}</code></td>
+        <td>{{ it.detail }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No routing-protocol or control-plane findings matched the active filter.</p>
+  {% endif %}
+</section>
+{% endblock %}

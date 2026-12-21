@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 0.62.0-beta.1 - 2026-12-20 (Public Beta)
+
+### Added
+- **Configuration Baseline Drift & Golden-Image Attestation (NIST CM-2 / CM-6, `/compliance/config-baselines`, `GET/POST /api/v1/compliance/config-baselines`):** Org-scoped Golden Baseline & Drift Register (`config_baselines`, `config_baseline_checks`) pinning strict 64-hex SHA-256 baseline snapshots for servers, containers, network devices, and golden images, correlating live `cfg_versions` hashes and host telemetry/FIM checks into `aligned`, `drifted`, `acknowledged`, `stale_attestation`, and `unchecked`, with justification-gated drift acknowledgement, 1-click idempotent POA&M promotion via ConMon SLA, canonical SHA-256 `CM-2`/`CM-6` evidence emission into `evidence_vault_artifacts`, and formula-safe `.csv`, `.json`, and offline ReportLab `.pdf` exports.
+- **Routing-Protocol & Control-Plane Hardening Auditor (N-13, NIST SC-5 / SC-7, `/network/routing-audit`, `GET /api/v1/network/routing-audit`):** Deterministic auditor across Cisco IOS-XE, Juniper Junos, PAN-OS, FortiGate, VyOS, and MikroTik RouterOS checking BGP TTL security (GTSM), `maximum-prefix` limits, prefix-list/RPKI filtering, BGP peer auth, OSPF `passive-interface default` + area auth, Control Plane Policing (CoPP), and edge uRPF, with DTD/XXE rejection and formula-safe `.csv` and SHA-256 `.json` exports.
+- **Privacy Impact Assessment (PIA) & PII/CUI Data Inventory Register (NIST PT-2 / RA-8, `/compliance/pia-register`, `GET/POST /api/v1/compliance/pia-register`):** Org-scoped privacy and data-classification register (`pia_records`, `pia_review_events`) mapping systems/services to regulated data classes (`CUI`/`FTI`/`PCI`/`PHI`/`PII`), retention and encryption posture with automatic encryption gap detection, annual review expiry alerts (`overdue`/`due_30d`/`due_90d`/`current`), strict separation of duties (requester cannot self-approve), 1-click idempotent POA&M promotion, canonical SHA-256 `PT-2`/`RA-8` evidence emission into `evidence_vault_artifacts`, and formula-safe `.csv`, `.json`, and offline ReportLab `.pdf` exports.
+
+### Notes
+- **FIPS:** Tested on Rocky 9 FIPS; Rocky 10 untested.
+- **Release channel:** Public Beta (`RELEASE_CHANNEL = "Public Beta"`).
+
 ## 0.61.0-beta.1 - 2026-12-20 (Public Beta)
 
 ### Added
