@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 0.59.0-beta.1 - 2026-12-20 (Public Beta)
+
+### Added
+- **Third-Party Vendor Risk & TPRM Assessment Tracker (NIST SR-6 / SA-9, `/compliance/vendor-risk`, `GET/POST /api/v1/compliance/vendor-risk`):** Org-scoped vendor security register (`vendor_risk_profiles`, `vendor_attestations`, `vendor_risk_reviews`) tracking criticality tiers, data sensitivity (`PII`/`PHI`/`CUI`/`FTI`), SOC 2 / ISO 27001 / FedRAMP / HECVAT attestation expiry alerts (`expired`, `<= 30d`, `<= 90d`, `missing_attestation`), 1-click idempotent finding promotion into `poam_items` via ConMon SLA, canonical SHA-256 `SR-6`/`SA-9` evidence emission into `evidence_vault_artifacts`, and formula-safe `.csv`/`.json` exports.
+- **Network Segmentation & Zero-Trust Matrix (N-10, NIST SC-7, `/network/segmentation-matrix`, `GET/POST /api/v1/network/segmentation-matrix`):** Org-scoped zone-pair segmentation policies (`allow`, `forbid`, `restrict` with port allow-lists and 1-click Zero-Trust starter templates) audited automatically against collected PAN-OS, FortiGate, Juniper Junos, pfSense, and Cisco FTD rulebases to flag violations with exact offending rule IDs, positions, zones, and services, emitting SHA-256 `SC-7` evidence into `evidence_vault_artifacts`, with formula-safe `.csv`/`.json` exports.
+- **Privileged Access Review & Entitlement Campaigns (NIST AC-2(3) / AC-6, `/security/access-reviews`, `GET/POST /api/v1/security/access-reviews`):** Periodic org-scoped access review campaigns covering MMIT users, API PATs, and directory/SSO role rosters with per-account `Approve`/`Revoke`/`Flag` decisions, separation of duties (blocking self-approval), canonical SHA-256 `AC-2`/`AC-6` campaign completion evidence in `evidence_vault_artifacts`, and formula-safe `.csv`, `.json`, and offline ReportLab `.pdf` exports.
+
+### Notes
+- **FIPS:** Tested on Rocky 9 FIPS; Rocky 10 untested.
+- **Release channel:** Public Beta (`RELEASE_CHANNEL = "Public Beta"`).
+
 ## 0.58.0-beta.1 - 2026-12-20 (Public Beta)
 
 ### Added

@@ -1,0 +1,241 @@
+{% extends "base.html" %}{% block body %}
+{% import "_ui.html" as ui with context %}
+{{ ui.page_header("Privileged access reviews", page_help("/security/access-reviews")) }}
+{% if msg %}<div class="msg">{{ msg }}</div>{% endif %}
+{% if err %}<div class="err">{{ err }}</div>{% endif %}
+
+<p class="muted">
+  Org-scoped NIST SP 800-53 <code>AC-2(3)</code> and <code>AC-6</code> entitlement review campaigns covering
+  MMIT users, API personal access tokens (PATs), and directory/SSO role rosters. Strict separation of duties
+  prevents reviewers from approving their own account or API PAT; completed campaigns seal SHA-256 evidence into
+  the Evidence Vault.
+  <a href="/compliance/access-reviews">Standard login reviews</a> ·
+  <a href="/compliance/auto-evidence">Auto-Evidence Log</a>
+</p>
+
+<div class="card">
+  <form method="get" action="/security/access-reviews">
+    {% if org_choices | length > 1 %}
+    <label for="f-org">Organization</label>
+    <select id="f-org" name="org_id">
+      {% for o in org_choices %}
+      <option value="{{ o.id }}"{% if o.id == active_org %} selected{% endif %}>{{ o.name }}</option>
+      {% endfor %}
+    </select>
+    {% endif %}
+    <label for="f-cadence">Cadence</label>
+    <select id="f-cadence" name="cadence">
+      <option value="">All cadences</option>
+      {% for cad in cadences %}
+      <option value="{{ cad }}"{% if cadence == cad %} selected{% endif %}>{{ cad | replace("_", " ") | title }}</option>
+      {% endfor %}
+    </select>
+    <label for="f-status">Status</label>
+    <select id="f-status" name="status">
+      <option value="">All statuses</option>
+      {% for st in statuses %}
+      <option value="{{ st }}"{% if status == st %} selected{% endif %}>{{ st | title }}</option>
+      {% endfor %}
+    </select>
+    <label for="f-q">Search</label>
+    <input id="f-q" name="q" value="{{ q }}" placeholder="Title, creator, notes">
+    <button type="submit" class="btn">Filter</button>
+    <a class="btn sec" href="/security/access-reviews/export.csv?org_id={{ active_org }}&amp;cadence={{ cadence }}&amp;status={{ status }}&amp;q={{ q }}">Export CSV</a>
+    <a class="btn sec" href="/security/access-reviews/export.json?org_id={{ active_org }}&amp;cadence={{ cadence }}&amp;status={{ status }}&amp;q={{ q }}">Export JSON</a>
+  </form>
+</div>
+
+<div class="kpi-grid">
+  <div class="card kpi">
+    <div class="kpi-label">Campaigns</div>
+    <div class="kpi-value">{{ summary.campaigns_total }}</div>
+    <div class="muted">{{ summary.open_campaigns }} open · {{ summary.completed_campaigns }} completed</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Entitlement Items</div>
+    <div class="kpi-value">{{ summary.items_total }}</div>
+    <div class="muted">{{ summary.privileged_items }} privileged · {{ summary.pending_items }} pending</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Decisions</div>
+    <div class="kpi-value">{{ summary.approved_items }}</div>
+    <div class="muted">Approved · {{ summary.revoked_items }} revoked · {{ summary.flagged_items }} flagged</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">AC-2 / AC-6 Evidence</div>
+    <div class="kpi-value">{{ summary.evidence_emitted_campaigns }}</div>
+    <div class="muted">Sealed campaigns in Evidence Vault</div>
+  </div>
+</div>
+
+{% if selected_campaign %}
+<div class="card">
+  <h2>Campaign #{{ selected_campaign.id }}: {{ selected_campaign.title }}</h2>
+  <p class="muted">
+    <strong>Cadence:</strong> {{ selected_campaign.cadence | replace("_", " ") }} ·
+    <strong>Scope:</strong> {{ selected_campaign.scope_types }} ·
+    <strong>Due:</strong> {{ selected_campaign.due_date or "-" }} ·
+    <strong>Status:</strong> {{ selected_campaign.status }}
+    ({{ selected_campaign.approved_items }} approved, {{ selected_campaign.revoked_items }} revoked,
+    {{ selected_campaign.flagged_items }} flagged, {{ selected_campaign.pending_items }} pending)
+  </p>
+  <p>
+    <a class="btn sec" href="/security/access-reviews/campaigns/{{ selected_campaign.id }}/report.pdf?org_id={{ active_org }}">Download PDF Report</a>
+    {% if selected_campaign.evidence_artifact_id %}
+    <span class="badge ok">Evidence Vault #{{ selected_campaign.evidence_artifact_id }} (AC-2, AC-2(3), AC-6)</span>
+    <code>SHA-256: {{ selected_campaign.report_sha256[:16] }}...</code>
+    {% endif %}
+  </p>
+
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+        <th scope="col">Subject</th>
+        <th scope="col">Principal</th>
+        <th scope="col">Role / Scopes</th>
+        <th scope="col">Privileged</th>
+        <th scope="col">Last Activity</th>
+        <th scope="col">Decision</th>
+        <th scope="col">Action</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for it in selected_campaign["items"] %}
+      <tr>
+        <td><code>{{ it.subject_type }}</code></td>
+        <td><strong>{{ it.subject_name }}</strong><br><small class="muted">{{ it.subject_id }}</small></td>
+        <td>{{ it.principal_username or "-" }}</td>
+        <td><small>{{ it.role_or_scopes or "-" }}</small></td>
+        <td>{% if it.is_privileged %}<span class="badge warn">Privileged</span>{% else %}Standard{% endif %}</td>
+        <td><small>{{ it.last_activity_at or "-" }}</small></td>
+        <td>
+          <span class="badge">{{ it.decision }}</span>
+          {% if it.applied %}<span class="badge warn">Applied</span>{% endif %}
+          {% if it.decided_by %}<br><small class="muted">by {{ it.decided_by }} ({{ it.decided_at }})</small>{% endif %}
+          {% if it.rationale %}<br><small>{{ it.rationale }}</small>{% endif %}
+        </td>
+        <td>
+          {% if can_write and selected_campaign.status == "open" %}
+          <form method="post" action="/security/access-reviews/items/{{ it.id }}/decide">
+            <input type="hidden" name="org_id" value="{{ active_org }}">
+            <input type="hidden" name="campaign_id" value="{{ selected_campaign.id }}">
+            <label for="dec-{{ it.id }}">Decision</label>
+            <select id="dec-{{ it.id }}" name="decision">
+              {% for d in decisions %}
+              <option value="{{ d }}"{% if it.decision == d %} selected{% endif %}>{{ d | title }}</option>
+              {% endfor %}
+            </select>
+            <input name="rationale" value="{{ it.rationale }}" placeholder="Rationale">
+            <label><input type="checkbox" name="apply_revoke" value="1"> Enforce revoke</label>
+            <button type="submit" class="btn sm">Save</button>
+          </form>
+          {% else %}
+          <span class="muted">Locked</span>
+          {% endif %}
+        </td>
+      </tr>
+      {% else %}
+      <tr>
+        <td colspan="8" class="muted">No entitlement items snapshotted in this campaign yet.</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  {% if can_write and selected_campaign.status == "open" %}
+  <details class="card">
+    <summary><strong>Add External / Directory / SSO Role Roster Item</strong></summary>
+    <form method="post" action="/security/access-reviews/campaigns/{{ selected_campaign.id }}/directory-item">
+      <input type="hidden" name="org_id" value="{{ active_org }}">
+      <label for="dir-name">Subject name *</label>
+      <input id="dir-name" name="subject_name" required placeholder="e.g., Okta Super Admin Group">
+      <label for="dir-user">Principal username</label>
+      <input id="dir-user" name="principal_username" placeholder="e.g., jdoe">
+      <label for="dir-role">Role / scopes</label>
+      <input id="dir-role" name="role_or_scopes" placeholder="e.g., SSO:GlobalAdmin">
+      <label for="dir-sid">External ID</label>
+      <input id="dir-sid" name="subject_id" placeholder="Optional external ID">
+      <label><input type="checkbox" name="is_privileged" value="1"> Privileged role</label>
+      <button type="submit" class="btn sec">Add roster item</button>
+    </form>
+  </details>
+
+  <form method="post" action="/security/access-reviews/campaigns/{{ selected_campaign.id }}/complete" class="card">
+    <input type="hidden" name="org_id" value="{{ active_org }}">
+    <h3>Complete Campaign &amp; Seal AC-2 / AC-6 Evidence</h3>
+    <p class="muted">All items must have a decision (zero pending). Human attestation seals a SHA-256 report into Evidence Vault.</p>
+    <label for="cmp-notes">Completion notes</label>
+    <input id="cmp-notes" name="notes" value="{{ selected_campaign.notes }}" placeholder="Assessor / ISSO completion notes">
+    <button type="submit" class="btn">Complete campaign &amp; emit evidence</button>
+  </form>
+  {% endif %}
+</div>
+{% endif %}
+
+{% if can_write %}
+<div class="card">
+  <h2>Start New Privileged Access Review Campaign</h2>
+  <form method="post" action="/security/access-reviews/campaigns">
+    <input type="hidden" name="org_id" value="{{ active_org }}">
+    <label for="new-title">Campaign title</label>
+    <input id="new-title" name="title" placeholder="e.g., Q4 2026 Privileged Access Review">
+    <label for="new-cadence">Cadence</label>
+    <select id="new-cadence" name="cadence">
+      {% for cad in cadences %}
+      <option value="{{ cad }}"{% if cad == 'quarterly' %} selected{% endif %}>{{ cad | replace("_", " ") | title }}</option>
+      {% endfor %}
+    </select>
+    <label for="new-due">Due date</label>
+    <input id="new-due" type="date" name="due_date">
+    <label><input type="checkbox" name="scope_users" value="1" checked> MMIT users</label>
+    <label><input type="checkbox" name="scope_pats" value="1" checked> API PATs</label>
+    <label><input type="checkbox" name="scope_directory" value="1" checked> Directory / SSO roles</label>
+    <label for="new-notes">Notes</label>
+    <input id="new-notes" name="notes" placeholder="Scope notes">
+    <button type="submit" class="btn">Snapshot &amp; start campaign</button>
+  </form>
+</div>
+{% endif %}
+
+<div class="card">
+  <h2>All Campaigns</h2>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">ID</th>
+        <th scope="col">Title</th>
+        <th scope="col">Cadence</th>
+        <th scope="col">Due</th>
+        <th scope="col">Progress</th>
+        <th scope="col">Privileged</th>
+        <th scope="col">Status</th>
+        <th scope="col">Evidence</th>
+        <th scope="col">Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for camp in campaigns %}
+      <tr>
+        <td>#{{ camp.id }}</td>
+        <td><strong>{{ camp.title }}</strong></td>
+        <td>{{ camp.cadence | replace("_", " ") }}</td>
+        <td>{{ camp.due_date or "-" }}</td>
+        <td>{{ camp.items_total - camp.pending_items }} / {{ camp.items_total }} decided</td>
+        <td>{{ camp.privileged_items }}</td>
+        <td><span class="badge">{{ camp.status }}</span></td>
+        <td>{% if camp.evidence_artifact_id %}Vault #{{ camp.evidence_artifact_id }}{% else %}-{% endif %}</td>
+        <td>
+          <a href="/security/access-reviews?org_id={{ active_org }}&amp;campaign_id={{ camp.id }}">Open</a> ·
+          <a href="/security/access-reviews/campaigns/{{ camp.id }}/report.pdf?org_id={{ active_org }}">PDF</a>
+        </td>
+      </tr>
+      {% else %}
+      <tr>
+        <td colspan="9" class="muted">No privileged access review campaigns found.</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

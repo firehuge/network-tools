@@ -1,0 +1,361 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block body %}
+{{ ui.page_header("Third-party vendor risk & TPRM", page_help("/compliance/vendor-risk")) }}
+
+<p class="muted">
+  Org-scoped third-party risk management (NIST SP 800-53 SR-6 / SA-9). Track vendor criticality tiers,
+  attestation expiry alerts, data sensitivity classifications, ConMon SLA POA&amp;M promotion, and
+  SHA-256 Evidence Vault records.
+</p>
+
+<div class="tiles">
+  <a class="tile" href="/compliance/vendor-risk">
+    <div class="n">{{ summary.active_vendors }}</div>
+    <div class="l">Active Vendors ({{ summary.total_vendors }} total)</div>
+  </a>
+  <a class="tile {{ 'yellow' if summary.critical_high_vendors else 'green' }}" href="/compliance/vendor-risk?criticality=critical">
+    <div class="n">{{ summary.critical_high_vendors }}</div>
+    <div class="l">Critical / High Tier</div>
+  </a>
+  <a class="tile {{ 'red' if summary.expired_count else 'green' }}" href="/compliance/vendor-risk?bucket=expired">
+    <div class="n">{{ summary.expired_count }}</div>
+    <div class="l">Expired Attestations</div>
+  </a>
+  <a class="tile {{ 'red' if summary.expiring_30d_count else 'green' }}" href="/compliance/vendor-risk?bucket=expiring_30d">
+    <div class="n">{{ summary.expiring_30d_count }}</div>
+    <div class="l">Expiring &le; 30d</div>
+  </a>
+  <a class="tile {{ 'yellow' if summary.expiring_90d_count else 'green' }}" href="/compliance/vendor-risk?bucket=expiring_90d">
+    <div class="n">{{ summary.expiring_90d_count }}</div>
+    <div class="l">Expiring &le; 90d</div>
+  </a>
+  <a class="tile {{ 'yellow' if summary.missing_attestation_count else 'green' }}" href="/compliance/vendor-risk?bucket=missing_attestation">
+    <div class="n">{{ summary.missing_attestation_count }}</div>
+    <div class="l">Missing Attestation</div>
+  </a>
+  <a class="tile" href="/poam">
+    <div class="n">{{ summary.promoted_poam_count }}</div>
+    <div class="l">Promoted to POA&amp;M</div>
+  </a>
+</div>
+
+<div class="card">
+  <h2>Filter &amp; Exports</h2>
+  <form method="get" action="/compliance/vendor-risk" class="row">
+    <label>
+      Risk Bucket
+      <select name="bucket">
+        <option value="">All buckets</option>
+        <option value="at_risk"{% if filter_bucket == 'at_risk' %} selected{% endif %}>All At Risk</option>
+        <option value="expired"{% if filter_bucket == 'expired' %} selected{% endif %}>Expired</option>
+        <option value="missing_attestation"{% if filter_bucket == 'missing_attestation' %} selected{% endif %}>Missing Attestation</option>
+        <option value="expiring_30d"{% if filter_bucket == 'expiring_30d' %} selected{% endif %}>Expiring &le; 30d</option>
+        <option value="expiring_90d"{% if filter_bucket == 'expiring_90d' %} selected{% endif %}>Expiring &le; 90d</option>
+        <option value="current"{% if filter_bucket == 'current' %} selected{% endif %}>Current</option>
+      </select>
+    </label>
+    <label>
+      Criticality
+      <select name="criticality">
+        <option value="">All tiers</option>
+        {% for c in valid_criticalities %}
+        <option value="{{ c }}"{% if filter_criticality == c %} selected{% endif %}>{{ c|capitalize }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>
+      Data Sensitivity
+      <select name="sensitivity">
+        <option value="">Any sensitivity</option>
+        {% for s in valid_sensitivities %}
+        <option value="{{ s }}"{% if filter_sensitivity == s %} selected{% endif %}>{{ s }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>
+      Attestation
+      <select name="attestation_type">
+        <option value="">All types</option>
+        {% for a in valid_attestation_types %}
+        <option value="{{ a }}"{% if filter_attestation_type == a %} selected{% endif %}>{{ attestation_labels[a] }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>
+      Search
+      <input type="search" name="q" value="{{ filter_q }}" placeholder="Vendor, owner, issuer, contract">
+    </label>
+    <button type="submit" class="btn">Filter</button>
+    <a class="btn sec" href="/compliance/vendor-risk">Reset</a>
+  </form>
+
+  <div class="row">
+    <a class="btn sec" href="/compliance/vendor-risk/export.csv?bucket={{ filter_bucket }}&amp;criticality={{ filter_criticality }}&amp;sensitivity={{ filter_sensitivity }}&amp;attestation_type={{ filter_attestation_type }}&amp;q={{ filter_q | urlencode }}">Export CSV</a>
+    <a class="btn sec" href="/compliance/vendor-risk/export.json?bucket={{ filter_bucket }}&amp;criticality={{ filter_criticality }}&amp;sensitivity={{ filter_sensitivity }}&amp;attestation_type={{ filter_attestation_type }}&amp;q={{ filter_q | urlencode }}">Export JSON (SHA-256)</a>
+    {% if can_manage and summary.unpromoted_urgent_count > 0 %}
+    <form method="post" action="/compliance/vendor-risk/promote">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button type="submit" class="btn">Promote All Urgent to POA&amp;M ({{ summary.unpromoted_urgent_count }})</button>
+    </form>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card">
+  <h2>Vendor &amp; Attestation Risk Register ({{ items|length }})</h2>
+  {% if items %}
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Vendor</th>
+        <th scope="col">Tier &amp; Data</th>
+        <th scope="col">Attestation</th>
+        <th scope="col">Expiry</th>
+        <th scope="col">Priority / Bucket</th>
+        <th scope="col">Latest Review</th>
+        <th scope="col">POA&amp;M / Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for item in items %}
+      <tr>
+        <td>
+          <strong>{{ item.vendor_name }}</strong><br>
+          <small class="muted">{{ item.category_label }} &middot; {{ item.status }}{% if item.contract_ref %} &middot; {{ item.contract_ref }}{% endif %}</small>
+        </td>
+        <td>
+          <span class="badge">{{ item.criticality|upper }}</span><br>
+          <small class="muted">{{ item.data_sensitivity_csv }}</small>
+        </td>
+        <td>
+          {{ item.attestation_label }}
+          {% if item.issuer %}<br><small class="muted">{{ item.issuer }}{% if item.report_ref %} ({{ item.report_ref }}){% endif %}</small>{% endif %}
+        </td>
+        <td>
+          {% if item.expires_date %}
+            {{ item.expires_date }}<br>
+            <small class="muted">{{ item.days_until_expiry }}d</small>
+          {% else %}
+            <span class="muted">None</span>
+          {% endif %}
+        </td>
+        <td>
+          <span class="badge">{{ item.priority }}</span><br>
+          <small class="muted">{{ item.severity|upper }}</small>
+        </td>
+        <td>
+          {% if item.latest_review_decision %}
+            {{ item.latest_review_decision|capitalize }} ({{ item.latest_risk_score }}/100)
+            {% if item.latest_evidence_artifact_id %}<br><small class="muted">Vault #{{ item.latest_evidence_artifact_id }}</small>{% endif %}
+          {% else %}
+            <span class="muted">Unreviewed</span>
+          {% endif %}
+        </td>
+        <td>
+          {% if item.poam_id %}
+            <a href="/poam">POA&amp;M #{{ item.poam_id }}</a>
+          {% elif can_manage and item.bucket != 'current' %}
+            <form method="post" action="/compliance/vendor-risk/promote">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <input type="hidden" name="source_key" value="{{ item.source_key }}">
+              <button type="submit" class="btn sm">Promote to POA&amp;M</button>
+            </form>
+          {% else %}
+            <span class="muted">Current</span>
+          {% endif %}
+          {% if can_manage %}
+            <form method="post" action="/compliance/vendor-risk/{{ item.vendor_id }}/evidence">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <button type="submit" class="btn sm sec">Emit SR-6/SA-9</button>
+            </form>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No vendor risk records match the active filters.</p>
+  {% endif %}
+</div>
+
+{% if can_manage %}
+<div class="card">
+  <h2>Add Vendor Profile</h2>
+  <form method="post" action="/compliance/vendor-risk/vendors" class="row">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label>
+      Vendor Name
+      <input type="text" name="vendor_name" required maxlength="180" placeholder="e.g. Acme Cloud Holdings">
+    </label>
+    <label>
+      Category
+      <select name="category">
+        {% for c in valid_categories %}
+        <option value="{{ c }}">{{ category_labels[c] }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>
+      Criticality
+      <select name="criticality">
+        {% for c in valid_criticalities %}
+        <option value="{{ c }}"{% if c == 'high' %} selected{% endif %}>{{ c|capitalize }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>
+      Data Sensitivity (CSV: PII,PHI,CUI,FTI,NONE)
+      <input type="text" name="data_sensitivity_csv" value="NONE" placeholder="PII,CUI">
+    </label>
+    <label>
+      Owner Name
+      <input type="text" name="owner_name" maxlength="120" placeholder="Vendor Owner">
+    </label>
+    <label>
+      Owner Email
+      <input type="email" name="owner_email" maxlength="160" placeholder="owner@example.test">
+    </label>
+    <label>
+      Contract Ref
+      <input type="text" name="contract_ref" maxlength="120" placeholder="MSA-2026-001">
+    </label>
+    <label>
+      Cadence (days)
+      <input type="number" name="review_cadence_days" value="365" min="30" max="1825">
+    </label>
+    <label>
+      Status
+      <select name="status">
+        {% for s in valid_statuses %}
+        <option value="{{ s }}">{{ s }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>
+      Notes
+      <input type="text" name="notes" maxlength="1500" placeholder="Scope or dependency notes">
+    </label>
+    <button type="submit" class="btn">Add Vendor</button>
+  </form>
+</div>
+
+{% if vendors %}
+<div class="card">
+  <h2>Record Vendor Attestation</h2>
+  <form method="post" action="/compliance/vendor-risk/attestations" class="row">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label>
+      Vendor
+      <select name="vendor_id" required>
+        {% for v in vendors %}
+        <option value="{{ v.id }}">{{ v.vendor_name }} ({{ v.criticality }})</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>
+      Attestation Type
+      <select name="attestation_type">
+        {% for a in valid_attestation_types %}
+        <option value="{{ a }}">{{ attestation_labels[a] }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>
+      Issuer / Auditor
+      <input type="text" name="issuer" maxlength="160" placeholder="e.g. Independent CPA Firm">
+    </label>
+    <label>
+      Report Ref
+      <input type="text" name="report_ref" maxlength="160" placeholder="SOC2-2026-01">
+    </label>
+    <label>
+      Issued Date
+      <input type="date" name="issued_date">
+    </label>
+    <label>
+      Expires Date
+      <input type="date" name="expires_date" required>
+    </label>
+    <label>
+      Scope Notes
+      <input type="text" name="scope_notes" maxlength="1000" placeholder="Covered services and trust criteria">
+    </label>
+    <button type="submit" class="btn">Save Attestation</button>
+  </form>
+</div>
+
+<div class="card">
+  <h2>Record TPRM Review &amp; Emit SR-6 / SA-9 Evidence</h2>
+  <form method="post" action="/compliance/vendor-risk/review" class="row">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label>
+      Vendor
+      <select name="vendor_id" required>
+        {% for v in vendors %}
+        <option value="{{ v.id }}">{{ v.vendor_name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>
+      Decision
+      <select name="decision">
+        {% for d in valid_decisions %}
+        <option value="{{ d }}">{{ d|capitalize }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>
+      Risk Score (0-100)
+      <input type="number" name="risk_score" value="35" min="0" max="100" required>
+    </label>
+    <label>
+      Findings Summary
+      <input type="text" name="findings_summary" maxlength="2000" placeholder="Review outcome and compensating controls">
+    </label>
+    <button type="submit" class="btn">Record Review &amp; Emit Evidence</button>
+  </form>
+</div>
+{% endif %}
+{% endif %}
+
+<div class="card">
+  <h2>Recent TPRM Reviews &amp; SR-6 / SA-9 Evidence</h2>
+  {% if recent_reviews %}
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Reviewed At</th>
+        <th scope="col">Vendor</th>
+        <th scope="col">Reviewer</th>
+        <th scope="col">Decision</th>
+        <th scope="col">Risk Score</th>
+        <th scope="col">Evidence Artifact &amp; SHA-256</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for rv in recent_reviews %}
+      <tr>
+        <td>{{ rv.created_at }}</td>
+        <td>{{ rv.vendor_name }}</td>
+        <td>{{ rv.reviewer }}</td>
+        <td><span class="badge">{{ rv.decision|upper }}</span></td>
+        <td>{{ rv.risk_score }}/100</td>
+        <td>
+          {% if rv.evidence_artifact_id %}
+            Vault #{{ rv.evidence_artifact_id }}<br>
+            <small class="muted">{{ rv.evidence_sha256[:16] }}&hellip;</small>
+          {% else %}
+            <span class="muted">None</span>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No TPRM reviews recorded yet.</p>
+  {% endif %}
+</div>
+{% endblock %}

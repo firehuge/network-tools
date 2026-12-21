@@ -799,6 +799,10 @@
     "label": "Import scan results",
     "help": "Upload scan or checklist files from other tools to bring their results into MMIT."
   },
+  "/security/access-reviews": {
+    "label": "Privileged access reviews",
+    "help": "Run org-scoped NIST AC-2(3)/AC-6 access review campaigns across MMIT users, API PATs, and directory/SSO roles with separation of duties and SHA-256 Evidence Vault sealing."
+  },
   "/security/ir-runbooks": {
     "label": "Incident runbooks & tabletops",
     "help": "Run org-scoped NIST IR-3/IR-4 incident response playbooks and tabletop exercises with DFARS 72-hour clock tracking, step checklists, and SHA-256 After-Action Report evidence."

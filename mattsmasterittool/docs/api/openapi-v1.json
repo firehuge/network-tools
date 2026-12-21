@@ -16548,6 +16548,950 @@
         ]
       }
     },
+    "/api/v1/compliance/vendor-risk": {
+      "get": {
+        "description": "Returns organization-scoped third-party vendor security profiles and attestation expiry classifications (expired, expiring_30d, expiring_90d, missing_attestation, current), data sensitivity tags (PII, PHI, CUI, FTI), ConMon POA&M linkage, latest TPRM review / SR-6 & SA-9 evidence digest, and summary rollup. Filter with bucket, criticality, sensitivity, attestation_type, org_id, and q.",
+        "operationId": "listComplianceVendorRisk",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "bucket",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "criticality",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "sensitivity",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "attestation_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "org_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Page size: 100 by default, at most 1000 (larger values are reduced to 1000).",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "1-based page.",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Keywords across every column: words are ANDed, \"quoted phrase\", -word excludes.",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Column, or -column for descending; up to 3, comma separated. Default id ascending.",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Deterministic TPRM finding key (tprm:<vendor_id>:<attestation_id_or_missing>) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_source_key",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Vendor profile ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_vendor_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Organization ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_org_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Vendor name (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_vendor_name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Vendor category (saas, cloud, msp, hardware, subcontractor, other) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_category",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Vendor criticality tier (critical, high, medium, low) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_criticality",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Comma-separated data sensitivity tags (PII, PHI, CUI, FTI, NONE) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_data_sensitivity_csv",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Internal vendor owner name (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_owner_name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Internal vendor owner email (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_owner_email",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Contract or agreement reference (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_contract_ref",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Annual or periodic TPRM review cadence in days (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_review_cadence_days",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Timestamp of most recent TPRM review (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_last_reviewed_at",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Vendor lifecycle status (active, under_review, suspended, offboarded) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_status",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Attestation ID when an attestation row exists (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_attestation_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Attestation type (soc2_type2, iso27001, fedramp_mod, hecvat, etc.) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_attestation_type",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Human-readable attestation label (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_attestation_label",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Attestation auditor or issuing authority (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_issuer",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Attestation report reference or certificate ID (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_report_ref",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Attestation issued date (YYYY-MM-DD) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_issued_date",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Attestation expiration date (YYYY-MM-DD) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_expires_date",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Days remaining until attestation expiry (negative when expired) (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_days_until_expiry",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Risk bucket (expired, expiring_30d, expiring_90d, missing_attestation, current) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_bucket",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Priority label (P0-Expired, P0-Missing, P1-30d, P2-90d, P3-Current) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_priority",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Computed risk severity (critical, high, medium, info) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_severity",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Linked POA&M item ID if promoted (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_poam_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Whether this finding has been promoted into POA&M (bool). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_promoted",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Decision from the latest TPRM review (approved, conditional, rejected) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_latest_review_decision",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Risk score (0-100) from the latest TPRM review (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_latest_risk_score",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Evidence Vault artifact ID for latest SR-6/SA-9 evidence (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_latest_evidence_artifact_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on SHA-256 digest of latest SR-6/SA-9 evidence bundle (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_latest_evidence_sha256",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "count": {
+                      "description": "Rows in this page",
+                      "type": "integer"
+                    },
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "attestation_id": {
+                            "description": "Attestation ID when an attestation row exists",
+                            "type": "integer"
+                          },
+                          "attestation_label": {
+                            "description": "Human-readable attestation label",
+                            "type": "string"
+                          },
+                          "attestation_type": {
+                            "description": "Attestation type (soc2_type2, iso27001, fedramp_mod, hecvat, etc.)",
+                            "type": "string"
+                          },
+                          "bucket": {
+                            "description": "Risk bucket (expired, expiring_30d, expiring_90d, missing_attestation, current)",
+                            "type": "string"
+                          },
+                          "category": {
+                            "description": "Vendor category (saas, cloud, msp, hardware, subcontractor, other)",
+                            "type": "string"
+                          },
+                          "contract_ref": {
+                            "description": "Contract or agreement reference",
+                            "type": "string"
+                          },
+                          "criticality": {
+                            "description": "Vendor criticality tier (critical, high, medium, low)",
+                            "type": "string"
+                          },
+                          "data_sensitivity_csv": {
+                            "description": "Comma-separated data sensitivity tags (PII, PHI, CUI, FTI, NONE)",
+                            "type": "string"
+                          },
+                          "days_until_expiry": {
+                            "description": "Days remaining until attestation expiry (negative when expired)",
+                            "type": "integer"
+                          },
+                          "expires_date": {
+                            "description": "Attestation expiration date (YYYY-MM-DD)",
+                            "type": "string"
+                          },
+                          "issued_date": {
+                            "description": "Attestation issued date (YYYY-MM-DD)",
+                            "type": "string"
+                          },
+                          "issuer": {
+                            "description": "Attestation auditor or issuing authority",
+                            "type": "string"
+                          },
+                          "last_reviewed_at": {
+                            "description": "Timestamp of most recent TPRM review",
+                            "type": "string"
+                          },
+                          "latest_evidence_artifact_id": {
+                            "description": "Evidence Vault artifact ID for latest SR-6/SA-9 evidence",
+                            "type": "integer"
+                          },
+                          "latest_evidence_sha256": {
+                            "description": "SHA-256 digest of latest SR-6/SA-9 evidence bundle",
+                            "type": "string"
+                          },
+                          "latest_review_decision": {
+                            "description": "Decision from the latest TPRM review (approved, conditional, rejected)",
+                            "type": "string"
+                          },
+                          "latest_risk_score": {
+                            "description": "Risk score (0-100) from the latest TPRM review",
+                            "type": "integer"
+                          },
+                          "org_id": {
+                            "description": "Organization ID",
+                            "type": "integer"
+                          },
+                          "owner_email": {
+                            "description": "Internal vendor owner email",
+                            "type": "string"
+                          },
+                          "owner_name": {
+                            "description": "Internal vendor owner name",
+                            "type": "string"
+                          },
+                          "poam_id": {
+                            "description": "Linked POA&M item ID if promoted",
+                            "type": "integer"
+                          },
+                          "priority": {
+                            "description": "Priority label (P0-Expired, P0-Missing, P1-30d, P2-90d, P3-Current)",
+                            "type": "string"
+                          },
+                          "promoted": {
+                            "description": "Whether this finding has been promoted into POA&M",
+                            "type": "boolean"
+                          },
+                          "report_ref": {
+                            "description": "Attestation report reference or certificate ID",
+                            "type": "string"
+                          },
+                          "review_cadence_days": {
+                            "description": "Annual or periodic TPRM review cadence in days",
+                            "type": "integer"
+                          },
+                          "severity": {
+                            "description": "Computed risk severity (critical, high, medium, info)",
+                            "type": "string"
+                          },
+                          "source_key": {
+                            "description": "Deterministic TPRM finding key (tprm:<vendor_id>:<attestation_id_or_missing>)",
+                            "type": "string"
+                          },
+                          "status": {
+                            "description": "Vendor lifecycle status (active, under_review, suspended, offboarded)",
+                            "type": "string"
+                          },
+                          "vendor_id": {
+                            "description": "Vendor profile ID",
+                            "type": "integer"
+                          },
+                          "vendor_name": {
+                            "description": "Vendor name",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next_after_id": {
+                      "description": "Pass as after_id for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "next_page": {
+                      "description": "Pass as page for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "total": {
+                      "description": "Rows matching the filters, all pages",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "count"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of rows. The Link header (rel=next) carries the next page's URL.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Link": {
+                "description": "rel=next URL when more rows follow",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-Total-Count": {
+                "description": "Same as total",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matched ETag)"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List third-party vendor risk & TPRM register entries (NIST SR-6 / SA-9)",
+        "tags": [
+          "Compliance"
+        ]
+      },
+      "post": {
+        "description": "Creates an org-scoped third-party vendor risk profile (criticality tier, data sensitivity, owner, contract reference, cadence) and optional initial security attestation. Supports Idempotency-Key for safe retries.",
+        "operationId": "createComplianceVendorRisk",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "org_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Unique per create. Repeating the same request with the same key returns the first answer (Idempotent-Replayed: true) and creates nothing; keys last 24 hours.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$defs": {
+                  "VendorAttestationIn": {
+                    "properties": {
+                      "attestation_type": {
+                        "default": "soc2_type2",
+                        "description": "soc2_type2, soc2_type1, iso27001, fedramp_low, fedramp_mod, fedramp_high, hecvat, cmmc, hipaa_baa, or other",
+                        "title": "Attestation Type",
+                        "type": "string"
+                      },
+                      "expires_date": {
+                        "description": "YYYY-MM-DD",
+                        "maxLength": 20,
+                        "title": "Expires Date",
+                        "type": "string"
+                      },
+                      "issued_date": {
+                        "default": "",
+                        "description": "YYYY-MM-DD",
+                        "maxLength": 20,
+                        "title": "Issued Date",
+                        "type": "string"
+                      },
+                      "issuer": {
+                        "default": "",
+                        "maxLength": 160,
+                        "title": "Issuer",
+                        "type": "string"
+                      },
+                      "report_ref": {
+                        "default": "",
+                        "maxLength": 160,
+                        "title": "Report Ref",
+                        "type": "string"
+                      },
+                      "scope_notes": {
+                        "default": "",
+                        "maxLength": 1000,
+                        "title": "Scope Notes",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "expires_date"
+                    ],
+                    "title": "VendorAttestationIn",
+                    "type": "object"
+                  }
+                },
+                "properties": {
+                  "category": {
+                    "default": "saas",
+                    "description": "saas, cloud, msp, hardware, subcontractor, or other",
+                    "type": "string"
+                  },
+                  "contract_ref": {
+                    "default": "",
+                    "maxLength": 120,
+                    "type": "string"
+                  },
+                  "criticality": {
+                    "default": "medium",
+                    "description": "critical, high, medium, or low",
+                    "type": "string"
+                  },
+                  "data_sensitivity_csv": {
+                    "default": "NONE",
+                    "description": "Comma-separated subset of PII,PHI,CUI,FTI,NONE",
+                    "type": "string"
+                  },
+                  "initial_attestation": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/VendorAttestationIn"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  },
+                  "notes": {
+                    "default": "",
+                    "maxLength": 1500,
+                    "type": "string"
+                  },
+                  "owner_email": {
+                    "default": "",
+                    "maxLength": 160,
+                    "type": "string"
+                  },
+                  "owner_name": {
+                    "default": "",
+                    "maxLength": 120,
+                    "type": "string"
+                  },
+                  "review_cadence_days": {
+                    "default": 365,
+                    "maximum": 1825,
+                    "minimum": 30,
+                    "type": "integer"
+                  },
+                  "status": {
+                    "default": "active",
+                    "description": "active, under_review, suspended, or offboarded",
+                    "type": "string"
+                  },
+                  "vendor_name": {
+                    "maxLength": 180,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "vendor_name"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "attestation_id": {
+                      "description": "Attestation ID when an attestation row exists",
+                      "type": "integer"
+                    },
+                    "attestation_label": {
+                      "description": "Human-readable attestation label",
+                      "type": "string"
+                    },
+                    "attestation_type": {
+                      "description": "Attestation type (soc2_type2, iso27001, fedramp_mod, hecvat, etc.)",
+                      "type": "string"
+                    },
+                    "bucket": {
+                      "description": "Risk bucket (expired, expiring_30d, expiring_90d, missing_attestation, current)",
+                      "type": "string"
+                    },
+                    "category": {
+                      "description": "Vendor category (saas, cloud, msp, hardware, subcontractor, other)",
+                      "type": "string"
+                    },
+                    "contract_ref": {
+                      "description": "Contract or agreement reference",
+                      "type": "string"
+                    },
+                    "criticality": {
+                      "description": "Vendor criticality tier (critical, high, medium, low)",
+                      "type": "string"
+                    },
+                    "data_sensitivity_csv": {
+                      "description": "Comma-separated data sensitivity tags (PII, PHI, CUI, FTI, NONE)",
+                      "type": "string"
+                    },
+                    "days_until_expiry": {
+                      "description": "Days remaining until attestation expiry (negative when expired)",
+                      "type": "integer"
+                    },
+                    "expires_date": {
+                      "description": "Attestation expiration date (YYYY-MM-DD)",
+                      "type": "string"
+                    },
+                    "issued_date": {
+                      "description": "Attestation issued date (YYYY-MM-DD)",
+                      "type": "string"
+                    },
+                    "issuer": {
+                      "description": "Attestation auditor or issuing authority",
+                      "type": "string"
+                    },
+                    "last_reviewed_at": {
+                      "description": "Timestamp of most recent TPRM review",
+                      "type": "string"
+                    },
+                    "latest_evidence_artifact_id": {
+                      "description": "Evidence Vault artifact ID for latest SR-6/SA-9 evidence",
+                      "type": "integer"
+                    },
+                    "latest_evidence_sha256": {
+                      "description": "SHA-256 digest of latest SR-6/SA-9 evidence bundle",
+                      "type": "string"
+                    },
+                    "latest_review_decision": {
+                      "description": "Decision from the latest TPRM review (approved, conditional, rejected)",
+                      "type": "string"
+                    },
+                    "latest_risk_score": {
+                      "description": "Risk score (0-100) from the latest TPRM review",
+                      "type": "integer"
+                    },
+                    "org_id": {
+                      "description": "Organization ID",
+                      "type": "integer"
+                    },
+                    "owner_email": {
+                      "description": "Internal vendor owner email",
+                      "type": "string"
+                    },
+                    "owner_name": {
+                      "description": "Internal vendor owner name",
+                      "type": "string"
+                    },
+                    "poam_id": {
+                      "description": "Linked POA&M item ID if promoted",
+                      "type": "integer"
+                    },
+                    "priority": {
+                      "description": "Priority label (P0-Expired, P0-Missing, P1-30d, P2-90d, P3-Current)",
+                      "type": "string"
+                    },
+                    "promoted": {
+                      "description": "Whether this finding has been promoted into POA&M",
+                      "type": "boolean"
+                    },
+                    "report_ref": {
+                      "description": "Attestation report reference or certificate ID",
+                      "type": "string"
+                    },
+                    "review_cadence_days": {
+                      "description": "Annual or periodic TPRM review cadence in days",
+                      "type": "integer"
+                    },
+                    "severity": {
+                      "description": "Computed risk severity (critical, high, medium, info)",
+                      "type": "string"
+                    },
+                    "source_key": {
+                      "description": "Deterministic TPRM finding key (tprm:<vendor_id>:<attestation_id_or_missing>)",
+                      "type": "string"
+                    },
+                    "status": {
+                      "description": "Vendor lifecycle status (active, under_review, suspended, offboarded)",
+                      "type": "string"
+                    },
+                    "vendor_id": {
+                      "description": "Vendor profile ID",
+                      "type": "integer"
+                    },
+                    "vendor_name": {
+                      "description": "Vendor name",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Created. Location points at the new record.",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true when this is a stored answer for a repeated key",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:write"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create a third-party vendor risk profile with optional initial attestation",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/configs": {
       "get": {
         "description": "Metadata only. who needs pii:read.",
@@ -37657,6 +38601,597 @@
         ]
       }
     },
+    "/api/v1/network/segmentation-matrix": {
+      "get": {
+        "description": "Audits org-defined allowed, forbidden, and port-restricted zone-pair policies against collected PAN-OS, FortiGate, Juniper Junos, pfSense, and Cisco FTD rulebases, returning exact offending rule IDs and summary.",
+        "operationId": "listNetworkSegmentationMatrix",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "vendor",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "severity",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "org_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Page size: 100 by default, at most 1000 (larger values are reduced to 1000).",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "1-based page.",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Keywords across every column: words are ANDed, \"quoted phrase\", -word excludes.",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Column, or -column for descending; up to 3, comma separated. Default id ascending.",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Deterministic violation identifier (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_violation_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Organization ID (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_org_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Violated segmentation policy ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_policy_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Policy zone pair (src_zone -> dst_zone) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_policy_pair",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Policy action: forbid or restrict (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_policy_action",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Violation severity: critical, high, medium, low (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_severity",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Firewall asset ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_asset_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Firewall device name (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_device_name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Firewall vendor (panos, fortigate, junos, pfsense, ftd) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_vendor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Exact offending firewall rule name or ID (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_rule_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on 1-based rule position in device rulebase (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_rule_position",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Offending rule source zones (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_rule_src_zones",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Offending rule destination zones (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_rule_dst_zones",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Offending rule services or ports (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_rule_services",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Human-readable SC-7 segmentation violation explanation (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_reason",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "count": {
+                      "description": "Rows in this page",
+                      "type": "integer"
+                    },
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "asset_id": {
+                            "description": "Firewall asset ID",
+                            "type": "integer"
+                          },
+                          "device_name": {
+                            "description": "Firewall device name",
+                            "type": "string"
+                          },
+                          "org_id": {
+                            "description": "Organization ID",
+                            "type": "string"
+                          },
+                          "policy_action": {
+                            "description": "Policy action: forbid or restrict",
+                            "type": "string"
+                          },
+                          "policy_id": {
+                            "description": "Violated segmentation policy ID",
+                            "type": "integer"
+                          },
+                          "policy_pair": {
+                            "description": "Policy zone pair (src_zone -> dst_zone)",
+                            "type": "string"
+                          },
+                          "reason": {
+                            "description": "Human-readable SC-7 segmentation violation explanation",
+                            "type": "string"
+                          },
+                          "rule_dst_zones": {
+                            "description": "Offending rule destination zones",
+                            "type": "string"
+                          },
+                          "rule_id": {
+                            "description": "Exact offending firewall rule name or ID",
+                            "type": "string"
+                          },
+                          "rule_position": {
+                            "description": "1-based rule position in device rulebase",
+                            "type": "integer"
+                          },
+                          "rule_services": {
+                            "description": "Offending rule services or ports",
+                            "type": "string"
+                          },
+                          "rule_src_zones": {
+                            "description": "Offending rule source zones",
+                            "type": "string"
+                          },
+                          "severity": {
+                            "description": "Violation severity: critical, high, medium, low",
+                            "type": "string"
+                          },
+                          "vendor": {
+                            "description": "Firewall vendor (panos, fortigate, junos, pfsense, ftd)",
+                            "type": "string"
+                          },
+                          "violation_id": {
+                            "description": "Deterministic violation identifier",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next_after_id": {
+                      "description": "Pass as after_id for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "next_page": {
+                      "description": "Pass as page for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "total": {
+                      "description": "Rows matching the filters, all pages",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "count"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of rows. The Link header (rel=next) carries the next page's URL.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Link": {
+                "description": "rel=next URL when more rows follow",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-Total-Count": {
+                "description": "Same as total",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matched ETag)"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List network segmentation zone-pair policies and SC-7 rulebase violations",
+        "tags": [
+          "Firewall"
+        ]
+      },
+      "post": {
+        "description": "With mode=policy, creates or updates an org-scoped zone-pair segmentation policy (forbid/allow/restrict). With mode=audit, runs an SC-7 segmentation audit and emits SHA-256 evidence into evidence_vault_artifacts. Supports Idempotency-Key.",
+        "operationId": "writeNetworkSegmentationMatrix",
+        "parameters": [
+          {
+            "description": "Unique per create. Repeating the same request with the same key returns the first answer (Idempotent-Replayed: true) and creates nothing; keys last 24 hours.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "description": "Request body for POST /api/v1/network/segmentation-matrix.",
+                "properties": {
+                  "action": {
+                    "default": "forbid",
+                    "description": "Policy action: allow, forbid, or restrict",
+                    "type": "string"
+                  },
+                  "allowed_ports": {
+                    "default": "",
+                    "description": "Comma-separated allowed ports/services when action='restrict'",
+                    "maxLength": 200,
+                    "type": "string"
+                  },
+                  "dst_zone": {
+                    "default": "",
+                    "description": "Destination zone name (required when mode='policy')",
+                    "maxLength": 64,
+                    "type": "string"
+                  },
+                  "emit_evidence": {
+                    "default": true,
+                    "description": "When mode='audit', emit SHA-256 SC-7 evidence into evidence_vault_artifacts",
+                    "type": "boolean"
+                  },
+                  "mode": {
+                    "default": "policy",
+                    "description": "Operation mode: 'policy' (upsert zone-pair policy) or 'audit' (run SC-7 audit & emit evidence)",
+                    "type": "string"
+                  },
+                  "org_id": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Target organization ID (must be allowed for token)"
+                  },
+                  "rationale": {
+                    "default": "",
+                    "description": "NIST SC-7 rationale for this zone-pair policy",
+                    "maxLength": 400,
+                    "type": "string"
+                  },
+                  "severity": {
+                    "default": "high",
+                    "description": "Violation severity: critical, high, medium, low",
+                    "type": "string"
+                  },
+                  "src_zone": {
+                    "default": "",
+                    "description": "Source zone name (required when mode='policy')",
+                    "maxLength": 64,
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "asset_id": {
+                      "description": "Firewall asset ID",
+                      "type": "integer"
+                    },
+                    "device_name": {
+                      "description": "Firewall device name",
+                      "type": "string"
+                    },
+                    "org_id": {
+                      "description": "Organization ID",
+                      "type": "string"
+                    },
+                    "policy_action": {
+                      "description": "Policy action: forbid or restrict",
+                      "type": "string"
+                    },
+                    "policy_id": {
+                      "description": "Violated segmentation policy ID",
+                      "type": "integer"
+                    },
+                    "policy_pair": {
+                      "description": "Policy zone pair (src_zone -> dst_zone)",
+                      "type": "string"
+                    },
+                    "reason": {
+                      "description": "Human-readable SC-7 segmentation violation explanation",
+                      "type": "string"
+                    },
+                    "rule_dst_zones": {
+                      "description": "Offending rule destination zones",
+                      "type": "string"
+                    },
+                    "rule_id": {
+                      "description": "Exact offending firewall rule name or ID",
+                      "type": "string"
+                    },
+                    "rule_position": {
+                      "description": "1-based rule position in device rulebase",
+                      "type": "integer"
+                    },
+                    "rule_services": {
+                      "description": "Offending rule services or ports",
+                      "type": "string"
+                    },
+                    "rule_src_zones": {
+                      "description": "Offending rule source zones",
+                      "type": "string"
+                    },
+                    "severity": {
+                      "description": "Violation severity: critical, high, medium, low",
+                      "type": "string"
+                    },
+                    "vendor": {
+                      "description": "Firewall vendor (panos, fortigate, junos, pfsense, ftd)",
+                      "type": "string"
+                    },
+                    "violation_id": {
+                      "description": "Deterministic violation identifier",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Created. Location points at the new record.",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true when this is a stored answer for a repeated key",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:write"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Upsert a zone-pair segmentation policy or run an SC-7 audit with evidence emission",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/openapi.json": {
       "get": {
         "description": "Needs a signed-in MMIT session or any valid API key; anonymous requests get 401.",
@@ -45790,6 +47325,726 @@
         "summary": "Get one report snapshot",
         "tags": [
           "Reports"
+        ]
+      }
+    },
+    "/api/v1/security/access-reviews": {
+      "get": {
+        "description": "Returns organization-scoped privileged access review and entitlement campaigns covering MMIT users, API PATs, and directory/SSO role rosters with decision counts, privileged item counts, Evidence Vault artifact links, and a summary rollup. Filter with org_id, status, cadence, and q.",
+        "operationId": "listPrivilegedAccessReviews",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "org_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Exact match on status (older filter, kept for v1)",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cadence",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Page size: 100 by default, at most 1000 (larger values are reduced to 1000).",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "1-based page.",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Keywords across every column: words are ANDed, \"quoted phrase\", -word excludes.",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Column, or -column for descending; up to 3, comma separated. Default id ascending.",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Campaign ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Organization ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_org_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Campaign title (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_title",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Review cadence (ad_hoc, annual, quarterly, semi_annual) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_cadence",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Comma-separated scope types (directory, pats, users) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_scope_types",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Campaign due date (YYYY-MM-DD) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_due_date",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Campaign status (open or completed) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_status",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Total snapshotted entitlement items (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_items_total",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Items still pending decision (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_pending_items",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Items approved (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_approved_items",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Items revoked (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_revoked_items",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Items flagged for follow-up (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_flagged_items",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Privileged accounts, PATs, or roles in campaign (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_privileged_items",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on User or token that created the campaign (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_created_by",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on UTC creation timestamp (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_created_at",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Human reviewer who completed the campaign (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_completed_by",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on UTC completion timestamp (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_completed_at",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Linked Evidence Vault artifact ID (NIST AC-2 / AC-2(3) / AC-6) (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_evidence_artifact_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Deterministic SHA-256 digest of the sealed completion report (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_report_sha256",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "count": {
+                      "description": "Rows in this page",
+                      "type": "integer"
+                    },
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "approved_items": {
+                            "description": "Items approved",
+                            "type": "integer"
+                          },
+                          "cadence": {
+                            "description": "Review cadence (ad_hoc, annual, quarterly, semi_annual)",
+                            "type": "string"
+                          },
+                          "completed_at": {
+                            "description": "UTC completion timestamp",
+                            "type": "string"
+                          },
+                          "completed_by": {
+                            "description": "Human reviewer who completed the campaign",
+                            "type": "string"
+                          },
+                          "created_at": {
+                            "description": "UTC creation timestamp",
+                            "type": "string"
+                          },
+                          "created_by": {
+                            "description": "User or token that created the campaign",
+                            "type": "string"
+                          },
+                          "due_date": {
+                            "description": "Campaign due date (YYYY-MM-DD)",
+                            "type": "string"
+                          },
+                          "evidence_artifact_id": {
+                            "description": "Linked Evidence Vault artifact ID (NIST AC-2 / AC-2(3) / AC-6)",
+                            "type": "integer"
+                          },
+                          "flagged_items": {
+                            "description": "Items flagged for follow-up",
+                            "type": "integer"
+                          },
+                          "id": {
+                            "description": "Campaign ID",
+                            "type": "integer"
+                          },
+                          "items_total": {
+                            "description": "Total snapshotted entitlement items",
+                            "type": "integer"
+                          },
+                          "org_id": {
+                            "description": "Organization ID",
+                            "type": "integer"
+                          },
+                          "pending_items": {
+                            "description": "Items still pending decision",
+                            "type": "integer"
+                          },
+                          "privileged_items": {
+                            "description": "Privileged accounts, PATs, or roles in campaign",
+                            "type": "integer"
+                          },
+                          "report_sha256": {
+                            "description": "Deterministic SHA-256 digest of the sealed completion report",
+                            "type": "string"
+                          },
+                          "revoked_items": {
+                            "description": "Items revoked",
+                            "type": "integer"
+                          },
+                          "scope_types": {
+                            "description": "Comma-separated scope types (directory, pats, users)",
+                            "type": "string"
+                          },
+                          "status": {
+                            "description": "Campaign status (open or completed)",
+                            "type": "string"
+                          },
+                          "title": {
+                            "description": "Campaign title",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next_after_id": {
+                      "description": "Pass as after_id for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "next_page": {
+                      "description": "Pass as page for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "total": {
+                      "description": "Rows matching the filters, all pages",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "count"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of rows. The Link header (rel=next) carries the next page's URL.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Link": {
+                "description": "rel=next URL when more rows follow",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-Total-Count": {
+                "description": "Same as total",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matched ETag)"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List privileged access review campaigns and NIST AC-2/AC-6 summary",
+        "tags": [
+          "Compliance"
+        ]
+      },
+      "post": {
+        "description": "Creates an org-scoped access review campaign snapshot (action=create_campaign), adds an external directory/SSO role roster item (action=add_directory_item), or records a per-item review decision with strict separation-of-duties enforcement (action=decide_item; rejects self-approval with 403). Final campaign completion and attestation remains human-in-UI. Supports Idempotency-Key.",
+        "operationId": "mutatePrivilegedAccessReviews",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "org_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Unique per create. Repeating the same request with the same key returns the first answer (Idempotent-Replayed: true) and creates nothing; keys last 24 hours.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "action": {
+                    "default": "create_campaign",
+                    "description": "Action: 'create_campaign', 'add_directory_item', or 'decide_item'",
+                    "type": "string"
+                  },
+                  "apply_revoke": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "cadence": {
+                    "default": "quarterly",
+                    "maxLength": 32,
+                    "type": "string"
+                  },
+                  "campaign_id": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  },
+                  "decision": {
+                    "default": "",
+                    "maxLength": 32,
+                    "type": "string"
+                  },
+                  "due_date": {
+                    "default": "",
+                    "maxLength": 32,
+                    "type": "string"
+                  },
+                  "is_privileged": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "item_id": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  },
+                  "last_activity_at": {
+                    "default": "",
+                    "maxLength": 64,
+                    "type": "string"
+                  },
+                  "notes": {
+                    "default": "",
+                    "maxLength": 2000,
+                    "type": "string"
+                  },
+                  "org_id": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Target organization ID within token scope"
+                  },
+                  "principal_username": {
+                    "default": "",
+                    "maxLength": 120,
+                    "type": "string"
+                  },
+                  "rationale": {
+                    "default": "",
+                    "maxLength": 1000,
+                    "type": "string"
+                  },
+                  "role_or_scopes": {
+                    "default": "",
+                    "maxLength": 300,
+                    "type": "string"
+                  },
+                  "scope_types": {
+                    "default": "users,pats,directory",
+                    "maxLength": 100,
+                    "type": "string"
+                  },
+                  "subject_id": {
+                    "default": "",
+                    "maxLength": 120,
+                    "type": "string"
+                  },
+                  "subject_name": {
+                    "default": "",
+                    "maxLength": 200,
+                    "type": "string"
+                  },
+                  "title": {
+                    "default": "",
+                    "maxLength": 200,
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "approved_items": {
+                      "description": "Items approved",
+                      "type": "integer"
+                    },
+                    "cadence": {
+                      "description": "Review cadence (ad_hoc, annual, quarterly, semi_annual)",
+                      "type": "string"
+                    },
+                    "completed_at": {
+                      "description": "UTC completion timestamp",
+                      "type": "string"
+                    },
+                    "completed_by": {
+                      "description": "Human reviewer who completed the campaign",
+                      "type": "string"
+                    },
+                    "created_at": {
+                      "description": "UTC creation timestamp",
+                      "type": "string"
+                    },
+                    "created_by": {
+                      "description": "User or token that created the campaign",
+                      "type": "string"
+                    },
+                    "due_date": {
+                      "description": "Campaign due date (YYYY-MM-DD)",
+                      "type": "string"
+                    },
+                    "evidence_artifact_id": {
+                      "description": "Linked Evidence Vault artifact ID (NIST AC-2 / AC-2(3) / AC-6)",
+                      "type": "integer"
+                    },
+                    "flagged_items": {
+                      "description": "Items flagged for follow-up",
+                      "type": "integer"
+                    },
+                    "id": {
+                      "description": "Campaign ID",
+                      "type": "integer"
+                    },
+                    "items_total": {
+                      "description": "Total snapshotted entitlement items",
+                      "type": "integer"
+                    },
+                    "org_id": {
+                      "description": "Organization ID",
+                      "type": "integer"
+                    },
+                    "pending_items": {
+                      "description": "Items still pending decision",
+                      "type": "integer"
+                    },
+                    "privileged_items": {
+                      "description": "Privileged accounts, PATs, or roles in campaign",
+                      "type": "integer"
+                    },
+                    "report_sha256": {
+                      "description": "Deterministic SHA-256 digest of the sealed completion report",
+                      "type": "string"
+                    },
+                    "revoked_items": {
+                      "description": "Items revoked",
+                      "type": "integer"
+                    },
+                    "scope_types": {
+                      "description": "Comma-separated scope types (directory, pats, users)",
+                      "type": "string"
+                    },
+                    "status": {
+                      "description": "Campaign status (open or completed)",
+                      "type": "string"
+                    },
+                    "title": {
+                      "description": "Campaign title",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Created. Location points at the new record.",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true when this is a stored answer for a repeated key",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:write"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create an access review campaign, add a directory roster item, or decide a non-self item",
+        "tags": [
+          "Compliance"
         ]
       }
     },

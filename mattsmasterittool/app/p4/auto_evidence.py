@@ -53,20 +53,24 @@ CREATE INDEX IF NOT EXISTS ix_auto_evidence_type ON auto_evidence_events(org_id,
 
 READ_ROLES = frozenset({"ISSO", "Auditor", "Server", "Network"})
 VALID_EVENT_TYPES = (
+    "access_review",
     "ansible_run",
     "backup_restore_verify",
     "change_completed",
     "host_fw_push",
     "ir_exercise",
     "service_restart",
+    "vendor_risk_review",
 )
 EVENT_TYPE_LABELS = {
+    "access_review": "Privileged Access Review (AC-2 / AC-6)",
     "ansible_run": "Ansible Playbook Run",
     "backup_restore_verify": "Backup Restore Verification",
     "change_completed": "Approved Change Completed",
     "host_fw_push": "Host Firewall Push",
     "ir_exercise": "IR Tabletop / Incident AAR",
     "service_restart": "Service Restart",
+    "vendor_risk_review": "TPRM Vendor Risk Review",
 }
 _DANGEROUS_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
 _SENSITIVE_KEY_RE = re.compile(

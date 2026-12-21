@@ -1,0 +1,193 @@
+{% extends "base.html" %}{% block body %}
+<h1>Network Segmentation &amp; Zero-Trust Matrix</h1>
+<p class="muted">Define org-scoped allowed, forbidden, or port-restricted zone-pair policies (NIST SP 800-53 SC-7) and automatically audit collected PAN-OS, FortiGate, Juniper Junos, pfSense, and Cisco FTD rulebases for exact offending rules.</p>
+
+<p>
+  <a class="btn sm" href="/network/segmentation-matrix/export.csv?vendor={{ f_vendor }}&amp;severity={{ f_severity }}&amp;q={{ f_q | urlencode }}">Export CSV</a>
+  <a class="btn sm sec" href="/network/segmentation-matrix/export.json?vendor={{ f_vendor }}&amp;severity={{ f_severity }}&amp;q={{ f_q | urlencode }}">Export JSON (SHA-256)</a>
+  <a class="btn sm sec" href="/fwrules">&larr; Firewall Rules</a>
+</p>
+
+{% if msg %}<div class="msg" role="status">{{ msg }}</div>{% endif %}
+
+<div class="tiles">
+  <div class="tile"><div class="n">{{ summary.policy_count }}</div><div class="l">Zone-pair policies</div></div>
+  <div class="tile"><div class="n">{{ summary.devices_audited }}</div><div class="l">Firewalls audited</div></div>
+  <div class="tile"><div class="n">{{ summary.rules_evaluated }}</div><div class="l">Rules evaluated</div></div>
+  <div class="tile {{ 'red' if summary.violations_count else 'green' }}"><div class="n">{{ summary.violations_count }}</div><div class="l">SC-7 violations</div></div>
+  <div class="tile {{ 'red' if summary.verdict == 'fail' else 'green' }}"><div class="n">{{ summary.verdict | upper }}</div><div class="l">Audit verdict</div></div>
+</div>
+
+<section class="card">
+  <h2>Zone-Pair Segmentation Policies</h2>
+  <div class="row">
+    <form method="post" action="/network/segmentation-matrix/seed">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button type="submit" class="btn sm sec">Load Zero-Trust Starter Policies</button>
+    </form>
+    <form method="post" action="/network/segmentation-matrix/emit-evidence">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button type="submit" class="btn sm">Emit SHA-256 SC-7 Evidence</button>
+    </form>
+  </div>
+
+  <form method="post" action="/network/segmentation-matrix/policy" class="row">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label for="seg-src">Source Zone
+      <input id="seg-src" type="text" name="src_zone" required placeholder="dmz">
+    </label>
+    <label for="seg-dst">Destination Zone
+      <input id="seg-dst" type="text" name="dst_zone" required placeholder="internal">
+    </label>
+    <label for="seg-act">Action
+      <select id="seg-act" name="action">
+        <option value="allow">Allow</option>
+        <option value="forbid" selected>Forbid</option>
+        <option value="restrict">Restrict (ports only)</option>
+      </select>
+    </label>
+    <label for="seg-ports">Allowed Ports (for Restrict)
+      <input id="seg-ports" type="text" name="allowed_ports" placeholder="443,8443">
+    </label>
+    <label for="seg-sev">Severity
+      <select id="seg-sev" name="severity">
+        <option value="critical">Critical</option>
+        <option value="high" selected>High</option>
+        <option value="low">Low</option>
+        <option value="medium">Medium</option>
+      </select>
+    </label>
+    <label for="seg-rat">Rationale
+      <input id="seg-rat" type="text" name="rationale" placeholder="NIST SC-7 boundary isolation">
+    </label>
+    <button type="submit" class="btn sm">Save Policy</button>
+  </form>
+
+  {% if policies %}
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Zone Pair</th>
+        <th scope="col">Action</th>
+        <th scope="col">Allowed Ports</th>
+        <th scope="col">Severity</th>
+        <th scope="col">Rationale</th>
+        <th scope="col">Remove</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for p in policies %}
+      <tr>
+        <td><code>{{ p.src_zone }} &rarr; {{ p.dst_zone }}</code></td>
+        <td><span class="badge">{{ p.action | upper }}</span></td>
+        <td>{% if p.allowed_ports %}<code>{{ p.allowed_ports }}</code>{% else %}<span class="muted">none</span>{% endif %}</td>
+        <td>{{ p.severity | upper }}</td>
+        <td>{{ p.rationale }}</td>
+        <td>
+          <form method="post" action="/network/segmentation-matrix/policy/{{ p.id }}/delete">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button type="submit" class="btn sm sec">Delete</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No segmentation policies defined yet. Add one above or click Load Zero-Trust Starter Policies.</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Segmentation Violations ({{ summary.violations_count }})</h2>
+  <form method="get" action="/network/segmentation-matrix" class="row">
+    <label for="f-vendor">Vendor
+      <select id="f-vendor" name="vendor">
+        <option value="">All vendors</option>
+        <option value="fortigate" {% if f_vendor == 'fortigate' %}selected{% endif %}>Fortinet FortiGate</option>
+        <option value="ftd" {% if f_vendor == 'ftd' %}selected{% endif %}>Cisco FTD</option>
+        <option value="junos" {% if f_vendor == 'junos' %}selected{% endif %}>Juniper Junos</option>
+        <option value="panos" {% if f_vendor == 'panos' %}selected{% endif %}>Palo Alto PAN-OS</option>
+        <option value="pfsense" {% if f_vendor == 'pfsense' %}selected{% endif %}>pfSense</option>
+      </select>
+    </label>
+    <label for="f-sev">Severity
+      <select id="f-sev" name="severity">
+        <option value="">All severities</option>
+        <option value="critical" {% if f_severity == 'critical' %}selected{% endif %}>Critical</option>
+        <option value="high" {% if f_severity == 'high' %}selected{% endif %}>High</option>
+        <option value="low" {% if f_severity == 'low' %}selected{% endif %}>Low</option>
+        <option value="medium" {% if f_severity == 'medium' %}selected{% endif %}>Medium</option>
+      </select>
+    </label>
+    <label for="f-q">Search
+      <input id="f-q" type="text" name="q" value="{{ f_q }}" placeholder="Device, rule ID, zone pair...">
+    </label>
+    <button type="submit" class="btn sm">Apply</button>
+    <a class="btn sm sec" href="/network/segmentation-matrix">Reset</a>
+  </form>
+
+  {% if violations %}
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Severity</th>
+        <th scope="col">Policy Pair</th>
+        <th scope="col">Device</th>
+        <th scope="col">Vendor</th>
+        <th scope="col">Offending Rule ID</th>
+        <th scope="col">Rule Zones</th>
+        <th scope="col">Services</th>
+        <th scope="col">Reason</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for v in violations %}
+      <tr>
+        <td><span class="badge">{{ v.severity | upper }}</span></td>
+        <td><code>{{ v.policy_pair }}</code></td>
+        <td>{{ v.device_name }}</td>
+        <td>{{ v.vendor }}</td>
+        <td><code>{{ v.rule_id }}</code> <small class="muted">#{{ v.rule_position }}</small></td>
+        <td>{{ v.rule_src_zones }} &rarr; {{ v.rule_dst_zones }}</td>
+        <td><code>{{ v.rule_services }}</code></td>
+        <td>{{ v.reason }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">Zero SC-7 segmentation violations detected for the active filter.</p>
+  {% endif %}
+</section>
+
+{% if audits %}
+<section class="card">
+  <h2>Recent SC-7 Evidence Snapshots</h2>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Audit ID</th>
+        <th scope="col">Timestamp</th>
+        <th scope="col">Verdict</th>
+        <th scope="col">Violations</th>
+        <th scope="col">Vault Artifact</th>
+        <th scope="col">SHA-256</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for a in audits %}
+      <tr>
+        <td>#{{ a.id }}</td>
+        <td>{{ a.created_at }}</td>
+        <td><span class="badge">{{ a.verdict | upper }}</span></td>
+        <td>{{ a.violations_count }}</td>
+        <td>{% if a.evidence_artifact_id %}<code>#{{ a.evidence_artifact_id }}</code>{% else %}<span class="muted">none</span>{% endif %}</td>
+        <td><code>{{ a.report_sha256[:16] }}...</code></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+{% endblock %}

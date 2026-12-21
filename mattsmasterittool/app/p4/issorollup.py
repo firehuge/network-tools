@@ -166,6 +166,6 @@ def hub(request: Request, u=Depends(user)):
         breakdown = _DC.summary([r for rows in _rm.values() for r in rows])
     except Exception: breakdown = {}
     from .comphub import _links as _more
-    more = _more(u, [("/compliance/workspace", "Workspace"), ("/evidence/stale", "Out-of-date evidence")])
+    more = _more(u, [("/compliance/workspace", "Workspace"), ("/compliance/vendor-risk", "Vendor risk & TPRM"), ("/evidence/stale", "Out-of-date evidence")])
     return render(request, "cmp_rollup.html", u, breakdown=breakdown, can_export=_can_export(u), more=more, purpose=purpose, state=st, org=org, rows=rows, typ=typ, mine=mine, by_fw=by_fw, can_edit=can_edit, top=top_to_fix(devs), due=due,
                   links=dict(policies=can("/compliance/policies"), assets=can("/assets"), library=can("/library"), checks=can("/compliance"), findings=can("/findings"), stale=can("/evidence/stale")))
