@@ -1,0 +1,368 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block body %}
+{{ ui.page_header("Security awareness & role-based training tracker", page_help("/compliance/security-training")) }}
+
+<p class="muted">
+  Org-scoped Security Awareness &amp; Role-Based Training compliance tracker (NIST SP 800-53 AT-2 / AT-3).
+  Track annual security awareness and privileged role-based training completions, classify expiration windows
+  (overdue, due &lt;= 30d, due &lt;= 90d, current), import bounded CSV rosters with SHA-256 provenance,
+  promote overdue records to POA&amp;M, and seal canonical SHA-256 AT-2/AT-3 evidence into the Evidence Vault.
+</p>
+
+{% if msg %}
+<div class="alert ok" role="status">{{ msg }}</div>
+{% endif %}
+{% if err %}
+<div class="alert err" role="alert">{{ err }}</div>
+{% endif %}
+
+<div class="tiles">
+  <a class="tile" href="/compliance/security-training">
+    <div class="n">{{ summary.active_courses }}</div>
+    <div class="l">Active Courses ({{ summary.total_courses }} total)</div>
+  </a>
+  <a class="tile" href="/compliance/security-training">
+    <div class="n">{{ summary.completions_tracked }}</div>
+    <div class="l">Completions Tracked (AT-2: {{ summary.at2_count }} · AT-3: {{ summary.at3_count }})</div>
+  </a>
+  <a class="tile {{ 'red' if summary.overdue_count else 'green' }}" href="/compliance/security-training?bucket=overdue">
+    <div class="n">{{ summary.overdue_count }}</div>
+    <div class="l">Overdue (AT-3: {{ summary.at3_overdue_count }})</div>
+  </a>
+  <a class="tile {{ 'yellow' if summary.due_30d_count else 'green' }}" href="/compliance/security-training?bucket=due_30d">
+    <div class="n">{{ summary.due_30d_count }}</div>
+    <div class="l">Due &lt;= 30d</div>
+  </a>
+  <a class="tile" href="/compliance/security-training?bucket=due_90d">
+    <div class="n">{{ summary.due_90d_count }}</div>
+    <div class="l">Due &lt;= 90d</div>
+  </a>
+  <a class="tile {{ 'green' if summary.current_pct >= 90 else 'yellow' if summary.current_pct >= 70 else 'red' if summary.completions_tracked else '' }}" href="/compliance/security-training?bucket=current">
+    <div class="n">{{ summary.current_pct }}%</div>
+    <div class="l">Current ({{ summary.current_count }}/{{ summary.completions_tracked }})</div>
+  </a>
+  <a class="tile" href="/poam">
+    <div class="n">{{ summary.promoted_poam_count }}</div>
+    <div class="l">Promoted to POA&amp;M</div>
+  </a>
+</div>
+
+<div class="card">
+  <h2>Filter &amp; Exports</h2>
+  <form method="get" action="/compliance/security-training" class="row">
+    <label>
+      Expiry Bucket
+      <select name="bucket">
+        <option value="">All buckets</option>
+        <option value="at_risk"{% if filter_bucket == 'at_risk' %} selected{% endif %}>At Risk (Overdue / &lt;= 90d)</option>
+        {% for b in valid_buckets %}
+        <option value="{{ b }}"{% if filter_bucket == b %} selected{% endif %}>{{ bucket_labels[b] }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>
+      Control
+      <select name="control_id">
+        <option value="">All controls</option>
+        {% for c in valid_controls %}
+        <option value="{{ c }}"{% if filter_control_id == c %} selected{% endif %}>{{ control_labels[c] }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>
+      Role Category
+      <select name="role_category">
+        <option value="">All roles</option>
+        {% for r in valid_role_categories %}
+        <option value="{{ r }}"{% if filter_role_category == r %} selected{% endif %}>{{ role_category_labels[r] }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>
+      Course
+      <select name="course_id">
+        <option value="">All courses</option>
+        {% for crs in courses %}
+        <option value="{{ crs.id }}"{% if filter_course_id == (crs.id|string) %} selected{% endif %}>{{ crs.course_code }} — {{ crs.title }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>
+      Search
+      <input type="text" name="q" value="{{ filter_q }}" placeholder="Learner, email, course, cert...">
+    </label>
+    <button class="btn" type="submit">Apply Filters</button>
+    <a class="btn sec" href="/compliance/security-training">Reset</a>
+  </form>
+  <p class="muted">
+    As of {{ as_of }} (UTC) ·
+    <a class="btn sm sec" href="/compliance/security-training/export.csv?bucket={{ filter_bucket }}&amp;control_id={{ filter_control_id }}&amp;role_category={{ filter_role_category }}&amp;course_id={{ filter_course_id }}&amp;q={{ filter_q|urlencode }}">Export CSV</a>
+    <a class="btn sm sec" href="/compliance/security-training/export.json?bucket={{ filter_bucket }}&amp;control_id={{ filter_control_id }}&amp;role_category={{ filter_role_category }}&amp;course_id={{ filter_course_id }}&amp;q={{ filter_q|urlencode }}">Export SHA-256 JSON</a>
+    <a class="btn sm sec" href="/compliance/security-training/export.pdf?bucket={{ filter_bucket }}&amp;control_id={{ filter_control_id }}&amp;role_category={{ filter_role_category }}&amp;course_id={{ filter_course_id }}&amp;q={{ filter_q|urlencode }}">Export AT-2/AT-3 PDF</a>
+  </p>
+</div>
+
+{% if can_manage %}
+<div class="card">
+  <h2>Compliance Actions</h2>
+  <div class="row">
+    <form method="post" action="/compliance/security-training/evidence">
+      <button class="btn" type="submit">Emit AT-2/AT-3 Evidence Snapshot</button>
+    </form>
+    <form method="post" action="/compliance/security-training/promote">
+      <button class="btn sec" type="submit">Promote All Overdue to POA&amp;M</button>
+    </form>
+  </div>
+</div>
+
+<div class="card">
+  <h2>Add Training Course</h2>
+  <form method="post" action="/compliance/security-training/courses" class="row">
+    <label>
+      Course Code
+      <input type="text" name="course_code" required maxlength="64" placeholder="AT2-ANNUAL-2026">
+    </label>
+    <label>
+      Title
+      <input type="text" name="title" required maxlength="160" placeholder="Annual Security Awareness Training">
+    </label>
+    <label>
+      NIST Control
+      <select name="control_id">
+        {% for c in valid_controls %}
+        <option value="{{ c }}">{{ control_labels[c] }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>
+      Role Scope
+      <select name="role_scope">
+        {% for rs in valid_role_scopes %}
+        <option value="{{ rs }}">{{ role_scope_labels[rs] }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>
+      Renewal Days
+      <input type="number" name="renewal_days" min="1" max="3650" value="365" required>
+    </label>
+    <label>
+      Required
+      <select name="required">
+        <option value="1" selected>Required</option>
+        <option value="0">Optional</option>
+      </select>
+    </label>
+    <label>
+      Notes
+      <input type="text" name="notes" maxlength="500" placeholder="Optional syllabus or cadence notes">
+    </label>
+    <button class="btn" type="submit">Add Course</button>
+  </form>
+</div>
+
+<div class="card">
+  <h2>Record Training Completion</h2>
+  <form method="post" action="/compliance/security-training/completions" class="row">
+    <label>
+      Course
+      <select name="course_id" required>
+        <option value="">Select course...</option>
+        {% for crs in courses %}
+        <option value="{{ crs.id }}">{{ crs.course_code }} — {{ crs.title }} ({{ crs.control_id }})</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>
+      Learner Name
+      <input type="text" name="learner_name" required maxlength="160" placeholder="Alex Rivera">
+    </label>
+    <label>
+      Learner Email
+      <input type="email" name="learner_email" maxlength="160" placeholder="alex.rivera@example.test">
+    </label>
+    <label>
+      Department
+      <input type="text" name="department" maxlength="120" placeholder="Infrastructure">
+    </label>
+    <label>
+      Role Category
+      <select name="role_category">
+        {% for r in valid_role_categories %}
+        <option value="{{ r }}">{{ role_category_labels[r] }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>
+      Completed Date
+      <input type="date" name="completed_at" required value="{{ as_of }}">
+    </label>
+    <label>
+      Expires Date (optional)
+      <input type="date" name="expires_at">
+    </label>
+    <label>
+      Score %
+      <input type="number" name="score_pct" min="0" max="100" placeholder="95">
+    </label>
+    <label>
+      Certificate Ref
+      <input type="text" name="certificate_ref" maxlength="120" placeholder="CERT-2026-001">
+    </label>
+    <button class="btn" type="submit">Record Completion</button>
+  </form>
+</div>
+
+<div class="card">
+  <h2>Import CSV Training Roster</h2>
+  <p class="muted">
+    Bounded upload (max 5 MiB). Required columns: <code>learner_name</code>, <code>course_code</code>, <code>completed_at</code>.
+    Optional columns: <code>learner_email</code>, <code>department</code>, <code>control_id</code>, <code>role_category</code>, <code>expires_at</code>, <code>score_pct</code>, <code>certificate_ref</code>.
+  </p>
+  <form method="post" action="/compliance/security-training/import-csv" enctype="multipart/form-data" class="row">
+    <label>
+      CSV File
+      <input type="file" name="file" accept=".csv,.txt" required>
+    </label>
+    <button class="btn" type="submit">Upload &amp; Import CSV</button>
+  </form>
+</div>
+{% endif %}
+
+<div class="card">
+  <h2>Training Roster ({{ completions|length }})</h2>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Learner</th>
+        <th scope="col">Department &amp; Role</th>
+        <th scope="col">Course</th>
+        <th scope="col">Control</th>
+        <th scope="col">Completed</th>
+        <th scope="col">Expires</th>
+        <th scope="col">Status</th>
+        <th scope="col">Score / Cert</th>
+        <th scope="col">POA&amp;M</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for x in completions %}
+      <tr>
+        <td>
+          <strong>{{ x.learner_name }}</strong>
+          {% if x.learner_email %}<br><small class="muted">{{ x.learner_email }}</small>{% endif %}
+        </td>
+        <td>
+          {{ x.department or '—' }}<br>
+          <small class="muted">{{ x.role_category_label }}</small>
+        </td>
+        <td>
+          <strong>{{ x.course_code }}</strong><br>
+          <small class="muted">{{ x.course_title }}</small>
+        </td>
+        <td><span class="pill">{{ x.control_id }}</span></td>
+        <td>{{ x.completed_at }}</td>
+        <td>
+          {{ x.expires_at }}<br>
+          <small class="muted">{{ x.days_until_expiry }}d</small>
+        </td>
+        <td>
+          <span class="pill {{ 'red' if x.bucket == 'overdue' else 'yellow' if x.bucket == 'due_30d' else 'blue' if x.bucket == 'due_90d' else 'green' }}">
+            {{ x.bucket_label }} · {{ x.priority }}
+          </span>
+        </td>
+        <td>
+          {% if x.score_pct is not none %}{{ x.score_pct }}%{% else %}—{% endif %}
+          {% if x.certificate_ref %}<br><small class="muted">{{ x.certificate_ref }}</small>{% endif %}
+        </td>
+        <td>
+          {% if x.poam_id %}
+          <a href="/poam">POA&amp;M #{{ x.poam_id }}</a>
+          {% elif can_manage and x.bucket in ('overdue', 'due_30d', 'due_90d') %}
+          <form method="post" action="/compliance/security-training/promote">
+            <input type="hidden" name="completion_id" value="{{ x.id }}">
+            <button class="btn sm sec" type="submit">Promote to POA&amp;M</button>
+          </form>
+          {% else %}
+          <span class="muted">—</span>
+          {% endif %}
+        </td>
+      </tr>
+      {% else %}
+      <tr>
+        <td colspan="9" class="muted">No training completions match the current filter.</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<div class="card">
+  <h2>Training Courses ({{ courses|length }})</h2>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Code</th>
+        <th scope="col">Title</th>
+        <th scope="col">Control</th>
+        <th scope="col">Role Scope</th>
+        <th scope="col">Renewal</th>
+        <th scope="col">Required</th>
+        <th scope="col">Status</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for crs in courses %}
+      <tr>
+        <td><strong>{{ crs.course_code }}</strong></td>
+        <td>{{ crs.title }}</td>
+        <td><span class="pill">{{ crs.control_id }}</span></td>
+        <td>{{ role_scope_labels.get(crs.role_scope, crs.role_scope) }}</td>
+        <td>{{ crs.renewal_days }}d</td>
+        <td>{{ 'Yes' if crs.required else 'No' }}</td>
+        <td><span class="pill {{ 'green' if crs.status == 'active' else '' }}">{{ crs.status }}</span></td>
+      </tr>
+      {% else %}
+      <tr>
+        <td colspan="7" class="muted">No training courses defined yet.</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<div class="card">
+  <h2>CSV Import Provenance ({{ import_runs|length }})</h2>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Run ID</th>
+        <th scope="col">Filename</th>
+        <th scope="col">Imported</th>
+        <th scope="col">Skipped</th>
+        <th scope="col">SHA-256</th>
+        <th scope="col">Actor</th>
+        <th scope="col">Timestamp (UTC)</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for run in import_runs %}
+      <tr>
+        <td>#{{ run.id }}</td>
+        <td>{{ run.filename }}</td>
+        <td>{{ run.rows_imported }}</td>
+        <td>{{ run.rows_skipped }}</td>
+        <td><code>{{ run.sha256[:16] }}...</code></td>
+        <td>{{ run.actor }}</td>
+        <td>{{ run.created_at }}</td>
+      </tr>
+      {% else %}
+      <tr>
+        <td colspan="7" class="muted">No CSV roster imports recorded yet.</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

@@ -61,7 +61,9 @@ VALID_EVENT_TYPES = (
     "host_fw_push",
     "ir_exercise",
     "risk_waiver_decision",
+    "security_training",
     "service_restart",
+    "ssp_control_narrative",
     "vendor_risk_review",
 )
 EVENT_TYPE_LABELS = {
@@ -73,7 +75,9 @@ EVENT_TYPE_LABELS = {
     "host_fw_push": "Host Firewall Push",
     "ir_exercise": "IR Tabletop / Incident AAR",
     "risk_waiver_decision": "Risk Waiver Decision (PM-9 / CA-5)",
+    "security_training": "Security Training Snapshot (AT-2 / AT-3)",
     "service_restart": "Service Restart",
+    "ssp_control_narrative": "SSP Control Narrative Package (PL-2)",
     "vendor_risk_review": "TPRM Vendor Risk Review",
 }
 _DANGEROUS_PREFIXES = ("=", "+", "-", "@", "\t", "\r")

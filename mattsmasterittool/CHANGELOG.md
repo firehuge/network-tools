@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 0.61.0-beta.1 - 2026-12-20 (Public Beta)
+
+### Added
+- **Security Awareness & Role-Based Training Tracker (NIST AT-2 / AT-3, `/compliance/security-training`, `GET/POST /api/v1/compliance/security-training`):** Org-scoped training compliance module (`training_courses`, `training_completions`, `training_import_runs`) tracking annual awareness (`AT-2`) and role-based privileged/admin training (`AT-3`) across `overdue`, `due_30d`, `due_90d`, and `current` expiry buckets, bounded 5 MiB CSV roster import with SHA-256 provenance, 1-click idempotent POA&M promotion via ConMon SLA, canonical SHA-256 `AT-2`/`AT-3` evidence emission into `evidence_vault_artifacts`, and formula-safe `.csv`, `.json`, and offline ReportLab `.pdf` exports.
+- **Cross-Vendor VPN / IPsec & Remote-Access Posture Auditor (N-12, NIST SC-8 / AC-17, `/network/vpn-audit`, `GET /api/v1/network/vpn-audit`):** Deterministic auditor across PAN-OS (GlobalProtect + IKE/IPsec), FortiGate (IPsec + SSL-VPN), Juniper Junos (IKE/IPsec), pfSense (IPsec/OpenVPN/WireGuard), and Cisco IOS-XE/FTD detecting IKEv1/aggressive mode, weak DH groups (`1`/`2`/`5`), weak ciphers/hashes (`DES`/`3DES`/`RC4`/`MD5`/`SHA-1`), missing PFS, PSK vs. certificate posture, and MFA-less/split-tunnel remote access, with DTD/XXE rejection and formula-safe `.csv` and SHA-256 `.json` exports.
+- **System Security Plan (SSP) Control Narrative & Inheritance Workbench (NIST PL-2 / FedRAMP, `/compliance/ssp-workbench`, `GET/POST /api/v1/compliance/ssp-workbench`):** Org-scoped SSP workbench for versioned control implementation statements (`Implemented`, `Partially Implemented`, `Planned`, `Inherited`, `N/A`), responsible roles, inherited provider references, live evidence/finding linkage, canonical SHA-256 `PL-2` evidence emission into `evidence_vault_artifacts`, and offline OSCAL 1.2.3 `system-security-plan` JSON plus Markdown and ReportLab PDF narrative exports with SHA-256 stamps.
+
+### Notes
+- **FIPS:** Tested on Rocky 9 FIPS; Rocky 10 untested.
+- **Release channel:** Public Beta (`RELEASE_CHANNEL = "Public Beta"`).
+
 ## 0.60.0-beta.1 - 2026-12-20 (Public Beta)
 
 ### Added

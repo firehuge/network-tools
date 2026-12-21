@@ -18226,6 +18226,1537 @@
         ]
       }
     },
+    "/api/v1/compliance/security-training": {
+      "get": {
+        "description": "Returns organization-scoped security awareness (AT-2) and role-based (AT-3) training completion records with deterministic expiry classification (overdue, due_30d, due_90d, current), severity/priority escalation, ConMon POA&M linkage, and summary KPIs. Filter with bucket, control_id, role_category, course_id, org_id, and q.",
+        "operationId": "listComplianceSecurityTraining",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "bucket",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "control_id",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "role_category",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "course_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "org_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Page size: 100 by default, at most 1000 (larger values are reduced to 1000).",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "1-based page.",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Keywords across every column: words are ANDed, \"quoted phrase\", -word excludes.",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Column, or -column for descending; up to 3, comma separated. Default id ascending.",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Training completion record ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Organization ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_org_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Linked training course ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_course_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Training course code (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_course_code",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Training course title (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_course_title",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on NIST SP 800-53 control ID (AT-2|AT-3) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_control_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Course target role scope (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_role_scope",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Learner display name (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_learner_name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Learner email address (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_learner_email",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Learner department or unit (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_department",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Learner role category (general|privileged_admin|developer|incident_responder|security_analyst|executive) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_role_category",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Completion date (YYYY-MM-DD) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_completed_at",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Expiration date (YYYY-MM-DD) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_expires_at",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Signed days until expiration relative to UTC today (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_days_until_expiry",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Expiry classification bucket (overdue|due_30d|due_90d|current) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_bucket",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Risk severity (critical|high|medium|low|info) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_severity",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Remediation priority (P0-Overdue|P1-30d|P2-90d|P3-Current) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_priority",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Optional assessment score percentage (0-100) (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_score_pct",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Optional completion certificate reference (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_certificate_ref",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Record source (manual|csv_import|api) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_source",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Stable POA&M deduplication source key (training:<id>) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_source_key",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Linked POA&M item ID if promoted (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_poam_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Actor who recorded the completion (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_recorded_by",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on UTC timestamp when record was created (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_created_at",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "count": {
+                      "description": "Rows in this page",
+                      "type": "integer"
+                    },
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "bucket": {
+                            "description": "Expiry classification bucket (overdue|due_30d|due_90d|current)",
+                            "type": "string"
+                          },
+                          "certificate_ref": {
+                            "description": "Optional completion certificate reference",
+                            "type": "string"
+                          },
+                          "completed_at": {
+                            "description": "Completion date (YYYY-MM-DD)",
+                            "type": "string"
+                          },
+                          "control_id": {
+                            "description": "NIST SP 800-53 control ID (AT-2|AT-3)",
+                            "type": "string"
+                          },
+                          "course_code": {
+                            "description": "Training course code",
+                            "type": "string"
+                          },
+                          "course_id": {
+                            "description": "Linked training course ID",
+                            "type": "integer"
+                          },
+                          "course_title": {
+                            "description": "Training course title",
+                            "type": "string"
+                          },
+                          "created_at": {
+                            "description": "UTC timestamp when record was created",
+                            "type": "string"
+                          },
+                          "days_until_expiry": {
+                            "description": "Signed days until expiration relative to UTC today",
+                            "type": "integer"
+                          },
+                          "department": {
+                            "description": "Learner department or unit",
+                            "type": "string"
+                          },
+                          "expires_at": {
+                            "description": "Expiration date (YYYY-MM-DD)",
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "Training completion record ID",
+                            "type": "integer"
+                          },
+                          "learner_email": {
+                            "description": "Learner email address",
+                            "type": "string"
+                          },
+                          "learner_name": {
+                            "description": "Learner display name",
+                            "type": "string"
+                          },
+                          "org_id": {
+                            "description": "Organization ID",
+                            "type": "integer"
+                          },
+                          "poam_id": {
+                            "description": "Linked POA&M item ID if promoted",
+                            "type": "integer"
+                          },
+                          "priority": {
+                            "description": "Remediation priority (P0-Overdue|P1-30d|P2-90d|P3-Current)",
+                            "type": "string"
+                          },
+                          "recorded_by": {
+                            "description": "Actor who recorded the completion",
+                            "type": "string"
+                          },
+                          "role_category": {
+                            "description": "Learner role category (general|privileged_admin|developer|incident_responder|security_analyst|executive)",
+                            "type": "string"
+                          },
+                          "role_scope": {
+                            "description": "Course target role scope",
+                            "type": "string"
+                          },
+                          "score_pct": {
+                            "description": "Optional assessment score percentage (0-100)",
+                            "type": "integer"
+                          },
+                          "severity": {
+                            "description": "Risk severity (critical|high|medium|low|info)",
+                            "type": "string"
+                          },
+                          "source": {
+                            "description": "Record source (manual|csv_import|api)",
+                            "type": "string"
+                          },
+                          "source_key": {
+                            "description": "Stable POA&M deduplication source key (training:<id>)",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next_after_id": {
+                      "description": "Pass as after_id for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "next_page": {
+                      "description": "Pass as page for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "total": {
+                      "description": "Rows matching the filters, all pages",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "count"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of rows. The Link header (rel=next) carries the next page's URL.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Link": {
+                "description": "rel=next URL when more rows follow",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-Total-Count": {
+                "description": "Same as total",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matched ETag)"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List security awareness and role-based training completions (NIST AT-2 / AT-3)",
+        "tags": [
+          "Compliance"
+        ]
+      },
+      "post": {
+        "description": "Records an org-scoped security training completion against an existing course_id/course_code or auto-creates a course when course_code is new, computing expires_at from renewal_days when omitted. Supports Idempotency-Key replay.",
+        "operationId": "createComplianceSecurityTraining",
+        "parameters": [
+          {
+            "description": "Unique per create. Repeating the same request with the same key returns the first answer (Idempotent-Replayed: true) and creates nothing; keys last 24 hours.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "description": "Input payload for POST /api/v1/compliance/security-training.",
+                "properties": {
+                  "certificate_ref": {
+                    "default": "",
+                    "description": "Optional certificate reference ID",
+                    "maxLength": 120,
+                    "type": "string"
+                  },
+                  "completed_at": {
+                    "description": "Completion date (YYYY-MM-DD)",
+                    "maxLength": 32,
+                    "minLength": 10,
+                    "type": "string"
+                  },
+                  "control_id": {
+                    "default": "AT-2",
+                    "description": "NIST control ID (AT-2 or AT-3)",
+                    "maxLength": 16,
+                    "type": "string"
+                  },
+                  "course_code": {
+                    "default": "",
+                    "description": "Course code (matches existing or auto-creates course)",
+                    "maxLength": 64,
+                    "type": "string"
+                  },
+                  "course_id": {
+                    "anyOf": [
+                      {
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Existing org-scoped training_courses.id"
+                  },
+                  "course_title": {
+                    "default": "",
+                    "description": "Optional course title when auto-creating a course",
+                    "maxLength": 160,
+                    "type": "string"
+                  },
+                  "department": {
+                    "default": "",
+                    "description": "Learner department",
+                    "maxLength": 120,
+                    "type": "string"
+                  },
+                  "expires_at": {
+                    "default": "",
+                    "description": "Optional expiration date (YYYY-MM-DD); defaults to completed_at + renewal_days",
+                    "maxLength": 32,
+                    "type": "string"
+                  },
+                  "learner_email": {
+                    "default": "",
+                    "description": "Learner email address",
+                    "maxLength": 160,
+                    "type": "string"
+                  },
+                  "learner_name": {
+                    "description": "Learner full name",
+                    "maxLength": 160,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "org_id": {
+                    "anyOf": [
+                      {
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Optional target organization ID within token scope"
+                  },
+                  "renewal_days": {
+                    "default": 365,
+                    "description": "Renewal cadence in days when auto-creating",
+                    "maximum": 3650,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "role_category": {
+                    "default": "general",
+                    "description": "Learner role category",
+                    "maxLength": 40,
+                    "type": "string"
+                  },
+                  "role_scope": {
+                    "default": "all_personnel",
+                    "description": "Course role scope when auto-creating",
+                    "maxLength": 40,
+                    "type": "string"
+                  },
+                  "score_pct": {
+                    "anyOf": [
+                      {
+                        "maximum": 100,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Optional assessment score (0-100)"
+                  }
+                },
+                "required": [
+                  "learner_name",
+                  "completed_at"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "bucket": {
+                      "description": "Expiry classification bucket (overdue|due_30d|due_90d|current)",
+                      "type": "string"
+                    },
+                    "certificate_ref": {
+                      "description": "Optional completion certificate reference",
+                      "type": "string"
+                    },
+                    "completed_at": {
+                      "description": "Completion date (YYYY-MM-DD)",
+                      "type": "string"
+                    },
+                    "control_id": {
+                      "description": "NIST SP 800-53 control ID (AT-2|AT-3)",
+                      "type": "string"
+                    },
+                    "course_code": {
+                      "description": "Training course code",
+                      "type": "string"
+                    },
+                    "course_id": {
+                      "description": "Linked training course ID",
+                      "type": "integer"
+                    },
+                    "course_title": {
+                      "description": "Training course title",
+                      "type": "string"
+                    },
+                    "created_at": {
+                      "description": "UTC timestamp when record was created",
+                      "type": "string"
+                    },
+                    "days_until_expiry": {
+                      "description": "Signed days until expiration relative to UTC today",
+                      "type": "integer"
+                    },
+                    "department": {
+                      "description": "Learner department or unit",
+                      "type": "string"
+                    },
+                    "expires_at": {
+                      "description": "Expiration date (YYYY-MM-DD)",
+                      "type": "string"
+                    },
+                    "id": {
+                      "description": "Training completion record ID",
+                      "type": "integer"
+                    },
+                    "learner_email": {
+                      "description": "Learner email address",
+                      "type": "string"
+                    },
+                    "learner_name": {
+                      "description": "Learner display name",
+                      "type": "string"
+                    },
+                    "org_id": {
+                      "description": "Organization ID",
+                      "type": "integer"
+                    },
+                    "poam_id": {
+                      "description": "Linked POA&M item ID if promoted",
+                      "type": "integer"
+                    },
+                    "priority": {
+                      "description": "Remediation priority (P0-Overdue|P1-30d|P2-90d|P3-Current)",
+                      "type": "string"
+                    },
+                    "recorded_by": {
+                      "description": "Actor who recorded the completion",
+                      "type": "string"
+                    },
+                    "role_category": {
+                      "description": "Learner role category (general|privileged_admin|developer|incident_responder|security_analyst|executive)",
+                      "type": "string"
+                    },
+                    "role_scope": {
+                      "description": "Course target role scope",
+                      "type": "string"
+                    },
+                    "score_pct": {
+                      "description": "Optional assessment score percentage (0-100)",
+                      "type": "integer"
+                    },
+                    "severity": {
+                      "description": "Risk severity (critical|high|medium|low|info)",
+                      "type": "string"
+                    },
+                    "source": {
+                      "description": "Record source (manual|csv_import|api)",
+                      "type": "string"
+                    },
+                    "source_key": {
+                      "description": "Stable POA&M deduplication source key (training:<id>)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Created. Location points at the new record.",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true when this is a stored answer for a repeated key",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:write"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Record a security awareness or role-based training completion (NIST AT-2 / AT-3)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/ssp-workbench": {
+      "get": {
+        "description": "Returns organization-scoped System Security Plan (SSP) control implementation narratives with version history metadata, inheritance details, live Evidence Vault and POA&M counts, system profile, and summary KPIs. Pass format=oscal to include an offline OSCAL 1.2.3 system-security-plan preview with SHA-256 stamp.",
+        "operationId": "listSspNarratives",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "org_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "framework",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "implementation_status",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "origination",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Page size: 100 by default, at most 1000 (larger values are reduced to 1000).",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "1-based page.",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Keywords across every column: words are ANDed, \"quoted phrase\", -word excludes.",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Column, or -column for descending; up to 3, comma separated. Default id ascending.",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on integer (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on integer (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_org_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on string (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_control_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on string (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_framework",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on string (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_implementation_status",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on string (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_origination",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on string (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_responsible_roles",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on string (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_inherited_provider",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on string (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_inheritance_reference",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on string (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_narrative_text",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on array (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_linked_evidence_ids",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on array (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_linked_poam_ids",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on integer (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_live_evidence_count",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on integer (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_live_poam_count",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on integer (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_version",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on string (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_updated_by",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on string (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_updated_at",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "count": {
+                      "description": "Rows in this page",
+                      "type": "integer"
+                    },
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "control_id": {
+                            "description": "string",
+                            "type": "string"
+                          },
+                          "framework": {
+                            "description": "string",
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "integer",
+                            "type": "string"
+                          },
+                          "implementation_status": {
+                            "description": "string",
+                            "type": "string"
+                          },
+                          "inheritance_reference": {
+                            "description": "string",
+                            "type": "string"
+                          },
+                          "inherited_provider": {
+                            "description": "string",
+                            "type": "string"
+                          },
+                          "linked_evidence_ids": {
+                            "description": "array",
+                            "type": "string"
+                          },
+                          "linked_poam_ids": {
+                            "description": "array",
+                            "type": "string"
+                          },
+                          "live_evidence_count": {
+                            "description": "integer",
+                            "type": "string"
+                          },
+                          "live_poam_count": {
+                            "description": "integer",
+                            "type": "string"
+                          },
+                          "narrative_text": {
+                            "description": "string",
+                            "type": "string"
+                          },
+                          "org_id": {
+                            "description": "integer",
+                            "type": "string"
+                          },
+                          "origination": {
+                            "description": "string",
+                            "type": "string"
+                          },
+                          "responsible_roles": {
+                            "description": "string",
+                            "type": "string"
+                          },
+                          "updated_at": {
+                            "description": "string",
+                            "type": "string"
+                          },
+                          "updated_by": {
+                            "description": "string",
+                            "type": "string"
+                          },
+                          "version": {
+                            "description": "integer",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next_after_id": {
+                      "description": "Pass as after_id for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "next_page": {
+                      "description": "Pass as page for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "total": {
+                      "description": "Rows matching the filters, all pages",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "count"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of rows. The Link header (rel=next) carries the next page's URL.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Link": {
+                "description": "rel=next URL when more rows follow",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-Total-Count": {
+                "description": "Same as total",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matched ETag)"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List System Security Plan control narratives, system profile, and optional OSCAL 1.2.3 preview",
+        "tags": [
+          "Compliance"
+        ]
+      },
+      "post": {
+        "description": "Creates or updates an org-scoped System Security Plan control narrative (incrementing version atomically and recording an immutable snapshot in ssp_narrative_revisions). Validates org-scoped Evidence Vault and POA&M IDs and supports Idempotency-Key. Final PL-2 evidence publication remains human-in-UI.",
+        "operationId": "upsertSspNarrative",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "org_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Unique per create. Repeating the same request with the same key returns the first answer (Idempotent-Replayed: true) and creates nothing; keys last 24 hours.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "action": {
+                    "anyOf": [
+                      {
+                        "maxLength": 40,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Final PL-2 evidence publication must be triggered by a human in the web UI"
+                  },
+                  "change_summary": {
+                    "default": "",
+                    "description": "Summary of changes for the immutable revision history",
+                    "maxLength": 500,
+                    "type": "string"
+                  },
+                  "control_id": {
+                    "default": "",
+                    "description": "Control identifier (e.g. AC-2, PL-2, SC-7)",
+                    "maxLength": 40,
+                    "type": "string"
+                  },
+                  "framework": {
+                    "default": "nist-800-53",
+                    "description": "Framework key: nist-800-53, fedramp-moderate, fedramp-high, or cmmc-l2",
+                    "maxLength": 32,
+                    "type": "string"
+                  },
+                  "implementation_status": {
+                    "default": "planned",
+                    "description": "Status: implemented, partially_implemented, planned, inherited, or not_applicable",
+                    "maxLength": 32,
+                    "type": "string"
+                  },
+                  "inheritance_reference": {
+                    "default": "",
+                    "description": "Inherited package / CRM / FedRAMP ID reference",
+                    "maxLength": 200,
+                    "type": "string"
+                  },
+                  "inherited_provider": {
+                    "default": "",
+                    "description": "Inherited cloud or common control provider (e.g. AWS GovCloud)",
+                    "maxLength": 200,
+                    "type": "string"
+                  },
+                  "linked_evidence_ids": {
+                    "anyOf": [
+                      {
+                        "items": {
+                          "type": "integer"
+                        },
+                        "type": "array"
+                      },
+                      {
+                        "type": "string"
+                      }
+                    ],
+                    "description": "Org-scoped evidence_vault_artifacts IDs"
+                  },
+                  "linked_poam_ids": {
+                    "anyOf": [
+                      {
+                        "items": {
+                          "type": "integer"
+                        },
+                        "type": "array"
+                      },
+                      {
+                        "type": "string"
+                      }
+                    ],
+                    "description": "Org-scoped poam_items IDs"
+                  },
+                  "narrative_text": {
+                    "default": "",
+                    "description": "Control implementation statement narrative",
+                    "maxLength": 8000,
+                    "type": "string"
+                  },
+                  "org_id": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Target organization ID within token scope"
+                  },
+                  "origination": {
+                    "default": "organization",
+                    "description": "Control origination: organization, shared, inherited, or hybrid",
+                    "maxLength": 32,
+                    "type": "string"
+                  },
+                  "publish_evidence": {
+                    "default": false,
+                    "description": "Must remain false via API; PL-2 evidence attestation is human-in-UI only",
+                    "type": "boolean"
+                  },
+                  "responsible_roles": {
+                    "default": "",
+                    "description": "Comma-separated responsible roles (e.g. ISSO, System Administrator)",
+                    "maxLength": 300,
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "control_id": {
+                      "description": "string",
+                      "type": "string"
+                    },
+                    "framework": {
+                      "description": "string",
+                      "type": "string"
+                    },
+                    "id": {
+                      "description": "integer",
+                      "type": "string"
+                    },
+                    "implementation_status": {
+                      "description": "string",
+                      "type": "string"
+                    },
+                    "inheritance_reference": {
+                      "description": "string",
+                      "type": "string"
+                    },
+                    "inherited_provider": {
+                      "description": "string",
+                      "type": "string"
+                    },
+                    "linked_evidence_ids": {
+                      "description": "array",
+                      "type": "string"
+                    },
+                    "linked_poam_ids": {
+                      "description": "array",
+                      "type": "string"
+                    },
+                    "live_evidence_count": {
+                      "description": "integer",
+                      "type": "string"
+                    },
+                    "live_poam_count": {
+                      "description": "integer",
+                      "type": "string"
+                    },
+                    "narrative_text": {
+                      "description": "string",
+                      "type": "string"
+                    },
+                    "org_id": {
+                      "description": "integer",
+                      "type": "string"
+                    },
+                    "origination": {
+                      "description": "string",
+                      "type": "string"
+                    },
+                    "responsible_roles": {
+                      "description": "string",
+                      "type": "string"
+                    },
+                    "updated_at": {
+                      "description": "string",
+                      "type": "string"
+                    },
+                    "updated_by": {
+                      "description": "string",
+                      "type": "string"
+                    },
+                    "version": {
+                      "description": "integer",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Created. Location points at the new record.",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true when this is a stored answer for a repeated key",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:write"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create or update a versioned SSP control narrative and append an immutable revision",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/vendor-risk": {
       "get": {
         "description": "Returns organization-scoped third-party vendor security profiles and attestation expiry classifications (expired, expiring_30d, expiring_90d, missing_attestation, current), data sensitivity tags (PII, PHI, CUI, FTI), ConMon POA&M linkage, latest TPRM review / SR-6 & SA-9 evidence digest, and summary rollup. Filter with bucket, criticality, sensitivity, attestation_type, org_id, and q.",
@@ -41204,6 +42735,357 @@
           }
         ],
         "summary": "Upsert a zone-pair segmentation policy or run an SC-7 audit with evidence emission",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/vpn-audit": {
+      "get": {
+        "description": "Audits PAN-OS (GlobalProtect & IKE/IPsec), FortiGate (IPsec & SSL-VPN), Junos, pfSense, and Cisco IOS-XE/FTD configs for IKEv1/aggressive mode, weak DH groups (1/2/5), weak ciphers/hashes (DES/3DES/MD5/SHA-1), missing PFS, PSK auth, and MFA-less or split-tunnel remote access.",
+        "operationId": "listNetworkVpnAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "vendor",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "finding_type",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "severity",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "org_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Page size: 100 by default, at most 1000 (larger values are reduced to 1000).",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "1-based page.",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Keywords across every column: words are ANDed, \"quoted phrase\", -word excludes.",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Column, or -column for descending; up to 3, comma separated. Default id ascending.",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Deterministic finding identifier (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_finding_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Organization ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_org_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Firewall or router asset ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_asset_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Device name (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_device_name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Normalized vendor: panos, fortigate, junos, pfsense, cisco (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_vendor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Human-readable vendor label (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_vendor_label",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on VPN subsystem: ipsec, globalprotect, ssl_vpn, openvpn, wireguard, webvpn (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_vpn_type",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Finding category (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_finding_type",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Primary NIST 800-53 control mapping (SC-8 or AC-17) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_nist_control",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Severity: critical, high, medium, low (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_severity",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Tunnel, gateway, profile, or portal name (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_object_name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Detected weak setting or posture (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_observed_value",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Human-readable VPN posture explanation (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_detail",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "count": {
+                      "description": "Rows in this page",
+                      "type": "integer"
+                    },
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "asset_id": {
+                            "description": "Firewall or router asset ID",
+                            "type": "integer"
+                          },
+                          "detail": {
+                            "description": "Human-readable VPN posture explanation",
+                            "type": "string"
+                          },
+                          "device_name": {
+                            "description": "Device name",
+                            "type": "string"
+                          },
+                          "finding_id": {
+                            "description": "Deterministic finding identifier",
+                            "type": "string"
+                          },
+                          "finding_type": {
+                            "description": "Finding category",
+                            "type": "string"
+                          },
+                          "nist_control": {
+                            "description": "Primary NIST 800-53 control mapping (SC-8 or AC-17)",
+                            "type": "string"
+                          },
+                          "object_name": {
+                            "description": "Tunnel, gateway, profile, or portal name",
+                            "type": "string"
+                          },
+                          "observed_value": {
+                            "description": "Detected weak setting or posture",
+                            "type": "string"
+                          },
+                          "org_id": {
+                            "description": "Organization ID",
+                            "type": "integer"
+                          },
+                          "severity": {
+                            "description": "Severity: critical, high, medium, low",
+                            "type": "string"
+                          },
+                          "vendor": {
+                            "description": "Normalized vendor: panos, fortigate, junos, pfsense, cisco",
+                            "type": "string"
+                          },
+                          "vendor_label": {
+                            "description": "Human-readable vendor label",
+                            "type": "string"
+                          },
+                          "vpn_type": {
+                            "description": "VPN subsystem: ipsec, globalprotect, ssl_vpn, openvpn, wireguard, webvpn",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next_after_id": {
+                      "description": "Pass as after_id for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "next_page": {
+                      "description": "Pass as page for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "total": {
+                      "description": "Rows matching the filters, all pages",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "count"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of rows. The Link header (rel=next) carries the next page's URL.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Link": {
+                "description": "rel=next URL when more rows follow",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-Total-Count": {
+                "description": "Same as total",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matched ETag)"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List cross-vendor VPN, IPsec, and remote-access posture audit findings (NIST SC-8 / AC-17)",
         "tags": [
           "Firewall"
         ]

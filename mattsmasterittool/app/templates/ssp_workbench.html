@@ -1,0 +1,278 @@
+{% extends "base.html" %}{% block body %}
+{% import "_ui.html" as ui with context %}
+{{ ui.page_header("Security plan workbench", page_help("/compliance/ssp-workbench")) }}
+{% if msg %}<div class="msg">{{ msg }}</div>{% endif %}
+{% if err %}<div class="err">{{ err }}</div>{% endif %}
+
+<p class="muted">
+  Org-scoped NIST SP 800-53 <code>PL-2</code> / FedRAMP System Security Plan control narrative and inheritance
+  workbench. Maintain versioned implementation statements, inheritance references, and org-scoped Evidence Vault /
+  POA&amp;M links, then export offline OSCAL 1.2.3 JSON, Markdown, PDF, or CSV packages or publish SHA-256
+  <code>PL-2</code> evidence.
+  <a href="/compliance/access-reviews">Access reviews</a> ·
+  <a href="/compliance/risk-waivers">Risk waivers</a> ·
+  <a href="/compliance/auto-evidence">Auto-Evidence Log</a>
+</p>
+
+<div class="card">
+  <form method="get" action="/compliance/ssp-workbench">
+    {% if org_choices | length > 1 %}
+    <label for="f-org">Organization</label>
+    <select id="f-org" name="org_id">
+      {% for o in org_choices %}
+      <option value="{{ o.id }}"{% if o.id == active_org %} selected{% endif %}>{{ o.name }}</option>
+      {% endfor %}
+    </select>
+    {% endif %}
+    <label for="f-fw">Framework</label>
+    <select id="f-fw" name="framework">
+      <option value="">All frameworks</option>
+      {% for fw in frameworks %}
+      <option value="{{ fw }}"{% if framework == fw %} selected{% endif %}>{{ fw }}</option>
+      {% endfor %}
+    </select>
+    <label for="f-status">Status</label>
+    <select id="f-status" name="implementation_status">
+      <option value="">All statuses</option>
+      {% for st in impl_statuses %}
+      <option value="{{ st }}"{% if implementation_status == st %} selected{% endif %}>{{ st | replace("_", " ") | title }}</option>
+      {% endfor %}
+    </select>
+    <label for="f-orig">Origination</label>
+    <select id="f-orig" name="origination">
+      <option value="">All originations</option>
+      {% for og in originations %}
+      <option value="{{ og }}"{% if origination == og %} selected{% endif %}>{{ og | title }}</option>
+      {% endfor %}
+    </select>
+    <label for="f-q">Search</label>
+    <input id="f-q" name="q" value="{{ q }}" placeholder="Control ID, role, provider, narrative">
+    <button type="submit" class="btn">Filter</button>
+    <a class="btn sec" href="/compliance/ssp-workbench/export.oscal.json?org_id={{ active_org }}&amp;framework={{ framework }}&amp;implementation_status={{ implementation_status }}&amp;origination={{ origination }}&amp;q={{ q }}">Export OSCAL 1.2.3 JSON</a>
+    <a class="btn sec" href="/compliance/ssp-workbench/export.md?org_id={{ active_org }}&amp;framework={{ framework }}&amp;implementation_status={{ implementation_status }}&amp;origination={{ origination }}&amp;q={{ q }}">Export Markdown</a>
+    <a class="btn sec" href="/compliance/ssp-workbench/export.pdf?org_id={{ active_org }}&amp;framework={{ framework }}&amp;implementation_status={{ implementation_status }}&amp;origination={{ origination }}&amp;q={{ q }}">Export PDF</a>
+    <a class="btn sec" href="/compliance/ssp-workbench/export.csv?org_id={{ active_org }}&amp;framework={{ framework }}&amp;implementation_status={{ implementation_status }}&amp;origination={{ origination }}&amp;q={{ q }}">Export CSV</a>
+  </form>
+</div>
+
+<div class="kpi-grid">
+  <div class="card kpi">
+    <div class="kpi-label">Total narratives</div>
+    <div class="kpi-value">{{ summary.total }}</div>
+    <div class="muted">{{ summary.with_evidence }} with evidence · {{ summary.with_poam }} with POA&amp;M</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Implemented</div>
+    <div class="kpi-value">{{ summary.implemented }}</div>
+    <div class="muted">Fully implemented controls</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Partially implemented</div>
+    <div class="kpi-value">{{ summary.partially_implemented }}</div>
+    <div class="muted">In progress / partial coverage</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Planned</div>
+    <div class="kpi-value">{{ summary.planned }}</div>
+    <div class="muted">Scheduled implementation</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Inherited</div>
+    <div class="kpi-value">{{ summary.inherited }}</div>
+    <div class="muted">Common / cloud provider controls</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">N/A</div>
+    <div class="kpi-value">{{ summary.not_applicable }}</div>
+    <div class="muted">Documented not applicable</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Revision history</div>
+    <div class="kpi-value">{{ summary.revisions }}</div>
+    <div class="muted">Immutable narrative snapshots</div>
+  </div>
+</div>
+
+<div class="card">
+  <h2>System Profile — {{ profile.system_name }}{% if profile.system_acronym %} ({{ profile.system_acronym }}){% endif %}</h2>
+  <p class="muted">
+    <strong>Impact Level:</strong> <span class="badge">{{ profile.impact_level | upper }}</span> ·
+    <strong>System Owner:</strong> {{ profile.system_owner or "-" }} ·
+    <strong>ISSO Owner:</strong> {{ profile.isso_owner or "-" }} ·
+    <strong>Cloud Providers:</strong> {{ profile.cloud_providers or "-" }}
+    {% if profile.updated_at %} · <strong>Updated:</strong> {{ profile.updated_at }} by {{ profile.updated_by }}{% endif %}
+  </p>
+  {% if profile.authorization_boundary %}
+  <p><strong>Authorization Boundary:</strong> {{ profile.authorization_boundary }}</p>
+  {% endif %}
+  {% if can_write %}
+  <form method="post" action="/compliance/ssp-workbench/publish-evidence">
+    <input type="hidden" name="org_id" value="{{ active_org }}">
+    <button type="submit" class="btn">Publish PL-2 OSCAL Evidence to Vault</button>
+  </form>
+  {% endif %}
+</div>
+
+{% if selected %}
+<div class="card">
+  <h2>{{ selected.control_id }} ({{ selected.framework }}) — v{{ selected.version }}</h2>
+  <p class="muted">
+    <strong>Status:</strong> <span class="badge">{{ selected.implementation_status | replace("_", " ") }}</span> ·
+    <strong>Origination:</strong> <span class="badge">{{ selected.origination }}</span> ·
+    <strong>Responsible Roles:</strong> {{ selected.responsible_roles or "-" }}
+    {% if selected.inherited_provider %} · <strong>Inherited Provider:</strong> {{ selected.inherited_provider }}{% endif %}
+    {% if selected.inheritance_reference %} · <strong>Reference:</strong> <code>{{ selected.inheritance_reference }}</code>{% endif %}
+  </p>
+  <p>{{ selected.narrative_text }}</p>
+  <p class="muted">
+    <strong>Explicit Evidence IDs:</strong> {{ selected.linked_evidence_ids | join(", ") if selected.linked_evidence_ids else "none" }}
+    (live vault links: {{ selected.live_evidence_count }}) ·
+    <strong>Explicit POA&amp;M IDs:</strong> {{ selected.linked_poam_ids | join(", ") if selected.linked_poam_ids else "none" }}
+    (live POA&amp;M items: {{ selected.live_poam_count }}) ·
+    <strong>Updated:</strong> {{ selected.updated_at }} by {{ selected.updated_by }}
+  </p>
+
+  {% if selected.revisions %}
+  <h3>Revision History for {{ selected.control_id }}</h3>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Version</th>
+        <th scope="col">Edited At</th>
+        <th scope="col">Edited By</th>
+        <th scope="col">Status</th>
+        <th scope="col">Origination</th>
+        <th scope="col">Provider</th>
+        <th scope="col">Change Summary</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for rev in selected.revisions %}
+      <tr>
+        <td><code>v{{ rev.version }}</code></td>
+        <td><small>{{ rev.edited_at }}</small></td>
+        <td>{{ rev.edited_by }}</td>
+        <td><span class="badge">{{ rev.implementation_status | replace("_", " ") }}</span></td>
+        <td>{{ rev.origination }}</td>
+        <td>{{ rev.inherited_provider or "-" }}</td>
+        <td>{{ rev.change_summary }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+</div>
+{% endif %}
+
+<div class="card">
+  <h2>Control Narratives &amp; Inheritance Matrix</h2>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Control</th>
+        <th scope="col">Framework</th>
+        <th scope="col">Status</th>
+        <th scope="col">Origination</th>
+        <th scope="col">Responsible Roles</th>
+        <th scope="col">Inherited Provider</th>
+        <th scope="col">Evidence / POA&amp;M</th>
+        <th scope="col">Version</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for n in narratives %}
+      <tr>
+        <td><a href="/compliance/ssp-workbench?org_id={{ active_org }}&amp;narrative_id={{ n.id }}"><strong>{{ n.control_id }}</strong></a></td>
+        <td><code>{{ n.framework }}</code></td>
+        <td><span class="badge">{{ n.implementation_status | replace("_", " ") }}</span></td>
+        <td>{{ n.origination }}</td>
+        <td>{{ n.responsible_roles or "-" }}</td>
+        <td>
+          {{ n.inherited_provider or "-" }}
+          {% if n.inheritance_reference %}<br><small class="muted">{{ n.inheritance_reference }}</small>{% endif %}
+        </td>
+        <td>
+          <small>EV: {{ n.linked_evidence_ids | length }} linked / {{ n.live_evidence_count }} live</small><br>
+          <small>POA&amp;M: {{ n.linked_poam_ids | length }} linked / {{ n.live_poam_count }} live</small>
+        </td>
+        <td><code>v{{ n.version }}</code><br><small class="muted">{{ n.updated_by }}</small></td>
+      </tr>
+      {% else %}
+      <tr>
+        <td colspan="8" class="muted">No control narratives recorded for this organization yet.</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+{% if can_write %}
+<div class="card">
+  <h2>Add or Update Control Narrative</h2>
+  <form method="post" action="/compliance/ssp-workbench/narratives">
+    <input type="hidden" name="org_id" value="{{ active_org }}">
+    <label for="n-ctrl">Control ID *</label>
+    <input id="n-ctrl" name="control_id" required placeholder="AC-2, PL-2, SC-7" value="{{ selected.control_id if selected else '' }}">
+    <label for="n-fw">Framework *</label>
+    <select id="n-fw" name="framework">
+      {% for fw in frameworks %}
+      <option value="{{ fw }}"{% if (selected and selected.framework == fw) or (not selected and fw == "nist-800-53") %} selected{% endif %}>{{ fw }}</option>
+      {% endfor %}
+    </select>
+    <label for="n-st">Implementation status *</label>
+    <select id="n-st" name="implementation_status">
+      {% for st in impl_statuses %}
+      <option value="{{ st }}"{% if (selected and selected.implementation_status == st) or (not selected and st == "planned") %} selected{% endif %}>{{ st | replace("_", " ") | title }}</option>
+      {% endfor %}
+    </select>
+    <label for="n-orig">Control origination *</label>
+    <select id="n-orig" name="origination">
+      {% for og in originations %}
+      <option value="{{ og }}"{% if (selected and selected.origination == og) or (not selected and og == "organization") %} selected{% endif %}>{{ og | title }}</option>
+      {% endfor %}
+    </select>
+    <label for="n-roles">Responsible roles</label>
+    <input id="n-roles" name="responsible_roles" placeholder="ISSO, System Administrator" value="{{ selected.responsible_roles if selected else '' }}">
+    <label for="n-prov">Inherited provider (required for inherited controls)</label>
+    <input id="n-prov" name="inherited_provider" placeholder="AWS GovCloud, Azure Government" value="{{ selected.inherited_provider if selected else '' }}">
+    <label for="n-ref">Inheritance reference (CRM / package ID)</label>
+    <input id="n-ref" name="inheritance_reference" placeholder="FR-2026-CRM-001" value="{{ selected.inheritance_reference if selected else '' }}">
+    <label for="n-text">Implementation statement narrative *</label>
+    <textarea id="n-text" name="narrative_text" required rows="4" placeholder="Describe how the system implements, shares, or inherits this control.">{{ selected.narrative_text if selected else '' }}</textarea>
+    <label for="n-ev">Linked Evidence Vault artifact IDs (comma-separated, org-scoped)</label>
+    <input id="n-ev" name="linked_evidence_ids" placeholder="12, 18" value="{{ selected.linked_evidence_ids | join(', ') if selected and selected.linked_evidence_ids else '' }}">
+    <label for="n-poam">Linked POA&amp;M item IDs (comma-separated, org-scoped)</label>
+    <input id="n-poam" name="linked_poam_ids" placeholder="3, 7" value="{{ selected.linked_poam_ids | join(', ') if selected and selected.linked_poam_ids else '' }}">
+    <label for="n-sum">Revision change summary</label>
+    <input id="n-sum" name="change_summary" placeholder="Updated MFA enforcement details for quarterly SSP review">
+    <button type="submit" class="btn">Save Narrative Revision</button>
+  </form>
+</div>
+
+<div class="card">
+  <h2>Edit System Profile</h2>
+  <form method="post" action="/compliance/ssp-workbench/profile">
+    <input type="hidden" name="org_id" value="{{ active_org }}">
+    <label for="p-name">System name *</label>
+    <input id="p-name" name="system_name" required value="{{ profile.system_name }}">
+    <label for="p-acr">System acronym</label>
+    <input id="p-acr" name="system_acronym" value="{{ profile.system_acronym }}">
+    <label for="p-imp">FIPS 199 impact level</label>
+    <select id="p-imp" name="impact_level">
+      {% for imp in impact_levels %}
+      <option value="{{ imp }}"{% if profile.impact_level == imp %} selected{% endif %}>{{ imp | title }}</option>
+      {% endfor %}
+    </select>
+    <label for="p-owner">System owner</label>
+    <input id="p-owner" name="system_owner" value="{{ profile.system_owner }}">
+    <label for="p-isso">ISSO owner</label>
+    <input id="p-isso" name="isso_owner" value="{{ profile.isso_owner }}">
+    <label for="p-cloud">Cloud / inherited providers (comma-separated)</label>
+    <input id="p-cloud" name="cloud_providers" value="{{ profile.cloud_providers }}" placeholder="AWS GovCloud, Okta FedRAMP">
+    <label for="p-bound">Authorization boundary</label>
+    <textarea id="p-bound" name="authorization_boundary" rows="3">{{ profile.authorization_boundary }}</textarea>
+    <button type="submit" class="btn">Save System Profile</button>
+  </form>
+</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,97 @@
+{% extends "base.html" %}{% block body %}
+<h1>VPN, IPsec &amp; Remote-Access Posture Audit</h1>
+<p class="muted">Deterministic NIST SC-8 / AC-17 tunnel and remote-access auditor across PAN-OS (GlobalProtect &amp; IKE/IPsec), FortiGate (IPsec &amp; SSL-VPN), Juniper Junos, pfSense (IPsec &amp; OpenVPN), and Cisco IOS-XE/FTD. Flags IKEv1/aggressive mode, weak DH groups (1/2/5), weak ciphers/hashes (DES/3DES/MD5/SHA-1), missing PFS, PSK auth, and MFA-less or split-tunnel remote access.</p>
+
+<p>
+  <a class="btn sm" href="/network/vpn-audit/export.csv?vendor={{ f_vendor }}&amp;finding_type={{ f_type }}&amp;severity={{ f_severity }}&amp;q={{ f_q | urlencode }}">Export CSV</a>
+  <a class="btn sm sec" href="/network/vpn-audit/export.json?vendor={{ f_vendor }}&amp;finding_type={{ f_type }}&amp;severity={{ f_severity }}&amp;q={{ f_q | urlencode }}">Export JSON (SHA-256)</a>
+  <a class="btn sm sec" href="/fwrules">&larr; Firewall Rules</a>
+</p>
+
+<div class="tiles">
+  <div class="tile"><div class="n">{{ summary.devices_audited }}</div><div class="l">Devices audited</div></div>
+  <div class="tile {{ 'red' if summary.total_findings else 'green' }}"><div class="n">{{ summary.total_findings }}</div><div class="l">Total findings</div></div>
+  <div class="tile {{ 'red' if summary.by_severity.critical else 'green' }}"><div class="n">{{ summary.by_severity.critical }}</div><div class="l">Critical</div></div>
+  <div class="tile {{ 'yellow' if summary.by_severity.high else 'green' }}"><div class="n">{{ summary.by_severity.high }}</div><div class="l">High</div></div>
+  <div class="tile {{ 'yellow' if summary.by_severity.medium else 'green' }}"><div class="n">{{ summary.by_severity.medium }}</div><div class="l">Medium</div></div>
+</div>
+
+<section class="card">
+  <h2>Filter VPN Posture Findings</h2>
+  <form method="get" action="/network/vpn-audit" class="row">
+    <label for="va-vendor">Vendor
+      <select id="va-vendor" name="vendor">
+        <option value="">All vendors</option>
+        <option value="cisco" {% if f_vendor == 'cisco' %}selected{% endif %}>Cisco IOS-XE / FTD</option>
+        <option value="fortigate" {% if f_vendor == 'fortigate' %}selected{% endif %}>Fortinet FortiGate</option>
+        <option value="junos" {% if f_vendor == 'junos' %}selected{% endif %}>Juniper Junos</option>
+        <option value="panos" {% if f_vendor == 'panos' %}selected{% endif %}>Palo Alto PAN-OS</option>
+        <option value="pfsense" {% if f_vendor == 'pfsense' %}selected{% endif %}>pfSense</option>
+      </select>
+    </label>
+    <label for="va-type">Finding Type
+      <select id="va-type" name="finding_type">
+        <option value="">All types</option>
+        <option value="ikev1_or_aggressive_mode" {% if f_type == 'ikev1_or_aggressive_mode' %}selected{% endif %}>IKEv1 / aggressive mode</option>
+        <option value="missing_pfs" {% if f_type == 'missing_pfs' %}selected{% endif %}>Missing PFS</option>
+        <option value="psk_auth_posture" {% if f_type == 'psk_auth_posture' %}selected{% endif %}>PSK authentication</option>
+        <option value="remote_access_mfa_or_split_tunnel" {% if f_type == 'remote_access_mfa_or_split_tunnel' %}selected{% endif %}>Remote access MFA / split tunnel</option>
+        <option value="weak_crypto_suite" {% if f_type == 'weak_crypto_suite' %}selected{% endif %}>Weak cipher / hash</option>
+        <option value="weak_dh_group" {% if f_type == 'weak_dh_group' %}selected{% endif %}>Weak DH group</option>
+      </select>
+    </label>
+    <label for="va-sev">Severity
+      <select id="va-sev" name="severity">
+        <option value="">All severities</option>
+        <option value="critical" {% if f_severity == 'critical' %}selected{% endif %}>Critical</option>
+        <option value="high" {% if f_severity == 'high' %}selected{% endif %}>High</option>
+        <option value="low" {% if f_severity == 'low' %}selected{% endif %}>Low</option>
+        <option value="medium" {% if f_severity == 'medium' %}selected{% endif %}>Medium</option>
+      </select>
+    </label>
+    <label for="va-q">Search
+      <input id="va-q" type="text" name="q" value="{{ f_q }}" placeholder="Device, gateway, cipher, portal...">
+    </label>
+    <button type="submit" class="btn sm">Apply</button>
+    <a class="btn sm sec" href="/network/vpn-audit">Reset</a>
+  </form>
+</section>
+
+<section class="card">
+  <h2>Findings ({{ summary.total_findings }})</h2>
+  {% if items %}
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Severity</th>
+        <th scope="col">Device</th>
+        <th scope="col">Vendor</th>
+        <th scope="col">Subsystem</th>
+        <th scope="col">Control</th>
+        <th scope="col">Finding Type</th>
+        <th scope="col">Object / Gateway</th>
+        <th scope="col">Observed</th>
+        <th scope="col">Detail</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for it in items %}
+      <tr>
+        <td><span class="badge">{{ it.severity | upper }}</span></td>
+        <td>{{ it.device_name }}</td>
+        <td>{{ it.vendor_label }}</td>
+        <td><code>{{ it.vpn_type }}</code></td>
+        <td><code>{{ it.nist_control }}</code></td>
+        <td><code>{{ it.finding_type }}</code></td>
+        <td><code>{{ it.object_name }}</code></td>
+        <td><code>{{ it.observed_value }}</code></td>
+        <td>{{ it.detail }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No VPN or remote-access posture findings matched the active filter.</p>
+  {% endif %}
+</section>
+{% endblock %}

@@ -1,4 +1,5 @@
 {
+  "_about": "Help lines shown under each page title (plain words). Keyed by route; each label matches app/nav_registry.py.",
   "/": {
     "label": "Home",
     "help": "Your starting page: see what needs you today and follow your Start here list to get going."
@@ -275,6 +276,7 @@
     "label": "Scans & imports",
     "help": "Run scans, import scan results and checklists, and manage standards and check profiles."
   },
+  "/compliance/ssp-workbench": "Author versioned System Security Plan control narratives, inheritance references, and offline OSCAL 1.2.3 exports.",
   "/compliance/workspace": {
     "label": "Workspace",
     "help": "See one tile per security framework, with pass, fail, and overdue counts that open each list."
@@ -735,6 +737,10 @@
     "label": "Pipeline",
     "help": "See all opportunities by stage and value, and what needs a decision next."
   },
+  "/proposals/{id}/shred": {
+    "label": "Proposal workspace",
+    "help": "Break a solicitation into its requirements and assign each part to a writer."
+  },
   "/proposals/capture": {
     "label": "Opportunities",
     "help": "Track each opportunity you may bid on, its deadline, and its next bid decision."
@@ -754,10 +760,6 @@
   "/proposals/vehicles": {
     "label": "Contract vehicles",
     "help": "Keep the list of contract vehicles you can bid through, and when each one ends."
-  },
-  "/proposals/{id}/shred": {
-    "label": "Proposal workspace",
-    "help": "Break a solicitation into its requirements and assign each part to a writer."
   },
   "/reminders": {
     "label": "Renewals",
@@ -990,6 +992,5 @@
   "/windows-evidence": {
     "label": "Windows computers",
     "help": "Save Windows computer settings as proof, and see which checks failed and why."
-  },
-  "_about": "Help lines shown under each page title (plain words). Keyed by route; each label matches app/nav_registry.py."
+  }
 }
