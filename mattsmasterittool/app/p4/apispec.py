@@ -48,11 +48,14 @@ from . import rule_hygiene as RHYG
 from . import kev_priority as KEVPRIO
 from . import policy_diff as PDIFF
 from . import segmentation_matrix as SEGMAT
+from . import nat_route_audit as NRAUD
 from . import ir_runbooks as IRRB
 from . import eol_radar as EOLR
 from . import cert_radar as CRADAR
 from . import vendor_risk as VRISK
 from . import access_reviews as ACCREV
+from . import dr_exercises as DREX
+from . import risk_waivers as RWAIV
 
 MACHINE = "machine endpoint with its own shared token (agents, collectors, device reports); not the integrator API"
 UI = "browser JSON for MMIT's own pages (session sign-in, CSRF); not a stable integration surface"
@@ -305,6 +308,8 @@ PUBLIC = {
                                                      "Filter with vendor, finding_type, severity, org_id, and q."),
     ("GET", "/api/v1/security/cert-radar"): _P("listSecurityCertRadar", "List correlated certificate and TLS lifecycle / weak-cipher findings", "compliance:read", "Certificates", CRADAR.COLS_CERT_RADAR,
                                                "Correlates local X.509/PEM certs and network-device PKI/TLS profiles (PAN-OS, FortiGate, Juniper Junos, F5 BIG-IP) to flag expired, expiring (<=14d/30d/90d), weak key/sig, weak TLS/ciphers, and self-signed certs with renewal milestone hooks."),
+    ("GET", "/api/v1/network/nat-route-audit"): _P("listNetworkNatRouteAudit", "List cross-vendor NAT, static route, and asymmetric routing audit findings", "compliance:read", "Firewall", NRAUD.COLS_NAT_ROUTE,
+                                                   "Audits collected PAN-OS, FortiGate, Juniper Junos, pfSense, and Cisco IOS-XE/FTD configs for conflicting/overlapping static routes, default-route leakage, broad DNAT exposing RFC1918 admin/DB ports, and asymmetric/missing return routes."),
     ("GET", "/api/v1/network/segmentation-matrix"): _P("listNetworkSegmentationMatrix", "List network segmentation zone-pair policies and SC-7 rulebase violations", "compliance:read", "Firewall", SEGMAT.COLS_SEG_VIOLATIONS,
                                                        "Audits org-defined allowed, forbidden, and port-restricted zone-pair policies against collected PAN-OS, FortiGate, Juniper Junos, pfSense, and Cisco FTD rulebases, returning exact offending rule IDs and summary."),
     ("POST", "/api/v1/network/segmentation-matrix"): dict(id="writeNetworkSegmentationMatrix", kind="create", summary="Upsert a zone-pair segmentation policy or run an SC-7 audit with evidence emission", scope="compliance:write", tag="Firewall",
@@ -322,6 +327,16 @@ PUBLIC = {
     ("POST", "/api/v1/security/ir-runbooks"): dict(id="mutateIrRunbooks", kind="create", summary="Create an IR playbook or start/complete an IR tabletop or incident run", scope="compliance:write", tag="Compliance",
                                                    model="IrRunbookActionIn", cols=IRRB.COLS_IR_EXERCISES,
                                                    desc="Creates a custom org-scoped IR playbook (action=create_runbook), starts a tabletop/live_incident run with DFARS 72h deadline calculation (action=start_exercise), or completes an exercise with After-Action Report and automatic SHA-256 IR-3/IR-4 evidence emission (action=complete_exercise). Supports Idempotency-Key."),
+    ("GET", "/api/v1/compliance/dr-exercises"): _P("listComplianceDrExercises", "List BC/DR exercises and RTO/RPO SLA results (NIST CP-4 / ISO 22301)", "compliance:read", "Compliance", DREX.COLS_DR_EXERCISES,
+                                                   desc="Returns organization-scoped Business Continuity & DR exercise runs with target vs. actual RTO/RPO SLA evaluation (met, rto_breach, rpo_breach, both_breach, failed), linked CP-9 backup restore tests, ConMon POA&M linkage, CP-4 SHA-256 Evidence Vault digests, and summary KPIs. Filter with tier, sla_status, exercise_type, org_id, and q."),
+    ("POST", "/api/v1/compliance/dr-exercises"): dict(id="createComplianceDrExercise", kind="create", summary="Log a BC/DR exercise with RTO/RPO SLA evaluation and CP-4 SHA-256 evidence", scope="compliance:write", tag="Compliance",
+                                                      model="DrExerciseCreateIn", cols=DREX.COLS_DR_EXERCISES,
+                                                      desc="Logs an organization-scoped DR exercise against an existing target_id or creates an inline DR service target when service_name is supplied, evaluates actual vs. target RTO/RPO SLA, links optional CP-9 backup_restore_test_id, and emits canonical SHA-256 CP-4 evidence into evidence_vault_artifacts. Supports Idempotency-Key."),
+    ("GET", "/api/v1/compliance/risk-waivers"): _P("listRiskWaivers", "List policy exceptions, risk waivers, and NIST PM-9/CA-5 summary", "compliance:read", "Compliance", RWAIV.COLS_RISK_WAIVERS,
+                                                   desc="Returns organization-scoped policy exceptions and risk waivers with mandatory compensating controls, hard expiration buckets (expired, expiring_14d, expiring_30d, active), POA&M links, Evidence Vault artifact links, and a summary rollup. Filter with org_id, status, expiry_bucket, severity, and q."),
+    ("POST", "/api/v1/compliance/risk-waivers"): dict(id="createRiskWaiver", kind="create", summary="Create a pending policy exception or risk waiver request", scope="compliance:write", tag="Compliance",
+                                                      model="RiskWaiverCreateIn", cols=RWAIV.COLS_RISK_WAIVERS,
+                                                      desc="Creates an org-scoped pending policy exception / risk waiver request enforcing mandatory compensating control documentation and hard expiration date (YYYY-MM-DD). Final approval, rejection, or revocation remains human-in-UI with strict separation of duties. Supports Idempotency-Key."),
     ("GET", "/api/v1/compliance/vendor-risk"): _P("listComplianceVendorRisk", "List third-party vendor risk & TPRM register entries (NIST SR-6 / SA-9)", "compliance:read", "Compliance", VRISK.COLS_VENDOR_RISK,
                                                   desc="Returns organization-scoped third-party vendor security profiles and attestation expiry classifications (expired, expiring_30d, expiring_90d, missing_attestation, current), data sensitivity tags (PII, PHI, CUI, FTI), ConMon POA&M linkage, latest TPRM review / SR-6 & SA-9 evidence digest, and summary rollup. Filter with bucket, criticality, sensitivity, attestation_type, org_id, and q."),
     ("POST", "/api/v1/compliance/vendor-risk"): dict(id="createComplianceVendorRisk", kind="create", summary="Create a third-party vendor risk profile with optional initial attestation", scope="compliance:write", tag="Compliance",
@@ -528,13 +543,18 @@ _EXTRA_TREES = {
     ("GET", "/api/v1/assets/eol-radar"): {"items": {c[0]: True for c in EOLR.COLS_EOL_RADAR}, "summary": True, **_ENV},
     ("GET", "/api/v1/security/kev-priority"): {"items": {c[0]: True for c in KEVPRIO.COLS_KEV_PRIORITY}, "summary": True, **_ENV},
     ("GET", "/api/v1/security/cert-radar"): {"items": {c[0]: True for c in CRADAR.COLS_CERT_RADAR}, "summary": True, **_ENV},
+    ("GET", "/api/v1/network/nat-route-audit"): {"items": {c[0]: True for c in NRAUD.COLS_NAT_ROUTE}, "summary": True, **_ENV},
     ("GET", "/api/v1/network/segmentation-matrix"): {"items": {c[0]: True for c in SEGMAT.COLS_SEG_VIOLATIONS}, "summary": True, "policies": True, **_ENV},
     ("POST", "/api/v1/network/segmentation-matrix"): {"policy": True, "mode": True, "audit_id": True, "verdict": True, "evidence_artifact_id": True, "report_sha256": True},
     ("GET", "/api/v1/network/policy-diff"): {"items": {c[0]: True for c in PDIFF.COLS_POLICY_DIFF}, "summary": True, **_ENV},
+    ("GET", "/api/v1/compliance/risk-waivers"): {"items": {c[0]: True for c in RWAIV.COLS_RISK_WAIVERS}, "summary": True, **_ENV},
+    ("POST", "/api/v1/compliance/risk-waivers"): {"item": True, "replayed": True},
     ("GET", "/api/v1/security/access-reviews"): {"items": {c[0]: True for c in ACCREV.COLS_ACCESS_REVIEWS}, "summary": True, **_ENV},
     ("POST", "/api/v1/security/access-reviews"): {"action": True, "campaign": True, "item": True, "idempotent_replay": True},
     ("GET", "/api/v1/security/ir-runbooks"): {"items": {c[0]: True for c in IRRB.COLS_IR_EXERCISES}, "summary": True, "playbooks": True, **_ENV},
     ("POST", "/api/v1/security/ir-runbooks"): {"action": True, "runbook": True, "exercise": True, "idempotent_replay": True},
+    ("GET", "/api/v1/compliance/dr-exercises"): {"items": {c[0]: True for c in DREX.COLS_DR_EXERCISES}, "summary": True, **_ENV},
+    ("POST", "/api/v1/compliance/dr-exercises"): {"target": True, "exercise": True, "evidence": True, "idempotent_replay": True},
     ("GET", "/api/v1/compliance/vendor-risk"): {"items": {c[0]: True for c in VRISK.COLS_VENDOR_RISK}, "summary": True, **_ENV},
     ("POST", "/api/v1/compliance/vendor-risk"): {"vendor": True, "attestations": True, "idempotent_replay": True},
     ("POST", "/api/v1/network/policy-diff"): {
@@ -794,7 +814,8 @@ def _op(method, path, m, op):
          "TilePrefIn": EXD.TilePrefIn, "BoardPackCreateIn": EXD.BoardPackCreateIn, "AssetIn": apiq.AssetIn, "InboundEventIn": inbound_webhooks.InboundEventIn, "ItentialTriggerIn": IT.ItentialTriggerIn, "ItentialCallbackIn": IT.ItentialCallbackIn,
                  "TicketPatchIn": apiwrite.TicketPatchIn, "TicketNoteIn": apiwrite.TicketNoteIn,
                  "ChangeIn": apiwrite.ChangeIn, "ChangePatchIn": apiwrite.ChangePatchIn, "ChangeEvidenceIn": apiwrite.ChangeEvidenceIn,
-                 "AssetPatchIn": apiwrite.AssetPatchIn, "FindingsBulkIn": apiwrite.FindingsBulkIn, "FindingPatchIn": apiwrite.FindingPatchIn, "CatalogOrderIn": catfulfill.CatalogOrderIn, "CatalogExecuteIn": catfulfill.CatalogExecuteIn, "PbcCreateIn": auditview.PbcCreateIn, "DependencyIn": SD.DependencyIn, "PathTraceRunIn": PT.PathTraceRunIn, "PathTraceLinkIn": PT.PathTraceLinkIn, "ArtifactVerifyIn": EA.ArtifactVerifyIn, "ClassCCreateIn": EA.ClassCCreateIn, "OscalDiffIn": EA.OscalDiffIn, "ReportPreviewIn": RB.ReportPreviewIn, "SavedReportIn": RB.SavedReportIn, "ShredRequestIn": RFP.ShredRequestIn, "RequirementCreateIn": RFP.RequirementCreateIn, "OutlineCreateIn": RFP.OutlineCreateIn, "ReviewCreateIn": RFP.ReviewCreateIn, "LibItemIn": PCL.LibItemIn, "PastPerfIn": PCL.PastPerfIn, "KeyPersonnelIn": PCL.KeyPersonnelIn, "RateSetIn": PRC.RateSetIn, "LcatIn": PRC.LcatIn, "LcatBenchmarkIn": PRC.LcatBenchmarkIn, "LaborLineIn": PRC.LaborLineIn, "OdcLineIn": PRC.OdcLineIn, "TeamingIn": PRC.TeamingIn, "AuditBundleIn": AUDBND.AuditBundleIn, "AgencyChecklistImportIn": AGCHK.AgencyChecklistImportIn, "ConmonPromotePoamIn": CONMON.ConmonPromotePoamIn, "PolicyDiffIn": PDIFF.PolicyDiffIn, "IrRunbookActionIn": IRRB.IrRunbookActionIn, "VendorRiskCreateIn": VRISK.VendorRiskCreateIn, "SegMatrixWriteIn": SEGMAT.SegMatrixWriteIn, "AccessReviewActionIn": ACCREV.AccessReviewActionIn}
+                 "AssetPatchIn": apiwrite.AssetPatchIn, "FindingsBulkIn": apiwrite.FindingsBulkIn, "FindingPatchIn": apiwrite.FindingPatchIn, "CatalogOrderIn": catfulfill.CatalogOrderIn, "CatalogExecuteIn": catfulfill.CatalogExecuteIn, "PbcCreateIn": auditview.PbcCreateIn, "DependencyIn": SD.DependencyIn, "PathTraceRunIn": PT.PathTraceRunIn, "PathTraceLinkIn": PT.PathTraceLinkIn, "ArtifactVerifyIn": EA.ArtifactVerifyIn, "ClassCCreateIn": EA.ClassCCreateIn, "OscalDiffIn": EA.OscalDiffIn, "ReportPreviewIn": RB.ReportPreviewIn, "SavedReportIn": RB.SavedReportIn, "ShredRequestIn": RFP.ShredRequestIn, "RequirementCreateIn": RFP.RequirementCreateIn, "OutlineCreateIn": RFP.OutlineCreateIn, "ReviewCreateIn": RFP.ReviewCreateIn, "LibItemIn": PCL.LibItemIn, "PastPerfIn": PCL.PastPerfIn, "KeyPersonnelIn": PCL.KeyPersonnelIn, "RateSetIn": PRC.RateSetIn, "LcatIn": PRC.LcatIn, "LcatBenchmarkIn": PRC.LcatBenchmarkIn, "LaborLineIn": PRC.LaborLineIn, "OdcLineIn": PRC.OdcLineIn, "TeamingIn": PRC.TeamingIn, "AuditBundleIn": AUDBND.AuditBundleIn, "AgencyChecklistImportIn": AGCHK.AgencyChecklistImportIn, "ConmonPromotePoamIn": CONMON.ConmonPromotePoamIn, "PolicyDiffIn": PDIFF.PolicyDiffIn, "IrRunbookActionIn": IRRB.IrRunbookActionIn, "VendorRiskCreateIn": VRISK.VendorRiskCreateIn,
+    "DrExerciseCreateIn": DREX.DrExerciseCreateIn, "SegMatrixWriteIn": SEGMAT.SegMatrixWriteIn, "AccessReviewActionIn": ACCREV.AccessReviewActionIn, "RiskWaiverCreateIn": RWAIV.RiskWaiverCreateIn}
         mod = _MODS[m["model"]].model_json_schema()
         if m.get("hmac"):
             ps.append({"name": "X-MMIT-Signature", "in": "header", "required": True, "schema": {"type": "string"},

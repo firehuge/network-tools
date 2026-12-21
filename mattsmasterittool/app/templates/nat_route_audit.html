@@ -1,0 +1,94 @@
+{% extends "base.html" %}{% block body %}
+<h1>NAT, Static Route &amp; Asymmetric Routing Audit</h1>
+<p class="muted">Deterministic routing and destination-NAT hygiene analyzer across PAN-OS, FortiGate, Juniper Junos, pfSense, and Cisco IOS-XE/FTD. Detects conflicting/overlapping static routes, default-route leakage, broad DNAT exposing admin/database ports, and missing/asymmetric return routes.</p>
+
+<p>
+  <a class="btn sm" href="/network/nat-route-audit/export.csv?vendor={{ f_vendor }}&amp;finding_type={{ f_type }}&amp;severity={{ f_severity }}&amp;q={{ f_q | urlencode }}">Export CSV</a>
+  <a class="btn sm sec" href="/network/nat-route-audit/export.json?vendor={{ f_vendor }}&amp;finding_type={{ f_type }}&amp;severity={{ f_severity }}&amp;q={{ f_q | urlencode }}">Export JSON (SHA-256)</a>
+  <a class="btn sm sec" href="/fwrules">&larr; Firewall Rules</a>
+</p>
+
+<div class="tiles">
+  <div class="tile"><div class="n">{{ summary.devices_audited }}</div><div class="l">Devices audited</div></div>
+  <div class="tile {{ 'red' if summary.total_findings else 'green' }}"><div class="n">{{ summary.total_findings }}</div><div class="l">Total findings</div></div>
+  <div class="tile {{ 'red' if summary.by_severity.critical else 'green' }}"><div class="n">{{ summary.by_severity.critical }}</div><div class="l">Critical</div></div>
+  <div class="tile {{ 'yellow' if summary.by_severity.high else 'green' }}"><div class="n">{{ summary.by_severity.high }}</div><div class="l">High</div></div>
+  <div class="tile {{ 'yellow' if summary.by_severity.medium else 'green' }}"><div class="n">{{ summary.by_severity.medium }}</div><div class="l">Medium</div></div>
+</div>
+
+<section class="card">
+  <h2>Filter Routing &amp; NAT Findings</h2>
+  <form method="get" action="/network/nat-route-audit" class="row">
+    <label for="nr-vendor">Vendor
+      <select id="nr-vendor" name="vendor">
+        <option value="">All vendors</option>
+        <option value="cisco" {% if f_vendor == 'cisco' %}selected{% endif %}>Cisco IOS-XE / FTD</option>
+        <option value="fortigate" {% if f_vendor == 'fortigate' %}selected{% endif %}>Fortinet FortiGate</option>
+        <option value="junos" {% if f_vendor == 'junos' %}selected{% endif %}>Juniper Junos</option>
+        <option value="panos" {% if f_vendor == 'panos' %}selected{% endif %}>Palo Alto PAN-OS</option>
+        <option value="pfsense" {% if f_vendor == 'pfsense' %}selected{% endif %}>pfSense</option>
+      </select>
+    </label>
+    <label for="nr-type">Finding Type
+      <select id="nr-type" name="finding_type">
+        <option value="">All types</option>
+        <option value="asymmetric_return_route" {% if f_type == 'asymmetric_return_route' %}selected{% endif %}>Asymmetric / missing return route</option>
+        <option value="broad_dnat_exposed_port" {% if f_type == 'broad_dnat_exposed_port' %}selected{% endif %}>Broad DNAT / exposed port</option>
+        <option value="conflicting_static_route" {% if f_type == 'conflicting_static_route' %}selected{% endif %}>Conflicting static route</option>
+        <option value="default_route_leak" {% if f_type == 'default_route_leak' %}selected{% endif %}>Default-route leakage</option>
+        <option value="overlapping_static_route" {% if f_type == 'overlapping_static_route' %}selected{% endif %}>Overlapping static route</option>
+      </select>
+    </label>
+    <label for="nr-sev">Severity
+      <select id="nr-sev" name="severity">
+        <option value="">All severities</option>
+        <option value="critical" {% if f_severity == 'critical' %}selected{% endif %}>Critical</option>
+        <option value="high" {% if f_severity == 'high' %}selected{% endif %}>High</option>
+        <option value="low" {% if f_severity == 'low' %}selected{% endif %}>Low</option>
+        <option value="medium" {% if f_severity == 'medium' %}selected{% endif %}>Medium</option>
+      </select>
+    </label>
+    <label for="nr-q">Search
+      <input id="nr-q" type="text" name="q" value="{{ f_q }}" placeholder="Device, prefix, VIP, port...">
+    </label>
+    <button type="submit" class="btn sm">Apply</button>
+    <a class="btn sm sec" href="/network/nat-route-audit">Reset</a>
+  </form>
+</section>
+
+<section class="card">
+  <h2>Findings ({{ summary.total_findings }})</h2>
+  {% if items %}
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Severity</th>
+        <th scope="col">Device</th>
+        <th scope="col">Vendor</th>
+        <th scope="col">Finding Type</th>
+        <th scope="col">Object / Rule</th>
+        <th scope="col">Prefix / Target</th>
+        <th scope="col">Next-Hop / Source</th>
+        <th scope="col">Detail</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for it in items %}
+      <tr>
+        <td><span class="badge">{{ it.severity | upper }}</span></td>
+        <td>{{ it.device_name }}</td>
+        <td>{{ it.vendor_label }}</td>
+        <td><code>{{ it.finding_type }}</code></td>
+        <td><code>{{ it.object_name }}</code></td>
+        <td><code>{{ it.prefix_or_target }}</code></td>
+        <td><code>{{ it.next_hop_or_src }}</code></td>
+        <td>{{ it.detail }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No NAT or static-route hygiene findings matched the active filter.</p>
+  {% endif %}
+</section>
+{% endblock %}

@@ -1,0 +1,247 @@
+{% extends "base.html" %}{% block body %}
+{% import "_ui.html" as ui with context %}
+{{ ui.page_header("Risk waivers", page_help("/compliance/risk-waivers")) }}
+{% if msg %}<div class="msg">{{ msg }}</div>{% endif %}
+{% if err %}<div class="err">{{ err }}</div>{% endif %}
+
+<p class="muted">
+  Org-scoped NIST SP 800-53 <code>PM-9</code> and <code>CA-5</code> policy exception, risk waiver, and
+  compensating control register. Mandatory compensating controls and hard expiration dates are enforced on every
+  waiver; strict separation of duties prevents requesters from approving their own exceptions, and decisions emit
+  SHA-256 evidence into the Evidence Vault.
+  <a href="/compliance/access-reviews">Access reviews</a> ·
+  <a href="/compliance/auto-evidence">Auto-Evidence Log</a>
+</p>
+
+<div class="card">
+  <form method="get" action="/compliance/risk-waivers">
+    {% if org_choices | length > 1 %}
+    <label for="f-org">Organization</label>
+    <select id="f-org" name="org_id">
+      {% for o in org_choices %}
+      <option value="{{ o.id }}"{% if o.id == active_org %} selected{% endif %}>{{ o.name }}</option>
+      {% endfor %}
+    </select>
+    {% endif %}
+    <label for="f-status">Status</label>
+    <select id="f-status" name="status">
+      <option value="">All statuses</option>
+      {% for st in statuses %}
+      <option value="{{ st }}"{% if status == st %} selected{% endif %}>{{ st | title }}</option>
+      {% endfor %}
+    </select>
+    <label for="f-bucket">Expiry bucket</label>
+    <select id="f-bucket" name="expiry_bucket">
+      <option value="">All buckets</option>
+      {% for bkt in expiry_buckets %}
+      <option value="{{ bkt }}"{% if expiry_bucket == bkt %} selected{% endif %}>{{ bkt | replace("_", " ") | title }}</option>
+      {% endfor %}
+    </select>
+    <label for="f-severity">Severity</label>
+    <select id="f-severity" name="severity">
+      <option value="">All severities</option>
+      {% for sev in severities %}
+      <option value="{{ sev }}"{% if severity == sev %} selected{% endif %}>{{ sev | title }}</option>
+      {% endfor %}
+    </select>
+    <label for="f-q">Search</label>
+    <input id="f-q" name="q" value="{{ q }}" placeholder="Code, control, asset, requester">
+    <button type="submit" class="btn">Filter</button>
+    <a class="btn sec" href="/compliance/risk-waivers/export.csv?org_id={{ active_org }}&amp;status={{ status }}&amp;expiry_bucket={{ expiry_bucket }}&amp;severity={{ severity }}&amp;q={{ q }}">Export CSV</a>
+    <a class="btn sec" href="/compliance/risk-waivers/export.json?org_id={{ active_org }}&amp;status={{ status }}&amp;expiry_bucket={{ expiry_bucket }}&amp;severity={{ severity }}&amp;q={{ q }}">Export JSON</a>
+  </form>
+</div>
+
+<div class="kpi-grid">
+  <div class="card kpi">
+    <div class="kpi-label">Active</div>
+    <div class="kpi-value">{{ summary.bucket_active }}</div>
+    <div class="muted">&gt; 30 days remaining</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Expiring &lt;= 14d</div>
+    <div class="kpi-value">{{ summary.bucket_expiring_14d }}</div>
+    <div class="muted">Immediate renewal or remediation</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Expiring &lt;= 30d</div>
+    <div class="kpi-value">{{ summary.bucket_expiring_30d }}</div>
+    <div class="muted">15 to 30 days remaining</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Expired</div>
+    <div class="kpi-value">{{ summary.bucket_expired }}</div>
+    <div class="muted">{{ summary.hard_expiry_alerts }} approved past expiry</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Pending</div>
+    <div class="kpi-value">{{ summary.pending }}</div>
+    <div class="muted">{{ summary.approved }} approved · {{ summary.rejected }} rejected · {{ summary.revoked }} revoked</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Evidence emitted</div>
+    <div class="kpi-value">{{ summary.evidence_emitted }}</div>
+    <div class="muted">NIST PM-9 / CA-5 sealed · {{ summary.poam_linked }} POA&amp;M linked</div>
+  </div>
+</div>
+
+{% if selected_waiver %}
+<div class="card">
+  <h2>{{ selected_waiver.waiver_code }}: {{ selected_waiver.title }}</h2>
+  <p class="muted">
+    <strong>Control / Policy:</strong> <code>{{ selected_waiver.policy_or_control_ref }}</code> ·
+    <strong>Severity:</strong> <span class="badge">{{ selected_waiver.risk_severity | upper }}</span> ·
+    <strong>Status:</strong> <span class="badge">{{ selected_waiver.effective_status }}</span> ·
+    <strong>Expires:</strong> {{ selected_waiver.expires_at }}
+    (<code>{{ selected_waiver.expiry_bucket }}</code>{% if selected_waiver.hard_expiry_alert %} — <span class="badge warn">Hard Expiry Alert</span>{% endif %})
+  </p>
+  <p>
+    <strong>Compensating Controls:</strong> {{ selected_waiver.compensating_controls }}<br>
+    <strong>Business Justification:</strong> {{ selected_waiver.business_justification or "-" }}<br>
+    <strong>Scope / Assets:</strong> {{ selected_waiver.scope_assets or "-" }}<br>
+    <strong>Requested By:</strong> {{ selected_waiver.requested_by }} ({{ selected_waiver.requested_at }})
+    {% if selected_waiver.decided_by %} · <strong>Decided By:</strong> {{ selected_waiver.decided_by }} ({{ selected_waiver.decided_at }}){% endif %}
+    {% if selected_waiver.decision_rationale %}<br><strong>Decision Rationale:</strong> {{ selected_waiver.decision_rationale }}{% endif %}
+  </p>
+  <p>
+    <a class="btn sec" href="/compliance/risk-waivers/{{ selected_waiver.id }}/certificate.pdf?org_id={{ active_org }}">Download PDF Certificate</a>
+    {% if selected_waiver.evidence_artifact_id %}
+    <span class="badge ok">Evidence Vault #{{ selected_waiver.evidence_artifact_id }} (PM-9, CA-5)</span>
+    <code>SHA-256: {{ selected_waiver.report_sha256[:16] }}...</code>
+    {% endif %}
+    {% if selected_waiver.linked_poam_id %}
+    <span class="badge">POA&amp;M #{{ selected_waiver.linked_poam_id }}</span>
+    {% elif can_write %}
+    <form method="post" action="/compliance/risk-waivers/{{ selected_waiver.id }}/promote-poam">
+      <input type="hidden" name="org_id" value="{{ active_org }}">
+      <button type="submit" class="btn sec sm">Promote to POA&amp;M</button>
+    </form>
+    {% endif %}
+  </p>
+
+  {% if can_write %}
+  <details class="card">
+    <summary><strong>Record Human Decision (Separation of Duties Enforced)</strong></summary>
+    <form method="post" action="/compliance/risk-waivers/{{ selected_waiver.id }}/decide">
+      <input type="hidden" name="org_id" value="{{ active_org }}">
+      <label for="dec-choice">Decision</label>
+      <select id="dec-choice" name="decision">
+        {% for d in decisions %}
+        <option value="{{ d }}">{{ d | title }}</option>
+        {% endfor %}
+      </select>
+      <label for="dec-rat">Decision rationale</label>
+      <input id="dec-rat" name="decision_rationale" value="{{ selected_waiver.decision_rationale }}" placeholder="Document approval, rejection, or revocation rationale">
+      <button type="submit" class="btn">Save Decision &amp; Emit PM-9/CA-5 Evidence</button>
+    </form>
+  </details>
+  {% endif %}
+
+  {% if selected_waiver.events %}
+  <h3>Audit Event Trail</h3>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Timestamp (UTC)</th>
+        <th scope="col">Event</th>
+        <th scope="col">Actor</th>
+        <th scope="col">Details</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for ev in selected_waiver.events %}
+      <tr>
+        <td><small>{{ ev.created_at }}</small></td>
+        <td><code>{{ ev.event_type }}</code></td>
+        <td>{{ ev.actor }}</td>
+        <td>{{ ev.details }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+</div>
+{% endif %}
+
+<div class="card">
+  <h2>Risk Waiver Register</h2>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Code</th>
+        <th scope="col">Title</th>
+        <th scope="col">Policy / Control</th>
+        <th scope="col">Severity</th>
+        <th scope="col">Expires (UTC)</th>
+        <th scope="col">Status</th>
+        <th scope="col">Requester / Reviewer</th>
+        <th scope="col">Links</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for w in waivers %}
+      <tr>
+        <td><a href="/compliance/risk-waivers?org_id={{ active_org }}&amp;waiver_id={{ w.id }}"><strong>{{ w.waiver_code }}</strong></a></td>
+        <td>{{ w.title }}<br><small class="muted">{{ w.scope_assets or "Org-wide" }}</small></td>
+        <td><code>{{ w.policy_or_control_ref }}</code></td>
+        <td><span class="badge">{{ w.risk_severity | upper }}</span></td>
+        <td>
+          {{ w.expires_at }}<br>
+          <small class="muted">{{ w.expiry_bucket }}{% if w.hard_expiry_alert %} (ALERT){% endif %}</small>
+        </td>
+        <td><span class="badge">{{ w.effective_status }}</span></td>
+        <td>
+          <small>Req: {{ w.requested_by }}</small>
+          {% if w.decided_by %}<br><small>Dec: {{ w.decided_by }}</small>{% endif %}
+        </td>
+        <td>
+          {% if w.linked_poam_id %}<span class="badge">POA&amp;M #{{ w.linked_poam_id }}</span>{% endif %}
+          {% if w.evidence_artifact_id %}<span class="badge ok">EV #{{ w.evidence_artifact_id }}</span>{% endif %}
+        </td>
+      </tr>
+      {% else %}
+      <tr>
+        <td colspan="8" class="muted">No risk waivers recorded for this organization yet.</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+{% if can_write %}
+<div class="card">
+  <h2>Request New Policy Exception / Risk Waiver</h2>
+  <form method="post" action="/compliance/risk-waivers/create">
+    <input type="hidden" name="org_id" value="{{ active_org }}">
+    <label for="c-title">Title *</label>
+    <input id="c-title" name="title" required placeholder="Temporary TLS 1.2 exception for legacy instrument">
+    <label for="c-ref">Policy or control reference *</label>
+    <input id="c-ref" name="policy_or_control_ref" required placeholder="NIST SC-8 / CIS 3.10">
+    <label for="c-scope">Scoped assets / systems</label>
+    <input id="c-scope" name="scope_assets" placeholder="lab-vlan-42, instrument-01">
+    <label for="c-sev">Risk severity</label>
+    <select id="c-sev" name="risk_severity">
+      {% for sev in severities %}
+      <option value="{{ sev }}"{% if sev == "medium" %} selected{% endif %}>{{ sev | title }}</option>
+      {% endfor %}
+    </select>
+    <label for="c-exp">Hard expiration date (YYYY-MM-DD) *</label>
+    <input id="c-exp" type="date" name="expires_at" required>
+    <label for="c-comp">Compensating controls (mandatory) *</label>
+    <textarea id="c-comp" name="compensating_controls" required rows="3" placeholder="Document isolated VLAN, ACL restrictions, and continuous IDS monitoring"></textarea>
+    <label for="c-just">Business justification</label>
+    <textarea id="c-just" name="business_justification" rows="2" placeholder="Vendor firmware upgrade scheduled for Q2"></textarea>
+    <label for="c-finding">Linked finding reference</label>
+    <input id="c-finding" name="linked_finding_ref" placeholder="SCAN-2026-0142">
+    <label for="c-poam">Link existing POA&amp;M item (optional)</label>
+    <select id="c-poam" name="linked_poam_id">
+      <option value="">None</option>
+      {% for p in org_poams %}
+      <option value="{{ p.id }}">{{ p.item_key }} — {{ p.weakness[:80] }}</option>
+      {% endfor %}
+    </select>
+    <button type="submit" class="btn">Submit Pending Waiver</button>
+  </form>
+</div>
+{% endif %}
+{% endblock %}

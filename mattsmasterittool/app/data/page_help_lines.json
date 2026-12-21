@@ -267,6 +267,10 @@
     "label": "Policies & training",
     "help": "Keep security policies and track who has read them and completed training."
   },
+  "/compliance/risk-waivers": {
+    "label": "Risk waivers",
+    "help": "Manage org-scoped NIST PM-9/CA-5 policy exceptions and risk waivers with mandatory compensating controls, separation of duties, hard expiry alerts, POA&M promotion, and SHA-256 Evidence Vault sealing."
+  },
   "/compliance/scans": {
     "label": "Scans & imports",
     "help": "Run scans, import scan results and checklists, and manage standards and check profiles."

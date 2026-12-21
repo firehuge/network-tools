@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 0.60.0-beta.1 - 2026-12-20 (Public Beta)
+
+### Added
+- **Business Continuity & DR Exercise / RTO-RPO Tracker (NIST CP-4 / ISO 22301, `/compliance/dr-exercises`, `GET/POST /api/v1/compliance/dr-exercises`):** Org-scoped DR service targets and exercise log (`dr_service_targets`, `dr_exercises`) evaluating actual vs. target RTO/RPO SLAs (`met`, `rto_breach`, `rpo_breach`, `both_breach`, `failed`, plus overdue cadence detection), linking CP-9 `backup_restore_tests`, 1-click idempotent POA&M promotion via ConMon SLA, canonical SHA-256 `CP-4`/`CP-9` evidence emission into `evidence_vault_artifacts`, and formula-safe `.csv`, `.json`, and offline ReportLab `.pdf` exports.
+- **Cross-Vendor NAT, Static Route & Asymmetric Routing Audit (N-11, `/network/nat-route-audit`, `GET /api/v1/network/nat-route-audit`):** Deterministic routing and DNAT hygiene analyzer across PAN-OS, FortiGate, Juniper Junos, pfSense, and Cisco IOS-XE/FTD detecting conflicting and overlapping static routes, default-route leakage, broad `0.0.0.0/0` DNAT exposing RFC1918 hosts or sensitive admin/DB ports (`22`/`23`/`445`/`3306`/`3389`/`5432`), and asymmetric/missing return routes, with DTD/XXE rejection and formula-safe `.csv` and SHA-256 `.json` exports.
+- **Policy Exception, Risk Waiver & Compensating Control Register (NIST PM-9 / CA-5, `/compliance/risk-waivers`, `GET/POST /api/v1/compliance/risk-waivers`):** Org-scoped risk waiver workflow (`risk_waivers`) with separation of duties (blocking requester self-approval), mandatory compensating control documentation, hard expiration alerts (`expired`, `expiring_14d`, `expiring_30d`, `active`), links to controls/findings/POA&Ms, canonical SHA-256 `PM-9`/`CA-5` decision evidence in `evidence_vault_artifacts`, and formula-safe `.csv`, `.json`, and offline ReportLab `.pdf` exports.
+
+### Notes
+- **FIPS:** Tested on Rocky 9 FIPS; Rocky 10 untested.
+- **Release channel:** Public Beta (`RELEASE_CHANNEL = "Public Beta"`).
+
 ## 0.59.0-beta.1 - 2026-12-20 (Public Beta)
 
 ### Added

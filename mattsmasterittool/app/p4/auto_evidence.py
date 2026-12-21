@@ -57,8 +57,10 @@ VALID_EVENT_TYPES = (
     "ansible_run",
     "backup_restore_verify",
     "change_completed",
+    "dr_exercise",
     "host_fw_push",
     "ir_exercise",
+    "risk_waiver_decision",
     "service_restart",
     "vendor_risk_review",
 )
@@ -67,8 +69,10 @@ EVENT_TYPE_LABELS = {
     "ansible_run": "Ansible Playbook Run",
     "backup_restore_verify": "Backup Restore Verification",
     "change_completed": "Approved Change Completed",
+    "dr_exercise": "DR Exercise / RTO-RPO Test (CP-4)",
     "host_fw_push": "Host Firewall Push",
     "ir_exercise": "IR Tabletop / Incident AAR",
+    "risk_waiver_decision": "Risk Waiver Decision (PM-9 / CA-5)",
     "service_restart": "Service Restart",
     "vendor_risk_review": "TPRM Vendor Risk Review",
 }

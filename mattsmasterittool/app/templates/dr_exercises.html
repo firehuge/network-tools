@@ -1,0 +1,374 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block body %}
+{{ ui.page_header("BC/DR exercises & RTO/RPO tracker", page_help("/compliance/dr-exercises")) }}
+
+<p class="muted">
+  Org-scoped Business Continuity &amp; Disaster Recovery exercise tracker (NIST SP 800-53 CP-4 / ISO 22301).
+  Link critical services and assets to target RTO/RPO SLAs, log failover and restore drills with deterministic
+  actual-vs-target evaluation, link CP-9 backup restore tests, promote breaches or overdue targets to POA&amp;M,
+  and automatically seal canonical SHA-256 CP-4 evidence into the Evidence Vault.
+</p>
+
+{% if msg %}
+<div class="alert ok" role="status">{{ msg }}</div>
+{% endif %}
+{% if err %}
+<div class="alert err" role="alert">{{ err }}</div>
+{% endif %}
+
+<div class="tiles">
+  <a class="tile" href="/compliance/dr-exercises">
+    <div class="n">{{ summary.active_targets }}</div>
+    <div class="l">Active DR Services ({{ summary.total_targets }} total)</div>
+  </a>
+  <a class="tile" href="/compliance/dr-exercises">
+    <div class="n">{{ summary.exercises_logged }}</div>
+    <div class="l">Exercises Logged</div>
+  </a>
+  <a class="tile {{ 'green' if summary.sla_met_pct >= 90 else 'yellow' if summary.sla_met_pct >= 70 else 'red' if summary.exercises_logged else '' }}" href="/compliance/dr-exercises?sla_status=met">
+    <div class="n">{{ summary.sla_met_pct }}%</div>
+    <div class="l">SLA Met ({{ summary.sla_met_count }}/{{ summary.exercises_logged }})</div>
+  </a>
+  <a class="tile {{ 'red' if summary.breach_count else 'green' }}" href="/compliance/dr-exercises?sla_status=rto_breach">
+    <div class="n">{{ summary.breach_count }}</div>
+    <div class="l">RTO/RPO Breaches &amp; Failures</div>
+  </a>
+  <a class="tile {{ 'red' if summary.overdue_targets else 'green' }}" href="/compliance/dr-exercises?overdue_only=1">
+    <div class="n">{{ summary.overdue_targets }}</div>
+    <div class="l">Overdue for Test</div>
+  </a>
+  <a class="tile" href="/backups/restore-tests">
+    <div class="n">{{ summary.linked_cp9_count }}</div>
+    <div class="l">Linked CP-9 Restores</div>
+  </a>
+</div>
+
+<div class="card">
+  <h2>Filter &amp; Exports</h2>
+  <form method="get" action="/compliance/dr-exercises" class="row">
+    <label>
+      Tier
+      <select name="tier">
+        <option value="">All tiers</option>
+        {% for t in valid_tiers %}
+        <option value="{{ t }}"{% if filter_tier == t %} selected{% endif %}>{{ tier_labels[t] }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>
+      SLA Status
+      <select name="sla_status">
+        <option value="">All SLA statuses</option>
+        {% for s in valid_sla_statuses %}
+        <option value="{{ s }}"{% if filter_sla_status == s %} selected{% endif %}>{{ sla_status_labels[s] }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>
+      Exercise Type
+      <select name="exercise_type">
+        <option value="">All types</option>
+        {% for et in valid_exercise_types %}
+        <option value="{{ et }}"{% if filter_exercise_type == et %} selected{% endif %}>{{ exercise_type_labels[et] }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>
+      Overdue Only
+      <select name="overdue_only">
+        <option value=""{% if not filter_overdue_only %} selected{% endif %}>All services</option>
+        <option value="1"{% if filter_overdue_only %} selected{% endif %}>Overdue only</option>
+      </select>
+    </label>
+    <label>
+      Search
+      <input type="text" name="q" value="{{ filter_q }}" placeholder="Service, site, owner, findings">
+    </label>
+    <button type="submit" class="btn">Apply</button>
+    <a class="btn sec" href="/compliance/dr-exercises">Reset</a>
+  </form>
+  <p class="row">
+    <a class="btn sec" href="/compliance/dr-exercises/export.csv?tier={{ filter_tier }}&amp;sla_status={{ filter_sla_status }}&amp;exercise_type={{ filter_exercise_type }}&amp;overdue_only={{ '1' if filter_overdue_only else '' }}&amp;q={{ filter_q | urlencode }}">Export CSV</a>
+    <a class="btn sec" href="/compliance/dr-exercises/export.json?tier={{ filter_tier }}&amp;sla_status={{ filter_sla_status }}&amp;exercise_type={{ filter_exercise_type }}&amp;overdue_only={{ '1' if filter_overdue_only else '' }}&amp;q={{ filter_q | urlencode }}">Export JSON (SHA-256)</a>
+    <a class="btn sec" href="/compliance/dr-exercises/export.pdf?tier={{ filter_tier }}&amp;sla_status={{ filter_sla_status }}&amp;exercise_type={{ filter_exercise_type }}&amp;overdue_only={{ '1' if filter_overdue_only else '' }}&amp;q={{ filter_q | urlencode }}">Export PDF (CP-4 Report)</a>
+    {% if can_manage %}
+    <form method="post" action="/compliance/dr-exercises/promote">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="source_key" value="">
+      <button type="submit" class="btn">Promote All Breaches &amp; Overdue to POA&amp;M</button>
+    </form>
+    {% endif %}
+  </p>
+</div>
+
+<div class="card">
+  <h2>Service Targets &amp; RTO/RPO Readiness ({{ targets | length }})</h2>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Service</th>
+        <th scope="col">Tier</th>
+        <th scope="col">Target RTO / RPO</th>
+        <th scope="col">Cadence</th>
+        <th scope="col">Last Tested</th>
+        <th scope="col">Readiness</th>
+        <th scope="col">CP-9 Link</th>
+        <th scope="col">Recovery Site / Owner</th>
+        <th scope="col">Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for t in targets %}
+      <tr>
+        <td>
+          <strong>{{ t.service_name }}</strong>
+          {% if t.asset_name %}<br><small class="muted">Asset: {{ t.asset_name }}</small>{% endif %}
+        </td>
+        <td>{{ t.tier_label }}</td>
+        <td>{{ t.target_rto_minutes }}m / {{ t.target_rpo_minutes }}m</td>
+        <td>{{ t.test_cadence_days }}d</td>
+        <td>
+          {% if t.last_tested_at %}
+            {{ t.last_tested_at[:10] }}
+            <br><small class="muted">{{ t.days_since_last_test }}d ago ({{ t.last_sla_label }})</small>
+          {% else %}
+            <span class="muted">Never tested</span>
+          {% endif %}
+        </td>
+        <td>
+          {% if t.overdue %}
+            <span class="pill red">Overdue</span>
+          {% elif t.status == 'retired' %}
+            <span class="pill">Retired</span>
+          {% else %}
+            <span class="pill green">In Cadence</span>
+          {% endif %}
+        </td>
+        <td>
+          {% if t.latest_cp9_id %}
+            #{{ t.latest_cp9_id }} ({{ t.latest_cp9_status or 'linked' }})
+          {% else %}
+            <span class="muted">&mdash;</span>
+          {% endif %}
+        </td>
+        <td>
+          {{ t.recovery_site or '—' }}
+          {% if t.owner_name %}<br><small class="muted">{{ t.owner_name }}</small>{% endif %}
+        </td>
+        <td>
+          {% if t.poam_id %}
+            <a class="btn sm sec" href="/poam">POA&amp;M #{{ t.poam_id }}</a>
+          {% elif t.overdue and can_manage %}
+            <form method="post" action="/compliance/dr-exercises/promote">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <input type="hidden" name="source_key" value="{{ t.source_key }}">
+              <button type="submit" class="btn sm">Promote POA&amp;M</button>
+            </form>
+          {% else %}
+            <span class="muted">&mdash;</span>
+          {% endif %}
+        </td>
+      </tr>
+      {% else %}
+      <tr>
+        <td colspan="9" class="muted">No DR service targets match the current filter.</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<div class="card">
+  <h2>Exercise History &amp; CP-4 Evidence ({{ exercises | length }})</h2>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Executed</th>
+        <th scope="col">Service &amp; Tier</th>
+        <th scope="col">Exercise Type</th>
+        <th scope="col">Actual vs Target RTO</th>
+        <th scope="col">Actual vs Target RPO</th>
+        <th scope="col">SLA &amp; Outcome</th>
+        <th scope="col">CP-9 Restore</th>
+        <th scope="col">CP-4 Evidence</th>
+        <th scope="col">POA&amp;M</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for ex in exercises %}
+      <tr>
+        <td>{{ ex.executed_at[:10] }}</td>
+        <td>
+          <strong>{{ ex.service_name }}</strong>
+          <br><small class="muted">{{ ex.tier_label }}</small>
+        </td>
+        <td>{{ ex.exercise_type_label }}</td>
+        <td>{{ ex.actual_rto_minutes }}m / {{ ex.target_rto_minutes }}m</td>
+        <td>{{ ex.actual_rpo_minutes }}m / {{ ex.target_rpo_minutes }}m</td>
+        <td>
+          <span class="pill {{ 'green' if ex.sla_status == 'met' else 'red' }}">{{ ex.sla_status_label }}</span>
+          <br><small class="muted">{{ ex.outcome_label }}</small>
+        </td>
+        <td>
+          {% if ex.backup_restore_test_id %}
+            #{{ ex.backup_restore_test_id }} ({{ ex.backup_restore_status or 'linked' }})
+          {% else %}
+            <span class="muted">&mdash;</span>
+          {% endif %}
+        </td>
+        <td>
+          {% if ex.evidence_artifact_id %}
+            <a href="/evidence/vault">Artifact #{{ ex.evidence_artifact_id }}</a>
+            <br><small class="muted"><code>{{ ex.evidence_sha256[:12] }}</code></small>
+          {% else %}
+            <span class="muted">Pending</span>
+          {% endif %}
+        </td>
+        <td>
+          {% if ex.poam_id %}
+            <a class="btn sm sec" href="/poam">POA&amp;M #{{ ex.poam_id }}</a>
+          {% elif ex.promotable and can_manage %}
+            <form method="post" action="/compliance/dr-exercises/promote">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <input type="hidden" name="source_key" value="{{ ex.source_key }}">
+              <button type="submit" class="btn sm">Promote POA&amp;M</button>
+            </form>
+          {% else %}
+            <span class="muted">&mdash;</span>
+          {% endif %}
+        </td>
+      </tr>
+      {% else %}
+      <tr>
+        <td colspan="9" class="muted">No DR exercises logged yet.</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+{% if can_manage %}
+<div class="card">
+  <h2>Add DR Service Target</h2>
+  <form method="post" action="/compliance/dr-exercises/targets" class="row">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label>
+      Service Name
+      <input type="text" name="service_name" required maxlength="160" placeholder="Core Identity Provider">
+    </label>
+    <label>
+      Linked Asset (optional)
+      <select name="asset_id">
+        <option value="">None</option>
+        {% for a in assets %}
+        <option value="{{ a.id }}">{{ a.name }} ({{ a.type }})</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>
+      Criticality Tier
+      <select name="tier">
+        {% for t in valid_tiers %}
+        <option value="{{ t }}">{{ tier_labels[t] }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>
+      Target RTO (minutes)
+      <input type="number" name="target_rto_minutes" value="60" min="1" max="525600" required>
+    </label>
+    <label>
+      Target RPO (minutes)
+      <input type="number" name="target_rpo_minutes" value="15" min="0" max="525600" required>
+    </label>
+    <label>
+      Test Cadence (days)
+      <input type="number" name="test_cadence_days" value="180" min="1" max="1095" required>
+    </label>
+    <label>
+      Recovery Site
+      <input type="text" name="recovery_site" maxlength="160" placeholder="DR-Region-East">
+    </label>
+    <label>
+      Service Owner
+      <input type="text" name="owner_name" maxlength="120" placeholder="Platform Ops">
+    </label>
+    <label>
+      Notes
+      <input type="text" name="notes" maxlength="2000" placeholder="Failover runbook reference">
+    </label>
+    <button type="submit" class="btn">Add DR Target</button>
+  </form>
+</div>
+
+<div class="card">
+  <h2>Log DR Exercise (Auto-Seals CP-4 Evidence)</h2>
+  {% if all_targets %}
+  <form method="post" action="/compliance/dr-exercises/log" class="row">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label>
+      Service Target
+      <select name="target_id" required>
+        {% for t in all_targets %}
+        <option value="{{ t.id }}">{{ t.service_name }} (RTO {{ t.target_rto_minutes }}m / RPO {{ t.target_rpo_minutes }}m)</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>
+      Exercise Type
+      <select name="exercise_type">
+        {% for et in valid_exercise_types %}
+        <option value="{{ et }}">{{ exercise_type_labels[et] }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>
+      Executed Date (YYYY-MM-DD)
+      <input type="text" name="executed_at" maxlength="32" placeholder="Leave blank for today">
+    </label>
+    <label>
+      Actual RTO (minutes)
+      <input type="number" name="actual_rto_minutes" value="30" min="0" max="525600" required>
+    </label>
+    <label>
+      Actual RPO (minutes)
+      <input type="number" name="actual_rpo_minutes" value="10" min="0" max="525600" required>
+    </label>
+    <label>
+      Outcome
+      <select name="outcome">
+        {% for o in valid_outcomes %}
+        <option value="{{ o }}">{{ outcome_labels[o] }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>
+      Linked CP-9 Backup Restore Test (optional)
+      <select name="backup_restore_test_id">
+        <option value="">None</option>
+        {% for br in backup_restore_tests %}
+        <option value="{{ br.id }}">#{{ br.id }} &mdash; {{ br.backup_name }} ({{ br.status }})</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>
+      Participants
+      <input type="text" name="participants" maxlength="400" placeholder="SRE, ISSO, DB Admin">
+    </label>
+    <label>
+      Findings Summary
+      <input type="text" name="findings_summary" maxlength="2000" placeholder="Failover completed within SLA">
+    </label>
+    <label>
+      Remediation Notes
+      <input type="text" name="remediation_notes" maxlength="2000" placeholder="Update DNS TTL">
+    </label>
+    <button type="submit" class="btn">Log Exercise &amp; Seal CP-4 Evidence</button>
+  </form>
+  {% else %}
+  <p class="muted">Add at least one DR service target above before logging an exercise.</p>
+  {% endif %}
+</div>
+{% endif %}
+{% endblock %}
