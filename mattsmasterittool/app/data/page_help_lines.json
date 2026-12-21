@@ -799,6 +799,10 @@
     "label": "Import scan results",
     "help": "Upload scan or checklist files from other tools to bring their results into MMIT."
   },
+  "/security/ir-runbooks": {
+    "label": "Incident runbooks & tabletops",
+    "help": "Run org-scoped NIST IR-3/IR-4 incident response playbooks and tabletop exercises with DFARS 72-hour clock tracking, step checklists, and SHA-256 After-Action Report evidence."
+  },
   "/service-map": {
     "label": "Service dependencies",
     "help": "Map dependencies between devices and business services and preview change blast radius before approving changes."

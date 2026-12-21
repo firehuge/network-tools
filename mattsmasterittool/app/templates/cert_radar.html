@@ -1,0 +1,140 @@
+{% extends "base.html" %}{% block body %}
+<h1>Certificate &amp; TLS Lifecycle Radar</h1>
+<p class="muted">Correlates local X.509 certificates and network-device PKI/TLS profiles (PAN-OS, FortiGate, Juniper Junos, F5 BIG-IP) to flag expiry windows, weak keys/signatures, legacy TLS/ciphers, and self-signed certs. Offline-first; no outbound probes.</p>
+
+<p>
+  <a class="btn sm" href="/security/cert-radar/export.csv?source={{ f_source }}&amp;flag={{ f_flag }}&amp;severity={{ f_severity }}&amp;q={{ f_q | urlencode }}">Export CSV</a>
+  <a class="btn sm sec" href="/security/cert-radar/export.json?source={{ f_source }}&amp;flag={{ f_flag }}&amp;severity={{ f_severity }}&amp;q={{ f_q | urlencode }}">Export JSON (SHA-256)</a>
+  <a class="btn sm sec" href="/certs">&larr; Certificates Inventory</a>
+</p>
+
+{% if msg %}<div class="msg" role="status">{{ msg }}</div>{% endif %}
+
+<div class="tiles">
+  <a class="tile {{ 'red' if summary.expired else 'green' }}" href="/security/cert-radar?flag=expired"><div class="n">{{ summary.expired }}</div><div class="l">Expired</div></a>
+  <a class="tile {{ 'red' if summary.expiring_14d else 'green' }}" href="/security/cert-radar?flag=expiring_14d"><div class="n">{{ summary.expiring_14d }}</div><div class="l">Expiring &le; 14d</div></a>
+  <a class="tile {{ 'yellow' if summary.expiring_30d else 'green' }}" href="/security/cert-radar?flag=expiring_30d"><div class="n">{{ summary.expiring_30d }}</div><div class="l">Expiring &le; 30d</div></a>
+  <a class="tile {{ 'yellow' if summary.expiring_90d else 'green' }}" href="/security/cert-radar?flag=expiring_90d"><div class="n">{{ summary.expiring_90d }}</div><div class="l">Expiring &le; 90d</div></a>
+  <div class="tile {{ 'red' if summary.weak_crypto else 'green' }}"><div class="n">{{ summary.weak_crypto }}</div><div class="l">Weak key / sig / TLS</div></div>
+  <a class="tile {{ 'yellow' if summary.self_signed else 'green' }}" href="/security/cert-radar?flag=self_signed"><div class="n">{{ summary.self_signed }}</div><div class="l">Self-signed</div></a>
+  <div class="tile"><div class="n">{{ summary.active_milestones }}</div><div class="l">Active renewal milestones</div></div>
+</div>
+
+<section class="card">
+  <h2>Filter Certificates &amp; TLS Profiles</h2>
+  <form method="get" action="/security/cert-radar" class="row">
+    <label for="cr-source">Source
+      <select id="cr-source" name="source">
+        <option value="">All sources</option>
+        <option value="f5" {% if f_source == 'f5' %}selected{% endif %}>F5 BIG-IP</option>
+        <option value="fortigate" {% if f_source == 'fortigate' %}selected{% endif %}>Fortinet FortiGate</option>
+        <option value="junos" {% if f_source == 'junos' %}selected{% endif %}>Juniper Junos</option>
+        <option value="local" {% if f_source == 'local' %}selected{% endif %}>Local / PEM</option>
+        <option value="panos" {% if f_source == 'panos' %}selected{% endif %}>Palo Alto PAN-OS</option>
+      </select>
+    </label>
+    <label for="cr-flag">Risk flag
+      <select id="cr-flag" name="flag">
+        <option value="">All flags</option>
+        <option value="expired" {% if f_flag == 'expired' %}selected{% endif %}>Expired</option>
+        <option value="expiring_14d" {% if f_flag == 'expiring_14d' %}selected{% endif %}>Expiring &le; 14d</option>
+        <option value="expiring_30d" {% if f_flag == 'expiring_30d' %}selected{% endif %}>Expiring &le; 30d</option>
+        <option value="expiring_90d" {% if f_flag == 'expiring_90d' %}selected{% endif %}>Expiring &le; 90d</option>
+        <option value="healthy" {% if f_flag == 'healthy' %}selected{% endif %}>Healthy (&gt; 90d)</option>
+        <option value="self_signed" {% if f_flag == 'self_signed' %}selected{% endif %}>Self-signed</option>
+        <option value="weak_key" {% if f_flag == 'weak_key' %}selected{% endif %}>Weak key</option>
+        <option value="weak_sig" {% if f_flag == 'weak_sig' %}selected{% endif %}>Weak signature</option>
+        <option value="weak_tls" {% if f_flag == 'weak_tls' %}selected{% endif %}>Weak TLS / cipher</option>
+      </select>
+    </label>
+    <label for="cr-severity">Severity
+      <select id="cr-severity" name="severity">
+        <option value="">All severities</option>
+        <option value="critical" {% if f_severity == 'critical' %}selected{% endif %}>Critical</option>
+        <option value="high" {% if f_severity == 'high' %}selected{% endif %}>High</option>
+        <option value="info" {% if f_severity == 'info' %}selected{% endif %}>Info</option>
+        <option value="low" {% if f_severity == 'low' %}selected{% endif %}>Low</option>
+        <option value="medium" {% if f_severity == 'medium' %}selected{% endif %}>Medium</option>
+      </select>
+    </label>
+    <label for="cr-q">Search
+      <input id="cr-q" type="text" name="q" value="{{ f_q }}" placeholder="Device, CN, issuer, cipher...">
+    </label>
+    <button type="submit" class="btn sm">Apply</button>
+    <a class="btn sm sec" href="/security/cert-radar">Reset</a>
+  </form>
+</section>
+
+<section class="card">
+  <h2>Correlated Certificates &amp; TLS Profiles ({{ summary.total_items }})</h2>
+  {% if items %}
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Severity</th>
+        <th scope="col">Device</th>
+        <th scope="col">Source</th>
+        <th scope="col">Certificate / Profile</th>
+        <th scope="col">Key / Alg</th>
+        <th scope="col">Expiry</th>
+        <th scope="col">Flags</th>
+        <th scope="col">Renewal Milestone</th>
+        <th scope="col">Detail</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for it in items %}
+      <tr>
+        <td><span class="badge">{{ it.severity | upper }}</span></td>
+        <td>{{ it.device_name }}</td>
+        <td>{{ it.source_label }}</td>
+        <td><code>{{ it.cert_name }}</code><br><small class="muted">{{ it.cert_key }}</small></td>
+        <td>{% if it.key_type %}{{ it.key_type }}{% if it.key_size %}-{{ it.key_size }}{% endif %}{% endif %}{% if it.sig_alg %} <small class="muted">{{ it.sig_alg }}</small>{% endif %}</td>
+        <td>{% if it.days_remaining is not none %}{{ it.days_remaining }}d<br><small class="muted">{{ it.not_after[:10] }}</small>{% else %}<span class="muted">N/A</span>{% endif %}</td>
+        <td>{% if it.flags %}<code>{{ it.flags }}</code>{% else %}<span class="muted">none</span>{% endif %}</td>
+        <td>{% if it.milestone_status %}<b>{{ it.milestone_status }}</b>{% if it.milestone_target_date %}<br><small class="muted">{{ it.milestone_target_date }}</small>{% endif %}{% if it.milestone_owner %}<br><small class="muted">{{ it.milestone_owner }}</small>{% endif %}{% else %}<span class="muted">unscheduled</span>{% endif %}</td>
+        <td>{{ it.detail }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No certificates or TLS profiles matched the active filter.</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Schedule / Update Renewal Milestone</h2>
+  <form method="post" action="/security/cert-radar/milestone" class="row">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label for="ms-key">Cert Key
+      <input id="ms-key" type="text" name="cert_key" required placeholder="cr-...">
+    </label>
+    <label for="ms-name">Cert / Profile Name
+      <input id="ms-name" type="text" name="cert_name" placeholder="portal.example.org">
+    </label>
+    <label for="ms-dev">Device
+      <input id="ms-dev" type="text" name="device_name" placeholder="fw-edge-01">
+    </label>
+    <label for="ms-status">Status
+      <select id="ms-status" name="status">
+        <option value="csr_generated">CSR generated</option>
+        <option value="deployed">Deployed</option>
+        <option value="issued">Issued</option>
+        <option value="planned" selected>Planned</option>
+        <option value="verified">Verified</option>
+      </select>
+    </label>
+    <label for="ms-date">Target Date
+      <input id="ms-date" type="date" name="target_date">
+    </label>
+    <label for="ms-owner">Owner
+      <input id="ms-owner" type="text" name="owner" placeholder="NetOps">
+    </label>
+    <label for="ms-ticket">Ticket Ref
+      <input id="ms-ticket" type="text" name="ticket_ref" placeholder="CHG-1042">
+    </label>
+    <button type="submit" class="btn sm">Save Milestone</button>
+  </form>
+</section>
+{% endblock %}

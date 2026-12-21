@@ -11,7 +11,7 @@
 {% if u.is_platform_admin %}<a class="btn sec" href="/cmdb/sync" id="sync-sources">Sync sources</a>{% endif %}
 <details class="rel"><summary class="btn sec">More ▾</summary><div class="menu">
 <form method="post" action="/assets/import" enctype="multipart/form-data"><b>Import from CSV</b><br><input type="file" name="file" accept=".csv" aria-label="CSV file"><br><button class="btn sm">Import</button> <a href="/assets.template.csv" class="muted">Download template</a></form>
-{% if can_open(u, '/assets/lifecycle/eol') %}<a href="/assets/lifecycle/eol">Lifecycle / EOL dashboard</a>{% endif %}</div></details></div>
+{% if can_open(u, '/assets/lifecycle/eol') %}<a href="/assets/lifecycle/eol">Lifecycle / EOL dashboard</a>{% endif %}{% if can_open(u, '/assets/eol-radar') %}<a href="/assets/eol-radar">EoL Risk Radar</a>{% endif %}</div></details></div>
 {% if not_polled|default([]) %}
 <div class="card u-098c9fd9" id="not-polled"><b>{{not_polled|length}} device(s) send traps but are not polled.</b> <span class="muted">MMIT only has a trap login for them, so it cannot check whether they are up. Add a polling login to monitor them.</span>
 {% if only_not_polled|default(false) %} <a href="/assets">Show all assets</a>{% else %} <a href="/assets?not_polled=1">Show only these</a>{% endif %}

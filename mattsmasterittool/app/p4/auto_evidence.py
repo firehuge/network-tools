@@ -57,6 +57,7 @@ VALID_EVENT_TYPES = (
     "backup_restore_verify",
     "change_completed",
     "host_fw_push",
+    "ir_exercise",
     "service_restart",
 )
 EVENT_TYPE_LABELS = {
@@ -64,6 +65,7 @@ EVENT_TYPE_LABELS = {
     "backup_restore_verify": "Backup Restore Verification",
     "change_completed": "Approved Change Completed",
     "host_fw_push": "Host Firewall Push",
+    "ir_exercise": "IR Tabletop / Incident AAR",
     "service_restart": "Service Restart",
 }
 _DANGEROUS_PREFIXES = ("=", "+", "-", "@", "\t", "\r")

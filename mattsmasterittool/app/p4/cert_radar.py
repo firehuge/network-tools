@@ -1,0 +1,1267 @@
+"""Certificate & TLS Lifecycle / Weak-Cipher Monitor (N-09).
+
+Correlates collected host and network-device certificates and TLS profiles across:
+  - Local / PEM certificates (`certs` table and embedded X.509 PEM blocks)
+  - Palo Alto PAN-OS (XML/set `<certificate>` and `<ssl-tls-service-profile>`)
+  - Fortinet FortiGate (`config vpn certificate local`, `ssl-ssh-profile`, `system global`)
+  - Juniper Junos (`security pki local-certificate` / `ca-certificate`, SSL termination)
+  - F5 BIG-IP TMOS (`sys file ssl-cert`, `ltm profile client-ssl` / `server-ssl`)
+
+Deterministically flags:
+  - expired          certificate not_after is in the past (critical)
+  - expiring_14d     expires within 14 days (critical)
+  - expiring_30d     expires within 30 days (high)
+  - expiring_90d     expires within 90 days (medium)
+  - weak_key         RSA < 2048 bits, EC < 256 bits, or DSA (high)
+  - weak_sig         SHA-1 or MD5 signature algorithm (high)
+  - weak_tls         SSLv3, TLS 1.0/1.1, strong-crypto disabled, or weak ciphers (high)
+  - self_signed      subject equals issuer on leaf/device certificate (medium)
+
+Includes org-scoped renewal milestone hooks (`cert_renewal_milestones`), strict-CSP
+`/security/cert-radar` UI, formula-safe `.csv`/`.json` exports, and
+`GET /api/v1/security/cert-radar`.
+"""
+from __future__ import annotations
+
+import csv
+import datetime as _dt
+import hashlib
+import io
+import json
+import re
+from typing import Any, Optional
+import xml.etree.ElementTree as _ET
+
+from cryptography import x509
+from cryptography.hazmat.primitives.asymmetric import dsa, ec, ed448, ed25519, rsa
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+
+from ..db import conn as db, now
+from ..main import audit, render, require, user
+from . import apiq
+from . import rule_hygiene as RHYG
+from . import tenancy as ten
+from .apiq import ApiError
+
+router = APIRouter()
+
+READ_ROLES = ("Network", "ISSO", "Auditor", "Server")
+WRITE_ROLES = ("Network", "ISSO", "Server")
+
+SOURCES: dict[str, str] = {
+    "f5": "F5 BIG-IP",
+    "fortigate": "Fortinet FortiGate",
+    "junos": "Juniper Junos",
+    "local": "Local / PEM",
+    "panos": "Palo Alto PAN-OS",
+}
+VALID_SOURCES = frozenset(SOURCES.keys())
+
+FLAG_LABELS: dict[str, str] = {
+    "expired": "Expired",
+    "expiring_14d": "Expiring <= 14d",
+    "expiring_30d": "Expiring <= 30d",
+    "expiring_90d": "Expiring <= 90d",
+    "self_signed": "Self-signed",
+    "weak_key": "Weak key (<2048 RSA / <256 EC)",
+    "weak_sig": "Weak signature (SHA-1 / MD5)",
+    "weak_tls": "Weak TLS / cipher",
+}
+VALID_FLAGS = frozenset(FLAG_LABELS.keys())
+
+SEVERITIES = ("critical", "high", "medium", "low", "info")
+VALID_SEVERITIES = frozenset(SEVERITIES)
+SEV_RANK = {s: i for i, s in enumerate(SEVERITIES)}
+
+MILESTONE_STATUSES = ("planned", "csr_generated", "issued", "deployed", "verified")
+VALID_MILESTONE_STATUSES = frozenset(MILESTONE_STATUSES)
+
+_PEM_RE = re.compile(r"-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----")
+_WEAK_SIG_RE = re.compile(r"(?:md2|md4|md5|sha-?1(?!\d))", re.I)
+_WEAK_CIPHER_RE = re.compile(
+    r"\b(?:rc4|3des|des-cbc|des\b|export|exp-|null|anull|enull|anon|md5|sslv2|sslv3|ssl3|tls1-0|tls1_0|tlsv1(?:\.0)?(?!\.\d)|tls1-1|tls1_1|tlsv1\.1|tls11)\b",
+    re.I,
+)
+
+COLS_CERT_RADAR = (
+    ("cert_key", "Deterministic certificate or TLS profile identifier"),
+    ("org_id", "Organization ID"),
+    ("asset_id", "Associated asset ID (0 if standalone)"),
+    ("device_name", "Host or network device name"),
+    ("source", "Certificate source: local, panos, fortigate, junos, f5"),
+    ("source_label", "Human-readable source label"),
+    ("cert_name", "Certificate common name, record name, or TLS profile name"),
+    ("item_kind", "Item kind: certificate or tls_profile"),
+    ("subject", "X.509 certificate subject"),
+    ("issuer", "X.509 certificate issuer"),
+    ("key_type", "Public key algorithm (RSA, EC, Ed25519, DSA)"),
+    ("key_size", "Public key size in bits (0 if unknown or TLS profile)"),
+    ("sig_alg", "Signature algorithm or TLS protocol/cipher summary"),
+    ("not_after", "Certificate expiration timestamp (UTC ISO-8601)"),
+    ("days_remaining", "Days until expiration (negative if expired, null if N/A)"),
+    ("expiry_bucket", "Lifecycle bucket: expired, expiring_14d, expiring_30d, expiring_90d, healthy, unknown"),
+    ("flags", "Comma-separated risk flags"),
+    ("severity", "Highest risk severity: critical, high, medium, low, info"),
+    ("milestone_status", "Renewal milestone status if scheduled"),
+    ("milestone_target_date", "Planned renewal target date (YYYY-MM-DD)"),
+    ("milestone_owner", "Renewal milestone owner"),
+    ("milestone_ticket", "Linked change ticket or reference"),
+    ("detail", "Human-readable risk summary"),
+)
+KEEP_CERT_RADAR = frozenset(c[0] for c in COLS_CERT_RADAR)
+
+
+def migrate() -> None:
+    if "cert_renewal_milestones" not in ten.ORG_TABLES:
+        ten.ORG_TABLES.append("cert_renewal_milestones")
+    with db() as c:
+        c.execute("""
+            CREATE TABLE IF NOT EXISTS cert_renewal_milestones (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                org_id INTEGER NOT NULL,
+                cert_key TEXT NOT NULL,
+                cert_name TEXT NOT NULL DEFAULT '',
+                device_name TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'planned',
+                target_date TEXT NOT NULL DEFAULT '',
+                owner TEXT NOT NULL DEFAULT '',
+                ticket_ref TEXT NOT NULL DEFAULT '',
+                notes TEXT NOT NULL DEFAULT '',
+                updated_by TEXT NOT NULL DEFAULT '',
+                updated_at TEXT NOT NULL,
+                UNIQUE(org_id, cert_key)
+            )
+        """)
+        c.execute("CREATE INDEX IF NOT EXISTS idx_cert_ms_org ON cert_renewal_milestones(org_id, status)")
+
+
+# ------------------------------------------------------------------ time & x509 helpers
+
+def _utc_now(as_of: Optional[_dt.datetime] = None) -> _dt.datetime:
+    if as_of is not None:
+        return as_of if as_of.tzinfo else as_of.replace(tzinfo=_dt.timezone.utc)
+    return _dt.datetime.now(_dt.timezone.utc)
+
+
+def _parse_dt(val: Optional[str]) -> Optional[_dt.datetime]:
+    if not val:
+        return None
+    s = str(val).strip()
+    if not s:
+        return None
+    # Handle trailing Z or common ISO / ASN.1 / vendor formats
+    if s.endswith("Z"):
+        s = s[:-1] + "+00:00"
+    try:
+        dt = _dt.datetime.fromisoformat(s)
+        return dt if dt.tzinfo else dt.replace(tzinfo=_dt.timezone.utc)
+    except ValueError:
+        pass
+    for fmt in (
+        "%Y-%m-%d %H:%M:%S",
+        "%Y-%m-%d",
+        "%b %d %H:%M:%S %Y GMT",
+        "%b %d %H:%M:%S %Y",
+        "%Y/%m/%d %H:%M:%S",
+        "%Y/%m/%d",
+    ):
+        try:
+            return _dt.datetime.strptime(s, fmt).replace(tzinfo=_dt.timezone.utc)
+        except ValueError:
+            continue
+    return None
+
+
+def _make_cert_key(source: str, device_name: str, item_kind: str, cert_name: str) -> str:
+    raw = f"{source}|{device_name}|{item_kind}|{cert_name}".lower().encode("utf-8")
+    return "cr-" + hashlib.sha256(raw).hexdigest()[:12]
+
+
+def _classify_item(
+    *,
+    source: str,
+    device_name: str,
+    cert_name: str,
+    item_kind: str = "certificate",
+    org_id: int = 1,
+    asset_id: int = 0,
+    subject: str = "",
+    issuer: str = "",
+    key_type: str = "",
+    key_size: int = 0,
+    sig_alg: str = "",
+    not_after: Optional[_dt.datetime] = None,
+    weak_tls_reason: str = "",
+    as_of: Optional[_dt.datetime] = None,
+) -> dict[str, Any]:
+    ref_now = _utc_now(as_of)
+    flags: list[str] = []
+    reasons: list[str] = []
+    days_remaining: Optional[int] = None
+    expiry_bucket = "unknown"
+
+    if not_after is not None:
+        delta = not_after - ref_now
+        days_remaining = int(delta.total_seconds() // 86400)
+        if delta.total_seconds() < 0:
+            expiry_bucket = "expired"
+            flags.append("expired")
+            reasons.append(f"Expired {abs(days_remaining)}d ago ({not_after.date().isoformat()})")
+        elif days_remaining <= 14:
+            expiry_bucket = "expiring_14d"
+            flags.append("expiring_14d")
+            reasons.append(f"Expires in {days_remaining}d (<= 14d critical window)")
+        elif days_remaining <= 30:
+            expiry_bucket = "expiring_30d"
+            flags.append("expiring_30d")
+            reasons.append(f"Expires in {days_remaining}d (<= 30d window)")
+        elif days_remaining <= 90:
+            expiry_bucket = "expiring_90d"
+            flags.append("expiring_90d")
+            reasons.append(f"Expires in {days_remaining}d (<= 90d window)")
+        else:
+            expiry_bucket = "healthy"
+
+    kt = (key_type or "").strip().upper()
+    ks = int(key_size or 0)
+    if kt == "DSA":
+        flags.append("weak_key")
+        reasons.append("Deprecated DSA key")
+    elif kt == "RSA" and 0 < ks < 2048:
+        flags.append("weak_key")
+        reasons.append(f"Weak RSA-{ks} key (< 2048 bits)")
+    elif kt in ("EC", "ECDSA") and 0 < ks < 256:
+        flags.append("weak_key")
+        reasons.append(f"Weak EC-{ks} key (< 256 bits)")
+
+    sa = (sig_alg or "").strip()
+    if sa and _WEAK_SIG_RE.search(sa):
+        flags.append("weak_sig")
+        reasons.append(f"Weak signature algorithm ({sa})")
+
+    if weak_tls_reason:
+        flags.append("weak_tls")
+        reasons.append(weak_tls_reason)
+
+    subj_clean = (subject or "").strip()
+    iss_clean = (issuer or "").strip()
+    if item_kind == "certificate" and subj_clean and iss_clean and subj_clean.lower() == iss_clean.lower():
+        flags.append("self_signed")
+        reasons.append("Self-signed certificate (subject matches issuer)")
+
+    # Highest severity
+    if "expired" in flags or "expiring_14d" in flags:
+        sev = "critical"
+    elif any(f in flags for f in ("expiring_30d", "weak_key", "weak_sig", "weak_tls")):
+        sev = "high"
+    elif any(f in flags for f in ("expiring_90d", "self_signed")):
+        sev = "medium"
+    else:
+        sev = "info"
+
+    src = source if source in VALID_SOURCES else "local"
+    return {
+        "cert_key": _make_cert_key(src, device_name, item_kind, cert_name),
+        "org_id": int(org_id),
+        "asset_id": int(asset_id),
+        "device_name": str(device_name or "host"),
+        "source": src,
+        "source_label": SOURCES.get(src, src),
+        "cert_name": str(cert_name or subj_clean or "unnamed"),
+        "item_kind": item_kind,
+        "subject": subj_clean,
+        "issuer": iss_clean,
+        "key_type": kt,
+        "key_size": ks,
+        "sig_alg": sa,
+        "not_after": not_after.isoformat() if not_after else "",
+        "days_remaining": days_remaining,
+        "expiry_bucket": expiry_bucket,
+        "flags": ",".join(flags),
+        "flags_list": flags,
+        "severity": sev,
+        "milestone_status": "",
+        "milestone_target_date": "",
+        "milestone_owner": "",
+        "milestone_ticket": "",
+        "detail": "; ".join(reasons) if reasons else "Healthy certificate / TLS posture.",
+    }
+
+
+def parse_pem_certificate(
+    pem_text: str,
+    *,
+    source: str = "local",
+    device_name: str = "host",
+    cert_name: str = "",
+    org_id: int = 1,
+    asset_id: int = 0,
+    as_of: Optional[_dt.datetime] = None,
+) -> Optional[dict[str, Any]]:
+    """Parse an X.509 PEM certificate offline via cryptography.x509."""
+    try:
+        cert = x509.load_pem_x509_certificate(pem_text.encode("utf-8"))
+    except Exception:
+        return None
+
+    subject = cert.subject.rfc4514_string()
+    issuer = cert.issuer.rfc4514_string()
+    cn_attrs = cert.subject.get_attributes_for_oid(x509.oid.NameOID.COMMON_NAME)
+    cn = str(cn_attrs[0].value) if cn_attrs else ""
+    name = cert_name.strip() or cn or subject[:64] or "pem-cert"
+
+    pub = cert.public_key()
+    key_type = ""
+    key_size = 0
+    if isinstance(pub, rsa.RSAPublicKey):
+        key_type, key_size = "RSA", int(pub.key_size)
+    elif isinstance(pub, ec.EllipticCurvePublicKey):
+        key_type, key_size = "EC", int(pub.key_size)
+    elif isinstance(pub, dsa.DSAPublicKey):
+        key_type, key_size = "DSA", int(pub.key_size)
+    elif isinstance(pub, ed25519.Ed25519PublicKey):
+        key_type, key_size = "Ed25519", 256
+    elif isinstance(pub, ed448.Ed448PublicKey):
+        key_type, key_size = "Ed448", 448
+
+    sig_hash = getattr(cert, "signature_hash_algorithm", None)
+    sig_alg = sig_hash.name if sig_hash is not None else str(cert.signature_algorithm_oid._name)
+
+    na = getattr(cert, "not_valid_after_utc", None)
+    if na is None:
+        na = cert.not_valid_after.replace(tzinfo=_dt.timezone.utc)
+
+    return _classify_item(
+        source=source,
+        device_name=device_name,
+        cert_name=name,
+        item_kind="certificate",
+        org_id=org_id,
+        asset_id=asset_id,
+        subject=subject,
+        issuer=issuer,
+        key_type=key_type,
+        key_size=key_size,
+        sig_alg=sig_alg,
+        not_after=na,
+        as_of=as_of,
+    )
+
+
+# ------------------------------------------------------------------ vendor config parsers
+
+def parse_panos_certs_and_tls(
+    text: str,
+    *,
+    device_name: str = "panos-fw",
+    org_id: int = 1,
+    asset_id: int = 0,
+    as_of: Optional[_dt.datetime] = None,
+) -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = []
+    txt = (text or "").strip()
+    if not txt:
+        return items
+
+    if txt.startswith("<"):
+        try:
+            root = RHYG._safe_parse_xml(txt)
+        except ValueError:
+            return items
+        if root is None:
+            return items
+
+        for cert_el in root.findall(".//certificate/entry"):
+            cname = cert_el.attrib.get("name") or "panos-cert"
+            pub_pem = (cert_el.findtext("public-key") or "").strip()
+            if "BEGIN CERTIFICATE" in pub_pem:
+                parsed = parse_pem_certificate(
+                    pub_pem,
+                    source="panos",
+                    device_name=device_name,
+                    cert_name=cname,
+                    org_id=org_id,
+                    asset_id=asset_id,
+                    as_of=as_of,
+                )
+                if parsed:
+                    items.append(parsed)
+                    continue
+            subj = (cert_el.findtext("subject") or cert_el.findtext("common-name") or "").strip()
+            iss = (cert_el.findtext("issuer") or "").strip()
+            alg = (cert_el.findtext("algorithm") or "").strip()
+            k_type = "RSA" if "rsa" in alg.lower() else ("EC" if "ec" in alg.lower() else alg)
+            k_size = 0
+            km = re.search(r"(\d{3,4})", (cert_el.findtext("key-size") or alg or ""))
+            if km:
+                k_size = int(km.group(1))
+            na = _parse_dt(cert_el.findtext("not-valid-after") or cert_el.findtext("expiry-epoch"))
+            sig = (cert_el.findtext("signature-algorithm") or "").strip()
+            items.append(_classify_item(
+                source="panos",
+                device_name=device_name,
+                cert_name=cname,
+                item_kind="certificate",
+                org_id=org_id,
+                asset_id=asset_id,
+                subject=subj,
+                issuer=iss,
+                key_type=k_type,
+                key_size=k_size,
+                sig_alg=sig,
+                not_after=na,
+                as_of=as_of,
+            ))
+
+        for prof_el in root.findall(".//ssl-tls-service-profile/entry"):
+            pname = prof_el.attrib.get("name") or "ssl-tls-profile"
+            ps = prof_el.find("protocol-settings")
+            min_ver = (ps.findtext("min-version") if ps is not None else "") or ""
+            weak_reasons: list[str] = []
+            if min_ver.lower() in ("tls1-0", "tls1-1", "sslv3"):
+                weak_reasons.append(f"min-version {min_ver} allows legacy TLS")
+            if ps is not None:
+                for enc_tag in ("enc-algo-3des", "enc-algo-rc4", "auth-algo-sha1"):
+                    if (ps.findtext(enc_tag) or "").strip().lower() == "yes":
+                        weak_reasons.append(f"weak {enc_tag} enabled")
+            items.append(_classify_item(
+                source="panos",
+                device_name=device_name,
+                cert_name=pname,
+                item_kind="tls_profile",
+                org_id=org_id,
+                asset_id=asset_id,
+                sig_alg=f"min-version={min_ver or 'default'}",
+                weak_tls_reason="; ".join(weak_reasons),
+                as_of=as_of,
+            ))
+    else:
+        # PAN-OS set format
+        prof_settings: dict[str, list[str]] = {}
+        for ln in txt.splitlines():
+            m = re.search(r"ssl-tls-service-profile\s+(\S+)\s+protocol-settings\s+(.+)$", ln.strip())
+            if m:
+                prof_settings.setdefault(m.group(1), []).append(m.group(2).strip())
+        for pname, lines in prof_settings.items():
+            blob = " ".join(lines)
+            weak_reasons = []
+            if re.search(r"min-version\s+(?:tls1-0|tls1-1|sslv3)\b", blob, re.I):
+                weak_reasons.append("Legacy min-version (TLS 1.0/1.1 or SSLv3)")
+            if re.search(r"(?:enc-algo-3des|enc-algo-rc4|auth-algo-sha1)\s+yes\b", blob, re.I):
+                weak_reasons.append("Weak cipher/hash enabled (3DES/RC4/SHA-1)")
+            items.append(_classify_item(
+                source="panos",
+                device_name=device_name,
+                cert_name=pname,
+                item_kind="tls_profile",
+                org_id=org_id,
+                asset_id=asset_id,
+                sig_alg=blob[:80],
+                weak_tls_reason="; ".join(weak_reasons),
+                as_of=as_of,
+            ))
+    return items
+
+
+def parse_fortigate_certs_and_tls(
+    text: str,
+    *,
+    device_name: str = "fortigate-fw",
+    org_id: int = 1,
+    asset_id: int = 0,
+    as_of: Optional[_dt.datetime] = None,
+) -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = []
+    txt = (text or "").strip()
+    if not txt:
+        return items
+
+    # 1. Local certificates (with embedded PEM or metadata)
+    cert_blocks = re.findall(
+        r"config\s+vpn\s+certificate\s+local\b([\s\S]*?)^\s*end\s*$",
+        txt,
+        re.I | re.M,
+    )
+    for blk in cert_blocks:
+        for edit_m in re.finditer(r'edit\s+"?([^"\n]+)"?([\s\S]*?)\bnext\b', blk, re.I):
+            cname = edit_m.group(1).strip()
+            body = edit_m.group(2)
+            pem_m = _PEM_RE.search(body)
+            if pem_m:
+                parsed = parse_pem_certificate(
+                    pem_m.group(0),
+                    source="fortigate",
+                    device_name=device_name,
+                    cert_name=cname,
+                    org_id=org_id,
+                    asset_id=asset_id,
+                    as_of=as_of,
+                )
+                if parsed:
+                    items.append(parsed)
+                    continue
+            na_m = re.search(r"not-after\s+\"?([^\"\n]+)\"?", body, re.I)
+            subj_m = re.search(r"subject\s+\"?([^\"\n]+)\"?", body, re.I)
+            iss_m = re.search(r"issuer\s+\"?([^\"\n]+)\"?", body, re.I)
+            items.append(_classify_item(
+                source="fortigate",
+                device_name=device_name,
+                cert_name=cname,
+                item_kind="certificate",
+                org_id=org_id,
+                asset_id=asset_id,
+                subject=subj_m.group(1).strip() if subj_m else "",
+                issuer=iss_m.group(1).strip() if iss_m else "",
+                not_after=_parse_dt(na_m.group(1)) if na_m else None,
+                as_of=as_of,
+            ))
+
+    # 2. Global strong-crypto / TLS minimum version
+    glob_m = re.search(r"config\s+system\s+global\b([\s\S]*?)^\s*end\s*$", txt, re.I | re.M)
+    if glob_m:
+        gbody = glob_m.group(1)
+        weak_reasons: list[str] = []
+        if re.search(r"set\s+strong-crypto\s+disable\b", gbody, re.I):
+            weak_reasons.append("strong-crypto disabled in system global")
+        ver_m = re.search(r"set\s+(?:admin-https-ssl-versions|ssl-min-proto-ver)\s+([^\n]+)", gbody, re.I)
+        ver_str = ver_m.group(1).strip() if ver_m else ""
+        if ver_str and re.search(r"\b(?:sslv3|tlsv1-0|tls1-0|tlsv1-1|tls1-1)\b", ver_str, re.I):
+            weak_reasons.append(f"Legacy TLS enabled ({ver_str})")
+        if weak_reasons or ver_str:
+            items.append(_classify_item(
+                source="fortigate",
+                device_name=device_name,
+                cert_name="system-global-tls",
+                item_kind="tls_profile",
+                org_id=org_id,
+                asset_id=asset_id,
+                sig_alg=ver_str or "strong-crypto",
+                weak_tls_reason="; ".join(weak_reasons),
+                as_of=as_of,
+            ))
+
+    # 3. SSL/SSH inspection profiles
+    for blk in re.findall(r"config\s+firewall\s+ssl-ssh-profile\b([\s\S]*?)^\s*end\s*$", txt, re.I | re.M):
+        for edit_m in re.finditer(r'edit\s+"?([^"\n]+)"?([\s\S]*?)\bnext\b', blk, re.I):
+            pname = edit_m.group(1).strip()
+            body = edit_m.group(2)
+            weak_reasons = []
+            if re.search(r"set\s+min-allowed-ssl-version\s+(?:ssl-3\.0|tls-1\.0|tls-1\.1)\b", body, re.I):
+                weak_reasons.append("min-allowed-ssl-version allows SSLv3/TLS 1.0/1.1")
+            if re.search(r"set\s+unsupported-ssl-cipher\s+allow\b", body, re.I):
+                weak_reasons.append("unsupported-ssl-cipher set to allow")
+            items.append(_classify_item(
+                source="fortigate",
+                device_name=device_name,
+                cert_name=pname,
+                item_kind="tls_profile",
+                org_id=org_id,
+                asset_id=asset_id,
+                sig_alg="ssl-ssh-profile",
+                weak_tls_reason="; ".join(weak_reasons),
+                as_of=as_of,
+            ))
+    return items
+
+
+def parse_junos_certs_and_tls(
+    text: str,
+    *,
+    device_name: str = "junos-srx",
+    org_id: int = 1,
+    asset_id: int = 0,
+    as_of: Optional[_dt.datetime] = None,
+) -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = []
+    txt = (text or "").strip()
+    if not txt:
+        return items
+
+    # Junos PKI certificate entries (display set or show security pki local-certificate)
+    pki_certs: dict[str, dict[str, str]] = {}
+    cur_cert: Optional[str] = None
+    for raw_ln in txt.splitlines():
+        ln = raw_ln.strip()
+        m_set = re.match(r"set\s+security\s+pki\s+(?:local-certificate|ca-certificate)\s+(\S+)\s+(.*)$", ln)
+        if m_set:
+            cname = m_set.group(1).strip('"')
+            pki_certs.setdefault(cname, {})
+            rest = m_set.group(2)
+            for k in ("subject", "issuer", "not-after", "key-size", "key-type", "signature-algorithm"):
+                km = re.search(rf"{k}\s+\"?([^\"\n]+)\"?", rest, re.I)
+                if km:
+                    pki_certs[cname][k] = km.group(1).strip()
+            continue
+
+        # Operational output: `Certificate identifier: web-cert`
+        m_id = re.match(r"Certificate\s+identifier:\s*(\S+)", ln, re.I)
+        if m_id:
+            cur_cert = m_id.group(1).strip()
+            pki_certs.setdefault(cur_cert, {})
+            continue
+        if cur_cert:
+            if ln.lower().startswith("subject:"):
+                pki_certs[cur_cert]["subject"] = ln.split(":", 1)[1].strip()
+            elif ln.lower().startswith("issuer:"):
+                pki_certs[cur_cert]["issuer"] = ln.split(":", 1)[1].strip()
+            elif ln.lower().startswith("not after:"):
+                pki_certs[cur_cert]["not-after"] = ln.split(":", 1)[1].strip()
+            elif ln.lower().startswith("public key algorithm:"):
+                val = ln.split(":", 1)[1].strip()
+                pki_certs[cur_cert]["key-type"] = "RSA" if "rsa" in val.lower() else ("EC" if "ec" in val.lower() else val)
+                km = re.search(r"(\d{3,4})", val)
+                if km:
+                    pki_certs[cur_cert]["key-size"] = km.group(1)
+            elif ln.lower().startswith("signature algorithm:"):
+                pki_certs[cur_cert]["signature-algorithm"] = ln.split(":", 1)[1].strip()
+
+    for cname, meta in pki_certs.items():
+        items.append(_classify_item(
+            source="junos",
+            device_name=device_name,
+            cert_name=cname,
+            item_kind="certificate",
+            org_id=org_id,
+            asset_id=asset_id,
+            subject=meta.get("subject", ""),
+            issuer=meta.get("issuer", ""),
+            key_type=meta.get("key-type", ""),
+            key_size=int(meta["key-size"]) if str(meta.get("key-size", "")).isdigit() else 0,
+            sig_alg=meta.get("signature-algorithm", ""),
+            not_after=_parse_dt(meta.get("not-after")),
+            as_of=as_of,
+        ))
+
+    # Junos SSL termination / proxy profiles
+    ssl_profs: dict[str, list[str]] = {}
+    for ln in txt.splitlines():
+        m = re.match(r"set\s+services\s+ssl\s+(?:termination|initiation)\s+profile\s+(\S+)\s+(.+)$", ln.strip())
+        if m:
+            ssl_profs.setdefault(m.group(1).strip('"'), []).append(m.group(2).strip())
+    for pname, lines in ssl_profs.items():
+        blob = " ".join(lines)
+        weak_reasons = []
+        if re.search(r"protocol-version\s+(?:all|ssl3|tls1|tls11)\b", blob, re.I):
+            weak_reasons.append("Legacy SSLv3/TLS 1.0/1.1 protocol-version configured")
+        if _WEAK_CIPHER_RE.search(blob):
+            weak_reasons.append("Weak cipher suite configured")
+        items.append(_classify_item(
+            source="junos",
+            device_name=device_name,
+            cert_name=pname,
+            item_kind="tls_profile",
+            org_id=org_id,
+            asset_id=asset_id,
+            sig_alg=blob[:80],
+            weak_tls_reason="; ".join(weak_reasons),
+            as_of=as_of,
+        ))
+    return items
+
+
+def parse_f5_certs_and_tls(
+    text: str,
+    *,
+    device_name: str = "f5-bigip",
+    org_id: int = 1,
+    asset_id: int = 0,
+    as_of: Optional[_dt.datetime] = None,
+) -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = []
+    txt = (text or "").strip()
+    if not txt:
+        return items
+
+    # 1. `sys file ssl-cert /Common/name.crt { ... }`
+    for m in re.finditer(r"sys\s+file\s+ssl-cert\s+(\S+)\s*\{([\s\S]*?)\n[ \t]*\}", txt):
+        cname = m.group(1).strip()
+        body = m.group(2)
+        exp_m = re.search(r"expiration-string\s+\"?([^\"\n]+)\"?", body)
+        subj_m = re.search(r"subject\s+\"?([^\"\n]+)\"?", body)
+        iss_m = re.search(r"issuer\s+\"?([^\"\n]+)\"?", body)
+        kt_m = re.search(r"key-type\s+(\S+)", body)
+        ks_m = re.search(r"certificate-key-size\s+(\d+)", body)
+        sig_m = re.search(r"signature-algorithm\s+(\S+)", body)
+        items.append(_classify_item(
+            source="f5",
+            device_name=device_name,
+            cert_name=cname,
+            item_kind="certificate",
+            org_id=org_id,
+            asset_id=asset_id,
+            subject=subj_m.group(1).strip() if subj_m else "",
+            issuer=iss_m.group(1).strip() if iss_m else "",
+            key_type=kt_m.group(1).strip() if kt_m else "",
+            key_size=int(ks_m.group(1)) if ks_m else 0,
+            sig_alg=sig_m.group(1).strip() if sig_m else "",
+            not_after=_parse_dt(exp_m.group(1)) if exp_m else None,
+            as_of=as_of,
+        ))
+
+    # 2. `ltm profile client-ssl /Common/name { ... }` and `server-ssl`
+    for m in re.finditer(r"ltm\s+profile\s+(client-ssl|server-ssl)\s+(\S+)\s*\{([\s\S]*?)\n[ \t]*\}", txt):
+        kind_s, pname, body = m.group(1), m.group(2).strip(), m.group(3)
+        ciph_m = re.search(r"ciphers\s+\"?([^\"\n]+)\"?", body)
+        ciphers = ciph_m.group(1).strip() if ciph_m else ""
+        opts_m = re.search(r"options\s+\{([^}]+)\}", body)
+        opts = opts_m.group(1).strip() if opts_m else ""
+        weak_reasons: list[str] = []
+        if ciphers and _WEAK_CIPHER_RE.search(ciphers):
+            weak_reasons.append(f"Weak cipher string on {kind_s}: {ciphers}")
+        if "no-tlsv1" not in opts.lower() and re.search(r"\b(?:tlsv1|sslv3)\b", ciphers, re.I):
+            weak_reasons.append("Legacy TLSv1/SSLv3 permitted")
+        if re.search(r"\bno-tlsv1\.2\b", opts, re.I):
+            weak_reasons.append("TLSv1.2 disabled")
+        items.append(_classify_item(
+            source="f5",
+            device_name=device_name,
+            cert_name=f"{kind_s}:{pname}",
+            item_kind="tls_profile",
+            org_id=org_id,
+            asset_id=asset_id,
+            sig_alg=ciphers or kind_s,
+            weak_tls_reason="; ".join(weak_reasons),
+            as_of=as_of,
+        ))
+    return items
+
+
+def analyze_config_certs_and_tls(
+    text: str,
+    *,
+    source_hint: str = "",
+    device_name: str = "device",
+    org_id: int = 1,
+    asset_id: int = 0,
+    as_of: Optional[_dt.datetime] = None,
+) -> list[dict[str, Any]]:
+    """Auto-detect vendor/source and extract all certificates & TLS profiles from a config blob."""
+    txt = (text or "").strip()
+    if not txt:
+        return []
+    hint = (source_hint or "").strip().lower()
+    if "palo" in hint or "pan" in hint:
+        return parse_panos_certs_and_tls(txt, device_name=device_name, org_id=org_id, asset_id=asset_id, as_of=as_of)
+    if "forti" in hint:
+        return parse_fortigate_certs_and_tls(txt, device_name=device_name, org_id=org_id, asset_id=asset_id, as_of=as_of)
+    if "juniper" in hint or "junos" in hint or "srx" in hint:
+        return parse_junos_certs_and_tls(txt, device_name=device_name, org_id=org_id, asset_id=asset_id, as_of=as_of)
+    if "f5" in hint or "bigip" in hint or "tmos" in hint:
+        return parse_f5_certs_and_tls(txt, device_name=device_name, org_id=org_id, asset_id=asset_id, as_of=as_of)
+
+    # Auto-detect by content markers
+    if "ltm profile client-ssl" in txt or "ltm profile server-ssl" in txt or "sys file ssl-cert" in txt:
+        return parse_f5_certs_and_tls(txt, device_name=device_name, org_id=org_id, asset_id=asset_id, as_of=as_of)
+    if "config vpn certificate" in txt or "config firewall ssl-ssh-profile" in txt or "strong-crypto" in txt:
+        return parse_fortigate_certs_and_tls(txt, device_name=device_name, org_id=org_id, asset_id=asset_id, as_of=as_of)
+    if "security pki" in txt or "services ssl termination" in txt or "Certificate identifier:" in txt:
+        return parse_junos_certs_and_tls(txt, device_name=device_name, org_id=org_id, asset_id=asset_id, as_of=as_of)
+    if "<ssl-tls-service-profile" in txt or "<certificate>" in txt or "ssl-tls-service-profile" in txt:
+        return parse_panos_certs_and_tls(txt, device_name=device_name, org_id=org_id, asset_id=asset_id, as_of=as_of)
+
+    # Fallback: extract any raw PEM certificates
+    out: list[dict[str, Any]] = []
+    for idx, pem in enumerate(_PEM_RE.findall(txt), start=1):
+        parsed = parse_pem_certificate(
+            pem,
+            source="local",
+            device_name=device_name,
+            cert_name=f"{device_name}-cert-{idx}",
+            org_id=org_id,
+            asset_id=asset_id,
+            as_of=as_of,
+        )
+        if parsed:
+            out.append(parsed)
+    return out
+
+
+# ------------------------------------------------------------------ org correlation & milestones
+
+def upsert_renewal_milestone(
+    org_id: int,
+    *,
+    cert_key: str,
+    cert_name: str = "",
+    device_name: str = "",
+    status: str = "planned",
+    target_date: str = "",
+    owner: str = "",
+    ticket_ref: str = "",
+    notes: str = "",
+    updated_by: str = "user",
+    audit_user: Optional[dict[str, Any]] = None,
+) -> dict[str, Any]:
+    migrate()
+    ck = (cert_key or "").strip()[:64]
+    if not ck:
+        raise ValueError("cert_key is required.")
+    st = (status or "planned").strip().lower()
+    if st not in VALID_MILESTONE_STATUSES:
+        raise ValueError(f"Invalid milestone status '{st}'.")
+    ts = now()
+    with db() as c:
+        c.execute(
+            """
+            INSERT INTO cert_renewal_milestones (
+                org_id, cert_key, cert_name, device_name, status, target_date,
+                owner, ticket_ref, notes, updated_by, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(org_id, cert_key) DO UPDATE SET
+                cert_name=excluded.cert_name,
+                device_name=excluded.device_name,
+                status=excluded.status,
+                target_date=excluded.target_date,
+                owner=excluded.owner,
+                ticket_ref=excluded.ticket_ref,
+                notes=excluded.notes,
+                updated_by=excluded.updated_by,
+                updated_at=excluded.updated_at
+            """,
+            (
+                int(org_id),
+                ck,
+                (cert_name or "").strip()[:120],
+                (device_name or "").strip()[:120],
+                st,
+                (target_date or "").strip()[:32],
+                (owner or "").strip()[:80],
+                (ticket_ref or "").strip()[:64],
+                (notes or "").strip()[:400],
+                (updated_by or "user").strip()[:80],
+                ts,
+            ),
+        )
+    if audit_user:
+        audit(audit_user, "security.cert_radar.milestone", target=f"org={org_id} cert={ck} status={st}")
+    return {
+        "org_id": int(org_id),
+        "cert_key": ck,
+        "status": st,
+        "target_date": (target_date or "").strip()[:32],
+        "owner": (owner or "").strip()[:80],
+        "ticket_ref": (ticket_ref or "").strip()[:64],
+        "updated_at": ts,
+    }
+
+
+def load_org_cert_radar(
+    allowed_orgs: set[int],
+    *,
+    target_org: Optional[int] = None,
+    source: str = "",
+    flag: str = "",
+    severity: str = "",
+    q_text: str = "",
+    as_of: Optional[_dt.datetime] = None,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    migrate()
+    org_list = [int(target_org)] if (target_org is not None and int(target_org) in allowed_orgs) else sorted(allowed_orgs)
+    if not org_list:
+        return [], {
+            "total_items": 0,
+            "expired": 0,
+            "expiring_14d": 0,
+            "expiring_30d": 0,
+            "expiring_90d": 0,
+            "weak_crypto": 0,
+            "self_signed": 0,
+            "active_milestones": 0,
+            "by_source": {},
+            "by_severity": {s: 0 for s in SEVERITIES},
+        }
+
+    placeholders = ",".join("?" for _ in org_list)
+    items: list[dict[str, Any]] = []
+    seen_keys: set[tuple[int, str]] = set()
+
+    # 1. Load org-scoped certs table rows
+    cert_rows = ten.q_raw(
+        "SELECT id, org_id, asset_id, name, host, subject, issuer, key_type, key_size, sig_alg, not_after, pem, source "
+        "FROM certs WHERE org_id IN (" + placeholders + ") ORDER BY id DESC",
+        tuple(org_list),
+    )
+    for r in cert_rows:
+        oid = int(r["org_id"])
+        aid = int(r.get("asset_id") or 0)
+        dev = str(r.get("host") or r.get("name") or f"cert-{r['id']}")
+        cname = str(r.get("name") or dev)
+        pem_txt = str(r.get("pem") or "").strip()
+        src_raw = str(r.get("source") or "local").lower()
+        src = "panos" if "pan" in src_raw else (
+            "fortigate" if "forti" in src_raw else (
+                "junos" if "junos" in src_raw else (
+                    "f5" if "f5" in src_raw else "local"
+                )
+            )
+        )
+        if pem_txt and "BEGIN CERTIFICATE" in pem_txt:
+            parsed = parse_pem_certificate(
+                pem_txt,
+                source=src,
+                device_name=dev,
+                cert_name=cname,
+                org_id=oid,
+                asset_id=aid,
+                as_of=as_of,
+            )
+            if parsed:
+                if (oid, parsed["cert_key"]) not in seen_keys:
+                    seen_keys.add((oid, parsed["cert_key"]))
+                    items.append(parsed)
+                continue
+        it = _classify_item(
+            source=src,
+            device_name=dev,
+            cert_name=cname,
+            item_kind="certificate",
+            org_id=oid,
+            asset_id=aid,
+            subject=str(r.get("subject") or ""),
+            issuer=str(r.get("issuer") or ""),
+            key_type=str(r.get("key_type") or ""),
+            key_size=int(r.get("key_size") or 0),
+            sig_alg=str(r.get("sig_alg") or ""),
+            not_after=_parse_dt(r.get("not_after")),
+            as_of=as_of,
+        )
+        if (oid, it["cert_key"]) not in seen_keys:
+            seen_keys.add((oid, it["cert_key"]))
+            items.append(it)
+
+    # 2. Load latest cfg_versions for org-scoped assets
+    asset_rows = ten.q_raw(
+        "SELECT id, org_id, name, vendor FROM assets WHERE org_id IN (" + placeholders + ") ORDER BY id",
+        tuple(org_list),
+    )
+    for a in asset_rows:
+        aid = int(a["id"])
+        oid = int(a["org_id"])
+        cvs = ten.q_raw("SELECT body FROM cfg_versions WHERE asset_id=? ORDER BY id DESC LIMIT 1", (aid,))
+        if not cvs or not cvs[0].get("body"):
+            continue
+        extracted = analyze_config_certs_and_tls(
+            str(cvs[0]["body"]),
+            source_hint=str(a.get("vendor") or ""),
+            device_name=str(a.get("name") or f"asset-{aid}"),
+            org_id=oid,
+            asset_id=aid,
+            as_of=as_of,
+        )
+        for it in extracted:
+            if (oid, it["cert_key"]) not in seen_keys:
+                seen_keys.add((oid, it["cert_key"]))
+                items.append(it)
+
+    # 3. Join renewal milestones
+    ms_rows = ten.q_raw(
+        "SELECT org_id, cert_key, status, target_date, owner, ticket_ref FROM cert_renewal_milestones "
+        "WHERE org_id IN (" + placeholders + ")",
+        tuple(org_list),
+    )
+    ms_map = {(int(m["org_id"]), str(m["cert_key"])): m for m in ms_rows}
+    for it in items:
+        ms = ms_map.get((int(it["org_id"]), str(it["cert_key"])))
+        if ms:
+            it["milestone_status"] = str(ms.get("status") or "")
+            it["milestone_target_date"] = str(ms.get("target_date") or "")
+            it["milestone_owner"] = str(ms.get("owner") or "")
+            it["milestone_ticket"] = str(ms.get("ticket_ref") or "")
+
+    # 4. Apply filters
+    s_filter = (source or "").strip().lower()
+    f_filter = (flag or "").strip().lower()
+    sev_filter = (severity or "").strip().lower()
+    q_low = (q_text or "").strip().lower()
+
+    filtered: list[dict[str, Any]] = []
+    for it in items:
+        if s_filter and it["source"] != s_filter:
+            continue
+        if f_filter:
+            if f_filter == "healthy":
+                if it["expiry_bucket"] != "healthy" or it["flags_list"]:
+                    continue
+            elif f_filter not in it["flags_list"]:
+                continue
+        if sev_filter and it["severity"] != sev_filter:
+            continue
+        if q_low:
+            hay = f"{it['device_name']} {it['cert_name']} {it['subject']} {it['issuer']} {it['source']} {it['flags']} {it['detail']}".lower()
+            if q_low not in hay:
+                continue
+        filtered.append(it)
+
+    filtered.sort(key=lambda x: (
+        SEV_RANK.get(x["severity"], 9),
+        x["days_remaining"] if x["days_remaining"] is not None else 999999,
+        x["device_name"].lower(),
+        x["cert_name"].lower(),
+    ))
+
+    by_source: dict[str, int] = {}
+    by_sev = {s: 0 for s in SEVERITIES}
+    for it in filtered:
+        by_source[it["source"]] = by_source.get(it["source"], 0) + 1
+        if it["severity"] in by_sev:
+            by_sev[it["severity"]] += 1
+
+    summary = {
+        "total_items": len(filtered),
+        "expired": sum(1 for x in filtered if "expired" in x["flags_list"]),
+        "expiring_14d": sum(1 for x in filtered if "expiring_14d" in x["flags_list"]),
+        "expiring_30d": sum(1 for x in filtered if "expiring_30d" in x["flags_list"]),
+        "expiring_90d": sum(1 for x in filtered if "expiring_90d" in x["flags_list"]),
+        "weak_crypto": sum(1 for x in filtered if any(k in x["flags_list"] for k in ("weak_key", "weak_sig", "weak_tls"))),
+        "self_signed": sum(1 for x in filtered if "self_signed" in x["flags_list"]),
+        "active_milestones": sum(1 for x in filtered if x["milestone_status"] and x["milestone_status"] != "verified"),
+        "by_source": dict(sorted(by_source.items())),
+        "by_severity": by_sev,
+    }
+    return filtered, summary
+
+
+# ------------------------------------------------------------------ exports (formula-safe CSV & SHA-256 JSON)
+
+def build_cert_radar_csv(
+    allowed_orgs: set[int],
+    *,
+    target_org: Optional[int] = None,
+    source: str = "",
+    flag: str = "",
+    severity: str = "",
+    q_text: str = "",
+) -> str:
+    items, _ = load_org_cert_radar(
+        allowed_orgs,
+        target_org=target_org,
+        source=source,
+        flag=flag,
+        severity=severity,
+        q_text=q_text,
+    )
+    cols = [c[0] for c in COLS_CERT_RADAR]
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(cols)
+    for it in items:
+        w.writerow([RHYG._csv_safe(it.get(c, "")) for c in cols])
+    return buf.getvalue()
+
+
+def build_cert_radar_json(
+    allowed_orgs: set[int],
+    *,
+    target_org: Optional[int] = None,
+    source: str = "",
+    flag: str = "",
+    severity: str = "",
+    q_text: str = "",
+) -> dict[str, Any]:
+    items, summary = load_org_cert_radar(
+        allowed_orgs,
+        target_org=target_org,
+        source=source,
+        flag=flag,
+        severity=severity,
+        q_text=q_text,
+    )
+    clean_items = [{k: v for k, v in it.items() if k != "flags_list"} for it in items]
+    payload = {"generated_at": now(), "summary": summary, "items": clean_items}
+    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    payload["report_sha256"] = hashlib.sha256(canonical).hexdigest()
+    return payload
+
+
+# ------------------------------------------------------------------ UI helpers & routes
+
+def _user_allowed_orgs(u: dict[str, Any]) -> set[int]:
+    if u.get("is_platform_admin"):
+        rows = ten.q_raw("SELECT id FROM orgs ORDER BY id")
+        return {int(r["id"]) for r in rows} or {1}
+    allowed = {int(o) for o in (ten.view_orgs(u) or ())}
+    if not allowed:
+        raise HTTPException(status_code=403, detail="No organization access")
+    return allowed
+
+
+def _active_org(u: dict[str, Any]) -> int:
+    allowed = sorted(_user_allowed_orgs(u))
+    cur = u.get("active_org") or u.get("org_id")
+    if cur and int(cur) in allowed:
+        return int(cur)
+    return allowed[0]
+
+
+@router.get("/security/cert-radar", response_class=HTMLResponse)
+def ui_cert_radar(
+    request: Request,
+    source: str = "",
+    flag: str = "",
+    severity: str = "",
+    q: str = "",
+    msg: str = "",
+    u=Depends(user),
+):
+    require(u, *READ_ROLES)
+    org_id = _active_org(u)
+    allowed = _user_allowed_orgs(u)
+    s_clean = source.strip().lower() if source.strip().lower() in VALID_SOURCES else ""
+    f_clean = flag.strip().lower() if (flag.strip().lower() in VALID_FLAGS or flag.strip().lower() == "healthy") else ""
+    sev_clean = severity.strip().lower() if severity.strip().lower() in VALID_SEVERITIES else ""
+    q_clean = (q or "").strip()[:120]
+
+    items, summary = load_org_cert_radar(
+        allowed,
+        target_org=org_id,
+        source=s_clean,
+        flag=f_clean,
+        severity=sev_clean,
+        q_text=q_clean,
+    )
+    return render(
+        request,
+        "cert_radar.html",
+        u,
+        items=items,
+        summary=summary,
+        f_source=s_clean,
+        f_flag=f_clean,
+        f_severity=sev_clean,
+        f_q=q_clean,
+        msg=msg.strip()[:160],
+    )
+
+
+@router.post("/security/cert-radar/milestone")
+def ui_cert_radar_milestone(
+    request: Request,
+    cert_key: str = Form(...),
+    cert_name: str = Form(default=""),
+    device_name: str = Form(default=""),
+    status: str = Form(default="planned"),
+    target_date: str = Form(default=""),
+    owner: str = Form(default=""),
+    ticket_ref: str = Form(default=""),
+    notes: str = Form(default=""),
+    u=Depends(user),
+):
+    require(u, *WRITE_ROLES)
+    org_id = _active_org(u)
+    try:
+        upsert_renewal_milestone(
+            org_id,
+            cert_key=cert_key,
+            cert_name=cert_name,
+            device_name=device_name,
+            status=status,
+            target_date=target_date,
+            owner=owner,
+            ticket_ref=ticket_ref,
+            notes=notes,
+            updated_by=str(u.get("username") or "user"),
+            audit_user=u,
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    return RedirectResponse("/security/cert-radar?msg=Milestone+saved", status_code=303)
+
+
+@router.get("/security/cert-radar/export.csv")
+def ui_cert_radar_export_csv(
+    source: str = "",
+    flag: str = "",
+    severity: str = "",
+    q: str = "",
+    u=Depends(user),
+):
+    require(u, *READ_ROLES)
+    org_id = _active_org(u)
+    allowed = _user_allowed_orgs(u)
+    body = build_cert_radar_csv(
+        allowed,
+        target_org=org_id,
+        source=source.strip().lower(),
+        flag=flag.strip().lower(),
+        severity=severity.strip().lower(),
+        q_text=q.strip(),
+    )
+    audit(u, "security.cert_radar.export", target=f"format=csv org={org_id}")
+    return Response(
+        body,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="cert-radar-org{org_id}.csv"'},
+    )
+
+
+@router.get("/security/cert-radar/export.json")
+def ui_cert_radar_export_json(
+    source: str = "",
+    flag: str = "",
+    severity: str = "",
+    q: str = "",
+    u=Depends(user),
+):
+    require(u, *READ_ROLES)
+    org_id = _active_org(u)
+    allowed = _user_allowed_orgs(u)
+    data = build_cert_radar_json(
+        allowed,
+        target_org=org_id,
+        source=source.strip().lower(),
+        flag=flag.strip().lower(),
+        severity=severity.strip().lower(),
+        q_text=q.strip(),
+    )
+    audit(u, "security.cert_radar.export", target=f"format=json org={org_id}")
+    return Response(
+        json.dumps(data, indent=2, sort_keys=True),
+        media_type="application/json; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="cert-radar-org{org_id}.json"'},
+    )
+
+
+# ------------------------------------------------------------------ REST API v1
+
+@router.get("/api/v1/security/cert-radar")
+def api_security_cert_radar(
+    request: Request,
+    source: str = "",
+    flag: str = "",
+    severity: str = "",
+    org_id: Optional[int] = None,
+    q: str = "",
+):
+    tok = apiq.authenticate(request, "compliance:read")
+    allowed = set(int(x) for x in apiq.allowed_orgs(tok))
+    if org_id is not None and int(org_id) not in allowed:
+        raise ApiError(403, "forbidden", "Organization not allowed for this token")
+
+    s_clean = (source or "").strip().lower()
+    if s_clean and s_clean not in VALID_SOURCES:
+        raise ApiError(400, "invalid_parameter", f"Unsupported source '{s_clean}'")
+    f_clean = (flag or "").strip().lower()
+    if f_clean and f_clean not in VALID_FLAGS and f_clean != "healthy":
+        raise ApiError(400, "invalid_parameter", f"Unsupported flag '{f_clean}'")
+    sev_clean = (severity or "").strip().lower()
+    if sev_clean and sev_clean not in VALID_SEVERITIES:
+        raise ApiError(400, "invalid_parameter", f"Unsupported severity '{sev_clean}'")
+
+    items, summary = load_org_cert_radar(
+        allowed,
+        target_org=int(org_id) if org_id is not None else None,
+        source=s_clean,
+        flag=f_clean,
+        severity=sev_clean,
+        q_text=(q or "").strip()[:120],
+    )
+    clean_items = [{k: v for k, v in it.items() if k != "flags_list"} for it in items]
+    resp = apiq.listing_py(request, tok, "cert_radar", clean_items, COLS_CERT_RADAR, KEEP_CERT_RADAR)
+    payload = json.loads(resp.body)
+    payload["summary"] = summary
+    hdrs = {k: v for k, v in resp.headers.items() if k.lower() not in ("content-length", "content-type")}
+    return JSONResponse(payload, headers=hdrs)
+
+
+migrate()

@@ -1,0 +1,291 @@
+{% extends "base.html" %}{% block body %}
+{% import "_ui.html" as ui with context %}
+{{ ui.page_header("Incident runbooks & tabletops", page_help("/security/ir-runbooks")) }}
+{% if msg %}<div class="msg">{{ msg }}</div>{% endif %}
+{% if err %}<div class="err">{{ err }}</div>{% endif %}
+
+<p class="muted">
+  Org-scoped NIST SP 800-53 <code>IR-3</code> (Incident Response Testing) and <code>IR-4</code> (Incident Handling) playbooks,
+  DFARS 7012 72-hour reporting deadline tracking, step-by-step execution checklists, and After-Action Reports (AAR)
+  that seal SHA-256 evidence into the Evidence Vault.
+  <a href="/dfars/incidents">Cyber incident clock</a> ·
+  <a href="/compliance/auto-evidence">Auto-Evidence Log</a>
+</p>
+
+<div class="card">
+  <form method="get" action="/security/ir-runbooks">
+    {% if org_choices | length > 1 %}
+    <label for="f-org">Organization</label>
+    <select id="f-org" name="org_id">
+      {% for o in org_choices %}
+      <option value="{{ o.id }}"{% if o.id == active_org %} selected{% endif %}>{{ o.name }}</option>
+      {% endfor %}
+    </select>
+    {% endif %}
+    <label for="f-type">Run type</label>
+    <select id="f-type" name="run_type">
+      <option value="">All run types</option>
+      <option value="live_incident"{% if run_type == 'live_incident' %} selected{% endif %}>Live incident</option>
+      <option value="tabletop"{% if run_type == 'tabletop' %} selected{% endif %}>Tabletop exercise</option>
+    </select>
+    <label for="f-status">Status</label>
+    <select id="f-status" name="status">
+      <option value="">All statuses</option>
+      <option value="completed"{% if status == 'completed' %} selected{% endif %}>Completed</option>
+      <option value="in_progress"{% if status == 'in_progress' %} selected{% endif %}>In progress</option>
+    </select>
+    <label for="f-q">Search</label>
+    <input id="f-q" name="q" value="{{ q }}" placeholder="Title, ref, facilitator">
+    <button type="submit" class="btn">Filter</button>
+    <a class="btn sec" href="/security/ir-runbooks/export.csv?org_id={{ active_org }}&amp;run_type={{ run_type }}&amp;status={{ status }}&amp;q={{ q }}">Export CSV</a>
+    <a class="btn sec" href="/security/ir-runbooks/export.json?org_id={{ active_org }}&amp;run_type={{ run_type }}&amp;status={{ status }}&amp;q={{ q }}">Export JSON</a>
+  </form>
+</div>
+
+<div class="kpi-grid">
+  <div class="card kpi">
+    <div class="kpi-label">Playbooks</div>
+    <div class="kpi-value">{{ summary.playbooks_total }}</div>
+    <div class="muted">{{ summary.builtin_playbooks }} built-in · {{ summary.custom_playbooks }} custom</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Exercises &amp; Runs</div>
+    <div class="kpi-value">{{ summary.exercises_total }}</div>
+    <div class="muted">{{ summary.in_progress_exercises }} active · {{ summary.completed_exercises }} completed</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">DFARS 72h Tracked</div>
+    <div class="kpi-value">{{ summary.dfars_tracked_exercises }}</div>
+    <div class="muted">{{ summary.dfars_overdue_exercises }} overdue</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">IR-3 / IR-4 Evidence</div>
+    <div class="kpi-value">{{ summary.evidence_emitted_count }}</div>
+    <div class="muted">IR-3: {{ summary.ir3_evidence_count }} · IR-4: {{ summary.ir4_evidence_count }}</div>
+  </div>
+</div>
+
+{% if selected_exercise %}
+<div class="card">
+  <h2>Active Checklist &amp; After-Action Report — #{{ selected_exercise.id }}: {{ selected_exercise.title }}</h2>
+  <p class="muted">
+    <strong>Playbook:</strong> {{ selected_exercise.runbook_title }} ·
+    <strong>Type:</strong> {{ selected_exercise.run_type }} ·
+    <strong>Status:</strong> {{ selected_exercise.status }} ({{ selected_exercise.steps_completed }}/{{ selected_exercise.steps_total }} steps) ·
+    <strong>Facilitator:</strong> {{ selected_exercise.facilitator or "-" }} ·
+    <strong>DFARS 72h Clock:</strong> {{ selected_exercise.dfars_clock_label }}
+    {% if selected_exercise.dfars_deadline_at %}(Deadline: <code>{{ selected_exercise.dfars_deadline_at }}</code>){% endif %}
+  </p>
+  <p>
+    <a class="btn sec" href="/security/ir-runbooks/exercise/{{ selected_exercise.id }}/aar.pdf?org_id={{ active_org }}">Download AAR PDF</a>
+    {% if selected_exercise.evidence_artifact_id %}
+    <span class="badge ok">Evidence Vault #{{ selected_exercise.evidence_artifact_id }} ({{ selected_exercise.evidence_controls }})</span>
+    <code>SHA-256: {{ selected_exercise.report_sha256[:16] }}...</code>
+    {% elif can_write %}
+    <form method="post" action="/security/ir-runbooks/exercise/{{ selected_exercise.id }}/emit-evidence" class="inline">
+      <input type="hidden" name="org_id" value="{{ active_org }}">
+      <button type="submit" class="btn sec">Emit IR-3/IR-4 Evidence</button>
+    </form>
+    {% endif %}
+  </p>
+
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">#</th>
+        <th scope="col">Phase</th>
+        <th scope="col">Step &amp; Guidance</th>
+        <th scope="col">Status</th>
+        <th scope="col">Owner</th>
+        <th scope="col">Completed (UTC)</th>
+        {% if can_write %}<th scope="col">Update</th>{% endif %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for st in selected_exercise.checklist %}
+      <tr>
+        <td>{{ st.order }}</td>
+        <td>{{ st.phase }}</td>
+        <td>
+          <strong>{{ st.title }}</strong>
+          {% if st.guidance %}<div class="muted">{{ st.guidance }}</div>{% endif %}
+          {% if st.notes %}<div><em>Notes: {{ st.notes }}</em></div>{% endif %}
+        </td>
+        <td>{{ st.status }}</td>
+        <td>{{ st.owner or "-" }}</td>
+        <td><code>{{ st.completed_at or "-" }}</code></td>
+        {% if can_write %}
+        <td>
+          <form method="post" action="/security/ir-runbooks/exercise/{{ selected_exercise.id }}/step">
+            <input type="hidden" name="org_id" value="{{ active_org }}">
+            <input type="hidden" name="step_id" value="{{ st.step_id }}">
+            <select name="status" aria-label="Step status">
+              {% for ss in step_statuses %}
+              <option value="{{ ss }}"{% if ss == st.status %} selected{% endif %}>{{ ss }}</option>
+              {% endfor %}
+            </select>
+            <input name="owner" value="{{ st.owner }}" placeholder="Owner" aria-label="Step owner">
+            <input name="notes" value="{{ st.notes }}" placeholder="Notes" aria-label="Step notes">
+            <button type="submit" class="btn sec">Save</button>
+          </form>
+        </td>
+        {% endif %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  {% if can_write %}
+  <h3>Complete Exercise &amp; Seal After-Action Report (IR-3 / IR-4)</h3>
+  <form method="post" action="/security/ir-runbooks/exercise/{{ selected_exercise.id }}/complete">
+    <input type="hidden" name="org_id" value="{{ active_org }}">
+    <label for="aar-summary">AAR Executive Summary</label>
+    <textarea id="aar-summary" name="aar_summary" rows="2" placeholder="Scope, timeline, containment effectiveness">{{ selected_exercise.aar_summary }}</textarea>
+    <label for="aar-lessons">Lessons Learned</label>
+    <textarea id="aar-lessons" name="lessons_learned" rows="2" placeholder="Gaps identified during exercise or incident">{{ selected_exercise.lessons_learned }}</textarea>
+    <label for="aar-actions">Follow-Up Actions</label>
+    <textarea id="aar-actions" name="follow_up_actions" rows="2" placeholder="Owners and target dates for remediation">{{ selected_exercise.follow_up_actions }}</textarea>
+    <button type="submit" class="btn">Complete &amp; Emit SHA-256 IR-3/IR-4 Evidence</button>
+  </form>
+  {% endif %}
+</div>
+{% endif %}
+
+<div class="card">
+  <h2>Incident Response Playbooks (Alphabetical)</h2>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Playbook</th>
+        <th scope="col">Category</th>
+        <th scope="col">Severity</th>
+        <th scope="col">DFARS 72h</th>
+        <th scope="col">Owner</th>
+        <th scope="col">Steps</th>
+        <th scope="col">Origin</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for rb in runbooks %}
+      <tr>
+        <td>
+          <strong>{{ rb.title }}</strong>
+          {% if rb.description %}<div class="muted">{{ rb.description }}</div>{% endif %}
+        </td>
+        <td>{{ rb.category }}</td>
+        <td>{{ rb.severity }}</td>
+        <td>{% if rb.dfars_72h_applicable %}Yes (72h clock){% else %}No{% endif %}</td>
+        <td>{{ rb.owner }}</td>
+        <td>{{ rb.steps_count }}</td>
+        <td>{% if rb.is_builtin %}Built-in{% else %}Custom{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+{% if can_write %}
+<div class="card">
+  <h2>Start Tabletop Exercise or Live Incident Run</h2>
+  <form method="post" action="/security/ir-runbooks/exercise/start">
+    <input type="hidden" name="org_id" value="{{ active_org }}">
+    <label for="ex-rb">Playbook</label>
+    <select id="ex-rb" name="runbook_id" required>
+      {% for rb in runbooks %}
+      <option value="{{ rb.id }}">{{ rb.title }}{% if rb.dfars_72h_applicable %} [DFARS 72h]{% endif %}</option>
+      {% endfor %}
+    </select>
+    <label for="ex-type">Run Type</label>
+    <select id="ex-type" name="run_type">
+      <option value="live_incident">Live incident (emits IR-4)</option>
+      <option value="tabletop" selected>Tabletop exercise (emits IR-3 &amp; IR-4)</option>
+    </select>
+    <label for="ex-title">Run Title</label>
+    <input id="ex-title" name="title" placeholder="Q4 Ransomware Tabletop" maxlength="200">
+    <label for="ex-ref">Incident / Ticket Ref (optional)</label>
+    <input id="ex-ref" name="incident_ref" placeholder="INC-2026-0042" maxlength="120">
+    <label for="ex-fac">Facilitator / Incident Commander</label>
+    <input id="ex-fac" name="facilitator" placeholder="ISSO" maxlength="120">
+    <label for="ex-part">Participants</label>
+    <input id="ex-part" name="participants" placeholder="ISSO, Network Lead, Server Lead" maxlength="500">
+    <button type="submit" class="btn">Start Run</button>
+  </form>
+</div>
+
+<div class="card">
+  <h2>Create Custom Organization Playbook</h2>
+  <form method="post" action="/security/ir-runbooks/playbook">
+    <input type="hidden" name="org_id" value="{{ active_org }}">
+    <label for="pb-title">Playbook Title</label>
+    <input id="pb-title" name="title" required maxlength="200" placeholder="Cloud API Key Compromise">
+    <label for="pb-cat">Category</label>
+    <select id="pb-cat" name="category">
+      {% for c in categories %}
+      <option value="{{ c }}">{{ c }}</option>
+      {% endfor %}
+    </select>
+    <label for="pb-sev">Severity</label>
+    <select id="pb-sev" name="severity">
+      {% for s in severities %}
+      <option value="{{ s }}"{% if s == 'high' %} selected{% endif %}>{{ s }}</option>
+      {% endfor %}
+    </select>
+    <label for="pb-owner">Owner</label>
+    <input id="pb-owner" name="owner" placeholder="ISSO" maxlength="120">
+    <label><input type="checkbox" name="dfars_72h_applicable" value="1"> DFARS 7012 72-hour reporting applicable</label>
+    <label for="pb-desc">Description</label>
+    <input id="pb-desc" name="description" maxlength="1000" placeholder="Scope and triggers for this playbook">
+    <label for="pb-steps">Steps (one per line: Phase | Title | Default Owner | Guidance)</label>
+    <textarea id="pb-steps" name="steps_text" rows="4" placeholder="Detection | Confirm alert scope | SOC | Review logs&#10;Containment | Revoke keys | ISSO | Rotate secrets"></textarea>
+    <button type="submit" class="btn">Create Playbook</button>
+  </form>
+</div>
+{% endif %}
+
+<div class="card">
+  <h2>Exercise &amp; Incident Run History</h2>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">ID</th>
+        <th scope="col">Title</th>
+        <th scope="col">Playbook</th>
+        <th scope="col">Type</th>
+        <th scope="col">Status</th>
+        <th scope="col">Steps</th>
+        <th scope="col">DFARS 72h</th>
+        <th scope="col">Evidence</th>
+        <th scope="col">Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for ex in exercises %}
+      <tr>
+        <td>#{{ ex.id }}</td>
+        <td><strong>{{ ex.title }}</strong>{% if ex.incident_ref %} <span class="muted">({{ ex.incident_ref }})</span>{% endif %}</td>
+        <td>{{ ex.runbook_title }}</td>
+        <td>{{ ex.run_type }}</td>
+        <td>{{ ex.status }}</td>
+        <td>{{ ex.steps_completed }}/{{ ex.steps_total }}</td>
+        <td>{{ ex.dfars_clock_label }}</td>
+        <td>
+          {% if ex.evidence_artifact_id %}
+          #{{ ex.evidence_artifact_id }} ({{ ex.evidence_controls }})
+          {% else %}
+          Pending
+          {% endif %}
+        </td>
+        <td>
+          <a href="/security/ir-runbooks?org_id={{ active_org }}&amp;exercise_id={{ ex.id }}">Open</a> ·
+          <a href="/security/ir-runbooks/exercise/{{ ex.id }}/aar.pdf?org_id={{ active_org }}">AAR PDF</a>
+        </td>
+      </tr>
+      {% else %}
+      <tr>
+        <td colspan="9" class="muted">No exercises or incident runs recorded yet for this organization.</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

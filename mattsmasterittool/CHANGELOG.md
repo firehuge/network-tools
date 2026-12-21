@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 0.58.0-beta.1 - 2026-12-20 (Public Beta)
+
+### Added
+- **Incident Response Runbooks & Tabletop Exercise Tracker (NIST IR-3 / IR-4, `/security/ir-runbooks`, `GET/POST /api/v1/security/ir-runbooks`):** Org-scoped IR playbooks (ransomware, credential compromise, firewall misconfiguration, DDoS, linked to the DFARS 72-hour reporting clock), step-by-step execution checklists with owners and timestamps, and tabletop After-Action Reports emitting SHA-256 `IR-3`/`IR-4` evidence into `evidence_vault_artifacts`, with formula-safe `.csv`, `.json`, and offline ReportLab `.pdf` AAR exports.
+- **End-of-Life (EoL) & OS/Firmware Lifecycle Risk Radar (`/assets/eol-radar`, `GET /api/v1/assets/eol-radar`):** Offline-first EoL catalog JSON importer (multi-product and raw single-product `endoflife.date` upload, 10 MiB bounded upload cap, SHA-256 provenance, idempotent upserts) plus an optional SSRF-safe `endoflife.date` live sync (strictly disabled by default, HTTPS-only allowlist), deterministic correlation across org-scoped `assets` (OS/firmware) and `sbom_comps` into `already_eol` (`P0-EoL`), `eol_90d` (`P1-90d`), `eol_180d` (`P2-180d`), and `supported`, 1-click idempotent promotion into `poam_items` via the ConMon SLA engine, and formula-safe `.csv`/`.json` exports.
+- **Certificate & TLS Lifecycle / Weak-Cipher Monitor (N-09, `/security/cert-radar`, `GET /api/v1/security/cert-radar`):** Correlates org-scoped `certs`, offline X.509 PEM (`cryptography.x509`), and stored `cfg_versions` across PAN-OS, FortiGate, Juniper Junos PKI, and F5 BIG-IP (`client-ssl`/`server-ssl`) to flag expired, expiring (`<= 14d`/`30d`/`90d`), weak key/signature (`RSA < 2048`, `EC < 256`, `DSA`, `SHA-1`/`MD5`), legacy TLS/weak ciphers (SSLv3/TLS 1.0/1.1, RC4/3DES/DES/EXPORT/NULL/MD5), and self-signed certificates with org-scoped renewal milestone hooks and formula-safe `.csv`/`.json` exports.
+
+### Notes
+- **FIPS:** Tested on Rocky 9 FIPS; Rocky 10 untested.
+- **Release channel:** Public Beta (`RELEASE_CHANNEL = "Public Beta"`).
+
 ## 0.57.0-beta.1 - 2026-12-20 (Public Beta)
 
 ### Added

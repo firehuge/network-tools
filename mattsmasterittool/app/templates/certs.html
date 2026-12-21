@@ -1,6 +1,6 @@
 {% extends "base.html" %}{% import "_macros.html" as m with context %}{% block body %}{{ m.exports("certs") }}
 <h1>Certificates</h1>
-<p><a class="btn sm" href="/certauto">Certificate Automation &rarr;</a> <small class="muted">encryption-level policy, live inspect, staging</small> <a class="btn sm sec" href="/certmon">Monitored SSL Certificates &rarr;</a></p>
+<p><a class="btn sm" href="/certauto">Certificate Automation &rarr;</a> <small class="muted">encryption-level policy, live inspect, staging</small> <a class="btn sm sec" href="/certmon">Monitored SSL Certificates &rarr;</a> <a class="btn sm sec" href="/security/cert-radar">Cert &amp; TLS Radar &rarr;</a></p>
 {% if msg %}<div class="msg">{{msg}}</div>{% endif %}
 <p class="muted">Inventory and expiry for TLS certificates. Discovery uses a <b>read-only handshake</b> on ports MMIT already knows (asset_ports) — it never port-scans. Auto-renew and email are off on this page; renew is an explicit action only.</p>
 

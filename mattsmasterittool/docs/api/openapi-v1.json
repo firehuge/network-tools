@@ -2701,6 +2701,495 @@
         ]
       }
     },
+    "/api/v1/assets/eol-radar": {
+      "get": {
+        "description": "Correlates org-scoped assets (OS/firmware/platform) and SBOM components against imported EoL catalog cycles, classifying Already EoL, <= 90d, <= 180d, and Supported with ConMon POA&M promotion state and summary rollup.",
+        "operationId": "listAssetsEolRadar",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "bucket",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "source_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "product",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "org_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Page size: 100 by default, at most 1000 (larger values are reduced to 1000).",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "1-based page.",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Keywords across every column: words are ANDed, \"quoted phrase\", -word excludes.",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Column, or -column for descending; up to 3, comma separated. Default id ascending.",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Unique org-scoped EoL match key used for POA&M deduplication (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_source_key",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Organization ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_org_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Inventory source (asset or sbom) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_source_type",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Source asset ID or SBOM document/component reference (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_source_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Linked asset ID when source_type is asset (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_asset_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Asset name or SBOM product name (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_asset_name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Normalized asset criticality (critical, high, medium, low) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_asset_criticality",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Matched OS/firmware string or SBOM component name (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_component_name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Detected OS, firmware, or component version (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_detected_version",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Normalized EoL catalog product slug (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_product",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Human-readable product name (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_display_name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Product category (os, firmware, runtime, database, package, other) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_category",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Matched product release cycle (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_cycle",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on End-of-life date (YYYY-MM-DD, true, or false) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_eol_date",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Active support end date if available (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_support_date",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Latest version in the matched cycle (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_latest_version",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Whether the matched cycle is Long-Term Support (bool). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_lts",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Days until EoL (negative if past EoL, null if undated) (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_days_until_eol",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Lifecycle risk bucket (already_eol, eol_90d, eol_180d, supported) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_bucket",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Lifecycle priority (P0-EoL, P1-90d, P2-180d, P3-Supported) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_priority",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Derived severity (critical, high, medium, info) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_severity",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Whether promoted into poam_items via ConMon SLA (bool). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_poam_promoted",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Linked poam_items.id if promoted (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_poam_id",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "count": {
+                      "description": "Rows in this page",
+                      "type": "integer"
+                    },
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "asset_criticality": {
+                            "description": "Normalized asset criticality (critical, high, medium, low)",
+                            "type": "string"
+                          },
+                          "asset_id": {
+                            "description": "Linked asset ID when source_type is asset",
+                            "type": "integer"
+                          },
+                          "asset_name": {
+                            "description": "Asset name or SBOM product name",
+                            "type": "string"
+                          },
+                          "bucket": {
+                            "description": "Lifecycle risk bucket (already_eol, eol_90d, eol_180d, supported)",
+                            "type": "string"
+                          },
+                          "category": {
+                            "description": "Product category (os, firmware, runtime, database, package, other)",
+                            "type": "string"
+                          },
+                          "component_name": {
+                            "description": "Matched OS/firmware string or SBOM component name",
+                            "type": "string"
+                          },
+                          "cycle": {
+                            "description": "Matched product release cycle",
+                            "type": "string"
+                          },
+                          "days_until_eol": {
+                            "description": "Days until EoL (negative if past EoL, null if undated)",
+                            "type": "integer"
+                          },
+                          "detected_version": {
+                            "description": "Detected OS, firmware, or component version",
+                            "type": "string"
+                          },
+                          "display_name": {
+                            "description": "Human-readable product name",
+                            "type": "string"
+                          },
+                          "eol_date": {
+                            "description": "End-of-life date (YYYY-MM-DD, true, or false)",
+                            "type": "string"
+                          },
+                          "latest_version": {
+                            "description": "Latest version in the matched cycle",
+                            "type": "string"
+                          },
+                          "lts": {
+                            "description": "Whether the matched cycle is Long-Term Support",
+                            "type": "boolean"
+                          },
+                          "org_id": {
+                            "description": "Organization ID",
+                            "type": "integer"
+                          },
+                          "poam_id": {
+                            "description": "Linked poam_items.id if promoted",
+                            "type": "integer"
+                          },
+                          "poam_promoted": {
+                            "description": "Whether promoted into poam_items via ConMon SLA",
+                            "type": "boolean"
+                          },
+                          "priority": {
+                            "description": "Lifecycle priority (P0-EoL, P1-90d, P2-180d, P3-Supported)",
+                            "type": "string"
+                          },
+                          "product": {
+                            "description": "Normalized EoL catalog product slug",
+                            "type": "string"
+                          },
+                          "severity": {
+                            "description": "Derived severity (critical, high, medium, info)",
+                            "type": "string"
+                          },
+                          "source_id": {
+                            "description": "Source asset ID or SBOM document/component reference",
+                            "type": "string"
+                          },
+                          "source_key": {
+                            "description": "Unique org-scoped EoL match key used for POA&M deduplication",
+                            "type": "string"
+                          },
+                          "source_type": {
+                            "description": "Inventory source (asset or sbom)",
+                            "type": "string"
+                          },
+                          "support_date": {
+                            "description": "Active support end date if available",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next_after_id": {
+                      "description": "Pass as after_id for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "next_page": {
+                      "description": "Pass as page for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "total": {
+                      "description": "Rows matching the filters, all pages",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "count"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of rows. The Link header (rel=next) carries the next page's URL.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Link": {
+                "description": "rel=next URL when more rows follow",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-Total-Count": {
+                "description": "Same as total",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matched ETag)"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "assets:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List End-of-Life (EoL) & OS/firmware lifecycle risk matches",
+        "tags": [
+          "Assets"
+        ]
+      }
+    },
     "/api/v1/assets/{aid}": {
       "get": {
         "operationId": "getAsset",
@@ -45304,6 +45793,477 @@
         ]
       }
     },
+    "/api/v1/security/cert-radar": {
+      "get": {
+        "description": "Correlates local X.509/PEM certs and network-device PKI/TLS profiles (PAN-OS, FortiGate, Juniper Junos, F5 BIG-IP) to flag expired, expiring (<=14d/30d/90d), weak key/sig, weak TLS/ciphers, and self-signed certs with renewal milestone hooks.",
+        "operationId": "listSecurityCertRadar",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "source",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "flag",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "severity",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "org_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Page size: 100 by default, at most 1000 (larger values are reduced to 1000).",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "1-based page.",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Keywords across every column: words are ANDed, \"quoted phrase\", -word excludes.",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Column, or -column for descending; up to 3, comma separated. Default id ascending.",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Deterministic certificate or TLS profile identifier (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_cert_key",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Organization ID (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_org_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Associated asset ID (0 if standalone) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_asset_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Host or network device name (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_device_name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Certificate source: local, panos, fortigate, junos, f5 (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_source",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Human-readable source label (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_source_label",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Certificate common name, record name, or TLS profile name (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_cert_name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Item kind: certificate or tls_profile (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_item_kind",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on X.509 certificate subject (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_subject",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on X.509 certificate issuer (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_issuer",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Public key algorithm (RSA, EC, Ed25519, DSA) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_key_type",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Public key size in bits (0 if unknown or TLS profile) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_key_size",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Signature algorithm or TLS protocol/cipher summary (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_sig_alg",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Certificate expiration timestamp (UTC ISO-8601) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_not_after",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Days until expiration (negative if expired, null if N/A) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_days_remaining",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Lifecycle bucket: expired, expiring_14d, expiring_30d, expiring_90d, healthy, unknown (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_expiry_bucket",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Comma-separated risk flags (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_flags",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Highest risk severity: critical, high, medium, low, info (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_severity",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Renewal milestone status if scheduled (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_milestone_status",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Planned renewal target date (YYYY-MM-DD) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_milestone_target_date",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Renewal milestone owner (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_milestone_owner",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Linked change ticket or reference (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_milestone_ticket",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Human-readable risk summary (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_detail",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "count": {
+                      "description": "Rows in this page",
+                      "type": "integer"
+                    },
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "asset_id": {
+                            "description": "Associated asset ID (0 if standalone)",
+                            "type": "string"
+                          },
+                          "cert_key": {
+                            "description": "Deterministic certificate or TLS profile identifier",
+                            "type": "string"
+                          },
+                          "cert_name": {
+                            "description": "Certificate common name, record name, or TLS profile name",
+                            "type": "string"
+                          },
+                          "days_remaining": {
+                            "description": "Days until expiration (negative if expired, null if N/A)",
+                            "type": "string"
+                          },
+                          "detail": {
+                            "description": "Human-readable risk summary",
+                            "type": "string"
+                          },
+                          "device_name": {
+                            "description": "Host or network device name",
+                            "type": "string"
+                          },
+                          "expiry_bucket": {
+                            "description": "Lifecycle bucket: expired, expiring_14d, expiring_30d, expiring_90d, healthy, unknown",
+                            "type": "string"
+                          },
+                          "flags": {
+                            "description": "Comma-separated risk flags",
+                            "type": "string"
+                          },
+                          "issuer": {
+                            "description": "X.509 certificate issuer",
+                            "type": "string"
+                          },
+                          "item_kind": {
+                            "description": "Item kind: certificate or tls_profile",
+                            "type": "string"
+                          },
+                          "key_size": {
+                            "description": "Public key size in bits (0 if unknown or TLS profile)",
+                            "type": "string"
+                          },
+                          "key_type": {
+                            "description": "Public key algorithm (RSA, EC, Ed25519, DSA)",
+                            "type": "string"
+                          },
+                          "milestone_owner": {
+                            "description": "Renewal milestone owner",
+                            "type": "string"
+                          },
+                          "milestone_status": {
+                            "description": "Renewal milestone status if scheduled",
+                            "type": "string"
+                          },
+                          "milestone_target_date": {
+                            "description": "Planned renewal target date (YYYY-MM-DD)",
+                            "type": "string"
+                          },
+                          "milestone_ticket": {
+                            "description": "Linked change ticket or reference",
+                            "type": "string"
+                          },
+                          "not_after": {
+                            "description": "Certificate expiration timestamp (UTC ISO-8601)",
+                            "type": "string"
+                          },
+                          "org_id": {
+                            "description": "Organization ID",
+                            "type": "string"
+                          },
+                          "severity": {
+                            "description": "Highest risk severity: critical, high, medium, low, info",
+                            "type": "string"
+                          },
+                          "sig_alg": {
+                            "description": "Signature algorithm or TLS protocol/cipher summary",
+                            "type": "string"
+                          },
+                          "source": {
+                            "description": "Certificate source: local, panos, fortigate, junos, f5",
+                            "type": "string"
+                          },
+                          "source_label": {
+                            "description": "Human-readable source label",
+                            "type": "string"
+                          },
+                          "subject": {
+                            "description": "X.509 certificate subject",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next_after_id": {
+                      "description": "Pass as after_id for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "next_page": {
+                      "description": "Pass as page for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "total": {
+                      "description": "Rows matching the filters, all pages",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "count"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of rows. The Link header (rel=next) carries the next page's URL.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Link": {
+                "description": "rel=next URL when more rows follow",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-Total-Count": {
+                "description": "Same as total",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matched ETag)"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List correlated certificate and TLS lifecycle / weak-cipher findings",
+        "tags": [
+          "Certificates"
+        ]
+      }
+    },
     "/api/v1/security/encryption-at-rest": {
       "get": {
         "description": "Read-only encryption-at-rest posture for the SQLite database and host storage layer. Returns posture metadata only; never exposes host paths or secrets.",
@@ -45417,6 +46377,908 @@
           }
         ],
         "summary": "Get host database and storage encryption-at-rest posture",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/security/ir-runbooks": {
+      "get": {
+        "description": "Returns organization-scoped incident response exercises and live incident runs with DFARS 72-hour clock status, checklist progress, IR-3/IR-4 Evidence Vault links, a summary rollup, and the organization playbooks. Filter with org_id, run_type, status, category, and q.",
+        "operationId": "listIrRunbooks",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "org_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "run_type",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Exact match on status (older filter, kept for v1)",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "category",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Page size: 100 by default, at most 1000 (larger values are reduced to 1000).",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "1-based page.",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Keywords across every column: words are ANDed, \"quoted phrase\", -word excludes.",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Column, or -column for descending; up to 3, comma separated. Default id ascending.",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Exercise or live IR run ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Organization ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_org_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Linked IR runbook ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_runbook_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Linked IR runbook title (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_runbook_title",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Execution type (tabletop or live_incident) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_run_type",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Exercise or incident run title (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_title",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Optional ticket or DFARS incident reference (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_incident_ref",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Whether DFARS 7012 72-hour reporting clock applies (bool). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_dfars_72h_applicable",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on UTC timestamp when the run started (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_started_at",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on UTC DFARS 72-hour reporting deadline when applicable (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_dfars_deadline_at",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Computed DFARS 72h clock status (not_applicable|on_track|urgent_lt_24h|overdue|completed) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_dfars_clock_status",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Run status (in_progress or completed) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_status",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Exercise facilitator or incident commander (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_facilitator",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Comma-separated participants (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_participants",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Total checklist steps in this run (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_steps_total",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Completed checklist steps in this run (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_steps_completed",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on After-Action Report executive summary (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_aar_summary",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on After-Action Report lessons learned (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_lessons_learned",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on After-Action Report follow-up actions (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_follow_up_actions",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Evidence Vault artifact ID when IR-3/IR-4 evidence is emitted (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_evidence_artifact_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Comma-separated NIST SP 800-53 controls linked (IR-3, IR-4) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_evidence_controls",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Deterministic SHA-256 hex digest of canonical AAR evidence (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_report_sha256",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Actor who initiated the run (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_created_by",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on UTC completion timestamp (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_completed_at",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on UTC last updated timestamp (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_updated_at",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "count": {
+                      "description": "Rows in this page",
+                      "type": "integer"
+                    },
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "aar_summary": {
+                            "description": "After-Action Report executive summary",
+                            "type": "string"
+                          },
+                          "completed_at": {
+                            "description": "UTC completion timestamp",
+                            "type": "string"
+                          },
+                          "created_by": {
+                            "description": "Actor who initiated the run",
+                            "type": "string"
+                          },
+                          "dfars_72h_applicable": {
+                            "description": "Whether DFARS 7012 72-hour reporting clock applies",
+                            "type": "boolean"
+                          },
+                          "dfars_clock_status": {
+                            "description": "Computed DFARS 72h clock status (not_applicable|on_track|urgent_lt_24h|overdue|completed)",
+                            "type": "string"
+                          },
+                          "dfars_deadline_at": {
+                            "description": "UTC DFARS 72-hour reporting deadline when applicable",
+                            "type": "string"
+                          },
+                          "evidence_artifact_id": {
+                            "description": "Evidence Vault artifact ID when IR-3/IR-4 evidence is emitted",
+                            "type": "integer"
+                          },
+                          "evidence_controls": {
+                            "description": "Comma-separated NIST SP 800-53 controls linked (IR-3, IR-4)",
+                            "type": "string"
+                          },
+                          "facilitator": {
+                            "description": "Exercise facilitator or incident commander",
+                            "type": "string"
+                          },
+                          "follow_up_actions": {
+                            "description": "After-Action Report follow-up actions",
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "Exercise or live IR run ID",
+                            "type": "integer"
+                          },
+                          "incident_ref": {
+                            "description": "Optional ticket or DFARS incident reference",
+                            "type": "string"
+                          },
+                          "lessons_learned": {
+                            "description": "After-Action Report lessons learned",
+                            "type": "string"
+                          },
+                          "org_id": {
+                            "description": "Organization ID",
+                            "type": "integer"
+                          },
+                          "participants": {
+                            "description": "Comma-separated participants",
+                            "type": "string"
+                          },
+                          "report_sha256": {
+                            "description": "Deterministic SHA-256 hex digest of canonical AAR evidence",
+                            "type": "string"
+                          },
+                          "run_type": {
+                            "description": "Execution type (tabletop or live_incident)",
+                            "type": "string"
+                          },
+                          "runbook_id": {
+                            "description": "Linked IR runbook ID",
+                            "type": "integer"
+                          },
+                          "runbook_title": {
+                            "description": "Linked IR runbook title",
+                            "type": "string"
+                          },
+                          "started_at": {
+                            "description": "UTC timestamp when the run started",
+                            "type": "string"
+                          },
+                          "status": {
+                            "description": "Run status (in_progress or completed)",
+                            "type": "string"
+                          },
+                          "steps_completed": {
+                            "description": "Completed checklist steps in this run",
+                            "type": "integer"
+                          },
+                          "steps_total": {
+                            "description": "Total checklist steps in this run",
+                            "type": "integer"
+                          },
+                          "title": {
+                            "description": "Exercise or incident run title",
+                            "type": "string"
+                          },
+                          "updated_at": {
+                            "description": "UTC last updated timestamp",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next_after_id": {
+                      "description": "Pass as after_id for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "next_page": {
+                      "description": "Pass as page for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "total": {
+                      "description": "Rows matching the filters, all pages",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "count"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of rows. The Link header (rel=next) carries the next page's URL.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Link": {
+                "description": "rel=next URL when more rows follow",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-Total-Count": {
+                "description": "Same as total",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matched ETag)"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List IR runbooks, tabletop exercises, and IR-3/IR-4 evidence",
+        "tags": [
+          "Compliance"
+        ]
+      },
+      "post": {
+        "description": "Creates a custom org-scoped IR playbook (action=create_runbook), starts a tabletop/live_incident run with DFARS 72h deadline calculation (action=start_exercise), or completes an exercise with After-Action Report and automatic SHA-256 IR-3/IR-4 evidence emission (action=complete_exercise). Supports Idempotency-Key.",
+        "operationId": "mutateIrRunbooks",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "org_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Unique per create. Repeating the same request with the same key returns the first answer (Idempotent-Replayed: true) and creates nothing; keys last 24 hours.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$defs": {
+                  "IrRunbookStepIn": {
+                    "properties": {
+                      "default_owner": {
+                        "default": "",
+                        "maxLength": 120,
+                        "title": "Default Owner",
+                        "type": "string"
+                      },
+                      "guidance": {
+                        "default": "",
+                        "maxLength": 800,
+                        "title": "Guidance",
+                        "type": "string"
+                      },
+                      "phase": {
+                        "default": "Detection",
+                        "maxLength": 32,
+                        "title": "Phase",
+                        "type": "string"
+                      },
+                      "title": {
+                        "maxLength": 200,
+                        "minLength": 2,
+                        "title": "Title",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "title"
+                    ],
+                    "title": "IrRunbookStepIn",
+                    "type": "object"
+                  },
+                  "IrStepUpdateIn": {
+                    "properties": {
+                      "notes": {
+                        "default": "",
+                        "maxLength": 1000,
+                        "title": "Notes",
+                        "type": "string"
+                      },
+                      "owner": {
+                        "default": "",
+                        "maxLength": 120,
+                        "title": "Owner",
+                        "type": "string"
+                      },
+                      "status": {
+                        "default": "completed",
+                        "maxLength": 32,
+                        "title": "Status",
+                        "type": "string"
+                      },
+                      "step_id": {
+                        "maxLength": 64,
+                        "minLength": 1,
+                        "title": "Step Id",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "step_id"
+                    ],
+                    "title": "IrStepUpdateIn",
+                    "type": "object"
+                  }
+                },
+                "properties": {
+                  "aar_summary": {
+                    "default": "",
+                    "maxLength": 4000,
+                    "type": "string"
+                  },
+                  "action": {
+                    "default": "start_exercise",
+                    "description": "Operation to perform: create_runbook, start_exercise, or complete_exercise",
+                    "maxLength": 32,
+                    "type": "string"
+                  },
+                  "category": {
+                    "default": "general",
+                    "maxLength": 32,
+                    "type": "string"
+                  },
+                  "description": {
+                    "default": "",
+                    "maxLength": 1000,
+                    "type": "string"
+                  },
+                  "dfars_72h_applicable": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "exercise_id": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  },
+                  "facilitator": {
+                    "default": "",
+                    "maxLength": 120,
+                    "type": "string"
+                  },
+                  "follow_up_actions": {
+                    "default": "",
+                    "maxLength": 4000,
+                    "type": "string"
+                  },
+                  "incident_ref": {
+                    "default": "",
+                    "maxLength": 120,
+                    "type": "string"
+                  },
+                  "lessons_learned": {
+                    "default": "",
+                    "maxLength": 4000,
+                    "type": "string"
+                  },
+                  "org_id": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Target organization ID within token scope"
+                  },
+                  "owner": {
+                    "default": "",
+                    "maxLength": 120,
+                    "type": "string"
+                  },
+                  "participants": {
+                    "default": "",
+                    "maxLength": 500,
+                    "type": "string"
+                  },
+                  "run_type": {
+                    "default": "tabletop",
+                    "maxLength": 32,
+                    "type": "string"
+                  },
+                  "runbook_id": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  },
+                  "severity": {
+                    "default": "high",
+                    "maxLength": 16,
+                    "type": "string"
+                  },
+                  "step_updates": {
+                    "items": {
+                      "$ref": "#/$defs/IrStepUpdateIn"
+                    },
+                    "type": "array"
+                  },
+                  "steps": {
+                    "items": {
+                      "$ref": "#/$defs/IrRunbookStepIn"
+                    },
+                    "type": "array"
+                  },
+                  "title": {
+                    "default": "",
+                    "maxLength": 200,
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "aar_summary": {
+                      "description": "After-Action Report executive summary",
+                      "type": "string"
+                    },
+                    "completed_at": {
+                      "description": "UTC completion timestamp",
+                      "type": "string"
+                    },
+                    "created_by": {
+                      "description": "Actor who initiated the run",
+                      "type": "string"
+                    },
+                    "dfars_72h_applicable": {
+                      "description": "Whether DFARS 7012 72-hour reporting clock applies",
+                      "type": "boolean"
+                    },
+                    "dfars_clock_status": {
+                      "description": "Computed DFARS 72h clock status (not_applicable|on_track|urgent_lt_24h|overdue|completed)",
+                      "type": "string"
+                    },
+                    "dfars_deadline_at": {
+                      "description": "UTC DFARS 72-hour reporting deadline when applicable",
+                      "type": "string"
+                    },
+                    "evidence_artifact_id": {
+                      "description": "Evidence Vault artifact ID when IR-3/IR-4 evidence is emitted",
+                      "type": "integer"
+                    },
+                    "evidence_controls": {
+                      "description": "Comma-separated NIST SP 800-53 controls linked (IR-3, IR-4)",
+                      "type": "string"
+                    },
+                    "facilitator": {
+                      "description": "Exercise facilitator or incident commander",
+                      "type": "string"
+                    },
+                    "follow_up_actions": {
+                      "description": "After-Action Report follow-up actions",
+                      "type": "string"
+                    },
+                    "id": {
+                      "description": "Exercise or live IR run ID",
+                      "type": "integer"
+                    },
+                    "incident_ref": {
+                      "description": "Optional ticket or DFARS incident reference",
+                      "type": "string"
+                    },
+                    "lessons_learned": {
+                      "description": "After-Action Report lessons learned",
+                      "type": "string"
+                    },
+                    "org_id": {
+                      "description": "Organization ID",
+                      "type": "integer"
+                    },
+                    "participants": {
+                      "description": "Comma-separated participants",
+                      "type": "string"
+                    },
+                    "report_sha256": {
+                      "description": "Deterministic SHA-256 hex digest of canonical AAR evidence",
+                      "type": "string"
+                    },
+                    "run_type": {
+                      "description": "Execution type (tabletop or live_incident)",
+                      "type": "string"
+                    },
+                    "runbook_id": {
+                      "description": "Linked IR runbook ID",
+                      "type": "integer"
+                    },
+                    "runbook_title": {
+                      "description": "Linked IR runbook title",
+                      "type": "string"
+                    },
+                    "started_at": {
+                      "description": "UTC timestamp when the run started",
+                      "type": "string"
+                    },
+                    "status": {
+                      "description": "Run status (in_progress or completed)",
+                      "type": "string"
+                    },
+                    "steps_completed": {
+                      "description": "Completed checklist steps in this run",
+                      "type": "integer"
+                    },
+                    "steps_total": {
+                      "description": "Total checklist steps in this run",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "description": "Exercise or incident run title",
+                      "type": "string"
+                    },
+                    "updated_at": {
+                      "description": "UTC last updated timestamp",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Created. Location points at the new record.",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true when this is a stored answer for a repeated key",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:write"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create an IR playbook or start/complete an IR tabletop or incident run",
         "tags": [
           "Compliance"
         ]

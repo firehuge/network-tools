@@ -1,0 +1,194 @@
+{% extends "base.html" %}{% block body %}
+<h1>End-of-Life (EoL) &amp; OS/Firmware Lifecycle Risk Radar</h1>
+<p class="muted">Offline-first lifecycle correlation for <strong>{{ summary.org_name }}</strong> as of <code>{{ summary.as_of }}</code>. Matches organization assets (OS, firmware, platforms) and SBOM components against imported EoL cycles to flag Already EoL, &lt;= 90d, and &lt;= 180d risk with 1-click ConMon POA&amp;M promotion.</p>
+{% if msg %}
+<div class="card"><strong>{{ msg }}</strong></div>
+{% endif %}
+
+<div class="kpi-grid">
+  <div class="card kpi">
+    <div class="kpi-label">Catalog Entries Loaded</div>
+    <div class="kpi-value">{{ summary.catalog_entries }}</div>
+    <div class="muted">{{ summary.catalog_products }} product(s)</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Already EoL (P0)</div>
+    <div class="kpi-value">{{ summary.already_eol_count }}</div>
+    <div class="muted">Past vendor support</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Expiring &lt;= 90d (P1)</div>
+    <div class="kpi-value">{{ summary.eol_90d_count }}</div>
+    <div class="muted">Immediate upgrade window</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Expiring &lt;= 180d (P2)</div>
+    <div class="kpi-value">{{ summary.eol_180d_count }}</div>
+    <div class="muted">Planned refresh window</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Promoted to POA&amp;M</div>
+    <div class="kpi-value">{{ summary.promoted_count }}</div>
+    <div class="muted">ConMon SLA: Critical {{ sla_policy.critical_days }}d / High {{ sla_policy.high_days }}d</div>
+  </div>
+</div>
+
+{% if can_manage %}
+<div class="card">
+  <h2>Offline-First EoL Catalog Importer</h2>
+  <p class="muted">Upload a multi-product EoL catalog JSON or raw single-product <code>endoflife.date</code> JSON file for air-gapped environments (10 MiB max, SHA-256 recorded). Optional live feed sync is disabled by default and restricted to <code>https://endoflife.date/api</code>.</p>
+  <form method="post" action="/assets/eol-radar/import" enctype="multipart/form-data" class="row">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label for="eol_json_file">EoL Catalog JSON File</label>
+    <input id="eol_json_file" type="file" name="file" accept=".json,application/json" required>
+    <label for="eol_product_hint">Product Slug (optional, for single-product JSON)</label>
+    <input id="eol_product_hint" type="text" name="product" placeholder="e.g. ubuntu">
+    <button type="submit" class="btn">Import EoL Catalog</button>
+  </form>
+  <h3>Optional Live Feed Settings (Off by Default)</h3>
+  <form method="post" action="/assets/eol-radar/feed-config" class="row">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label for="eol_live_enabled">
+      <input id="eol_live_enabled" type="checkbox" name="live_feed_enabled" value="1"{% if feed_cfg.live_feed_enabled %} checked{% endif %}>
+      Enable opt-in live endoflife.date HTTPS sync
+    </label>
+    <label for="eol_products_csv">Product Slugs (CSV)</label>
+    <input id="eol_products_csv" type="text" name="products_csv" value="{{ feed_cfg.products_csv }}">
+    <label for="eol_feed_base_url">Allowlisted Base URL</label>
+    <input id="eol_feed_base_url" type="url" name="feed_base_url" value="{{ feed_cfg.feed_base_url }}">
+    <button type="submit" class="btn sec">Save Feed Policy</button>
+  </form>
+  {% if feed_cfg.live_feed_enabled %}
+  <form method="post" action="/assets/eol-radar/sync" class="row">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit" class="btn">Sync Live endoflife.date Feed Now</button>
+  </form>
+  {% endif %}
+</div>
+{% endif %}
+
+<div class="card">
+  <h2>Lifecycle Risk Matches ({{ items | length }})</h2>
+  <div class="row">
+    <form method="get" action="/assets/eol-radar" class="row">
+      <label for="filter_bucket">Risk Bucket</label>
+      <select id="filter_bucket" name="bucket">
+        <option value="">All buckets</option>
+        <option value="at_risk"{% if filter_bucket == "at_risk" %} selected{% endif %}>All At-Risk (EoL / &lt;=180d)</option>
+        <option value="already_eol"{% if filter_bucket == "already_eol" %} selected{% endif %}>Already EoL (P0)</option>
+        <option value="eol_90d"{% if filter_bucket == "eol_90d" %} selected{% endif %}>Expiring &lt;= 90d (P1)</option>
+        <option value="eol_180d"{% if filter_bucket == "eol_180d" %} selected{% endif %}>Expiring &lt;= 180d (P2)</option>
+        <option value="supported"{% if filter_bucket == "supported" %} selected{% endif %}>Supported (P3)</option>
+      </select>
+      <label for="filter_source_type">Source</label>
+      <select id="filter_source_type" name="source_type">
+        <option value="">All sources</option>
+        <option value="asset"{% if filter_source_type == "asset" %} selected{% endif %}>Assets (OS / Firmware)</option>
+        <option value="sbom"{% if filter_source_type == "sbom" %} selected{% endif %}>SBOM Components</option>
+      </select>
+      <label for="filter_product">Product</label>
+      <select id="filter_product" name="product">
+        <option value="">All products</option>
+        {% for p in catalog_products %}
+        <option value="{{ p }}"{% if filter_product == p %} selected{% endif %}>{{ p }}</option>
+        {% endfor %}
+      </select>
+      <label for="filter_q">Search</label>
+      <input id="filter_q" type="search" name="q" value="{{ filter_q }}" placeholder="Host, OS, firmware, component">
+      <button type="submit" class="btn sec">Filter</button>
+    </form>
+  </div>
+  <div class="row">
+    <a class="btn sec" href="/assets/eol-radar/export.csv?bucket={{ filter_bucket }}&amp;source_type={{ filter_source_type }}&amp;product={{ filter_product }}&amp;q={{ filter_q }}">Export CSV</a>
+    <a class="btn sec" href="/assets/eol-radar/export.json?bucket={{ filter_bucket }}&amp;source_type={{ filter_source_type }}&amp;product={{ filter_product }}&amp;q={{ filter_q }}">Export JSON (SHA-256)</a>
+    {% if can_manage and summary.unpromoted_high_risk_count > 0 %}
+    <form method="post" action="/assets/eol-radar/promote">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button type="submit" class="btn">Promote All EoL / &lt;= 90d to POA&amp;M ({{ summary.unpromoted_high_risk_count }})</button>
+    </form>
+    {% endif %}
+  </div>
+
+  {% if items %}
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Priority</th>
+        <th scope="col">Asset / Product</th>
+        <th scope="col">Source</th>
+        <th scope="col">Matched Product &amp; Cycle</th>
+        <th scope="col">Detected Version</th>
+        <th scope="col">EoL Date</th>
+        <th scope="col">Days Remaining</th>
+        <th scope="col">Severity</th>
+        <th scope="col">POA&amp;M</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for item in items %}
+      <tr>
+        <td><span class="pill {% if item.bucket == 'already_eol' %}red{% elif item.bucket == 'eol_90d' %}yellow{% elif item.bucket == 'eol_180d' %}blue{% else %}green{% endif %}">{{ item.priority }}</span></td>
+        <td>
+          {% if item.asset_id %}<a href="/assets/{{ item.asset_id }}"><strong>{{ item.asset_name }}</strong></a>{% else %}<strong>{{ item.asset_name }}</strong>{% endif %}
+          <div class="muted">{{ item.component_name }}</div>
+        </td>
+        <td><code>{{ item.source_type }}</code> ({{ item.asset_criticality }})</td>
+        <td><strong>{{ item.display_name }}</strong> <code>{{ item.cycle }}</code>{% if item.lts %} <span class="pill">LTS</span>{% endif %}<div class="muted">{{ item.category }}</div></td>
+        <td><code>{{ item.detected_version }}</code>{% if item.latest_version %}<div class="muted">Latest: {{ item.latest_version }}</div>{% endif %}</td>
+        <td><code>{{ item.eol_date or "unknown" }}</code></td>
+        <td>{% if item.days_until_eol is not none %}{{ item.days_until_eol }}d{% else %}-{% endif %}</td>
+        <td><span class="pill">{{ item.severity }}</span></td>
+        <td>
+          {% if item.poam_promoted %}
+          <a href="/poam">POA&amp;M #{{ item.poam_id }}</a>
+          {% elif can_manage and item.bucket != 'supported' %}
+          <form method="post" action="/assets/eol-radar/promote">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="source_key" value="{{ item.source_key }}">
+            <button type="submit" class="btn sm">Promote to POA&amp;M</button>
+          </form>
+          {% else %}
+          <span class="muted">-</span>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No EoL lifecycle matches found for the current filter. Import an EoL catalog JSON above to begin correlation.</p>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h2>Recent EoL Catalog Imports</h2>
+  {% if import_runs %}
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Imported At</th>
+        <th scope="col">Source</th>
+        <th scope="col">Products</th>
+        <th scope="col">Cycles</th>
+        <th scope="col">SHA-256</th>
+        <th scope="col">Actor</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in import_runs %}
+      <tr>
+        <td><code>{{ r.created_at }}</code></td>
+        <td>{{ r.source }}</td>
+        <td>{{ r.product_count }}</td>
+        <td>{{ r.entry_count }}</td>
+        <td><code>{{ r.sha256[:16] }}</code></td>
+        <td>{{ r.actor }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No EoL catalog imports recorded yet for this organization.</p>
+  {% endif %}
+</div>
+{% endblock %}
