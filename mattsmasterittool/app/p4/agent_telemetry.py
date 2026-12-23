@@ -345,7 +345,7 @@ def record_telemetry(asset_id: int, payload: dict[str, Any], platform: str = "li
                 n += 1
             counts["local_certs"] = n
 
-        if isinstance(payload.get("sbom"), dict):
+        if isinstance(payload.get("sbom"), dict) and payload["sbom"]:
             sb = payload["sbom"]
             top = sb.get("top_packages") if isinstance(sb.get("top_packages"), list) else sb.get("packages") if isinstance(sb.get("packages"), list) else []
             clean_top = []

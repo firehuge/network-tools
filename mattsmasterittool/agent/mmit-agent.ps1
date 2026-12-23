@@ -1,7 +1,7 @@
 # Matt's Master IT Tool agent for Windows - pure PowerShell 5.1+, no Python. Runs once per invocation (scheduled task every minute).
 param([string]$Server, [string]$KeyFile = "$env:ProgramData\MMITAgent\agent.key", [string]$Enroll = "", [switch]$Insecure, [string]$CaFile = "")
-$Version = "2.4.2"
-$Caps = @("agent_update")   # 2.4.0: click-only self-update job (SHA-256 verified, atomic replace)
+$Version = "2.5.0"
+$Caps = @("agent_update", "telemetry", "service_restart")   # 2.4.0: click-only self-update; 2.5.0: telemetry suite + approval-gated service restart
 # -Insecure (self-signed lab cert): a compiled policy, because a scriptblock callback fails with 'no Runspace' under remoting/RMM/scheduled runs
 if ($Insecure) { Add-Type 'using System.Net; using System.Security.Cryptography.X509Certificates; public class MmitTrustAll : ICertificatePolicy { public bool CheckValidationResult(ServicePoint s, X509Certificate c, WebRequest r, int p) { return true; } }' -ErrorAction SilentlyContinue; [System.Net.ServicePointManager]::CertificatePolicy = New-Object MmitTrustAll }
 # Pinned TLS (0.37): trust only the MMIT certificate whose SHA-256 was in the install command. Compiled C# delegate (a scriptblock
@@ -402,7 +402,34 @@ function Get-MmitTelemetry {
       }
     }
   } catch {}
-  return @{ listeners = $listeners; nics = $nics; routes = $routes; hygiene = $hygiene; local_certs = $lcerts; sbom = @{ pkg_manager = "windows-registry"; pkg_count = $pkgs.Count; top_packages = @($pkgs | Select-Object -First 50) } }
+  # 2.5.0: bounded read-only host metrics (CPU, memory, disk, uptime, network counters, service status). The server stores
+  # the sections it knows and ignores this block, so it is safe for older servers too.
+  $hostm = @{}
+  try { $os = Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop
+        if ($os.TotalVisibleMemorySize) { $hostm.mem_percent = [math]::Round(100 * (1 - ($os.FreePhysicalMemory / $os.TotalVisibleMemorySize)), 1) }
+        $hostm.mem_total_bytes = [int64]$os.TotalVisibleMemorySize * 1024
+        $up = (Get-Date) - $os.LastBootUpTime; $hostm.uptime_seconds = [int64]$up.TotalSeconds } catch {}
+  try { $cpuLoad = @(Get-CimInstance -ClassName Win32_Processor -ErrorAction Stop | Measure-Object -Property LoadPercentage -Average).Average
+        if ($null -ne $cpuLoad) { $hostm.cpu_percent = [double]$cpuLoad } } catch {}
+  try { $disks = @(); foreach ($d in @(Get-CimInstance -ClassName Win32_LogicalDisk -Filter "DriveType=3" -ErrorAction Stop | Select-Object -First 32)) {
+          $pct = $null; if ($d.Size) { $pct = [math]::Round(100 * (1 - ($d.FreeSpace / $d.Size)), 1) }
+          $disks += @{ drive = "$($d.DeviceID)"; total_bytes = [int64]$d.Size; free_bytes = [int64]$d.FreeSpace; used_percent = $pct } }
+        $hostm.disks = $disks } catch {}
+  try { $nets = @(); foreach ($st in @(Get-NetAdapterStatistics -ErrorAction Stop | Select-Object -First 64)) {
+          $nets += @{ iface = "$($st.Name)"; rx_bytes = [int64]$st.ReceivedBytes; tx_bytes = [int64]$st.SentBytes; rx_packets = [int64]$st.ReceivedUnicastPackets; tx_packets = [int64]$st.SentUnicastPackets } }
+        $hostm.net = $nets } catch {}
+  try { $svcAll = @(Get-Service -ErrorAction Stop)
+        $hostm.services_running = @($svcAll | Where-Object { $_.Status -eq "Running" } | Select-Object -First 500 | ForEach-Object { "$($_.Name)" })
+        $hostm.services_stopped_auto = @($svcAll | Where-Object { $_.Status -eq "Stopped" -and $_.StartType -eq "Automatic" } | Select-Object -First 200 | ForEach-Object { "$($_.Name)" }) } catch {}
+  return @{ listeners = $listeners; nics = $nics; routes = $routes; hygiene = $hygiene; local_certs = $lcerts; sbom = @{ pkg_manager = "windows-registry"; pkg_count = $pkgs.Count; top_packages = @($pkgs | Select-Object -First 50) }; host = $hostm }
+}
+
+function Send-MmitTelemetry([string]$AgentKey) {
+  # 2.5.0: POST the telemetry suite to /api/agent/telemetry. Non-fatal: older servers answer 404 and the run continues.
+  try {
+    $payload = @{ version = $Version; platform = "windows"; telemetry = (Get-MmitTelemetry) }
+    [void](Post "/api/agent/telemetry" $payload $AgentKey)
+  } catch { Write-Output "telemetry post skipped: $($_.Exception.Message)" }
 }
 
 function Invoke-MmitServiceRestarts([string]$AgentKey) {
@@ -414,7 +441,7 @@ function Invoke-MmitServiceRestarts([string]$AgentKey) {
     if (-not $j) { continue }
     $svc = "$($j.service_name)".Trim()
     $pre = "unknown"; $post = "unknown"; $rc = 0; $out = ""
-    if ($svc -notmatch '^[A-Za-z0-9][A-Za-z0-9@._-]{0,127}$' -or $svc.Contains("..") -or ($deny -contains $svc.ToLower())) {
+    if ($svc -cnotmatch '^[A-Za-z0-9_.@-]{1,128}$' -or $svc.StartsWith("-") -or $svc.Contains("..") -or ($deny -contains $svc.ToLower())) {
       $rc = 126; $out = "Refused invalid or denylisted service name"
     } else {
       try { $pre = "$((Get-Service -Name $svc -ErrorAction Stop).Status)" } catch { $pre = "not-found" }
@@ -436,7 +463,8 @@ $b = Ident; $b.services = $svcs; $b.certs = $certs; $b.cpu = $cpu; $b.mem = $mem
 if ($sendInv) { try { $b.inventory = Inventory; Set-Content -Path $InvStamp -Value (Get-Date -Format o) } catch { Write-Output "inventory failed: $($_.Exception.Message)" } }
 if ($sendInv) { try { $b.telemetry = Get-MmitTelemetry } catch {} }
 $r = Post "/api/agent/ingest" $b $key
-if ($r.service_restart_pending) { Invoke-MmitServiceRestarts $key }
+Send-MmitTelemetry $key
+try { Invoke-MmitServiceRestarts $key } catch { Write-Output "service restart poll skipped: $($_.Exception.Message)" }   # 2.5.0: every run; approved jobs only
 if ($r.send_inventory -and -not $sendInv) { Remove-Item $InvStamp -ErrorAction SilentlyContinue }
 foreach ($job in @($r.jobs | Select-Object -First 5)) { if (-not $job) { continue }
   try { $res = RunJob $job } catch { $res = @{ status = "Failed"; output = "$($_.Exception.Message)" } }

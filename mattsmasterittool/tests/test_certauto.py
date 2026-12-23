@@ -167,3 +167,46 @@ except AdapterError as e:
 print("PASS ACR 1.0.2 Kubernetes TLS Secret adapter: preflight, create/update/rollback, metadata preserved, type guard")
 
 print("ALL CERTAUTO UNIT PASS")
+
+
+def test_sshfiles_nginx_push_rotate_and_rollback():
+    """Verify push.py readback/push/rollback lifecycle for nginx/ssh-files with in-memory stub adapter."""
+    from app.certauto import push as P, signing, stage_key
+
+    ca_key, ca_cert = signing.new_ca("Test Rotation CA")
+    k1, csr1 = stage_key("ec384", "web.example.invalid", ["web.example.invalid"])
+    leaf1, chain1 = signing.sign_csr(ca_key, ca_cert, csr1, 90)
+    b1 = P.bundle("mmit-web-rot1", leaf1, chain1, k1)
+
+    k2, csr2 = stage_key("ec384", "web.example.invalid", ["web.example.invalid"])
+    leaf2, chain2 = signing.sign_csr(ca_key, ca_cert, csr2, 90)
+    b2 = P.bundle("mmit-web-rot2", leaf2, chain2, k2)
+
+    class _StubNginx:
+        def __init__(self):
+            self.settings = {"fullchain_path": "/etc/ssl/localcerts/site.pem", "key_path": "/etc/ssl/localcerts/site.key"}
+            self.files = {}
+            self.staged = {}
+            self.prev = {}
+        def _s(self, k, d=None): return self.settings.get(k, d)
+        def _read(self, p): return self.files.get(p, "")
+        def preflight(self): return {"hostname": "web.example.invalid", "version": "Linux 6.x"}
+        def install(self, b):
+            self.staged[self.settings["fullchain_path"]] = b.fullchain_pem().decode()
+        def bind(self, name, binding):
+            p = self.settings["fullchain_path"]
+            if p in self.files: self.prev[p] = self.files[p]
+            self.files[p] = self.staged[p]
+            return "files.acr-prev"
+        def rollback(self, prev, binding):
+            p = self.settings["fullchain_path"]
+            if p in self.prev: self.files[p] = self.prev[p]
+
+    ad = _StubNginx()
+    r1 = P.push(ad, "nginx", b1, "rot1")
+    assert r1["verified"] and r1["readback"]["running_sha256"] == b1.sha256
+    r2 = P.push(ad, "nginx", b2, "rot2")
+    assert r2["verified"] and r2["readback"]["running_sha256"] == b2.sha256
+    assert r2["previous"]["prev_sha256"] == b1.sha256
+    rb = P.rollback(ad, "nginx", b2.name, r2["previous"], "rollback")
+    assert rb["verified_gone"] and rb["readback"]["running_sha256"] == b1.sha256

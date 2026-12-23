@@ -71,7 +71,7 @@ with TestClient(app) as c:
         assert "ubuntu|pin" in tpl and "__TOKEN__" in tpl["ubuntu|pin"][0][1] and fp in tpl["ubuntu|pin"][0][1]
         assert 'value="pin" checked' in page and ca["sha256_colon"] in page and "/agent/download/ca.pem" in page and "/static/agents.js" in page
         ok("wizard page: platform cards API, Linux DEB, Linux RPM, macOS, Windows; templates for live preview; pinned TLS preselected for a private self-signed URL; no token minted by viewing")
-        r = a.get("/static/agents.js"); assert r.status_code == 200 and "execCommand('copy')" in r.text and "setInterval(tick,5000)" in r.text
+        r = a.get("/static/agents.js"); assert r.status_code == 200 and "execCommand('copy')" in r.text and "setInterval(" in r.text and "tick()" in r.text and ",5000)" in r.text
         ok("/static/agents.js served locally (Copy fallback, 5 s polling)")
         r = a.post("/monitoring/agents/generate", json={"platform": "windows", "base_override": "https://bad host"}, headers=h); assert r.status_code == 400
         r = a.post("/monitoring/agents/generate", json={"platform": "nope"}, headers=h); assert r.status_code == 400

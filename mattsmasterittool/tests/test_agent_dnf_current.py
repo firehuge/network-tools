@@ -89,4 +89,4 @@ def test_pending_updates_uses_rpm_map(monkeypatch):
     monkeypatch.setattr(A, "_run", fake_run)
     pend, raw = A.pending_updates()
     assert "rpm" in calls and pend[0]["current"] == "2.39-37.el10" and "glibc.aarch64" in raw
-    assert A.VERSION == "2.4.2"
+    assert A.VERSION == "2.5.0"

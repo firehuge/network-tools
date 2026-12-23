@@ -593,3 +593,27 @@ def test_multitenant_isolation_and_api_v1_parity(app_env):
     assert cl.get("/api/v1/pricing/rates", headers=h2_full).json()["count"] == 1
     org1_names = [x["name"] for x in cl.get("/api/v1/pricing/rates", headers=h1_full).json()["items"]]
     assert "Org2 FY27 Rates" not in org1_names
+
+
+def test_calc_v3_ceilingrates_elasticsearch_payload():
+    """GSA CALC+ v3 ceilingrates returns Elasticsearch hits.hits[]._source.current_price."""
+    from app.p4 import pricing as prc
+    assert prc.DEFAULT_CALC_URL.endswith("/api/ceilingrates/")
+    captured = {}
+
+    def _stub_get(url: str, timeout: float):
+        captured["url"] = url
+        return {
+            "hits": {
+                "hits": [
+                    {"_source": {"labor_category": "Network Engineer", "current_price": 115.0}},
+                    {"_source": {"labor_category": "Network Engineer Sr", "current_price": 145.0}},
+                    {"_source": {"labor_category": "Network Architect", "current_price": 175.0}},
+                ]
+            }
+        }
+
+    stats = prc.fetch_calc_benchmark("Network Engineer", min_years=5, base_url="https://192.0.2.50/acquisition/calc/v3/api/ceilingrates/", http_get=_stub_get)
+    assert "keyword=Network+Engineer" in captured["url"]
+    assert stats["count"] == 3
+    assert float(stats["median"]) == 145.0

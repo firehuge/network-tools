@@ -27,8 +27,9 @@ def write_desired():
 def sntp(host, timeout=2.0):
     """One SNTP query → (offset_ms, delay_ms, stratum) or error string. Used for 'Test' and when chrony isn't available."""
     try:
-        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.settimeout(timeout)
-        t0 = time.time(); s.sendto(b"\x23" + 47 * b"\0", (host, 123)); d, _ = s.recvfrom(512); t3 = time.time(); s.close()
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.settimeout(timeout)
+            t0 = time.time(); s.sendto(b"\x23" + 47 * b"\0", (host, 123)); d, _ = s.recvfrom(512); t3 = time.time()
         st = d[1]; t1 = struct.unpack("!II", d[32:40]); t2 = struct.unpack("!II", d[40:48])
         f = lambda x: x[0] - 2208988800 + x[1] / 2**32
         off = ((f(t1) - t0) + (f(t2) - t3)) / 2; delay = (t3 - t0) - (f(t2) - f(t1))
@@ -60,10 +61,23 @@ def chrony_status():
             "last_offset_ms": round(float(f[5]) * 1000, 3), "rms_ms": round(float(f[6]) * 1000, 3), "root_delay_ms": round(float(f[10]) * 1000, 2),
             "leap": f[13], "sources": src, "level": "green" if synced and abs(off) < 100 else "yellow" if synced else "red"}
 
-def status_summary():
+_SNTP_CACHE = {"key": None, "ts": 0.0, "val": None}
+_SNTP_TTL_SEC = 30.0
+
+def _cached_sntp(host, fresh=False):
+    if os.environ.get("ITOPS_NTP_OFFLINE"):
+        return {"error": "offline"}
+    now_m = time.monotonic()
+    if not fresh and _SNTP_CACHE["key"] == host and _SNTP_CACHE["val"] is not None and (now_m - _SNTP_CACHE["ts"]) < _SNTP_TTL_SEC:
+        return _SNTP_CACHE["val"]
+    val = sntp(host)
+    _SNTP_CACHE.update(key=host, ts=now_m, val=val)
+    return val
+
+def status_summary(fresh=False):
     c = chrony_status()
     if c.get("ref") is not None or c["ok"]: return c
-    p = sntp(setting("ntp_primary", DEF_P)) if not os.environ.get("ITOPS_NTP_OFFLINE") else {"error": "offline"}   # no chrony: at least measure skew
+    p = _cached_sntp(setting("ntp_primary", DEF_P), fresh=fresh)   # no chrony: at least measure skew (30s cached)
     if "offset_ms" in p: c.update(offset_ms=p["offset_ms"], level=("green" if c.get("container") and abs(p["offset_ms"]) < 100 else "yellow" if abs(p["offset_ms"]) < 1000 else "red"), probe=True)
     else: c["level"] = "yellow" if c.get("container") else "red"
     return c
@@ -77,7 +91,7 @@ def time_page(request: Request, msg: str = "", test: str = "", u=Depends(user)):
     require(u)
     tests = {h: sntp(h) for _, h in servers()} if test else {}
     return render(request, "ntp.html", u, sv=servers(), primary=setting("ntp_primary", DEF_P), backup=setting("ntp_backup", DEF_B),
-                  custom=setting("ntp_custom", ""), st=status_summary(), tests=tests, applied=applied(), desired=os.path.join(ntp_dir(), "desired.conf"), msg=msg)
+                  custom=setting("ntp_custom", ""), st=status_summary(fresh=bool(test)), tests=tests, applied=applied(), desired=os.path.join(ntp_dir(), "desired.conf"), msg=msg)
 
 @router.post("/settings/time")
 def time_save(u=Depends(user), primary: str = Form(DEF_P), backup: str = Form(""), custom: str = Form(""), preset: str = Form("")):
@@ -88,6 +102,7 @@ def time_save(u=Depends(user), primary: str = Form(DEF_P), backup: str = Form(""
     if not primary.strip() or bad: return go("/settings/time", "Invalid server name: " + (", ".join(bad) or "primary is required"))
     if len(hosts) > 12: return go("/settings/time", "At most 10 custom servers")
     setset("ntp_primary", primary.strip()); setset("ntp_backup", backup.strip()); setset("ntp_custom", " ".join(hosts[2:]))
+    _SNTP_CACHE.update(key=None, ts=0.0, val=None)
     write_desired(); audit(u, "NTP servers set: " + ", ".join(h for h in hosts if h))
     if CONTAINER: return go("/settings/time", "Saved — running in a container: configure NTP on the Docker host; these servers are used for the skew probe")
     return go("/settings/time", "Saved — chrony is being reconfigured (takes a few seconds; reload to see sync status)")

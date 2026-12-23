@@ -335,3 +335,51 @@ def test_ui_csp_milestones_exports_and_api_tenancy(n09_app):
     # Cross-tenant query rejected with 403
     r_x = client.get("/api/v1/security/cert-radar?org_id=2", headers={"Authorization": f"Bearer {tok1}"})
     assert r_x.status_code == 403
+
+
+def test_pfsense_xml_and_f5_icontrol_rest_json_parsing():
+    """Live pfSense + F5 BIG-IP regression: base64 <cert>/<ca> PEMs and iControl REST JSON."""
+    import base64
+    import datetime as _dt
+    import json
+    from app.p4 import cert_radar as CR
+
+    pem_bytes = _make_pem(cn="edge.example.com", issuer_cn="Example CA", days_offset=10).encode("utf-8")
+    crt_b64 = base64.b64encode(pem_bytes).decode("ascii")
+    pf_xml = f"""<?xml version="1.0"?>
+    <pfsense>
+      <cert><refid>c1</refid><descr>WebGUI-Cert</descr><crt>{crt_b64}</crt></cert>
+    </pfsense>"""
+    pf_items = CR.analyze_config_certs_and_tls(pf_xml, source_hint="pfsense", device_name="lab-pfsense")
+    assert len(pf_items) == 1
+    assert pf_items[0]["source"] == "pfsense"
+    assert pf_items[0]["cert_name"] == "WebGUI-Cert"
+
+    f5_doc = {
+        "ssl_certs": {
+            "items": [{
+                "kind": "tm:sys:file:ssl-cert:ssl-certstate",
+                "name": "app.crt",
+                "fullPath": "/Common/app.crt",
+                "subject": "CN=app.example.com",
+                "issuer": "CN=Example CA",
+                "expirationString": (_dt.datetime.now(_dt.timezone.utc) + _dt.timedelta(days=120)).strftime("%b %d %H:%M:%S %Y GMT"),
+                "keyType": "RSA",
+                "certificateKeySize": 2048,
+                "signatureAlgorithm": "sha256WithRSAEncryption",
+            }]
+        },
+        "client_ssl": {
+            "items": [{
+                "kind": "tm:ltm:profile:client-ssl:client-sslstate",
+                "name": "legacy-cssl",
+                "fullPath": "/Common/legacy-cssl",
+                "ciphers": "DEFAULT:3DES:RC4",
+                "options": ["dont-insert-empty-fragments"],
+            }]
+        },
+    }
+    f5_items = CR.analyze_config_certs_and_tls(json.dumps(f5_doc), device_name="lab-f5")
+    assert len(f5_items) == 2
+    assert any(it["item_kind"] == "certificate" and it["cert_name"] == "/Common/app.crt" for it in f5_items)
+    assert any(it["item_kind"] == "tls_profile" and it["severity"] in ("high", "critical") and "Weak cipher" in it["detail"] for it in f5_items)

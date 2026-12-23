@@ -10,8 +10,10 @@ Secrets (FTP/SFTP password, Git token, SSH private key) are encrypted with cloud
 only through a temporary GIT_ASKPASS helper / GIT_SSH_COMMAND key file (0600 / 0700 temp dir, removed right after); the remote URL is
 never stored in .git/config and every error is redacted before it reaches the UI, the run history or the audit log.
 Schedules never run at startup, are a no-op when disabled and skip missed windows (same rules as Master CMDB Sync)."""
-import base64, hashlib, io, logging, os, posixpath, re, shutil, socket, subprocess, tempfile, threading, time, datetime as dt
-from urllib.parse import urlparse
+import base64, hashlib, hmac, io, logging, os, posixpath, re, shutil, socket, subprocess, tempfile, threading, time, datetime as dt
+from email.utils import formatdate
+from urllib.parse import urlparse, quote, parse_qsl
+import httpx
 from fastapi import APIRouter, Request, Depends, HTTPException
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from ..db import q, ex, now
@@ -35,9 +37,9 @@ CREATE TABLE IF NOT EXISTS cfg_export_runs(id INTEGER PRIMARY KEY, dest_id INTEG
 CREATE INDEX IF NOT EXISTS ix_cfgexp_runs ON cfg_export_runs(dest_id, id);
 CREATE TABLE IF NOT EXISTS cfg_export_state(dest_id INTEGER, path TEXT, sha TEXT, version_id INTEGER, ts TEXT, PRIMARY KEY(dest_id, path));
 """
-KINDS = {"ftp": "FTP / FTPS", "git": "Git", "sftp": "SFTP"}                      # alphabetical
+KINDS = {"azure_blob": "Azure Blob Storage", "ftp": "FTP / FTPS", "git": "Git", "s3": "S3 / S3-compatible (AWS, MinIO, GCS)", "sftp": "SFTP"}  # alphabetical
 TLS_MODES = {"explicit": "FTPS explicit TLS (recommended)", "plain": "Plain FTP (unencrypted)"}
-AUTHS = {"ftp": ("password",), "git": ("key", "none", "token"), "sftp": ("key", "password")}
+AUTHS = {"azure_blob": ("sas", "shared_key"), "ftp": ("password",), "git": ("key", "none", "token"), "s3": ("sigv4",), "sftp": ("key", "password")}
 INTERVALS = (4, 6, 12, 24)
 DEF_PORT = {"ftp": 21, "sftp": 22}
 _LOCKS = {}; _LG = threading.Lock()
@@ -121,6 +123,26 @@ def check_host(h):
     h = (h or "").strip()
     if not _HOST.match(h) or h.lower() in ("169.254.169.254", "metadata.google.internal"): raise ValueError("Host looks invalid")
     return h
+
+
+def check_http_url(u, allow_blank=False):
+    u = (u or "").strip().rstrip("/")
+    if not u:
+        if allow_blank: return ""
+        raise ValueError("Endpoint URL is required")
+    if len(u) > 512 or any(c in u for c in " \t\r\n\x00"): raise ValueError("Endpoint URL contains invalid characters")
+    p = urlparse(u)
+    if p.scheme not in ("http", "https") or not p.hostname: raise ValueError("Endpoint URL must be http:// or https://")
+    if p.hostname.lower() in ("169.254.169.254", "metadata.google.internal"): raise ValueError("Endpoint host is not allowed")
+    if p.username or p.password: raise ValueError("Do not put credentials in the endpoint URL; use the key/token fields")
+    return u
+
+
+def check_bucket(b, label="Bucket"):
+    b = (b or "").strip().strip("/")
+    if not b or not re.fullmatch(r"[a-z0-9][a-z0-9._-]{1,61}[a-z0-9]", b):
+        raise ValueError(f"{label} name must be 3-63 lowercase letters, digits, dots, underscores, or hyphens")
+    return b
 
 
 def check_repo_url(url):
@@ -395,7 +417,192 @@ class FtpSink:
         s.f = None
 
 
-SINKS = {"ftp": FtpSink, "git": GitSink, "sftp": SftpSink}
+
+
+# ---------------------------------------------------------------- S3 / S3-compatible (AWS, MinIO, GCS S3-interop, R2)
+def _sigv4_headers(method, url, body, access_key, secret_key, region="us-east-1", service="s3", extra_headers=None):
+    p = urlparse(url)
+    amz_date = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+    date_stamp = amz_date[:8]
+    payload_hash = hashlib.sha256(body or b"").hexdigest()
+    host = p.netloc
+    hdrs = {"host": host, "x-amz-content-sha256": payload_hash, "x-amz-date": amz_date}
+    for k, v in (extra_headers or {}).items():
+        hdrs[k.lower()] = str(v).strip()
+    signed_keys = sorted(hdrs.keys())
+    canonical_headers = "".join(f"{k}:{hdrs[k]}\n" for k in signed_keys)
+    signed_headers = ";".join(signed_keys)
+    canonical_uri = quote(p.path or "/", safe="/~-._")
+    qs_pairs = sorted(parse_qsl(p.query, keep_blank_values=True))
+    canonical_qs = "&".join(f"{quote(k, safe='~-._')}={quote(v, safe='~-._')}" for k, v in qs_pairs)
+    canonical_req = f"{method}\n{canonical_uri}\n{canonical_qs}\n{canonical_headers}\n{signed_headers}\n{payload_hash}"
+    scope = f"{date_stamp}/{region}/{service}/aws4_request"
+    string_to_sign = f"AWS4-HMAC-SHA256\n{amz_date}\n{scope}\n{hashlib.sha256(canonical_req.encode()).hexdigest()}"
+    def _sign(key, msg): return hmac.new(key, msg.encode("utf-8"), hashlib.sha256).digest()
+    k_date = _sign(("AWS4" + secret_key).encode("utf-8"), date_stamp)
+    k_region = _sign(k_date, region)
+    k_service = _sign(k_region, service)
+    k_signing = _sign(k_service, "aws4_request")
+    sig = hmac.new(k_signing, string_to_sign.encode("utf-8"), hashlib.sha256).hexdigest()
+    out = {k: v for k, v in hdrs.items() if k != "host"}
+    out["Authorization"] = f"AWS4-HMAC-SHA256 Credential={access_key}/{scope}, SignedHeaders={signed_headers}, Signature={sig}"
+    return out
+
+
+class S3Sink:
+    def __init__(s, d, sec, rid=0):
+        s.d, s.sec, s.rid = d, sec, rid
+        s.region = (d.get("branch") or "us-east-1").strip() or "us-east-1"
+        s.bucket = check_bucket(d.get("remote_dir"), "Bucket")
+        s.endpoint = check_http_url(d.get("repo_url"), allow_blank=True) or f"https://s3.{s.region}.amazonaws.com"
+        s.access_key = (d.get("username") or "").strip()
+        s.secret_key = (sec.get("secret") or "").strip()
+        if not s.access_key or not s.secret_key:
+            raise ValueError("S3 Access Key ID and Secret Access Key are required")
+        s.cli = None
+
+    def open(s):
+        s.cli = httpx.Client(verify=bool(s.d.get("tls_verify", 1)), timeout=30.0, follow_redirects=False)
+
+    def _obj_url(s, rel):
+        key = "/".join(prefix_parts(s.d.get("base_prefix")) + [x for x in (rel or "").split("/") if x and x not in (".", "..")])
+        return f"{s.endpoint}/{quote(s.bucket, safe='')}/{quote(key, safe='/~-._')}"
+
+    def test(s):
+        try:
+            s.open()
+            url = f"{s.endpoint}/{quote(s.bucket, safe='')}"
+            r = s.cli.head(url, headers=_sigv4_headers("HEAD", url, b"", s.access_key, s.secret_key, s.region))
+            if r.status_code in (200, 204):
+                return f"connected to S3 bucket '{s.bucket}' at {s.endpoint} (HTTP {r.status_code})"
+            if r.status_code in (405, 501):
+                qurl = f"{url}?list-type=2&max-keys=1"
+                r = s.cli.get(qurl, headers=_sigv4_headers("GET", qurl, b"", s.access_key, s.secret_key, s.region))
+                if r.status_code == 200:
+                    return f"connected to S3 bucket '{s.bucket}' at {s.endpoint} (HTTP 200)"
+            raise RuntimeError(f"S3 bucket check returned HTTP {r.status_code}")
+        finally:
+            s.close()
+
+    def same(s, rel, data): return False
+
+    def put(s, rel, data):
+        url = s._obj_url(rel)
+        hdrs = _sigv4_headers("PUT", url, data, s.access_key, s.secret_key, s.region, extra_headers={"content-type": "application/octet-stream"})
+        r = s.cli.put(url, content=data, headers=hdrs)
+        if r.status_code not in (200, 201, 204):
+            raise RuntimeError(f"S3 PUT failed with HTTP {r.status_code}")
+
+    def finish(s, n): return None
+
+    def close(s):
+        if s.cli:
+            try: s.cli.close()
+            except Exception: pass
+        s.cli = None
+
+
+# ---------------------------------------------------------------- Azure Blob Storage / Azurite
+def _azure_shared_key_headers(method, url, content_len, account, key_b64, extra_headers=None):
+    p = urlparse(url)
+    x_date = formatdate(usegmt=True)
+    x_ver = "2021-12-02"
+    hdrs = {"x-ms-date": x_date, "x-ms-version": x_ver}
+    for k, v in (extra_headers or {}).items():
+        hdrs[k.lower()] = str(v).strip()
+    cl_str = str(content_len) if content_len else ""
+    ct_str = hdrs.get("content-type", "")
+    x_ms = "".join(f"{k}:{hdrs[k]}\n" for k in sorted(hdrs) if k.startswith("x-ms-"))
+    path_part = p.path or "/"
+    canon_res = path_part if path_part.startswith(f"/{account}") else f"/{account}{path_part}"
+    qs = sorted(parse_qsl(p.query, keep_blank_values=True))
+    if qs:
+        canon_res += "".join(f"\n{k.lower()}:{v}" for k, v in qs)
+    sts = f"{method}\n\n\n{cl_str}\n\n{ct_str}\n\n\n\n\n\n\n{x_ms}{canon_res}"
+    sig = base64.b64encode(hmac.new(base64.b64decode(key_b64), sts.encode("utf-8"), hashlib.sha256).digest()).decode()
+    out = dict(hdrs)
+    out["Authorization"] = f"SharedKey {account}:{sig}"
+    return out
+
+
+class AzureBlobSink:
+    def __init__(s, d, sec, rid=0):
+        s.d, s.sec, s.rid = d, sec, rid
+        s.container = check_bucket(d.get("remote_dir"), "Container")
+        s.endpoint = check_http_url(d.get("repo_url"))
+        s.auth = (d.get("auth") or "shared_key").strip()
+        s.account = (d.get("username") or "").strip()
+        s.secret = (sec.get("secret") or "").strip()
+        if not s.secret:
+            raise ValueError("Azure account key or SAS token is required")
+        if s.auth == "shared_key" and not s.account:
+            raise ValueError("Azure storage account name is required for SharedKey auth")
+        s.cli = None
+
+    def open(s):
+        s.cli = httpx.Client(verify=bool(s.d.get("tls_verify", 1)), timeout=30.0, follow_redirects=False)
+
+    def _req_url_and_headers(s, method, path, query="", content_len=0, extra=None):
+        base_url = f"{s.endpoint}/{quote(s.container, safe='')}" + (f"/{quote(path, safe='/~-._')}" if path else "")
+        if s.auth == "sas":
+            sas = s.secret.lstrip("?")
+            qstr = "&".join(x for x in (query, sas) if x)
+            url = f"{base_url}?{qstr}" if qstr else base_url
+            hdrs = {"x-ms-version": "2021-12-02", "x-ms-date": formatdate(usegmt=True)}
+            if extra: hdrs.update(extra)
+            return url, hdrs
+        url = f"{base_url}?{query}" if query else base_url
+        hdrs = _azure_shared_key_headers(method, url, content_len, s.account, s.secret, extra_headers=extra)
+        return url, hdrs
+
+    def test(s):
+        try:
+            s.open()
+            url, hdrs = s._req_url_and_headers("GET", "", query="restype=container&comp=metadata")
+            r = s.cli.get(url, headers=hdrs)
+            if r.status_code == 200:
+                return f"connected to Azure Blob container '{s.container}' at {s.endpoint} (HTTP 200)"
+            raise RuntimeError(f"Azure container check returned HTTP {r.status_code}")
+        finally:
+            s.close()
+
+    def same(s, rel, data): return False
+
+    def put(s, rel, data):
+        key = "/".join(prefix_parts(s.d.get("base_prefix")) + [x for x in (rel or "").split("/") if x and x not in (".", "..")])
+        url, hdrs = s._req_url_and_headers("PUT", key, content_len=len(data), extra={"x-ms-blob-type": "BlockBlob", "content-type": "application/octet-stream"})
+        r = s.cli.put(url, content=data, headers=hdrs)
+        if r.status_code not in (200, 201):
+            raise RuntimeError(f"Azure Blob PUT failed with HTTP {r.status_code}")
+
+    def finish(s, n): return None
+
+    def close(s):
+        if s.cli:
+            try: s.cli.close()
+            except Exception: pass
+        s.cli = None
+
+
+def push_file_to_dest(did: int, rel_path: str, data: bytes) -> str:
+    """Upload a single file (such as an MMIT self-backup archive) to an enabled off-box destination."""
+    d = q("SELECT * FROM cfg_export_dests WHERE id=?", (int(did),), one=True)
+    if not d: raise ValueError("off-box backup destination not found")
+    if not d.get("enabled"): raise ValueError("off-box backup destination is disabled")
+    if d.get("kind") == "git": raise ValueError("Git destinations are for text device configs; pick S3, Azure Blob, SFTP, or FTPS for self-backups")
+    sec = secrets_of(d)
+    sink = sink_for(d)
+    try:
+        sink.open()
+        sink.put(rel_path, data)
+        return f"pushed to {d['label']} ({d['kind']})"
+    except Exception as e:
+        raise RuntimeError(redact(f"{type(e).__name__}: {e}", [sec.get("secret"), sec.get("key")])) from e
+    finally:
+        sink.close()
+
+
+SINKS = {"azure_blob": AzureBlobSink, "ftp": FtpSink, "git": GitSink, "s3": S3Sink, "sftp": SftpSink}
 
 
 def sink_for(d, rid=0): return SINKS[d["kind"]](d, secrets_of(d), rid)
@@ -542,7 +749,7 @@ def page(request: Request, msg: str = "", edit: int = 0, run: int = 0, u=Depends
 
 def _form_dest(f, old=None):
     kind = (f.get("kind") or (old or {}).get("kind") or "").strip()
-    if kind not in KINDS: raise ValueError("Pick a destination type: FTP / FTPS, Git or SFTP")
+    if kind not in KINDS: raise ValueError("Pick a destination type: Azure Blob, FTP / FTPS, Git, S3, or SFTP")
     label = (f.get("label") or "").strip()[:80]
     if not label: raise ValueError("Label is required")
     v = {"label": label, "kind": kind, "base_prefix": "/".join(prefix_parts(f.get("base_prefix"))), "include_secrets": 1 if f.get("include_secrets") == "1" else 0}
@@ -567,6 +774,21 @@ def _form_dest(f, old=None):
         em = (f.get("author_email") or "mmit-export@localhost").strip()[:120]
         if not re.fullmatch(r"[^@\s<>]+@[^@\s<>]+", em): raise ValueError("Commit author email looks invalid")
         v["author_email"] = em
+    if kind == "s3":
+        v["repo_url"] = check_http_url(f.get("repo_url"), allow_blank=True)
+        v["remote_dir"] = check_bucket(f.get("remote_dir"), "Bucket")
+        reg = (f.get("branch") or "us-east-1").strip()
+        if not re.fullmatch(r"[a-z0-9-]+", reg): raise ValueError("S3 region looks invalid")
+        v["branch"] = reg
+        v["username"] = (f.get("username") or "").strip()[:120]
+        if not v["username"]: raise ValueError("S3 Access Key ID is required")
+        v["tls_verify"] = 1 if f.get("tls_verify", "1") == "1" else 0
+    if kind == "azure_blob":
+        v["repo_url"] = check_http_url(f.get("repo_url"))
+        v["remote_dir"] = check_bucket(f.get("remote_dir"), "Container")
+        v["username"] = (f.get("username") or "").strip()[:120]
+        if auth == "shared_key" and not v["username"]: raise ValueError("Azure Storage Account name is required for SharedKey")
+        v["tls_verify"] = 1 if f.get("tls_verify", "1") == "1" else 0
     sec = (f.get("secret") or "").strip(); key = (f.get("ssh_key") or "").strip()
     if sec: v["secret_enc"] = cloud.enc({"v": sec})
     if key:
@@ -574,7 +796,7 @@ def _form_dest(f, old=None):
         if "PRIVATE KEY" not in key: raise ValueError("SSH private key must be a PEM / OpenSSH private key")
         v["key_enc"] = cloud.enc({"v": key})
     have_sec = bool(sec or (old or {}).get("secret_enc")); have_key = bool(key or (old or {}).get("key_enc"))
-    if auth in ("password", "token") and not have_sec: raise ValueError("Enter the password / token")
+    if auth in ("password", "token", "sigv4", "shared_key", "sas") and not have_sec: raise ValueError("Enter the secret / key / token")
     if auth == "key" and not have_key: raise ValueError("Paste the SSH private key")
     if old and old.get("kind") != kind: raise ValueError("The type of a saved destination cannot change; add a new destination instead")
     return v

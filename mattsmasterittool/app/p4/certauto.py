@@ -348,17 +348,32 @@ def sign(cid: int, u=Depends(user), profile_id: int = Form(...), days: int = For
     from ..certauto import signing
     if p["kind"] == "manual":
         return go("/certauto", "Manual CA profile: submit the CSR to your CA, then use 'Upload signed certificate'.")
+    method = "internal-lab-ca"
     if p["kind"] != "internal":
-        try: signing.HOOKS[p["kind"]](p, c)
-        except signing.SignerNotWired as e: return go("/certauto", str(e))
-    key, ca = _lab_ca(p)
-    try: leaf, chain = signing.sign_csr(key, ca, c["csr_pem"].encode(), days)
-    except ValueError as e: return go("/certauto", f"Could not sign: {e}")
-    sha = _store_signed(u, c, leaf, chain, "internal-lab-ca", p["id"])
+        sec = {}
+        if p.get("cred_id"):
+            vc = q("SELECT * FROM vault_creds WHERE id=?", (p["cred_id"],), one=True)
+            if vc and vc.get("secret_enc"):
+                from ..cloud import dec
+                sec = dec(vc["secret_enc"]) or {}
+                if vc.get("username") and not sec.get("username"):
+                    sec["username"] = vc["username"]
+        try:
+            leaf, chain = signing.HOOKS[p["kind"]](p, c, secret=sec)
+            method = f"{p['kind']}-ca"
+        except signing.SignerNotWired as e:
+            return go("/certauto", str(e))
+        except Exception as e:
+            return go("/certauto", f"CA signing ({p['kind']}) failed: {type(e).__name__}: {str(e)[:200]}")
+    else:
+        key, ca = _lab_ca(p)
+        try: leaf, chain = signing.sign_csr(key, ca, c["csr_pem"].encode(), days)
+        except ValueError as e: return go("/certauto", f"Could not sign: {e}")
+    sha = _store_signed(u, c, leaf, chain, method, p["id"])
     r = _stage_run(cid) or {}
-    rid = _run(u, a, r.get("kind") or _kind_for(a), a["ip"], r.get("port") or 443, r.get("level") or "", "SIGNED", {"profile": p["id"], "sha256": sha}, "signed", cid, r.get("change_id"))
-    audit(u, f"certauto signed cert #{cid} with internal lab CA profile #{p['id']} sha256 {sha[:16]} run #{rid} (nothing pushed)")
-    return go("/certauto", f"Certificate #{cid} signed by CA profile '{p['name']}' (SHA-256 {sha[:16]}...). Nothing pushed; the push needs an approved change.")
+    rid = _run(u, a, r.get("kind") or _kind_for(a), a["ip"], r.get("port") or 443, r.get("level") or "", "SIGNED", {"profile": p["id"], "method": method, "sha256": sha}, "signed", cid, r.get("change_id"))
+    audit(u, f"certauto signed cert #{cid} with {method} profile #{p['id']} sha256 {sha[:16]} run #{rid} (nothing pushed)")
+    return go("/certauto", f"Certificate #{cid} signed by CA profile '{p['name']}' ({method}, SHA-256 {sha[:16]}...). Nothing pushed; the push/rotation needs an approved change.")
 
 
 @router.post("/certauto/certs/{cid}/upload")
@@ -401,7 +416,7 @@ def _conn(a, kind, write=False):
     return {"host": x.get("host") or a["ip"], "port": x.get("port"), "creds": creds, "verify": bool(x.get("verify_tls")), "settings": {}}
 
 
-PUSH_KINDS = ("panos", "simulated")
+PUSH_KINDS = ("panos", "fortigate", "f5", "pfsense", "cisco-iosxe", "ssh-files", "nginx", "apache", "simulated")
 
 
 def _blocked(u, a, cid, chg, kind, level, why, code):
@@ -425,7 +440,7 @@ def push_cert(cid: int, u=Depends(user), object_name: str = Form("")):
     f = _facts(a["id"])
     g = engine.check(kind, level or "ec384", f.get("version", ""), f.get("fips_cc", False))
     if g["verdict"] == "BLOCK": _blocked(u, a, cid, chg, kind, level, f"Push refused by the encryption-level gate: {g['label']} on {a['name']}. {g['reason']}", 400)
-    if kind not in PUSH_KINDS: _blocked(u, a, cid, chg, kind, level, f"Live push is lab-verified for Palo Alto PAN-OS only in this version ({kind or 'unknown device type'} is not enabled).", 400)
+    if kind not in PUSH_KINDS: _blocked(u, a, cid, chg, kind, level, f"Live push/rotation is enabled for {', '.join(PUSH_KINDS)} ({kind or 'unknown device type'} is not enabled).", 400)
     name = (object_name or _default_name(c["name"], c["key_type"], c["key_size"])).strip().lower()
     from ..certauto import push as P
     if not P.NAME_RE.match(name): raise HTTPException(400, "Device object name must start with mmit- and use only a-z, 0-9 and dashes (60 max).")
@@ -469,6 +484,115 @@ def push_cert(cid: int, u=Depends(user), object_name: str = Form("")):
         ex("UPDATE certs SET status=? WHERE id=?", (f"Pushed to {a['name']} as {name} (not bound)", cid))
         return go("/certauto", f"Pushed {name} to {a['name']}; read-back matched (SHA-256 {b.sha256[:16]}...). Not bound to any service. Rollback is available.")
     return go("/certauto", f"Read-back did not match on {a['name']}; MMIT rolled the import back ({st}).")
+
+
+
+
+ROTATE_BINDING_TYPES = {
+    "client-ssl", "server-ssl", "httpd", "management",
+    "ssl-tls-profile", "gp-portal", "gp-gateway", "ike-gateway", "certificate-profile",
+    "admin-gui", "sslvpn", "ipsec", "webgui", "https-server",
+}
+
+
+def _build_binding(binding_type: str, binding_target: str) -> dict | None:
+    bt = (binding_type or "").strip().lower()
+    if not bt:
+        return None
+    if bt not in ROTATE_BINDING_TYPES:
+        raise HTTPException(400, f"Unsupported rotation binding type: {bt}")
+    b = {"type": bt}
+    tgt = (binding_target or "").strip()
+    if tgt:
+        b["name"] = tgt
+        if bt == "gp-portal":
+            b["portal"] = tgt
+        elif bt in ("gp-gateway", "ike-gateway"):
+            b["gateway"] = tgt
+    return b
+
+
+@router.post("/certauto/certs/{cid}/rotate")
+def rotate_cert(
+    cid: int,
+    u=Depends(user),
+    object_name: str = Form(""),
+    binding_type: str = Form(""),
+    binding_target: str = Form(""),
+    verify_host: str = Form(""),
+    verify_port: str = Form(""),
+    verify_sni: str = Form(""),
+):
+    """1-click full certificate rotation: CR-gated, encryption-level/FIPS-gated install + bind + commit + live TLS verify + auto-rollback."""
+    require(u, *EDIT)
+    c, a = _cert(u, cid)
+    r = _stage_run(cid) or {}
+    kind, level, chg = r.get("kind") or _kind_for(a), r.get("level") or "", r.get("change_id")
+    s = q("SELECT * FROM certauto_signed WHERE cert_id=?", (cid,), one=True)
+    if not s or not c.get("pem"):
+        _blocked(u, a, cid, chg, kind, level, "This certificate is not signed yet. Sign it (or upload the signed certificate) first.", 400)
+    ch = q("SELECT id, status FROM changes WHERE id=?", (chg,), one=True) if chg else None
+    if not ch:
+        _blocked(u, a, cid, chg, kind, level, "Rotation refused: this certificate has no linked change request. Open one and get it approved first.", 403)
+    if ch["status"] not in PUSH_OK_STATES:
+        _blocked(u, a, cid, chg, kind, level, f"Rotation refused: change #{chg} is '{ch['status']}'. It must be Approved (or Scheduled / In Progress) before MMIT touches the device.", 403)
+    f = _facts(a["id"])
+    g = engine.check(kind, level or "ec384", f.get("version", ""), f.get("fips_cc", False))
+    if g["verdict"] == "BLOCK":
+        _blocked(u, a, cid, chg, kind, level, f"Rotation refused by the encryption-level gate: {g['label']} on {a['name']}. {g['reason']}", 400)
+    if kind not in PUSH_KINDS:
+        _blocked(u, a, cid, chg, kind, level, f"Live rotation is enabled for {', '.join(PUSH_KINDS)} ({kind or 'unknown device type'} is not enabled).", 400)
+    binding = _build_binding(binding_type, binding_target)
+    name = (object_name or _default_name(c["name"], c["key_type"], c["key_size"])).strip().lower()
+    from ..certauto import push as P
+    if not P.NAME_RE.match(name):
+        raise HTTPException(400, "Device object name must start with mmit- and use only a-z, 0-9 and dashes (60 max).")
+    if q("SELECT 1 FROM certauto_pushes WHERE asset_id=? AND object_name=? AND status IN ('pushed','pushing')", (a["id"], name), one=True):
+        raise HTTPException(409, f"{name} is already pushed to {a['name']}; roll it back first.")
+    cn = _conn(a, kind, write=True)
+    if not cn:
+        _blocked(u, a, cid, chg, kind, level, f"{a['name']}: no authorized saved API/SSH connection (Config backups).", 400)
+    key_pem = open(c["key_pem"], "rb").read() if c.get("key_pem") and _os.path.exists(c["key_pem"]) else None
+    if not key_pem:
+        raise HTTPException(400, "The staged private key is missing from MMIT's key store.")
+    b = P.bundle(name, c["pem"].encode(), (s.get("chain_pem") or "").encode(), key_pem)
+    logs = []
+    ad = P.make(kind, cn["host"], cn["port"], cn["creds"], cn["settings"], cn["verify"], log=lambda m, *x, **k: logs.append(str(m)[:300]))
+    pid = ex("INSERT INTO certauto_pushes(org_id,asset_id,cert_id,change_id,kind,object_name,sha256,status,who,ts) VALUES(?,?,?,?,?,?,?,?,?,?)",
+             (a.get("org_id"), a["id"], cid, chg, kind, name, b.sha256, "pushing", u["username"], now()))
+    v_host = (verify_host or "").strip() or None
+    v_port = int(verify_port) if (verify_port or "").strip().isdigit() else None
+    v_sni = (verify_sni or "").strip() or None
+    try:
+        if kind == "panos":
+            ident = ad.preflight()
+            g2 = engine.check(kind, level or "ec384", ident.get("version", ""), bool(ident.get("fips_cc")) or f.get("fips_cc", False))
+            if g2["verdict"] == "BLOCK":
+                ex("UPDATE certauto_pushes SET status='blocked', result=? WHERE id=?", (json.dumps({"gate": g2}), pid))
+                _blocked(u, a, cid, chg, kind, level, f"Rotation refused by the live encryption-level gate ({ident.get('version')}): {g2['reason']}", 400)
+            if bad := ad.fips_problems(b) if ident.get("fips_cc") else []:
+                ex("UPDATE certauto_pushes SET status='blocked', result=? WHERE id=?", (json.dumps({"fips": bad}), pid))
+                _blocked(u, a, cid, chg, kind, level, "Rotation refused: FIPS-CC would reject this certificate: " + "; ".join(bad), 400)
+            if cn["creds"].get("username"):
+                ad.settings["admin"] = cn["creds"]["username"]
+        res = P.rotate(ad, kind, b, binding, f"MMIT 1-click rotation {name} (change #{chg})", verify_host=v_host, verify_port=v_port, verify_sni=v_sni)
+    except HTTPException:
+        raise
+    except Exception as e:
+        ex("UPDATE certauto_pushes SET status='failed', result=? WHERE id=?", (json.dumps({"error": f"{type(e).__name__}: {str(e)[:300]}", "log": logs[-20:]}), pid))
+        _run(u, a, kind, a["ip"], None, level, "ERROR", {"error": f"{type(e).__name__}: {str(e)[:300]}", "push_id": pid, "binding": binding}, "rotate-failed", cid, chg)
+        audit(u, f"certauto rotate FAILED cert #{cid} asset {a['id']} push #{pid}: {type(e).__name__}")
+        return go("/certauto", f"1-click rotation of {name} on {a['name']} failed ({type(e).__name__}: {str(e)[:200]}).")
+    res["log"] = logs[-30:]
+    st = "pushed" if res["verified"] else ("rolled-back" if (res.get("auto_rollback") or {}).get("verified_gone") else "failed")
+    ex("UPDATE certauto_pushes SET status=?, previous=?, result=? WHERE id=?", (st, json.dumps(res["previous"]), json.dumps(res, default=str)[:20000], pid))
+    rid = _run(u, a, kind, a["ip"], v_port, level, "ROTATED" if res["verified"] else "MISMATCH", {"push_id": pid, "object": name, "binding": binding, "sha256": b.sha256, "readback": res["readback"], "tls_verify": res.get("tls_verify")}, "rotated" if res["verified"] else "rotate-failed", cid, chg)
+    audit(u, f"certauto rotate cert #{cid} as {name} binding={binding} asset {a['id']} change #{chg} push #{pid} run #{rid}: verified={res['verified']} sha256 {b.sha256[:16]}")
+    if res["verified"]:
+        bdesc = f" and bound to {binding['type']}" + (f" ({binding['name']})" if binding.get("name") else "") if binding else " (not bound)"
+        ex("UPDATE certs SET status=? WHERE id=?", (f"Rotated on {a['name']} as {name}{bdesc}", cid))
+        return go("/certauto", f"1-click rotation succeeded on {a['name']}: {name}{bdesc} verified (SHA-256 {b.sha256[:16]}...). Rollback is available.")
+    return go("/certauto", f"Post-rotation verification failed on {a['name']}; MMIT automatically restored the previous binding and rolled back ({st}).")
 
 
 @router.post("/certauto/pushes/{pid}/rollback")

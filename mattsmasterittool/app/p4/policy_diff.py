@@ -202,9 +202,12 @@ _COMPARE_FIELDS = (
 )
 
 
-def _matching_high_risk_ports(ranges: list[tuple[str, int, int]]) -> list[int]:
+def _matching_high_risk_ports(ranges: list[tuple[Any, ...]]) -> list[int]:
     found: set[int] = set()
-    for proto, lo, hi in ranges:
+    for item in ranges:
+        if not isinstance(item, tuple) or len(item) != 3:
+            continue
+        proto, lo, hi = item
         if proto not in ("any", "tcp", "udp"):
             continue
         for p in HIGH_RISK_PORTS:
@@ -234,7 +237,8 @@ def _detect_exposures(rules: list[dict[str, Any]]) -> list[dict[str, Any]]:
         dst_any = RHYG._is_any(r.get("dst") or [])
         svc_ranges = r.get("ranges") or []
         svc_any = RHYG._is_any(r.get("svc") or []) or any(
-            proto == "any" and lo == 0 and hi >= 65535 for proto, lo, hi in svc_ranges
+            isinstance(it, tuple) and len(it) == 3 and it[0] == "any" and it[1] == 0 and it[2] >= 65535
+            for it in svc_ranges
         )
         app_any = RHYG._is_any(r.get("applications") or []) if r.get("applications") else True
 

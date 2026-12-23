@@ -9,7 +9,7 @@
 {% for d in dests %}<tr>
 <td>{{d.label}} {% if not d.enabled %}<span class="pill grey">disabled</span>{% endif %}{% if d.busy %} <span class="pill blue">exporting…</span>{% endif %}</td>
 <td>{{ kinds[d.kind] }}{% if d.kind == 'ftp' %} <small>({{ 'explicit TLS' if d.tls_mode == 'explicit' else 'plain FTP — unencrypted' }})</small>{% endif %}</td>
-<td><small>{% if d.kind == 'git' %}<code>{{d.repo_url}}</code> · branch <code>{{d.branch}}</code>{% else %}{{d.username}}@{{d.host}}:{{d.port}} <code>{{d.remote_dir or '(home)'}}</code>{% endif %}</small></td>
+<td><small>{% if d.kind == 'git' %}<code>{{d.repo_url}}</code> · branch <code>{{d.branch}}</code>{% elif d.kind == 's3' %}<code>{{d.repo_url or ('https://s3.' ~ (d.branch or 'us-east-1') ~ '.amazonaws.com')}}</code> · bucket <code>{{d.remote_dir}}</code>{% elif d.kind == 'azure_blob' %}<code>{{d.repo_url}}</code> · container <code>{{d.remote_dir}}</code>{% else %}{{d.username}}@{{d.host}}:{{d.port}} <code>{{d.remote_dir or '(home)'}}</code>{% endif %}</small></td>
 <td><code>{{d.base_prefix or '/'}}</code></td>
 <td><small>{{d.auth}} · {{ 'saved' if (d.has_secret or d.has_key) else ('none' if d.auth == 'none' else 'missing') }}{% if d.host_fp %} · host key pinned{% endif %}</small></td>
 <td>{% if d.last_test %}<span class="pill {{'green' if d.last_test_ok else 'red'}}">{{'ok' if d.last_test_ok else 'failed'}}</span> <small>{{d.last_test}}<br>{{d.last_test_msg}}</small>{% else %}—{% endif %}</td>
@@ -38,23 +38,26 @@
 <p class="x-ftp muted small">⚠ Plain FTP sends the password and every config in clear text. Use FTPS explicit TLS unless the link is already protected.</p>
 <label><input type="checkbox" name="include_secrets" value="1" {{'checked' if ed and ed.include_secrets}}> Include secrets (password hashes, SNMP communities, keys). Off = redacted exports. Turn on only for a destination you trust as a restore-grade backup; the change is audited.</label>
 <label class="x-ftp"><input type="checkbox" name="passive" value="1" {{'checked' if not ed or ed.passive}}> Passive mode</label>
-<label class="x-ftp"><input type="checkbox" name="tls_verify" value="1" {{'checked' if not ed or ed.tls_verify}}> Verify the server TLS certificate</label>
-<label class="x-ftp x-sftp">Remote base directory <input name="remote_dir" value="{{ ed.remote_dir if ed and ed.remote_dir }}" placeholder="/backups/mmit"></label>
-<label class="x-git">Repository URL (HTTPS or SSH) <input name="repo_url" value="{{ ed.repo_url if ed and ed.repo_url }}" placeholder="https://git.example.com/netops/configs.git or git@git.example.com:netops/configs.git"></label>
-<label class="x-git">Branch <input name="branch" value="{{ ed.branch if ed and ed.branch else 'main' }}"></label>
+<label class="x-ftp x-s3 x-azure_blob"><input type="checkbox" name="tls_verify" value="1" {{'checked' if not ed or ed.tls_verify}}> Verify the server TLS certificate</label>
+<label class="x-ftp x-sftp x-s3 x-azure_blob">Remote directory / Bucket / Container <input name="remote_dir" value="{{ ed.remote_dir if ed and ed.remote_dir }}" placeholder="/backups/mmit (FTP/SFTP), bucket (S3), or container (Azure)"></label>
+<label class="x-git x-s3 x-azure_blob">Repository / Endpoint URL <input name="repo_url" value="{{ ed.repo_url if ed and ed.repo_url }}" placeholder="Git URL, S3/MinIO/GCS endpoint (blank = AWS S3), or https://acct.blob.core.windows.net"></label>
+<label class="x-git x-s3">Branch / S3 Region <input name="branch" value="{{ ed.branch if ed and ed.branch else 'main' }}" placeholder="main (Git) or us-east-1 (S3)"></label>
 <label>Authentication <select name="auth">
 <option value="key" {{'selected' if ed and ed.auth == 'key'}}>SSH private key (Git deploy key / SFTP key)</option>
 <option value="none" class="x-git" {{'selected' if ed and ed.auth == 'none'}}>None (Git only)</option>
 <option value="password" {{'selected' if ed and ed.auth == 'password'}}>Password (FTP / SFTP)</option>
-<option value="token" class="x-git" {{'selected' if ed and ed.auth == 'token'}}>Token / PAT over HTTPS (Git)</option></select></label>
-<label>Username <input name="username" value="{{ ed.username if ed and ed.username }}" placeholder="FTP/SFTP login; Git HTTPS user (blank = x-access-token)" autocomplete="off"></label>
+<option value="token" class="x-git" {{'selected' if ed and ed.auth == 'token'}}>Token / PAT over HTTPS (Git)</option>
+<option value="sigv4" class="x-s3" {{'selected' if ed and ed.auth == 'sigv4'}}>AWS SigV4 Access Key / Secret (S3, MinIO, GCS)</option>
+<option value="shared_key" class="x-azure_blob" {{'selected' if ed and ed.auth == 'shared_key'}}>Azure Storage SharedKey (Account + Key)</option>
+<option value="sas" class="x-azure_blob" {{'selected' if ed and ed.auth == 'sas'}}>Azure Blob SAS Token</option></select></label>
+<label>Username <input name="username" value="{{ ed.username if ed and ed.username }}" placeholder="FTP/SFTP login; S3 Access Key ID; Azure Storage Account; Git user" autocomplete="off"></label>
 <label>Password / token <input name="secret" type="password" autocomplete="new-password" placeholder="{{ 'Saved — leave blank to keep' if ed and ed.has_secret else '' }}"></label>
 <label>SSH private key <textarea name="ssh_key" rows="3" autocomplete="off" placeholder="{{ 'Saved — leave blank to keep' if ed and ed.has_key else '-----BEGIN OPENSSH PRIVATE KEY-----' }}"></textarea></label>
 <label class="x-git x-sftp">Host key (optional: SHA256:… fingerprint, or a known_hosts line) <input name="host_fp" value="{{ ed.host_fp if ed and ed.host_fp }}"></label>
 <label class="x-git">Commit author name <input name="author_name" value="{{ ed.author_name if ed and ed.author_name else 'MMIT Config Export' }}"></label>
 <label class="x-git">Commit author email <input name="author_email" value="{{ ed.author_email if ed and ed.author_email else 'mmit-export@localhost' }}"></label>
 <p><button class="btn">{{ 'Save changes' if ed else 'Save destination' }}</button>{% if ed %} <a class="btn sec" href="/netcfg/exports">Cancel</a>{% endif %}</p></form></div>
-<script nonce="{{ csp_nonce() }}">(function(){var s=document.getElementById('xkind');if(!s)return;function f(){var k=s.value;document.querySelectorAll('#dest-form .x-ftp,#dest-form .x-git,#dest-form .x-sftp').forEach(function(e){e.style.display=e.classList.contains('x-'+k)?'':'none'})}s.addEventListener('change',f);f()})()</script>
+<script nonce="{{ csp_nonce() }}">(function(){var s=document.getElementById('xkind');if(!s)return;function f(){var k=s.value;document.querySelectorAll('#dest-form .x-ftp,#dest-form .x-git,#dest-form .x-sftp,#dest-form .x-s3,#dest-form .x-azure_blob').forEach(function(e){e.style.display=e.classList.contains('x-'+k)?'':'none'})}s.addEventListener('change',f);f()})()</script>
 
 <div class="card"><h2>Run history</h2><table class="dense"><tr><th scope="col">Run</th><th scope="col">Destination</th><th scope="col">Trigger</th><th scope="col">Who</th><th scope="col">Started</th><th scope="col">Status</th><th scope="col">Exported</th><th scope="col">Unchanged</th><th scope="col">Skipped</th><th scope="col">Errors</th><th scope="col">ms</th><th scope="col">Commit</th><th scope="col">Error summary</th></tr>
 {% for r in runs %}<tr {% if r.id == cur %}class="hl"{% endif %}><td>#{{r.id}}</td><td>{{r.dest_label}}</td><td>{{r.trigger}}</td><td>{{r.who}}</td><td>{{r.started}}</td><td>{{r.status}}</td><td>{{r.exported}}</td><td>{{r.unchanged}}</td><td>{{r.skipped}}</td><td>{{r.errors}}</td><td>{{r.duration_ms or ''}}</td><td><code>{{r.commit_id or ''}}</code></td><td><small>{{r.error_summary or ''}}</small></td></tr>

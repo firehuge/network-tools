@@ -27,6 +27,7 @@ import csv
 import datetime as _dt
 import hashlib
 import io
+import base64
 import json
 import re
 from typing import Any, Optional
@@ -51,6 +52,7 @@ WRITE_ROLES = ("Network", "ISSO", "Server")
 
 SOURCES: dict[str, str] = {
     "f5": "F5 BIG-IP",
+    "pfsense": "pfSense",
     "fortigate": "Fortinet FortiGate",
     "junos": "Juniper Junos",
     "local": "Local / PEM",
@@ -673,6 +675,76 @@ def parse_f5_certs_and_tls(
     if not txt:
         return items
 
+    # 0. F5 iControl REST JSON (`/mgmt/tm/sys/file/ssl-cert`, `client-ssl`, `server-ssl`, or combined dict)
+    if txt.startswith("{"):
+        try:
+            doc = json.loads(txt)
+        except Exception:
+            doc = None
+        if isinstance(doc, dict):
+            def _iter_f5_items(key: str, kind_marker: str) -> list[dict[str, Any]]:
+                sub = doc.get(key)
+                if isinstance(sub, dict) and isinstance(sub.get("items"), list):
+                    return [x for x in sub["items"] if isinstance(x, dict)]
+                if isinstance(sub, list):
+                    return [x for x in sub if isinstance(x, dict)]
+                if isinstance(doc.get("items"), list):
+                    return [
+                        x for x in doc["items"]
+                        if isinstance(x, dict) and kind_marker in str(x.get("kind") or "")
+                    ]
+                return []
+
+            for cert in _iter_f5_items("ssl_certs", "ssl-cert"):
+                cname = str(cert.get("fullPath") or cert.get("name") or "f5-cert").strip()
+                ks_raw = cert.get("certificateKeySize") or cert.get("keySize") or 0
+                ks_int = int(ks_raw) if str(ks_raw).isdigit() else 0
+                items.append(_classify_item(
+                    source="f5",
+                    device_name=device_name,
+                    cert_name=cname,
+                    item_kind="certificate",
+                    org_id=org_id,
+                    asset_id=asset_id,
+                    subject=str(cert.get("subject") or "").strip(),
+                    issuer=str(cert.get("issuer") or "").strip(),
+                    key_type=str(cert.get("keyType") or "").strip(),
+                    key_size=ks_int,
+                    sig_alg=str(cert.get("signatureAlgorithm") or "").strip(),
+                    not_after=_parse_dt(cert.get("expirationString") or cert.get("expirationDate")),
+                    as_of=as_of,
+                ))
+
+            for key_name, kind_s, marker in (
+                ("client_ssl", "client-ssl", "profile:client-ssl"),
+                ("server_ssl", "server-ssl", "profile:server-ssl"),
+            ):
+                for prof in _iter_f5_items(key_name, marker):
+                    pname = str(prof.get("fullPath") or prof.get("name") or kind_s).strip()
+                    ciphers = str(prof.get("ciphers") or "").strip()
+                    opts_val = prof.get("options") or []
+                    opts = " ".join(str(x) for x in opts_val) if isinstance(opts_val, list) else str(opts_val)
+                    weak_reasons: list[str] = []
+                    if ciphers and _WEAK_CIPHER_RE.search(ciphers):
+                        weak_reasons.append(f"Weak cipher string on {kind_s}: {ciphers}")
+                    if "no-tlsv1" not in opts.lower() and re.search(r"\b(?:tlsv1|sslv3)\b", ciphers, re.I):
+                        weak_reasons.append("Legacy TLSv1/SSLv3 permitted")
+                    if re.search(r"\bno-tlsv1\.2\b", opts, re.I):
+                        weak_reasons.append("TLSv1.2 disabled")
+                    items.append(_classify_item(
+                        source="f5",
+                        device_name=device_name,
+                        cert_name=f"{kind_s}:{pname}",
+                        item_kind="tls_profile",
+                        org_id=org_id,
+                        asset_id=asset_id,
+                        sig_alg=ciphers or kind_s,
+                        weak_tls_reason="; ".join(weak_reasons),
+                        as_of=as_of,
+                    ))
+            if items:
+                return items
+
     # 1. `sys file ssl-cert /Common/name.crt { ... }`
     for m in re.finditer(r"sys\s+file\s+ssl-cert\s+(\S+)\s*\{([\s\S]*?)\n[ \t]*\}", txt):
         cname = m.group(1).strip()
@@ -727,6 +799,54 @@ def parse_f5_certs_and_tls(
     return items
 
 
+def parse_pfsense_certs_and_tls(
+    text: str,
+    *,
+    device_name: str = "pfsense-fw",
+    org_id: int = 1,
+    asset_id: int = 0,
+    as_of: Optional[_dt.datetime] = None,
+) -> list[dict[str, Any]]:
+    """Extract base64-encoded PEM certificates from pfSense `config.xml` `<cert>` and `<ca>` blocks."""
+    items: list[dict[str, Any]] = []
+    txt = (text or "").strip()
+    if not txt or not txt.startswith("<"):
+        return items
+    try:
+        root = RHYG._safe_parse_xml(txt)
+    except ValueError:
+        return items
+    if root is None:
+        return items
+
+    idx = 0
+    for tag in ("cert", "ca"):
+        for el in root.findall(f".//{tag}"):
+            crt_b64 = (el.findtext("crt") or "").strip()
+            if not crt_b64:
+                continue
+            idx += 1
+            cname = (el.findtext("descr") or el.findtext("refid") or f"pfsense-{tag}-{idx}").strip()
+            try:
+                pem_txt = base64.b64decode(crt_b64, validate=False).decode("utf-8", errors="ignore")
+            except Exception:
+                continue
+            if "BEGIN CERTIFICATE" not in pem_txt:
+                continue
+            parsed = parse_pem_certificate(
+                pem_txt,
+                source="pfsense",
+                device_name=device_name,
+                cert_name=cname,
+                org_id=org_id,
+                asset_id=asset_id,
+                as_of=as_of,
+            )
+            if parsed:
+                items.append(parsed)
+    return items
+
+
 def analyze_config_certs_and_tls(
     text: str,
     *,
@@ -749,9 +869,20 @@ def analyze_config_certs_and_tls(
         return parse_junos_certs_and_tls(txt, device_name=device_name, org_id=org_id, asset_id=asset_id, as_of=as_of)
     if "f5" in hint or "bigip" in hint or "tmos" in hint:
         return parse_f5_certs_and_tls(txt, device_name=device_name, org_id=org_id, asset_id=asset_id, as_of=as_of)
+    if "pfsense" in hint:
+        return parse_pfsense_certs_and_tls(txt, device_name=device_name, org_id=org_id, asset_id=asset_id, as_of=as_of)
 
     # Auto-detect by content markers
-    if "ltm profile client-ssl" in txt or "ltm profile server-ssl" in txt or "sys file ssl-cert" in txt:
+    if "<pfsense" in txt:
+        return parse_pfsense_certs_and_tls(txt, device_name=device_name, org_id=org_id, asset_id=asset_id, as_of=as_of)
+    if (
+        "ltm profile client-ssl" in txt
+        or "ltm profile server-ssl" in txt
+        or "sys file ssl-cert" in txt
+        or "tm:sys:file:ssl-cert" in txt
+        or "tm:ltm:profile:client-ssl" in txt
+        or "tm:ltm:profile:server-ssl" in txt
+    ):
         return parse_f5_certs_and_tls(txt, device_name=device_name, org_id=org_id, asset_id=asset_id, as_of=as_of)
     if "config vpn certificate" in txt or "config firewall ssl-ssh-profile" in txt or "strong-crypto" in txt:
         return parse_fortigate_certs_and_tls(txt, device_name=device_name, org_id=org_id, asset_id=asset_id, as_of=as_of)

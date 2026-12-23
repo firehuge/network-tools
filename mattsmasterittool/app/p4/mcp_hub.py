@@ -1789,9 +1789,8 @@ def _jsonrpc_err(req_id: Any, code: int, message: str, status_code: int = 200) -
 @router.post("/api/v1/mcp")
 async def api_mcp_rpc(request: Request):
     """Token-scoped, read-only-by-default MMIT MCP JSON-RPC 2.0 endpoint."""
-    raw = await request.body()
-    if len(raw) > MAX_INBOUND_BODY_BYTES:
-        raise HTTPException(413, "MCP request payload too large")
+    from .. import security as _sec
+    raw = await _sec.read_body_limited(request, max_bytes=MAX_INBOUND_BODY_BYTES)
 
     with _db.conn() as c:
         tok, cfg = _authenticate_inbound_token(c, request)

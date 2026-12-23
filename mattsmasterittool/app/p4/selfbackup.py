@@ -115,9 +115,19 @@ def make_backup(who="schedule", kind="auto"):
             with os.fdopen(fd, "wb") as f: f.write(data)
             os.replace(path + ".part", path)
             note = ""
+            notes = []
             if setting("sb_pg_enc", ""):
-                try: note = pg_mirror()
-                except Exception as e: note = f"Postgres mirror failed: {type(e).__name__}: {e}"[:250]
+                try: notes.append(pg_mirror())
+                except Exception as e: notes.append(f"Postgres mirror failed: {type(e).__name__}: {e}"[:180])
+            offbox_id = int(setting("sb_offbox_dest_id", "0") or 0)
+            if offbox_id > 0:
+                try:
+                    from . import cfgexport
+                    pfx = "/".join(cfgexport.prefix_parts(setting("sb_offbox_prefix", "mmit-self-backups"))) or "mmit-self-backups"
+                    notes.append(cfgexport.push_file_to_dest(offbox_id, f"{pfx}/{name}", data))
+                except Exception as e:
+                    notes.append(f"Off-box push failed: {type(e).__name__}: {e}"[:180])
+            note = "; ".join(n for n in notes if n)[:250]
             ex("INSERT INTO sb_log(ts,kind,name,size,who,ok,note) VALUES(?,?,?,?,?,1,?)", (now(), kind, name, len(data), who, note))
             setset("sb_last", str(time.time())); prune(); return name
         except Exception as e:
@@ -297,14 +307,19 @@ def _safe(f):
 @router.get("/settings/backup")
 def page(request: Request, u=Depends(user)):
     require(u, "Admin")
+    offbox_dests = q("SELECT id, label, kind FROM cfg_export_dests WHERE enabled=1 AND kind!='git' ORDER BY lower(label)")
     return render(request, "selfbackup.html", u, msg=request.query_params.get("msg"), backups=listing(), log=q("SELECT * FROM sb_log ORDER BY id DESC LIMIT 15"),
-                  c={"hours": setting("sb_hours", "24"), "keep": setting("sb_keep", "14"), "dir": bdir()}, has_pass=bool(setting("sb_pass_enc", "")),
+                  c={"hours": setting("sb_hours", "24"), "keep": setting("sb_keep", "14"), "dir": bdir(),
+                     "offbox_dest_id": int(setting("sb_offbox_dest_id", "0") or 0), "offbox_prefix": setting("sb_offbox_prefix", "mmit-self-backups")},
+                  offbox_dests=offbox_dests, has_pass=bool(setting("sb_pass_enc", "")),
                   has_pg=bool(setting("sb_pg_enc", "")), role=role(), ha=status(), primary_url=setting("ha_primary_url", ""), interval=setting("ha_interval", "300"),
                   has_token=bool(setting("ha_token_hash", "")), new_token=request.session.pop("ha_new_token", None))
 @router.post("/settings/backup/settings")
-def save(u=Depends(user), hours: str = Form("24"), keep: str = Form("14"), passphrase_new: str = Form(""), clear_pass: str = Form(""), pg_url: str = Form(""), clear_pg: str = Form("")):
+def save(u=Depends(user), hours: str = Form("24"), keep: str = Form("14"), passphrase_new: str = Form(""), clear_pass: str = Form(""), pg_url: str = Form(""), clear_pg: str = Form(""), offbox_dest_id: str = Form("0"), offbox_prefix: str = Form("mmit-self-backups")):
     require(u, "Admin")
     setset("sb_hours", str(max(0.0, float(hours or 0)))); setset("sb_keep", str(max(1, int(keep or 14))))
+    setset("sb_offbox_dest_id", str(max(0, int(offbox_dest_id or 0))))
+    setset("sb_offbox_prefix", (offbox_prefix or "mmit-self-backups").strip()[:120] or "mmit-self-backups")
     if clear_pass: setset("sb_pass_enc", "")
     elif passphrase_new:
         if len(passphrase_new) < 12: return go("/settings/backup", "Passphrase must be at least 12 characters")

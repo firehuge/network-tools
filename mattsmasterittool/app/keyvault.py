@@ -164,12 +164,22 @@ def inventory(db_path=None):
     counts = {}; c = db_backend.connect_file(db_path or DB.DB_PATH, timeout=30)
     try:
         for t, cols in _text_columns(c):
-            for col in cols:
-                try: rows = c.execute(f'SELECT "{col}" FROM "{t}" WHERE "{col}" LIKE ? OR "{col}" LIKE ?', ("%gAAAAA%", "%mmit2:k%")).fetchall()
-                except db_backend.database_errors(): continue
-                for (v,) in rows:
+            if not cols: continue
+            sel = ", ".join(f'"{col}"' for col in cols)
+            wh = " OR ".join(f'"{col}" LIKE ? OR "{col}" LIKE ?' for col in cols)
+            args = ("%gAAAAA%", "%mmit2:k%") * len(cols)
+            try: rows = c.execute(f'SELECT {sel} FROM "{t}" WHERE {wh}', args).fetchall()
+            except db_backend.database_errors():
+                # Fallback per-column if a single table has unusual column expressions
+                rows = []
+                for col in cols:
+                    try: rows.extend(c.execute(f'SELECT "{col}" FROM "{t}" WHERE "{col}" LIKE ? OR "{col}" LIKE ?', ("%gAAAAA%", "%mmit2:k%")).fetchall())
+                    except db_backend.database_errors(): continue
+            for row in rows:
+                for v in row:
+                    if not v: continue
                     if isinstance(v, bytes): v = v.decode("utf-8", "replace")
-                    for m in TOKEN_RX.finditer(v or ""):
+                    for m in TOKEN_RX.finditer(v):
                         k = token_info(m.group(1)); counts[k] = counts.get(k, 0) + 1
     finally: c.close()
     if db_path is None:

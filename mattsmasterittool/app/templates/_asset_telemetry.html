@@ -1,0 +1,55 @@
+{% if ag_tel and ag_tel.has_data %}
+<div class="card">
+  <div class="row">
+    <div>
+      <h2>Live Agent Telemetry</h2>
+      <p class="mut">Real-time host state reported by the MMIT agent: <b>{{ ag_tel.nics|length }}</b> NICs · <b>{{ ag_tel.listeners|length }}</b> listening sockets · <b>{{ ag_tel.routes|length }}</b> routes · <b>{{ ag_tel.local_certs|length }}</b> local TLS certs · <b>{{ ag_tel.hygiene|length }}</b> hygiene entries{% if ag_tel.sbom %} · <b>{{ ag_tel.sbom.pkg_count }}</b> {{ ag_tel.sbom.pkg_manager }} packages{% endif %}.</p>
+    </div>
+    <a class="btn sm sec" href="/agent-telemetry?asset_id={{ a.id }}">Open full telemetry →</a>
+  </div>
+  {% if ag_tel.nics %}
+  <h3>Network Interfaces</h3>
+  <table>
+    <thead><tr><th scope="col">Interface</th><th scope="col">State</th><th scope="col">MAC</th><th scope="col">CIDRs</th><th scope="col">MTU</th></tr></thead>
+    <tbody>
+    {% for n in ag_tel.nics[:8] %}
+      <tr><td><code>{{ n.iface }}</code></td><td>{{ n.state or '—' }}</td><td><code>{{ n.mac or '—' }}</code></td><td>{{ (n.cidrs|join(', ')) if n.cidrs else '—' }}</td><td>{{ n.mtu or '—' }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+  {% if ag_tel.listeners %}
+  <h3>Listening Sockets (top {{ ag_tel.listeners[:10]|length }} of {{ ag_tel.listeners|length }})</h3>
+  <table>
+    <thead><tr><th scope="col">Proto</th><th scope="col">Local Address</th><th scope="col">Port</th><th scope="col">Process</th><th scope="col">Exposure</th></tr></thead>
+    <tbody>
+    {% for l in ag_tel.listeners[:10] %}
+      <tr><td>{{ l.proto }}</td><td><code>{{ l.bind_addr }}</code></td><td><code>{{ l.port }}</code></td><td>{{ l.process_name or '—' }}{% if l.pid %} ({{ l.pid }}){% endif %}</td><td>{% if l.bind_addr in ('0.0.0.0', '::', '*') %}<span class="pill yellow">External</span>{% else %}<span class="pill">Loopback</span>{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+  {% if ag_tel.local_certs %}
+  <h3>Local TLS Certificates</h3>
+  <table>
+    <thead><tr><th scope="col">Path</th><th scope="col">Subject</th><th scope="col">Expires</th><th scope="col">Days Left</th></tr></thead>
+    <tbody>
+    {% for c in ag_tel.local_certs[:8] %}
+      <tr><td><code>{{ c.path }}</code></td><td>{{ c.subject or '—' }}</td><td>{{ c.not_after or '—' }}</td><td>{% if c.days_left <= 14 %}<span class="pill red">{{ c.days_left }}d</span>{% elif c.days_left <= 30 %}<span class="pill yellow">{{ c.days_left }}d</span>{% else %}<span class="pill green">{{ c.days_left }}d</span>{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+  {% if ag_tel.hygiene %}
+  <h3>Host Hygiene (top {{ ag_tel.hygiene[:8]|length }} of {{ ag_tel.hygiene|length }})</h3>
+  <table>
+    <thead><tr><th scope="col">Kind</th><th scope="col">Principal</th><th scope="col">Detail</th><th scope="col">Severity</th></tr></thead>
+    <tbody>
+    {% for h in ag_tel.hygiene[:8] %}
+      <tr><td>{{ h.kind }}</td><td><code>{{ h.principal or '—' }}</code></td><td>{{ h.detail or '—' }}</td><td>{% if h.severity in ('Critical','High') %}<span class="pill red">{{ h.severity }}</span>{% elif h.severity == 'Medium' %}<span class="pill yellow">{{ h.severity }}</span>{% else %}<span class="pill">{{ h.severity }}</span>{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+</div>
+{% endif %}

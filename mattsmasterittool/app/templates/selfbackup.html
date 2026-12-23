@@ -26,6 +26,8 @@
 <form method="post" action="/settings/backup/settings" class="card"><h3>Schedule, encryption &amp; Postgres</h3><label>Every N hours (0 = off)</label><input name="hours" value="{{c.hours}}"><label>Keep newest</label><input name="keep" value="{{c.keep}}">
 <label>Encryption passphrase {% if has_pass %}(set; blank keeps){% endif %}</label><input type="password" name="passphrase_new" autocomplete="new-password"><label><input type="checkbox" name="clear_pass"> Remove passphrase</label>
 <label>PostgreSQL mirror URL {% if has_pg %}(set; blank keeps){% endif %}</label><input type="password" name="pg_url" placeholder="postgresql://user:pass@host/db"><label><input type="checkbox" name="clear_pg"> Remove Postgres mirror</label>
+<label>Off-box backup destination (S3 / MinIO / GCS / Azure Blob / SFTP / FTPS) <select name="offbox_dest_id"><option value="0">Off (local only)</option>{% for d in offbox_dests %}<option value="{{d.id}}" {{'selected' if c.offbox_dest_id == d.id}}>{{d.label}} ({{d.kind}})</option>{% endfor %}</select></label>
+<label>Off-box path prefix <input name="offbox_prefix" value="{{c.offbox_prefix}}" placeholder="mmit-self-backups"> <small class="muted">Manage destinations in <a href="/netcfg/exports">Config Export Destinations</a>.</small></label>
 <p class="muted">Stored in {{c.dir}}</p><button>Save</button></form>
 <div class="card"><h3>High availability (warm standby)</h3><p>Role: <b>{{role}}</b>. Health check for keepalived / load balancer: <code>/ha/health</code> (200 only on the primary).</p>
 {% if new_token %}<div class="msg">🔑 Standby token (shown once): <code>{{new_token}}</code></div>{% endif %}

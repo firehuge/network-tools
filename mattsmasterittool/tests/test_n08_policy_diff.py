@@ -610,3 +610,25 @@ def test_api_v1_policy_diff_post_get_idempotency_and_tenancy(env):
     assert g_b.status_code == 200
     assert all(it["org_id"] == env.org_b for it in g_b.json()["items"])
     assert all(it["run_id"] != d1["run_id"] for it in g_b.json()["items"])
+
+
+def test_panos_named_custom_service_does_not_crash_diff():
+    """Live PA-440 regression: named custom/app services emit 2-tuple ('?', name) ranges."""
+    from app.p4 import policy_diff as PD
+
+    xml_cfg = """<config version="11.1.0"><devices><entry name="localhost.localdomain">
+      <vsys><entry name="vsys1"><rulebase><security><rules>
+        <entry name="GP-to-Webex">
+          <from><member>untrust</member></from>
+          <to><member>trust</member></to>
+          <source><member>any</member></source>
+          <destination><member>198.51.100.10/32</member></destination>
+          <service><member>webex</member><member>webex-connect</member></service>
+          <action>allow</action>
+        </entry>
+      </rules></security></rulebase></entry></vsys>
+    </entry></devices></config>"""
+    res = PD.simulate_policy_diff(xml_cfg, xml_cfg, vendor="panos", device_name="lab-panos")
+    assert res["verdict"] == "pass"
+    assert res["summary"]["baseline_rule_count"] == 1
+    assert res["summary"]["risk_delta"] == 0

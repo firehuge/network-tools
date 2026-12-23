@@ -872,3 +872,7 @@ html[data-theme=dark] :focus-visible{outline:2px solid #60a5fa;outline-offset:2p
   }
   html:focus-within { scroll-behavior: auto !important; }
 }
+
+.tbl-tools{display:flex;align-items:center;gap:6px;justify-content:flex-end;margin:6px 0 4px}.tbl-tools .tbl-cnt{margin-right:auto}th.mmit-sort{cursor:pointer;user-select:none}th.mmit-sort::after{content:' ⇅';opacity:.45;font-size:.8em}th.mmit-sort[aria-sort=ascending]::after{content:' ▲';opacity:.9}th.mmit-sort[aria-sort=descending]::after{content:' ▼';opacity:.9}tr.cf input{width:100%;min-width:60px;padding:2px 5px;font-size:12px}
+
+.or-flex-end{display:flex;gap:.5rem;align-items:flex-end}.or-xs{font-size:.8em}.or-sm{font-size:.85em}.or-mb{margin-bottom:.35rem}.or-acts{display:flex;gap:.35rem;flex-wrap:wrap;align-items:center}.or-inline{display:inline}.or-wauto{width:auto}.or-mt1{margin-top:.5rem}.or-mt2{margin-top:.75rem}.or-span{grid-column:1/-1}

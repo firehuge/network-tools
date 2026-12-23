@@ -245,3 +245,26 @@ def test_ui_csp_exports_and_api_tenancy(n12_app):
     assert adata["summary"]["total_findings"] == 1
     assert all(x["org_id"] == 1 for x in adata["items"])
     assert client.get("/api/v1/network/vpn-audit?org_id=2", headers={"Authorization": f"Bearer {tok}"}).status_code == 403
+
+
+def test_cisco_ios_xe_ikev2_profile_psk_and_proposal():
+    """Live Cisco C8kv regression: IOS-XE `crypto ikev2 profile` local/remote pre-share."""
+    from app.p4 import vpn_audit as VA
+
+    cfg = """crypto ikev2 proposal LAB-IKE-PROP
+ encryption 3des
+ prf sha1
+ group 2
+!
+crypto ikev2 profile LAB-IKE-PROF
+ match identity remote address 203.0.113.10 255.255.255.255
+ authentication local pre-share
+ authentication remote pre-share
+ keyring local LAB-KR
+!
+"""
+    findings = VA.analyze_vpn_posture(cfg, vendor_hint="cisco_ios_xe", device_name="lab-c8kv")
+    ftypes = {f["finding_type"] for f in findings}
+    assert "psk_auth_posture" in ftypes
+    assert "weak_dh_group" in ftypes
+    assert "weak_crypto_suite" in ftypes

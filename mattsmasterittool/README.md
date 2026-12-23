@@ -1,6 +1,6 @@
 # Matt's Master IT Tool (MMIT) — Public Beta
 
-**Version 0.63.0-beta.1 · Public Beta · Apache-2.0 · free and open source**
+**Version 0.64.0-beta.1 · Public Beta · Apache-2.0 · free and open source**
 
 MMIT is a self-hosted, offline-first IT operations, service management, and compliance platform: one web app that gives every part of an IT shop (network, servers, security/ISSO, service desk, finance, and leadership) a single pane of glass fed by live data. It replaces a pile of separate tools with one install you control.
 
@@ -10,6 +10,7 @@ MMIT is a self-hosted, offline-first IT operations, service management, and comp
 
 | You are… | MMIT helps you… |
 |---|---|
+| Business Dev / Capture / GovCon | Track federal & SLED opportunities (Opportunity Radar, USAspending.gov, BYO MCP), shred RFPs into compliance matrices, and build BOEs with live GSA CALC+ v3 labor benchmarks |
 | Finance / TBM | See cost by customer and service, licenses, renewals, cloud spend, and end-of-life spending |
 | Homelabber | Inventory, monitor, and back up everything in your lab from one place |
 | IT manager | Track tickets, ITIL 4 changes, change calendars, projects, risk, and spend, with scheduled reports for leadership |
@@ -139,6 +140,7 @@ Every section links to its chapter in the [User Guide](docs/USER_GUIDE.md).
 
 ## More documentation
 
+- **[Buyer & Deployment Guide](docs/BUYER-DEPLOYMENT-GUIDE.md):** deployment tiers (small business/MSP through large enterprise & federal/defense), US federal/industry standards alignment, and 30-day pilot path
 - **[Testing & Verification Matrix](docs/TESTING-MATRIX.md):** exact live-tested vs. sandbox vs. simulated vs. inferred status for every integration and feature
 - [Firewall & Network Port Requirements](docs/FIREWALL-PORTS.md): ports, protocols (TCP/UDP), and directions for connecting MMIT to internal and external devices, agents, and integrations
 - [User Guide](docs/USER_GUIDE.md): every page, step by step

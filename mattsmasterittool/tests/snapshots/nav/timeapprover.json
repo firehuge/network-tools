@@ -33,11 +33,7 @@
     "Finance"
    ],
    [
-    "/approvals/delegations",
-    "Purchasing"
-   ],
-   [
-    "/time",
+    "/time/approve",
     "Time"
    ],
    [

@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 0.64.0-beta.1 - 2026-12-23 (Public Beta)
+
+- **1-Click Certificate Rotation & Atomic Rollback (Internal AD CS + External Let's Encrypt):** Wired real CSR-only signing via Let's Encrypt DNS-01 (AWS Route 53, Cloudflare, RFC 2136, acme-dns) and Microsoft AD CS over pinned WinRM TLS + JEA (`app/certauto/signing.py`), plus 1-click rotation, live TLS SHA-256 readback, and atomic rollback across F5 BIG-IP, FortiGate, pfSense, `nginx`, `apache`, and `ssh-files` (`docs/CERT-ROTATION-SECURITY.md`).
+- **Agent 2.5.0 Full Telemetry + CMDB Live Panel:** Added bounded, zero-secret host hygiene, local TLS cert discovery, and hourly-cached SBOM package inventory to `agent/mmit_agent.py` (with hardened systemd `ProtectSystem=strict` fix) plus the Live Telemetry panel on `/assets/{aid}`.
+- **Unified External Backup Destinations (S3 / MinIO / GCS + Azure Blob + Off-Box Self-Backup Mirror):** Added pure-Python AWS SigV4 (`s3`) and Azure Blob (`SharedKey` + `SAS`) destinations to `/netcfg/exports` (zero new dependencies, SSRF metadata host guard) and wired off-box mirroring into `/settings/backup` (`selfbackup.py`) for both device configs and MMIT self-backups.
+- **Universal Table Filtering, Sorting & Formula-Safe CSV Export:** Enhanced `app/static/mmit.js` so every non-paginated data table across MMIT automatically provides per-column filtering, click-to-sort headers, and Excel formula-safe CSV export alongside `/reports/builder`.
+- **Enterprise Performance & Quality Hardening:** Eliminated N+1 SQL bottlenecks in On-Call (`1,397 -> <60` queries), Key Vault (`4,837 -> ~580` queries), and SNTP health checks; fixed strict-CSP inline styles; added permanent 174-route crawl regression suite (`tests/test_route_crawl_quality.py`).
+- **Live Verification & Buyer Readiness:** Live-verified `B-23` AI Compliance Evaluator (`app/p4/aiprov.py`), GSA CALC+ v3 ceiling-rate benchmarking (`ceilingrates/`), PA-440/FortiGate/pfSense/F5/vSRX/C8kv parsers, and published `docs/BUYER-DEPLOYMENT-GUIDE.md`.
+
 ## 0.63.0-beta.1 - 2026-12-23 (Public Beta)
 
 ### Added

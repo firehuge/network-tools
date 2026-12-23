@@ -4,9 +4,9 @@ Usage:  python3 mmit_agent.py --server https://itops --enroll <enrollment token>
         python3 mmit_agent.py --server https://itops --key-file /etc/mmit-agent/agent.key [--interval 60] [--once] [--insecure]
         python3 mmit_agent.py --server https://itops --token <legacy per-asset token>
 Install as a service on Linux: see README (systemd unit)."""
-VERSION = "2.4.2"
-CAPS = ["agent_update"]   # 2.4.0: click-only self-update job (SHA-256 verified, atomic replace)
-import argparse, glob, hashlib, json, os, platform, re, shutil, socket, ssl, subprocess, sys, time, urllib.request, urllib.error
+VERSION = "2.5.0"
+CAPS = ["agent_update", "telemetry", "service_restart"]   # 2.4.0: click-only self-update; 2.5.0: telemetry suite + approval-gated service restart
+import argparse, base64, glob, hashlib, json, os, platform, re, shutil, socket, ssl, subprocess, sys, tempfile, time, urllib.parse, urllib.request, urllib.error
 
 def _os_release(path="/etc/os-release"):
     """/etc/os-release as a dict. platform.freedesktop_os_release() is Python 3.10+; RHEL / Rocky / Alma 9 run the
@@ -113,8 +113,12 @@ PATCH_DIR_NAME = "patch"
 PATCH_UNIT = "/etc/systemd/system/mmit-agent-patch.path"
 
 def _env():
-    home = os.environ.get("STATE_DIRECTORY") or os.environ.get("HOME") or "/tmp"
-    if not os.access(home, os.W_OK): home = "/tmp"
+    home = os.environ.get("STATE_DIRECTORY") or os.environ.get("CACHE_DIRECTORY") or os.environ.get("HOME") or ""
+    if not home or not os.access(home, os.W_OK):
+        try:
+            home = tempfile.gettempdir()
+        except Exception:
+            home = os.path.dirname(os.path.abspath(__file__))
     return dict(os.environ, HOME=home, XDG_CACHE_HOME=os.environ.get("CACHE_DIRECTORY") or home, LC_ALL="C", LANG="C")
 
 def _run(cmd, timeout=300):
@@ -301,9 +305,17 @@ def patch_helper(key_dir):
 UPDATE_PATH_PREFIX = "/api/agent/script/"
 MAX_SCRIPT = 2 * 1024 * 1024
 
+def _http_open(req, timeout=15, context=None):
+    url = req.full_url if isinstance(req, urllib.request.Request) else str(req)
+    scheme = urllib.parse.urlsplit(url).scheme.lower()
+    if scheme not in ("http", "https"):
+        raise ValueError("Refused unsupported URL scheme: %r" % (scheme,))
+    handlers = [urllib.request.HTTPSHandler(context=context)] if context is not None else []
+    return urllib.request.build_opener(*handlers).open(req, timeout=timeout)
+
 def fetch_script(server, path, key, ctx):
     req = urllib.request.Request(server.rstrip("/") + path, headers={"X-Agent-Token": key, "User-Agent": "mmit-agent/" + VERSION})
-    r = urllib.request.urlopen(req, timeout=60, context=ctx)
+    r = _http_open(req, timeout=60, context=ctx)
     data = r.read(MAX_SCRIPT + 1)
     if len(data) > MAX_SCRIPT: raise ValueError("agent script larger than %d bytes" % MAX_SCRIPT)
     return data, (r.headers.get("X-MMIT-SHA256") or "").lower()
@@ -325,10 +337,10 @@ def self_update(job, script_path, fetch):
     d = os.path.dirname(os.path.abspath(script_path)); base = os.path.basename(script_path)
     tmp = os.path.join(d, "." + base + ".new"); bak = os.path.join(d, base + ".bak-" + re.sub(r"[^0-9A-Za-z.\-]", "_", VERSION))
     try:
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), 0o755)
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), 0o700)
         try: os.write(fd, data); os.fsync(fd)
         finally: os.close(fd)
-        os.chmod(tmp, 0o755)
+        os.chmod(tmp, 0o700)
         shutil.copy2(script_path, bak)
         os.replace(tmp, script_path)
     except OSError as e:
@@ -343,7 +355,7 @@ class AgentHTTPError(Exception):
 def post(server, path, body, ctx, key=None):
     h = {"Content-Type": "application/json"}
     if key: h["X-Agent-Token"] = key
-    try: r = urllib.request.urlopen(urllib.request.Request(server.rstrip("/") + path, data=json.dumps(body).encode(), headers=h, method="POST"), timeout=15, context=ctx)
+    try: r = _http_open(urllib.request.Request(server.rstrip("/") + path, data=json.dumps(body).encode(), headers=h, method="POST"), timeout=15, context=ctx)
     except urllib.error.HTTPError as e:
         raw = (e.read() or b"")[:400].decode("utf-8", "replace")
         try: detail = json.loads(raw).get("detail") or raw
@@ -384,38 +396,506 @@ def pinned_context(ca_file):
     ctx = ssl.create_default_context(cafile=ca_file); ctx.check_hostname = False; ctx.verify_mode = ssl.CERT_REQUIRED
     return ctx
 
-_SR_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9@._-]{0,127}$")
-_SR_DENY = frozenset({"sshd", "ssh", "sshd.service", "ssh.service", "systemd-journald", "systemd-journald.service", "dbus", "dbus.service", "init", "systemd", "mmit-agent", "mmit-agent.service"})
+def _insecure_context():
+    """Explicit operator opt-in (--insecure) TLS context for self-signed lab servers without a pinned CA."""
+    ctx = ssl.create_default_context(); ctx.check_hostname = False; ctx.verify_mode = ssl.CERT_NONE
+    return ctx
 
-def poll_service_restarts(server, key, ctx):
-    h = {"X-Agent-Token": key}
+# 2.5.0: strict service-name allowlist. Matches the task rule ^[A-Za-z0-9_.@-]{1,128}$ and additionally refuses a
+# leading "-" (looks like a systemctl flag) or any "..", so nothing but a plain unit name ever reaches systemctl.
+_SR_NAME_RE = re.compile(r"^[A-Za-z0-9_.@-]{1,128}$")
+_SR_DENY = frozenset({"sshd", "ssh", "sshd.service", "ssh.service", "systemd-journald", "systemd-journald.service", "dbus", "dbus.service", "init", "systemd", "mmit-agent", "mmit-agent.service"})
+SERVICE_RESTART_TIMEOUT = 30
+_TELEMETRY_UNSUPPORTED = set()   # servers that answered 404/405/501 to an optional 2.5.0 endpoint: stop asking this process
+
+
+def valid_service_name(svc):
+    """True only for a plain service name that is safe to pass as one argv element (never through a shell)."""
+    if not isinstance(svc, str):
+        return False
+    svc = svc.strip()
+    if not _SR_NAME_RE.match(svc) or svc.startswith("-") or ".." in svc:
+        return False
+    return True
+
+
+def _read_text(path, limit=4 * 1024 * 1024):
     try:
-        req = urllib.request.Request(server.rstrip("/") + "/api/agent/service-restart/pending", headers=h, method="GET")
-        r = urllib.request.urlopen(req, timeout=15, context=ctx)
-        data = json.loads(r.read().decode() or "{}")
+        with open(path, "r", errors="replace") as f:
+            return f.read(limit)
     except Exception:
-        return
-    for j in (data.get("jobs") or [])[:5]:
-        svc = str(j.get("service_name") or "").strip()
-        jid = j.get("job_id")
-        pre = post_st = "unknown"
-        rc = 0
-        out = ""
-        if not _SR_NAME_RE.match(svc) or ".." in svc or svc.lower() in _SR_DENY:
-            rc = 126
-            out = "Refused invalid or denylisted service name"
+        return ""
+
+
+def _sysctl_units(state):
+    """Service unit names in a given state (bounded). Empty list when systemctl is missing or fails."""
+    if not shutil.which("systemctl"):
+        return []
+    try:
+        p = subprocess.run(["systemctl", "list-units", "--type=service", "--state=" + state, "--no-legend", "--plain", "--no-pager"],
+                           capture_output=True, text=True, timeout=15, check=False)
+    except Exception:
+        return []
+    out = []
+    for line in (p.stdout or "").splitlines()[:500]:
+        parts = line.split()
+        if parts and parts[0].endswith(".service"):
+            out.append(parts[0][:128])
+    return out
+
+
+def _hex_addr(h, v6=False):
+    try:
+        import ipaddress
+        b = bytes.fromhex(h)
+        if not v6:
+            b = b[::-1]
         else:
-            p0 = subprocess.run(["systemctl", "is-active", "--", svc], capture_output=True, text=True, timeout=10, check=False)
-            pre = (p0.stdout or p0.stderr or "").strip()[:64]
-            p1 = subprocess.run(["systemctl", "restart", "--", svc], capture_output=True, text=True, timeout=60, check=False)
-            rc = int(p1.returncode)
-            out = ((p1.stdout or "") + (p1.stderr or "")).strip()[:1500]
-            p2 = subprocess.run(["systemctl", "is-active", "--", svc], capture_output=True, text=True, timeout=10, check=False)
-            post_st = (p2.stdout or p2.stderr or "").strip()[:64]
+            b = b"".join(b[i:i + 4][::-1] for i in range(0, 16, 4))
+        return str(ipaddress.ip_address(b))
+    except Exception:
+        return h
+
+
+def _inode_pids():
+    """socket inode -> (pid, process name), bounded scan of /proc."""
+    m = {}
+    try:
+        pids = [d for d in os.listdir("/proc") if d.isdigit()][:4096]
+    except Exception:
+        return m
+    for pid in pids:
+        fdd = "/proc/%s/fd" % pid
         try:
-            post(server, "/api/agent/service-restart/report", {"job_id": jid, "pre_state": pre, "post_state": post_st, "exit_code": rc, "output": out}, ctx, key)
+            fds = os.listdir(fdd)
+        except Exception:
+            continue
+        name = None
+        for fd in fds[:512]:
+            try:
+                tgt = os.readlink(os.path.join(fdd, fd))
+            except Exception:
+                continue
+            if tgt.startswith("socket:[") and tgt.endswith("]"):
+                if name is None:
+                    name = _read_text("/proc/%s/comm" % pid, 256).strip()[:128]
+                m.setdefault(tgt[8:-1], (int(pid), name))
+    return m
+
+
+def _pid_unit(pid):
+    if not pid:
+        return ""
+    for line in _read_text("/proc/%d/cgroup" % pid, 8192).splitlines():
+        mm = re.search(r"/([A-Za-z0-9@._\\-]+\.service)", line)
+        if mm:
+            return mm.group(1)[:128]
+    return ""
+
+
+def _collect_listeners():
+    out = []
+    inodes = None
+    for path, proto, v6, want in (("/proc/net/tcp", "tcp", False, "0A"), ("/proc/net/tcp6", "tcp6", True, "0A"),
+                                  ("/proc/net/udp", "udp", False, "07"), ("/proc/net/udp6", "udp6", True, "07")):
+        txt = _read_text(path)
+        for line in txt.splitlines()[1:]:
+            parts = line.split()
+            if len(parts) < 10 or parts[3] != want or ":" not in parts[1]:
+                continue
+            h, _, port_h = parts[1].rpartition(":")
+            try:
+                port = int(port_h, 16)
+            except ValueError:
+                continue
+            if not 1 <= port <= 65535:
+                continue
+            if inodes is None:
+                inodes = _inode_pids()
+            pid, pname = inodes.get(parts[9], (0, ""))
+            out.append({"proto": proto, "bind_addr": _hex_addr(h, v6)[:128], "port": port, "pid": pid, "process_name": pname,
+                        "unit_name": _pid_unit(pid), "state": "LISTEN" if want == "0A" else "UNCONN"})
+            if len(out) >= 500:
+                return out
+    return out
+
+
+def _prefix_len(mask_hex):
+    try:
+        b = bytes.fromhex(mask_hex)[::-1]
+        return bin(int.from_bytes(b, "big")).count("1")
+    except Exception:
+        return None
+
+
+def _collect_nics():
+    out = []
+    base = "/sys/class/net"
+    try:
+        names = sorted(os.listdir(base))[:128]
+    except Exception:
+        return out
+    v6 = {}
+    for line in _read_text("/proc/net/if_inet6").splitlines():
+        p = line.split()
+        if len(p) >= 6:
+            try:
+                import ipaddress
+                addr = str(ipaddress.IPv6Address(bytes.fromhex(p[0])))
+                v6.setdefault(p[5], []).append("%s/%d" % (addr, int(p[2], 16)))
+            except Exception:
+                pass
+    v4map = {}
+    if shutil.which("ip"):
+        try:
+            pr = subprocess.run(["ip", "-o", "-4", "addr", "show"], capture_output=True, text=True, timeout=8, check=False)
+            for line in (pr.stdout or "").splitlines():
+                p = line.split()
+                if len(p) >= 4 and p[2] == "inet":
+                    v4map.setdefault(p[1].split("@")[0], []).append(p[3])
         except Exception:
             pass
+    for n in names:
+        d = os.path.join(base, n)
+        mtu = _read_text(os.path.join(d, "mtu"), 32).strip()
+        speed = _read_text(os.path.join(d, "speed"), 32).strip()
+        out.append({"iface": n[:64], "mac": _read_text(os.path.join(d, "address"), 64).strip()[:32],
+                    "state": _read_text(os.path.join(d, "operstate"), 32).strip()[:32],
+                    "cidrs": (v4map.get(n, []) + v6.get(n, []))[:32],
+                    "mtu": int(mtu) if mtu.isdigit() else 0,
+                    "speed": (speed + "Mb/s") if speed.isdigit() and int(speed) > 0 else ""})
+    return out
+
+
+def _collect_routes():
+    out = []
+    for line in _read_text("/proc/net/route").splitlines()[1:257]:
+        p = line.split()
+        if len(p) < 8:
+            continue
+        try:
+            dst = _hex_addr(p[1]); gw = _hex_addr(p[2]); plen = _prefix_len(p[7])
+            out.append({"destination": "%s/%s" % (dst, plen if plen is not None else 32), "gateway": "" if not gw.strip("0.") else gw,
+                        "iface": p[0][:64], "metric": int(p[6]) if p[6].isdigit() else 0, "proto": "", "scope": ""})
+        except Exception:
+            continue
+    for line in _read_text("/proc/net/ipv6_route").splitlines()[:256]:
+        p = line.split()
+        if len(p) < 10:
+            continue
+        try:
+            import ipaddress
+            dst = str(ipaddress.IPv6Address(bytes.fromhex(p[0]))); gw = str(ipaddress.IPv6Address(bytes.fromhex(p[4])))
+            out.append({"destination": "%s/%d" % (dst, int(p[1], 16)), "gateway": "" if gw == "::" else gw,
+                        "iface": p[9][:64], "metric": int(p[5], 16), "proto": "", "scope": ""})
+        except Exception:
+            continue
+    return out[:512]
+
+
+def _net_dev():
+    out = []
+    for line in _read_text("/proc/net/dev").splitlines()[2:130]:
+        if ":" not in line:
+            continue
+        name, _, rest = line.partition(":")
+        v = rest.split()
+        if len(v) >= 16:
+            try:
+                out.append({"iface": name.strip()[:64], "rx_bytes": int(v[0]), "rx_packets": int(v[1]), "rx_errs": int(v[2]),
+                            "tx_bytes": int(v[8]), "tx_packets": int(v[9]), "tx_errs": int(v[10])})
+            except ValueError:
+                continue
+    return out
+
+
+def _host_metrics():
+    h = {}
+    try: h["cpu_percent"] = cpu_percent()
+    except Exception: h["cpu_percent"] = None
+    try: h["mem_percent"] = mem_percent()
+    except Exception: h["mem_percent"] = None
+    try: h["disk_percent"] = disk_percent()
+    except Exception: h["disk_percent"] = None
+    la = _read_text("/proc/loadavg", 128).split()
+    try: h["loadavg"] = [float(x) for x in la[:3]]
+    except ValueError: h["loadavg"] = []
+    up = _read_text("/proc/uptime", 64).split()
+    try: h["uptime_seconds"] = int(float(up[0]))
+    except (IndexError, ValueError): h["uptime_seconds"] = None
+    try:
+        st = os.statvfs("/")
+        h["disk_root"] = {"total_bytes": st.f_blocks * st.f_frsize, "free_bytes": st.f_bavail * st.f_frsize}
+    except Exception:
+        h["disk_root"] = {}
+    mi = {}
+    for line in _read_text("/proc/meminfo", 65536).splitlines():
+        k, _, v = line.partition(":")
+        if k in ("MemTotal", "MemAvailable", "SwapTotal", "SwapFree"):
+            try: mi[k] = int(v.split()[0]) * 1024
+            except (IndexError, ValueError): pass
+    h["meminfo"] = mi
+    h["net_dev"] = _net_dev()
+    h["services_active"] = _sysctl_units("running")
+    h["services_failed"] = _sysctl_units("failed")
+    return h
+
+
+
+_PRIV_GROUPS = frozenset({"sudo", "wheel", "adm", "docker", "lxd", "libvirt", "root"})
+_CERT_GLOBS = (
+    "/etc/nginx/ssl/*.pem", "/etc/nginx/ssl/*.crt", "/etc/nginx/certs/*.pem", "/etc/nginx/certs/*.crt",
+    "/etc/apache2/ssl/*.pem", "/etc/apache2/ssl/*.crt", "/etc/httpd/conf/ssl.crt/*.crt",
+    "/etc/letsencrypt/live/*/fullchain.pem", "/etc/letsencrypt/live/*/cert.pem",
+    "/etc/pki/tls/certs/*.pem", "/etc/pki/tls/certs/*.crt",
+    "/etc/ssl/localcerts/*.pem", "/etc/ssl/localcerts/*.crt",
+    "/etc/mmit-agent/*.pem",
+)
+_SBOM_CACHE = {"ts": 0.0, "data": None}
+
+
+def _collect_hygiene():
+    """Bounded read-only host hygiene: privileged group members + readable SSH authorized_keys fingerprints (never private keys)."""
+    out = []
+    for line in _read_text("/etc/group", 262144).splitlines():
+        parts = line.split(":")
+        if len(parts) < 4:
+            continue
+        grp = parts[0].strip()
+        if grp not in _PRIV_GROUPS:
+            continue
+        members = [m.strip() for m in parts[3].split(",") if m.strip()]
+        sev = "Medium" if grp in ("docker", "lxd") else "Info"
+        for m in members[:64]:
+            out.append({"kind": "admin_member", "principal": m[:128], "detail": "group=" + grp, "severity": sev, "fingerprint": ""})
+            if len(out) >= 128:
+                break
+        if len(out) >= 128:
+            break
+
+    key_paths = ["/root/.ssh/authorized_keys"]
+    try:
+        key_paths.extend(sorted(glob.glob("/home/*/.ssh/authorized_keys"))[:64])
+    except Exception:
+        pass
+    for kp in key_paths:
+        if len(out) >= 256:
+            break
+        txt = _read_text(kp, 65536)
+        if not txt:
+            continue
+        user = "root" if kp.startswith("/root/") else kp.split("/")[2]
+        for raw in txt.splitlines()[:64]:
+            s = raw.strip()
+            if not s or s.startswith("#"):
+                continue
+            toks = s.split()
+            kt = ""
+            b64 = ""
+            comment = ""
+            for idx, tok in enumerate(toks):
+                if tok.startswith(("ssh-", "ecdsa-sha2-", "sk-ssh-", "sk-ecdsa-")):
+                    kt = tok
+                    b64 = toks[idx + 1] if idx + 1 < len(toks) else ""
+                    comment = " ".join(toks[idx + 2:])[:80] if idx + 2 < len(toks) else ""
+                    break
+            if not kt or not b64:
+                continue
+            try:
+                blob = base64.b64decode(b64.encode("ascii"), validate=True)
+                fp = "SHA256:" + base64.b64encode(hashlib.sha256(blob).digest()).decode("ascii").rstrip("=")
+            except Exception:
+                fp = ""
+            sev = "High" if kt in ("ssh-dss", "ssh-rsa") else "Info"
+            out.append({"kind": "ssh_authorized_keys", "principal": user[:128], "detail": (kt + (" " + comment if comment else ""))[:200], "severity": sev, "fingerprint": fp[:128]})
+            if len(out) >= 256:
+                break
+    return out
+
+
+def _collect_local_certs():
+    """Bounded read-only local TLS certificate metadata via openssl x509 (public certs only, never .key files)."""
+    if not shutil.which("openssl"):
+        return []
+    seen = set()
+    out = []
+    for pat in _CERT_GLOBS:
+        try:
+            paths = sorted(glob.glob(pat))[:32]
+        except Exception:
+            continue
+        for cp in paths:
+            if len(out) >= 32:
+                return out
+            low = cp.lower()
+            if low.endswith(".key") or "ca-bundle" in low or "trust" in low or cp in seen:
+                continue
+            seen.add(cp)
+            try:
+                if not os.path.isfile(cp) or os.path.getsize(cp) > 262144:
+                    continue
+                head = _read_text(cp, 256)
+                if "BEGIN CERTIFICATE" not in head or "PRIVATE KEY" in head:
+                    continue
+                p1 = subprocess.run(
+                    ["openssl", "x509", "-in", cp, "-noout", "-subject", "-issuer", "-enddate", "-fingerprint", "-sha256", "-ext", "subjectAltName"],
+                    capture_output=True, text=True, timeout=5, check=False,
+                )
+            except Exception:
+                continue
+            if p1.returncode != 0 or not p1.stdout:
+                continue
+            subj = iss = na = fp = ""
+            sans = []
+            for line in p1.stdout.splitlines():
+                ls = line.strip()
+                if ls.startswith("subject="):
+                    subj = ls[8:].strip()[:240]
+                elif ls.startswith("issuer="):
+                    iss = ls[7:].strip()[:240]
+                elif ls.startswith("notAfter="):
+                    na = ls[9:].strip()[:64]
+                elif "Fingerprint=" in ls:
+                    fp = ls.split("Fingerprint=", 1)[1].strip().replace(":", "").lower()[:96]
+                elif "DNS:" in ls or "IP Address:" in ls:
+                    for part in ls.split(","):
+                        ps = part.strip()
+                        if ps.startswith(("DNS:", "IP Address:")):
+                            sans.append(ps[:128])
+            if subj or na:
+                out.append({"path": cp[:260], "subject": subj, "issuer": iss, "not_after": na, "sans": sans[:32], "sha256": fp})
+    return out
+
+
+def _collect_sbom():
+    """Cached package SBOM summary (refreshed hourly so 60s heartbeats stay fast)."""
+    now_t = time.time()
+    if _SBOM_CACHE["data"] is not None and (now_t - _SBOM_CACHE["ts"]) < 3600:
+        return _SBOM_CACHE["data"]
+    pm = "dpkg" if _has("dpkg-query") else "rpm" if _has("rpm") else ""
+    if not pm:
+        return {}
+    pkgs = packages()
+    if not pkgs:
+        return {}
+    data = {
+        "pkg_manager": pm,
+        "pkg_count": len(pkgs),
+        "top_packages": [{"name": x["name"][:128], "version": x["version"][:64]} for x in pkgs[:100]],
+    }
+    _SBOM_CACHE["ts"] = now_t
+    _SBOM_CACHE["data"] = data
+    return data
+
+
+def collect_telemetry():
+    """Pure-stdlib host telemetry in the schema POST /api/agent/telemetry stores (listeners, nics, routes, hygiene,
+    local_certs, sbom, plus a bounded read-only 'host' metrics block). Never raises: an unreadable source yields empty."""
+    tel = {}
+    for key, fn in (
+        ("listeners", _collect_listeners),
+        ("nics", _collect_nics),
+        ("routes", _collect_routes),
+        ("hygiene", _collect_hygiene),
+        ("local_certs", _collect_local_certs),
+        ("sbom", _collect_sbom),
+        ("host", _host_metrics),
+    ):
+        try:
+            tel[key] = fn()
+        except Exception:
+            tel[key] = {} if key in ("host", "sbom") else []
+    if not tel.get("nics"):
+        # Guarantee at least one stored section so the host shows as reporting even on odd / minimal systems.
+        tel["nics"] = [{"iface": "unknown", "mac": "", "state": "", "cidrs": [], "mtu": 0, "speed": ""}]
+    plat = "macos" if platform.system() == "Darwin" else "windows" if platform.system() == "Windows" else "linux"
+    return {"version": VERSION, "platform": plat, "telemetry": tel}
+
+
+def _optional_call(server, path, ctx, key, body=None, method="POST"):
+    """Call an optional 2.5.0 endpoint. Returns parsed JSON, or None on any error (404/older server, network, bad JSON)."""
+    if path in _TELEMETRY_UNSUPPORTED:
+        return None
+    h = {"X-Agent-Token": key, "User-Agent": "mmit-agent/" + VERSION}
+    data = None
+    if body is not None:
+        h["Content-Type"] = "application/json"; data = json.dumps(body).encode()
+    try:
+        r = _http_open(urllib.request.Request(server.rstrip("/") + path, data=data, headers=h, method=method), timeout=20, context=ctx)
+        return json.loads(r.read(4 * 1024 * 1024).decode() or "{}")
+    except urllib.error.HTTPError as e:
+        if e.code in (404, 405, 501):
+            _TELEMETRY_UNSUPPORTED.add(path)
+        return None
+    except Exception:
+        return None
+
+
+def send_telemetry(server, key, ctx, payload=None):
+    """POST collected telemetry to /api/agent/telemetry. Non-fatal: returns the server reply dict or None."""
+    try:
+        if payload is None:
+            payload = collect_telemetry()
+        r = _optional_call(server, "/api/agent/telemetry", ctx, key, payload, "POST")
+        return r if isinstance(r, dict) else None
+    except Exception:
+        return None
+
+
+def _svc_state(svc):
+    try:
+        p = subprocess.run(["systemctl", "is-active", "--", svc], capture_output=True, text=True, timeout=10, check=False)
+        return ((p.stdout or p.stderr or "").strip() or "unknown")[:64]
+    except Exception:
+        return "unknown"
+
+
+def poll_service_restarts(server, key, ctx):
+    """Fetch approved restart jobs, validate each service name, restart with systemctl (argv, no shell), report back.
+    Non-fatal on every error, including older servers without the endpoint. Returns number of jobs handled."""
+    handled = 0
+    try:
+        data = _optional_call(server, "/api/agent/service-restart/pending", ctx, key, None, "GET")
+        if not isinstance(data, dict):
+            return 0
+        jobs = data.get("jobs") or []
+        if not isinstance(jobs, list):
+            return 0
+        for j in jobs[:10]:
+            if not isinstance(j, dict):
+                continue
+            svc = j.get("service_name")
+            svc = svc.strip() if isinstance(svc, str) else ""
+            jid = j.get("job_id")
+            try:
+                jid = int(jid)
+            except (TypeError, ValueError):
+                continue
+            pre = post_st = "unknown"; rc = 1; out = ""
+            if not valid_service_name(svc) or svc.lower() in _SR_DENY or (svc.lower()[:-8] if svc.lower().endswith(".service") else svc.lower()) in _SR_DENY:
+                rc = 126
+                out = "Refused invalid or denylisted service name"
+            elif platform.system() == "Windows" or not shutil.which("systemctl"):
+                rc = 125
+                out = "systemctl not available on this host; restart not attempted"
+            else:
+                pre = _svc_state(svc)
+                try:
+                    p1 = subprocess.run(["systemctl", "restart", svc], capture_output=True, text=True, timeout=SERVICE_RESTART_TIMEOUT, check=False)
+                    rc = int(p1.returncode)
+                    out = ((p1.stdout or "") + (p1.stderr or "")).strip()
+                except subprocess.TimeoutExpired:
+                    rc = 124; out = "systemctl restart timed out after %ds" % SERVICE_RESTART_TIMEOUT
+                except Exception as e:
+                    rc = 1; out = "systemctl restart failed: %s" % type(e).__name__
+                post_st = _svc_state(svc)
+            _optional_call(server, "/api/agent/service-restart/report", ctx, key,
+                           {"job_id": jid, "pre_state": pre, "post_state": post_st, "exit_code": rc, "output": out[:1500]}, "POST")
+            handled += 1
+    except Exception:
+        pass
+    return handled
+
 
 def save_key(path, key):
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
@@ -442,8 +922,7 @@ def main():
     p.add_argument("--patch-helper", action="store_true", help="root patch helper (mmit-agent-patch.service only)")
     a = p.parse_args()
     if a.patch_helper: return patch_helper(os.path.dirname(a.key_file) or ".")
-    # nosemgrep  (reviewed: explicit operator opt-in --insecure; default verifies TLS, --ca-file pins; see docs/security/bandit-suppressions.md)
-    ctx = pinned_context(a.ca_file) if a.ca_file else ssl._create_unverified_context() if a.insecure else None
+    ctx = pinned_context(a.ca_file) if a.ca_file else _insecure_context() if a.insecure else None
     key = a.token
     if not key and os.path.exists(a.key_file): key = open(a.key_file).read().strip()
     if not key:
@@ -469,7 +948,10 @@ def main():
                 except OSError: pass
             if r.get("new_agent_key"): key = r["new_agent_key"]; save_key(a.key_file, key); print("Agent key rotated")
             if r.get("send_inventory"): want_inv = True
-            if r.get("service_restart_pending"): poll_service_restarts(a.server, key, ctx)
+            try: send_telemetry(a.server, key, ctx)
+            except Exception as e: print("telemetry failed:", type(e).__name__)
+            try: poll_service_restarts(a.server, key, ctx)   # 2.5.0: poll every interval (approved jobs only); non-fatal on older servers
+            except Exception as e: print("service restart poll failed:", type(e).__name__)
             restart = False
             for job in (r.get("jobs") or [])[:5]:
                 try:

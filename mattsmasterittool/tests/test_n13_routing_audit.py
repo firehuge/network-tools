@@ -117,6 +117,8 @@ def test_ui_csp_exports_and_api_tenancy(n13_app):
 
     vyos_org1 = "set protocols bgp 65001 neighbor =SUM(1,1)-peer remote-as 65002\n"
     with db_mod.conn() as c:
+        c.execute("DELETE FROM cfg_versions")
+        c.execute("DELETE FROM assets")
         c.execute("INSERT OR IGNORE INTO orgs(id, name) VALUES (1, 'Org One')")
         c.execute("INSERT OR IGNORE INTO orgs(id, name) VALUES (2, 'Org Two')")
         for uname, grp in (("net1", "Network"), ("hd1", "Help Desk")):

@@ -60,7 +60,7 @@
     <label>Search
       <input type="text" name="q" value="{{ q }}" placeholder="Title, agency, NAICS, incumbent...">
     </label>
-    <div style="display:flex;gap:.5rem;align-items:flex-end;">
+    <div class="or-flex-end">
       <button class="btn" type="submit">Filter</button>
       <a class="btn sec" href="/business/opportunity-radar/export.csv?org_id={{ active_org }}&amp;jurisdiction={{ jurisdiction }}&amp;notice_type={{ notice_type }}&amp;status={{ status }}&amp;deadline_bucket={{ deadline_bucket }}&amp;q={{ q }}">Export CSV</a>
       <a class="btn sec" href="/business/opportunity-radar/export.json?org_id={{ active_org }}&amp;jurisdiction={{ jurisdiction }}&amp;notice_type={{ notice_type }}&amp;status={{ status }}&amp;deadline_bucket={{ deadline_bucket }}&amp;q={{ q }}">Export JSON</a>
@@ -86,18 +86,18 @@
     <tr>
       <td>
         <span class="pill {{ 'green' if r.fit_score >= 75 else ('yellow' if r.fit_score >= 50 else 'grey') }}">{{ r.fit_score }}</span>
-        <div class="muted" style="font-size:.8em">{{ r.fit_tier }}</div>
+        <div class="muted or-xs">{{ r.fit_tier }}</div>
       </td>
       <td>
         <strong>{{ r.title }}</strong>
-        <div class="muted" style="font-size:.85em">
+        <div class="muted or-sm">
           <span class="pill grey">{{ r.notice_type }}</span>
           {% if r.solicitation_no %}<code>{{ r.solicitation_no }}</code>{% endif %}
           · {{ r.provider }}
           {% if r.url %}· <a href="{{ r.url }}" target="_blank" rel="noopener">Source</a>{% endif %}
         </div>
         {% if r.matched_watchlists %}
-        <div class="muted" style="font-size:.8em">Watchlists: {{ r.matched_watchlists|join(', ') }}</div>
+        <div class="muted or-xs">Watchlists: {{ r.matched_watchlists|join(', ') }}</div>
         {% endif %}
       </td>
       <td>
@@ -106,12 +106,12 @@
       </td>
       <td>
         <div>{{ r.naics or '—' }}{% if r.psc %} / {{ r.psc }}{% endif %}</div>
-        <div class="muted" style="font-size:.85em">{{ r.set_aside or 'Full & Open' }}</div>
+        <div class="muted or-sm">{{ r.set_aside or 'Full & Open' }}</div>
       </td>
       <td>
         {% if r.response_due %}
         <span class="pill {{ 'red' if r.deadline_bucket in ('overdue','due_7d') else ('yellow' if r.deadline_bucket == 'due_30d' else 'grey') }}">{{ r.response_due }}</span>
-        <div class="muted" style="font-size:.8em">{{ r.deadline_bucket }}{% if r.days_until_due is not none %} ({{ r.days_until_due }}d){% endif %}</div>
+        <div class="muted or-xs">{{ r.deadline_bucket }}{% if r.days_until_due is not none %} ({{ r.days_until_due }}d){% endif %}</div>
         {% else %}
         <span class="muted">Unscheduled</span>
         {% endif %}
@@ -119,33 +119,33 @@
       <td>
         <div>&#36;{{ '{:,.0f}'.format(r.est_value or 0) }}</div>
         {% if r.incumbent_vendor %}
-        <div class="muted" style="font-size:.85em">
+        <div class="muted or-sm">
           Incumbent: <strong>{{ r.incumbent_vendor }}</strong>
           {% if r.recompete_flag %}<span class="pill yellow">Recompete</span>{% endif %}
         </div>
         {% endif %}
       </td>
       <td>
-        <div style="margin-bottom:.35rem">
+        <div class="or-mb">
           <span class="pill {{ 'green' if r.status in ('go','promoted') else ('red' if r.status == 'no_go' else 'grey') }}">{{ r.status }}</span>
           {% if r.bid_decision and r.bid_decision != 'pending' %}<span class="muted">({{ r.bid_decision }})</span>{% endif %}
         </div>
         {% if r.promoted_opp_id %}
-        <div style="font-size:.85em">
+        <div class="or-sm">
           <a href="/proposals/{{ r.promoted_opp_id }}">Proposal</a> ·
           <a href="/proposals/{{ r.promoted_opp_id }}/shred">RFP Shred</a> ·
           <a href="/library">Proposal Library</a> ·
           <a href="/proposals/{{ r.promoted_opp_id }}/price">Pricing/BOE</a>
         </div>
         {% elif can_write %}
-        <div style="display:flex;gap:.35rem;flex-wrap:wrap;align-items:center;">
-          <form method="post" action="/business/opportunity-radar/{{ r.id }}/promote" style="display:inline">
+        <div class="or-acts">
+          <form method="post" action="/business/opportunity-radar/{{ r.id }}/promote" class="or-inline">
             <input type="hidden" name="org_id" value="{{ active_org }}">
             <button class="btn sm" type="submit">Promote to Capture</button>
           </form>
-          <form method="post" action="/business/opportunity-radar/{{ r.id }}/decide" style="display:inline">
+          <form method="post" action="/business/opportunity-radar/{{ r.id }}/decide" class="or-inline">
             <input type="hidden" name="org_id" value="{{ active_org }}">
-            <select name="decision" aria-label="Bid decision" style="width:auto">
+            <select name="decision" aria-label="Bid decision" class="or-wauto">
               <option value="go">Go</option>
               <option value="watch">Watch</option>
               <option value="no_go">No-Go</option>
@@ -166,7 +166,7 @@
 <details class="card" open>
   <summary><strong>Saved watchlists ({{ watchlists|length }})</strong> — NAICS, keywords, states, and set-aside scoring profiles</summary>
   {% if watchlists %}
-  <table style="margin-top:.5rem">
+  <table class="or-mt1">
     <thead><tr><th>Name</th><th>Jurisdiction</th><th>NAICS</th><th>Keywords</th><th>States</th><th>Min Fit</th><th></th></tr></thead>
     <tbody>
       {% for w in watchlists %}
@@ -178,7 +178,7 @@
         <td>{{ w.states or 'All' }}</td>
         <td>{{ w.min_fit_score }}</td>
         <td>
-          <form method="post" action="/business/opportunity-radar/watchlists/{{ w.id }}/delete" style="display:inline">
+          <form method="post" action="/business/opportunity-radar/watchlists/{{ w.id }}/delete" class="or-inline">
             <input type="hidden" name="org_id" value="{{ active_org }}">
             <button class="btn sm sec" type="submit">Remove</button>
           </form>
@@ -188,7 +188,7 @@
     </tbody>
   </table>
   {% endif %}
-  <form method="post" action="/business/opportunity-radar/watchlists/create" class="grid3" style="margin-top:.75rem">
+  <form method="post" action="/business/opportunity-radar/watchlists/create" class="grid3 or-mt2">
     <input type="hidden" name="org_id" value="{{ active_org }}">
     <label>Watchlist name <input name="name" required placeholder="e.g. Cyber &amp; Network Federal/VA"></label>
     <label>Jurisdiction
@@ -207,7 +207,7 @@
 
 <details class="card">
   <summary><strong>Ingest Federal (SAM.gov) &amp; SLED (JSON / CSV / RSS) opportunities</strong></summary>
-  <form method="post" action="/business/opportunity-radar/ingest" class="grid3" style="margin-top:.75rem">
+  <form method="post" action="/business/opportunity-radar/ingest" class="grid3 or-mt2">
     <input type="hidden" name="org_id" value="{{ active_org }}">
     <label>Format
       <select name="payload_format">
@@ -235,8 +235,8 @@
     <label>Set-aside <input name="set_aside" placeholder="Small Business"></label>
     <label>Est. value ($) <input name="est_value" value="0"></label>
     <label>Response due <input type="date" name="response_due"></label>
-    <label style="grid-column:1/-1">Summary (manual) <textarea name="summary" rows="2"></textarea></label>
-    <label style="grid-column:1/-1">Raw SAM.gov JSON / SLED JSON / CSV / RSS payload <textarea name="raw_payload" rows="4" placeholder="Paste JSON, CSV, or RSS/Atom XML here for offline-first ingestion..."></textarea></label>
+    <label class="or-span">Summary (manual) <textarea name="summary" rows="2"></textarea></label>
+    <label class="or-span">Raw SAM.gov JSON / SLED JSON / CSV / RSS payload <textarea name="raw_payload" rows="4" placeholder="Paste JSON, CSV, or RSS/Atom XML here for offline-first ingestion..."></textarea></label>
     <div><button class="btn" type="submit">Ingest &amp; Score</button></div>
   </form>
 </details>
@@ -244,7 +244,7 @@
 <details class="card">
   <summary><strong>Configured source &amp; BYOK aggregator adapters ({{ sources|length }})</strong></summary>
   {% if sources %}
-  <table style="margin-top:.5rem">
+  <table class="or-mt1">
     <thead><tr><th>Name</th><th>Provider</th><th>Kind</th><th>Jurisdiction</th><th>Endpoint</th><th>Status</th><th>Items</th></tr></thead>
     <tbody>
       {% for s in sources %}
@@ -261,7 +261,7 @@
     </tbody>
   </table>
   {% endif %}
-  <form method="post" action="/business/opportunity-radar/sources/create" class="grid3" style="margin-top:.75rem">
+  <form method="post" action="/business/opportunity-radar/sources/create" class="grid3 or-mt2">
     <input type="hidden" name="org_id" value="{{ active_org }}">
     <label>Adapter name <input name="name" required placeholder="SAM.gov Federal Feed"></label>
     <label>Source kind

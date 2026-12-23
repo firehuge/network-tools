@@ -185,7 +185,7 @@ _CENT = Decimal("0.01")
 _PCT4 = Decimal("0.0001")
 _HUNDRED = Decimal("100")
 _FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
-DEFAULT_CALC_URL = "https://api.gsa.gov/acquisition/calc/v3/api/rates/"
+DEFAULT_CALC_URL = "https://api.gsa.gov/acquisition/calc/v3/api/ceilingrates/"
 
 # Column definitions for OpenAPI 3.1 / apispec.py
 COLS_RATES = [
@@ -606,11 +606,14 @@ def fetch_calc_benchmark(
     except ValueError as exc:
         raise HTTPException(400, f"Invalid CALC+ URL: {exc}")
 
-    params: dict[str, Any] = {"q": query.strip(), "page_size": 100}
+    params: dict[str, Any] = {"keyword": query.strip(), "page": 1, "page_size": 100}
+    filters: list[str] = []
     if education and education.lower() != "any":
-        params["education"] = education
+        filters.append(f"education_level:{education}")
     if min_years and int(min_years) > 0:
-        params["min_experience"] = int(min_years)
+        filters.append(f"experience_range:{int(min_years)},45")
+    if filters:
+        params["filter"] = ",".join(filters)
     sep = "&" if "?" in target_base else "?"
     full_url = f"{target_base}{sep}{urlencode(params)}"
 
@@ -625,10 +628,13 @@ def fetch_calc_benchmark(
 
     raw_rates: list[Any] = []
     if isinstance(payload, dict):
-        items = payload.get("results") or payload.get("rates") or payload.get("items") or []
+        hits_obj = payload.get("hits")
+        es_hits = hits_obj.get("hits") if isinstance(hits_obj, dict) else None
+        items = es_hits or payload.get("results") or payload.get("rates") or payload.get("items") or []
         for item in items:
             if isinstance(item, dict):
-                val = item.get("current_price") or item.get("rate") or item.get("hourly_rate") or item.get("price")
+                src = item.get("_source") if isinstance(item.get("_source"), dict) else item
+                val = src.get("current_price") or src.get("rate") or src.get("hourly_rate") or src.get("price")
                 if val is not None:
                     raw_rates.append(val)
             else:

@@ -54,21 +54,38 @@ def _row(table, rid):
     return r
 
 # ---------- who is on call ----------
-def on_call(sid, at=None):
-    s = q("SELECT * FROM oncall_schedules WHERE id=?", (sid,), one=True); at = at or dt.datetime.now()
+def _who_at(s, overrides, at):
+    """Pure-Python schedule + override resolution at timestamp `at` (overrides ordered by id DESC)."""
     if not s: return None
-    o = q("SELECT username FROM oncall_overrides WHERE schedule_id=? AND start<=? AND end>? ORDER BY id DESC LIMIT 1", (sid, _ts(at), _ts(at)), one=True)
-    if o: return o["username"]
+    ts = _ts(at)
+    for ov in overrides:
+        if ov["start"] <= ts < ov["end"]:
+            return ov["username"]
     mem = [m.strip() for m in (s["members"] or "").split(",") if m.strip()]
     if not mem: return None
     hh, mm = (s["handoff"] or "09:00").split(":"); anchor = _dt(f"{s['start_date'] or '2026-01-05'} {int(hh):02d}:{int(mm):02d}:00")
     period = dt.timedelta(days=1 if s["rotation"] == "daily" else 7)
     return mem[int((at - anchor) // period) % len(mem)]
 
-def timeline(sid, days=14):
+def on_call(sid, at=None):
+    s = q("SELECT * FROM oncall_schedules WHERE id=?", (sid,), one=True); at = at or dt.datetime.now()
+    if not s: return None
+    o = q("SELECT username FROM oncall_overrides WHERE schedule_id=? AND start<=? AND end>? ORDER BY id DESC LIMIT 1", (sid, _ts(at), _ts(at)), one=True)
+    if o: return o["username"]
+    return _who_at(s, (), at)
+
+def timeline(sid, days=14, _sched=None, _overrides=None):
+    s = _sched if _sched is not None else q("SELECT * FROM oncall_schedules WHERE id=?", (sid,), one=True)
     out, t0 = [], dt.datetime.now().replace(minute=0, second=0, microsecond=0); prev = None
+    if not s:
+        return [{"from": _ts(t0), "who": None}] if days > 0 else []
+    t_end = t0 + dt.timedelta(hours=days * 24)
+    if _overrides is None:
+        ovrs = q("SELECT id, username, start, end FROM oncall_overrides WHERE schedule_id=? AND start<=? AND end>? ORDER BY id DESC", (sid, _ts(t_end), _ts(t0)))
+    else:
+        ovrs = sorted(_overrides, key=lambda r: r.get("id", 0), reverse=True)
     for h in range(0, days * 24):
-        t = t0 + dt.timedelta(hours=h); w = on_call(sid, t)
+        t = t0 + dt.timedelta(hours=h); w = _who_at(s, ovrs, t)
         if w != prev: out.append({"from": _ts(t), "who": w}); prev = w
     return out
 
@@ -209,7 +226,19 @@ def _visible_users(u):
 def oncall_home(request: Request, msg: str = "", org: int = 0, u=Depends(user)):
     w, wa = _view(u, org); vis = _visible_users(u)
     scheds = q("SELECT * FROM oncall_schedules" + w + " ORDER BY name", wa)
-    for s in scheds: s["now"] = on_call(s["id"]); s["tl"] = timeline(s["id"], 14); s["ovr"] = q("SELECT * FROM oncall_overrides WHERE schedule_id=? AND end>? ORDER BY start", (s["id"], now()))
+    now_ts = now(); now_dt = dt.datetime.now()
+    ovr_by_sched = {}
+    if scheds:
+        sids = [s["id"] for s in scheds]
+        ph = ",".join("?" * len(sids))
+        for ov in q(f"SELECT * FROM oncall_overrides WHERE schedule_id IN ({ph}) AND end>? ORDER BY start", tuple(sids) + (now_ts,)):
+            ovr_by_sched.setdefault(ov["schedule_id"], []).append(ov)
+    for s in scheds:
+        ovrs = ovr_by_sched.get(s["id"], [])
+        ovrs_desc = sorted(ovrs, key=lambda r: r.get("id", 0), reverse=True)
+        s["now"] = _who_at(s, ovrs_desc, now_dt)
+        s["tl"] = timeline(s["id"], 14, _sched=s, _overrides=ovrs_desc)
+        s["ovr"] = ovrs
     pols = q("SELECT * FROM esc_policies" + w + " ORDER BY name", wa)
     for p in pols: p["st"] = json.loads(p["steps"] or "[]")
     pages = q("SELECT * FROM pages" + w + " ORDER BY id DESC LIMIT 50", wa)

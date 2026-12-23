@@ -517,12 +517,43 @@ def _audit_cisco(text: str, *, org_id: int, asset_id: int, device_name: str) -> 
                 object_name=name, observed_value=", ".join(weak_c),
                 detail=f"Cisco IKE policy '{name}' permits weak crypto: {', '.join(weak_c)}.",
             ))
-        if re.search(r"authentication\s+pre-share", body, re.I):
+        if re.search(r"authentication\s+(?:(?:local|remote)\s+)?pre-share", body, re.I):
             out.append(_make_finding(
                 org_id=org_id, asset_id=asset_id, device_name=device_name, vendor="cisco", vpn_type="ipsec",
                 finding_type="psk_auth_posture", nist_control="SC-8", severity="medium",
                 object_name=name, observed_value="pre-share",
                 detail=f"Cisco IKE policy '{name}' uses pre-shared key authentication.",
+            ))
+
+    # Cisco IOS-XE IKEv2 proposals (weak DH / weak crypto)
+    for m in re.finditer(r"^crypto\s+ikev2\s+proposal\s+(\S+)([\s\S]*?)(?=^\S|\Z)", text, re.I | re.M):
+        pname, body = m.group(1), m.group(2)
+        weak_dh = _check_weak_dh(body)
+        if weak_dh:
+            out.append(_make_finding(
+                org_id=org_id, asset_id=asset_id, device_name=device_name, vendor="cisco", vpn_type="ipsec",
+                finding_type="weak_dh_group", nist_control="SC-8", severity="high",
+                object_name=pname, observed_value=", ".join(weak_dh),
+                detail=f"Cisco IKEv2 proposal '{pname}' permits weak DH group(s): {', '.join(weak_dh)}.",
+            ))
+        weak_c = _check_weak_crypto(body)
+        if weak_c:
+            out.append(_make_finding(
+                org_id=org_id, asset_id=asset_id, device_name=device_name, vendor="cisco", vpn_type="ipsec",
+                finding_type="weak_crypto_suite", nist_control="SC-8", severity="high",
+                object_name=pname, observed_value=", ".join(weak_c),
+                detail=f"Cisco IKEv2 proposal '{pname}' permits weak crypto: {', '.join(weak_c)}.",
+            ))
+
+    # Cisco IOS-XE IKEv2 profiles (`authentication local/remote pre-share`)
+    for m in re.finditer(r"^crypto\s+ikev2\s+profile\s+(\S+)([\s\S]*?)(?=^\S|\Z)", text, re.I | re.M):
+        pname, body = m.group(1), m.group(2)
+        if re.search(r"authentication\s+(?:(?:local|remote)\s+)?pre-share", body, re.I):
+            out.append(_make_finding(
+                org_id=org_id, asset_id=asset_id, device_name=device_name, vendor="cisco", vpn_type="ipsec",
+                finding_type="psk_auth_posture", nist_control="SC-8", severity="medium",
+                object_name=pname, observed_value="pre-share",
+                detail=f"Cisco IKEv2 profile '{pname}' uses pre-shared key authentication rather than X.509 certificates.",
             ))
 
     # IPsec transform sets

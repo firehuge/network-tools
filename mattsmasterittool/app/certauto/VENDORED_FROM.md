@@ -28,3 +28,6 @@ MMIT carries its own copy of ACR's certificate core so it runs with **zero runti
 git -C <acr-clone> archive <commit> app | tar -x -C /tmp/acr && cp the files above into app/certauto/acr/
 ```
 then update this file and run `tests/test_certauto.py` (it checks no external ACR import and the level gates).
+
+- `acr/issuers/`: `__init__.py`, `base.py`, `adcs.py`, `acme_issuer.py`
+- `acr/dns/`: `__init__.py`, `route53.py`, `cloudflare.py`, `rfc2136.py`, `acmedns.py`

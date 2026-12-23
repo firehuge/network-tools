@@ -738,6 +738,21 @@ def asset_detail(request: Request, aid: int, u=Depends(user), msg: str = "", lif
                    fws=[dict(f, sc=_ct.score(aid, f["id"])) for f in q("SELECT f.* FROM frameworks f JOIN asset_frameworks x ON x.framework_id=f.id WHERE x.asset_id=? ORDER BY f.kind, f.name", (aid,))],
                    achanges=q("SELECT DISTINCT c.* FROM changes c JOIN change_items x ON x.change_id=c.id WHERE x.kind='asset' AND x.ref_id=? ORDER BY COALESCE(c.start,'9999') DESC", (aid,)),
                    npkgs=q("SELECT COUNT(*) n FROM asset_packages WHERE asset_id=?", (aid,), one=True)["n"])
+        try:
+            _tl = q("SELECT proto, bind_addr, port, pid, process_name FROM agent_listeners WHERE asset_id=? ORDER BY CASE WHEN bind_addr IN ('0.0.0.0','::','*') THEN 0 ELSE 1 END, port ASC LIMIT 25", (aid,))
+            _tn = []
+            for _r in q("SELECT iface, mac, state, cidrs_json, mtu FROM agent_nics WHERE asset_id=? ORDER BY iface LIMIT 16", (aid,)):
+                _d = dict(_r)
+                try: _d["cidrs"] = json.loads(_d.get("cidrs_json") or "[]")
+                except Exception: _d["cidrs"] = []
+                _tn.append(_d)
+            _tr = q("SELECT destination, gateway, iface FROM agent_routes WHERE asset_id=? ORDER BY id LIMIT 25", (aid,))
+            _th = q("SELECT kind, principal, detail, severity FROM agent_hygiene WHERE asset_id=? ORDER BY CASE severity WHEN 'Critical' THEN 0 WHEN 'High' THEN 1 WHEN 'Medium' THEN 2 ELSE 3 END, id LIMIT 25", (aid,))
+            _tc = q("SELECT path, subject, not_after, days_left FROM agent_local_certs WHERE asset_id=? ORDER BY days_left ASC LIMIT 16", (aid,))
+            _ts = q("SELECT pkg_manager, pkg_count, collected_ts FROM agent_sbom_snapshots WHERE asset_id=?", (aid,), one=True)
+            ex_["ag_tel"] = {"listeners": _tl, "nics": _tn, "routes": _tr, "hygiene": _th, "local_certs": _tc, "sbom": dict(_ts) if _ts else None, "has_data": bool(_tl or _tn or _tr or _th or _tc or _ts)}
+        except Exception:
+            ex_["ag_tel"] = None
         from .compliance import control_artifacts as _ca
         if _ca.can_read(u):   # B-74 Compliance tab: only for the compliance readers (hidden, never grayed out)
             try: _cr, _ce = _ca.device_controls(aid), ""
