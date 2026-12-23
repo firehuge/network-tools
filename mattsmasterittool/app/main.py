@@ -371,6 +371,10 @@ def login_page(request: Request):
     if g: return g
     if not q("SELECT 1 FROM users LIMIT 1"):
         return RedirectResponse("/setup/first-admin", 303)
+    if _demo is not None:
+        _auto = _demo.try_auto_enter(request)
+        if _auto is not None:
+            return _auto
     return T.TemplateResponse(request, "login.html", _login_ctx(request))
 
 @app.post("/login")
@@ -491,7 +495,7 @@ def logout(request: Request):
     if uid:
         ag.revoke_session(request.session)   # the signed cookie itself stops working, not just the browser's copy
         ag.log_event("LOGOUT", request, (q("SELECT username FROM users WHERE id=?", (uid,), one=True) or {}).get("username", ""))
-    request.session.clear(); return RedirectResponse("/login", 303)
+    request.session.clear(); return RedirectResponse("/login?logged_out=1" if (_demo is not None and _demo.demo_auto_enter()) else "/login", 303)
 
 # ---------- dashboard ----------
 @app.get("/", response_class=HTMLResponse)

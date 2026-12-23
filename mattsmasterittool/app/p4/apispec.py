@@ -48,6 +48,7 @@ from . import rule_hygiene as RHYG
 from . import kev_priority as KEVPRIO
 from . import policy_diff as PDIFF
 from . import segmentation_matrix as SEGMAT
+from . import mcp_hub as MCPH
 from . import nat_route_audit as NRAUD
 from . import vpn_audit as VPNAUD
 from . import routing_audit as RTAUD
@@ -62,6 +63,7 @@ from . import security_training as SECTRN
 from . import ssp_workbench as SSPWB
 from . import config_baselines as CFGBL
 from . import pia_register as PIAREG
+from . import opportunity_radar as OPPRAD
 
 MACHINE = "machine endpoint with its own shared token (agents, collectors, device reports); not the integrator API"
 UI = "browser JSON for MMIT's own pages (session sign-in, CSRF); not a stable integration surface"
@@ -242,6 +244,15 @@ PUBLIC = {
                                                                 desc="Returns checklist metadata, rollup counts, and all imported items with status, severity, NIST 800-53 crosswalks, and assessor notes."),
         ("GET", "/api/v1/compliance"): _P("listCompliance", "Control status per device", "compliance:read", "Compliance", R.COLS_COMPLIANCE,
                                       desc="Framework and control IDs with the status; no benchmark text (licensed content stays in your own MMIT). who needs pii:read."),
+    ("GET", "/api/v1/integrations/mcp"): _P("listMcpServers", "List configured outbound MCP servers and MCP hub summary (no secrets)", "alerts:read", "Integrations", MCPH.COLS_MCP_SERVERS,
+                                            desc="Returns organization-scoped outbound Streamable-HTTP MCP server configurations (secrets never returned) plus inbound MCP status, active token count, and pulled record summary."),
+    ("POST", "/api/v1/integrations/mcp/servers"): dict(id="createMcpServer", kind="create", summary="Register an outbound Streamable-HTTP MCP server (disabled by default)", scope="alerts:write", tag="Integrations",
+                                                       model="McpServerCreateIn", cols=MCPH.COLS_MCP_SERVERS,
+                                                       desc="Registers an SSRF-validated outbound Streamable-HTTP MCP server for the token's organization. Supports Idempotency-Key replay."),
+    ("GET", "/api/v1/mcp"): dict(id="getMcpManifest", kind="public", auth=False, summary="Get the optional MMIT MCP server capability manifest", scope=None, tag="Integrations", cols=MCPH.COLS_MCP_MANIFEST,
+                                 desc="Returns public protocol version, transport, and read-only tool descriptors for the optional MMIT MCP server without exposing organization data."),
+    ("POST", "/api/v1/mcp"): dict(id="invokeMcpRpc", kind="public", auth=False, summary="Invoke the optional token-scoped read-only MMIT MCP JSON-RPC 2.0 endpoint", scope=None, tag="Integrations",
+                                  desc="Authenticates via SHA-256 hashed MCP Bearer token and requires per-organization inbound MCP opt-in. Supports initialize, ping, tools/list, and allowlisted read-only tools/call."),
     ("GET", "/api/v1/integrations/health"): _P("listIntegrationsHealth", "List unified health, status, ownership, and latest check results across all 12 MMIT connectors", "alerts:read", "Integrations", IHUB.COLS_INTEGRATION_HEALTH,
                                                desc="Returns organization-scoped health status for all 12 connectors in alphabetical order (all off by default) plus a summary rollup. Supports optional state (healthy|degraded|error|unconfigured), connector, org_id, and q query parameters."),
     ("GET", "/api/v1/integrations/jira-pagerduty"): _P("listJiraPagerDutyConnections", "List Jira Cloud and PagerDuty connector status (no secrets)", "alerts:read", "Integrations", jirapd.COLS_CONN),
@@ -357,6 +368,19 @@ PUBLIC = {
     ("POST", "/api/v1/compliance/ssp-workbench"): dict(id="upsertSspNarrative", kind="create", summary="Create or update a versioned SSP control narrative and append an immutable revision", scope="compliance:write", tag="Compliance",
                                                       model="SspNarrativeUpsertIn", cols=SSPWB.COLS_SSP_NARRATIVES,
                                                       desc="Creates or updates an org-scoped System Security Plan control narrative (incrementing version atomically and recording an immutable snapshot in ssp_narrative_revisions). Validates org-scoped Evidence Vault and POA&M IDs and supports Idempotency-Key. Final PL-2 evidence publication remains human-in-UI."),
+    ("GET", "/api/v1/opportunity-radar"): _P("listOpportunityRadar", "List deduplicated Federal and SLED RFI/RFP opportunities with fit scores and deadline alerts", "proposals:read", "Proposals", OPPRAD.COLS_OPPORTUNITY_RADAR,
+                                             desc="Returns organization-scoped Federal (SAM.gov, USAspending) and SLED (open-data, RSS, CSV, BYOK aggregator) RFI/RFP opportunities with automated deterministic fit scores, deadline alert buckets, incumbent/recompete metadata, and summary KPIs."),
+    ("POST", "/api/v1/opportunity-radar"): dict(id="ingestOpportunityRadar", kind="create", summary="Ingest or deduplicate a Federal or SLED RFI/RFP opportunity into Opportunity Radar", scope="proposals:write", tag="Proposals",
+                                                model="OpportunityRadarIngestIn", cols=OPPRAD.COLS_OPPORTUNITY_RADAR,
+                                                desc="Ingests and deduplicates an org-scoped Federal or SLED RFI/RFP opportunity, automatically evaluating fit score against active watchlists. Supports Idempotency-Key. Bid/no-bid governance decisions remain human-in-UI."),
+    ("GET", "/api/v1/opportunity-radar/watchlists"): _P("listOpportunityWatchlists", "List saved NAICS, keyword, agency, and state opportunity watchlists", "proposals:read", "Proposals", OPPRAD.COLS_OPPORTUNITY_WATCHLISTS,
+                                                        desc="Returns organization-scoped saved opportunity watchlists used for automated deterministic fit scoring."),
+    ("POST", "/api/v1/opportunity-radar/watchlists"): dict(id="createOpportunityWatchlist", kind="create", summary="Create a saved NAICS, keyword, and state watchlist and rescore the radar feed", scope="proposals:write", tag="Proposals",
+                                                           model="OpportunityWatchlistIn", cols=OPPRAD.COLS_OPPORTUNITY_WATCHLISTS,
+                                                           desc="Creates an org-scoped opportunity watchlist (NAICS, PSC, keywords, states, agencies, set-asides, value bounds) and automatically rescores existing radar opportunities."),
+    ("POST", "/api/v1/opportunity-radar/{item_id}/promote"): dict(id="promoteOpportunityToCapture", kind="create", summary="Promote a radar opportunity in 1 click into BD Capture, RFP Shred, Proposal Library, and Pricing/BOE", scope="proposals:write", tag="Proposals",
+                                                                  model="OpportunityPromoteIn", cols=OPPRAD.COLS_OPPORTUNITY_RADAR,
+                                                                  desc="Idempotently promotes an org-scoped opportunity radar item into bd_opps, bd_capture_plan, bd_documents (RFP Shred), Proposal Library matches, and draft price_models."),
     ("GET", "/api/v1/compliance/pia-register"): _P("listPiaRegister", "List Privacy Impact Assessments, regulated data inventory, and NIST PT-2/RA-8 summary", "compliance:read", "Compliance", PIAREG.COLS_PIA_REGISTER,
                                                    desc="Returns organization-scoped Privacy Impact Assessments (PIAs) and PII/PHI/CUI/FTI/PCI data inventory records with annual review expiry buckets (overdue, due_30d, due_90d, current), automatic encryption gap detection, POA&M links, Evidence Vault artifact links, and a summary rollup. Filter with org_id, status, review_bucket, data_class, risk_level, encryption_gap, and q."),
     ("POST", "/api/v1/compliance/pia-register"): dict(id="createPiaRecord", kind="create", summary="Create a Privacy Impact Assessment and regulated data inventory record", scope="compliance:write", tag="Compliance",
@@ -568,6 +592,10 @@ _EXTRA_TREES = {
     ("GET", "/api/v1/compliance/crosswalks/{key}"): True,
     ("GET", "/api/v1/compliance/overlays"): {"items": {**{c[0]: True for c in crosswalks.COLS_OVERLAY}, "counts": True}, **_ENV},
     ("GET", "/api/v1/integrations/health"): {"items": {c[0]: True for c in IHUB.COLS_INTEGRATION_HEALTH}, "summary": True, **_ENV},
+    ("GET", "/api/v1/integrations/mcp"): {"items": {c[0]: True for c in MCPH.COLS_MCP_SERVERS}, "summary": True, **_ENV},
+    ("POST", "/api/v1/integrations/mcp/servers"): {"server": True, "idempotent_replay": True},
+    ("GET", "/api/v1/mcp"): {c[0]: True for c in MCPH.COLS_MCP_MANIFEST},
+    ("POST", "/api/v1/mcp"): True,
     ("GET", "/api/v1/portfolio/summary"): {"items": {c[0]: True for c in PORTF.COLS_PORTFOLIO}, "summary": True, **_ENV},
     ("GET", "/api/v1/network/rule-hygiene"): {"items": {c[0]: True for c in RHYG.COLS_RULE_HYGIENE}, "summary": True, **_ENV},
     ("GET", "/api/v1/assets/eol-radar"): {"items": {c[0]: True for c in EOLR.COLS_EOL_RADAR}, "summary": True, **_ENV},
@@ -581,6 +609,11 @@ _EXTRA_TREES = {
     ("GET", "/api/v1/network/policy-diff"): {"items": {c[0]: True for c in PDIFF.COLS_POLICY_DIFF}, "summary": True, **_ENV},
     ("GET", "/api/v1/compliance/ssp-workbench"): {"items": {c[0]: True for c in SSPWB.COLS_SSP_NARRATIVES}, "summary": True, "system_profile": True, "oscal_preview": True, **_ENV},
     ("POST", "/api/v1/compliance/ssp-workbench"): {"item": True, "revision": True, "replayed": True},
+    ("GET", "/api/v1/opportunity-radar"): {"items": {c[0]: True for c in OPPRAD.COLS_OPPORTUNITY_RADAR}, "summary": True, **_ENV},
+    ("POST", "/api/v1/opportunity-radar"): {"item": True, "replayed": True},
+    ("GET", "/api/v1/opportunity-radar/watchlists"): {"items": {c[0]: True for c in OPPRAD.COLS_OPPORTUNITY_WATCHLISTS}, **_ENV},
+    ("POST", "/api/v1/opportunity-radar/watchlists"): {"item": True},
+    ("POST", "/api/v1/opportunity-radar/{item_id}/promote"): {"already_promoted": True, "item": True, "opp_id": True, "opp_number": True, "doc_id": True, "price_model_id": True, "library_matches": True, "links": True},
     ("GET", "/api/v1/compliance/pia-register"): {"items": {c[0]: True for c in PIAREG.COLS_PIA_REGISTER}, "summary": True, **_ENV},
     ("POST", "/api/v1/compliance/pia-register"): {"item": True, "replayed": True},
     ("GET", "/api/v1/compliance/risk-waivers"): {"items": {c[0]: True for c in RWAIV.COLS_RISK_WAIVERS}, "summary": True, **_ENV},
@@ -855,7 +888,7 @@ def _op(method, path, m, op):
                  "TicketPatchIn": apiwrite.TicketPatchIn, "TicketNoteIn": apiwrite.TicketNoteIn,
                  "ChangeIn": apiwrite.ChangeIn, "ChangePatchIn": apiwrite.ChangePatchIn, "ChangeEvidenceIn": apiwrite.ChangeEvidenceIn,
                  "AssetPatchIn": apiwrite.AssetPatchIn, "FindingsBulkIn": apiwrite.FindingsBulkIn, "FindingPatchIn": apiwrite.FindingPatchIn, "CatalogOrderIn": catfulfill.CatalogOrderIn, "CatalogExecuteIn": catfulfill.CatalogExecuteIn, "PbcCreateIn": auditview.PbcCreateIn, "DependencyIn": SD.DependencyIn, "PathTraceRunIn": PT.PathTraceRunIn, "PathTraceLinkIn": PT.PathTraceLinkIn, "ArtifactVerifyIn": EA.ArtifactVerifyIn, "ClassCCreateIn": EA.ClassCCreateIn, "OscalDiffIn": EA.OscalDiffIn, "ReportPreviewIn": RB.ReportPreviewIn, "SavedReportIn": RB.SavedReportIn, "ShredRequestIn": RFP.ShredRequestIn, "RequirementCreateIn": RFP.RequirementCreateIn, "OutlineCreateIn": RFP.OutlineCreateIn, "ReviewCreateIn": RFP.ReviewCreateIn, "LibItemIn": PCL.LibItemIn, "PastPerfIn": PCL.PastPerfIn, "KeyPersonnelIn": PCL.KeyPersonnelIn, "RateSetIn": PRC.RateSetIn, "LcatIn": PRC.LcatIn, "LcatBenchmarkIn": PRC.LcatBenchmarkIn, "LaborLineIn": PRC.LaborLineIn, "OdcLineIn": PRC.OdcLineIn, "TeamingIn": PRC.TeamingIn, "AuditBundleIn": AUDBND.AuditBundleIn, "AgencyChecklistImportIn": AGCHK.AgencyChecklistImportIn, "ConmonPromotePoamIn": CONMON.ConmonPromotePoamIn, "PolicyDiffIn": PDIFF.PolicyDiffIn, "IrRunbookActionIn": IRRB.IrRunbookActionIn, "VendorRiskCreateIn": VRISK.VendorRiskCreateIn,
-    "DrExerciseCreateIn": DREX.DrExerciseCreateIn, "TrainingCompletionCreateIn": SECTRN.TrainingCompletionCreateIn, "SegMatrixWriteIn": SEGMAT.SegMatrixWriteIn, "AccessReviewActionIn": ACCREV.AccessReviewActionIn, "RiskWaiverCreateIn": RWAIV.RiskWaiverCreateIn, "SspNarrativeUpsertIn": SSPWB.SspNarrativeUpsertIn, "ConfigBaselineCreateIn": CFGBL.ConfigBaselineCreateIn, "PiaRecordCreateIn": PIAREG.PiaRecordCreateIn}
+    "DrExerciseCreateIn": DREX.DrExerciseCreateIn, "TrainingCompletionCreateIn": SECTRN.TrainingCompletionCreateIn, "SegMatrixWriteIn": SEGMAT.SegMatrixWriteIn, "AccessReviewActionIn": ACCREV.AccessReviewActionIn, "RiskWaiverCreateIn": RWAIV.RiskWaiverCreateIn, "SspNarrativeUpsertIn": SSPWB.SspNarrativeUpsertIn, "ConfigBaselineCreateIn": CFGBL.ConfigBaselineCreateIn, "PiaRecordCreateIn": PIAREG.PiaRecordCreateIn, "McpServerCreateIn": MCPH.McpServerCreateIn, "OpportunityRadarIngestIn": OPPRAD.OpportunityRadarIngestIn, "OpportunityWatchlistIn": OPPRAD.OpportunityWatchlistIn, "OpportunityPromoteIn": OPPRAD.OpportunityPromoteIn}
         mod = _MODS[m["model"]].model_json_schema()
         if m.get("hmac"):
             ps.append({"name": "X-MMIT-Signature", "in": "header", "required": True, "schema": {"type": "string"},

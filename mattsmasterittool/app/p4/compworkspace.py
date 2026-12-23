@@ -37,12 +37,20 @@ def _need_read(u):
 def _can_snapshot(u): return bool(u.get("is_platform_admin") or u.get("is_admin") or "ISSO" in (u.get("group_list") or []) or _tenant_admin(u))
 
 TENANT_OK = ("/compliance/cis-controls", "/compliance/csf")   # pages whose own gate also admits tenant administrators
+_ROUTE_EXISTS_CACHE: dict[tuple[str, int], bool] = {}
+
 def _route_exists(href):
     """Pages of branches that are not merged yet (coverage dashboard, profiles, hardening) are simply not linked."""
     from ..main import app
     from starlette.routing import Match
+    key = (href, len(app.routes))
+    hit = _ROUTE_EXISTS_CACHE.get(key)
+    if hit is not None:
+        return hit
     s = {"type": "http", "path": href, "method": "GET", "root_path": "", "query_string": b"", "headers": []}
-    return any(r.matches(s)[0] == Match.FULL for r in app.routes)
+    res = any(r.matches(s)[0] == Match.FULL for r in app.routes)
+    _ROUTE_EXISTS_CACHE[key] = res
+    return res
 
 ADMIN_ONLY = ("/compliance/csf/import",)
 def _open(u, href):
@@ -194,7 +202,8 @@ def tiles(u, scope="assets", org=""):
             if oid_eff is None and u.get("is_platform_admin"):
                 _r = q("SELECT id FROM orgs ORDER BY id LIMIT 1", one=True)
                 oid_eff = int(_r["id"]) if _r else None
-            en_cw = cw.list_crosswalks_summary(oid_eff, only_enabled=True)
+            pos = cw.nist_posture(oid_eff)
+            en_cw = cw.list_crosswalks_summary(oid_eff, only_enabled=True, posture=pos)
             for p_ in en_cw:
                 st = ST_READY if p_["coverage_pct"] >= 80 else (ST_ATTN if p_["counts"].get("not_satisfied") else ST_NODATA)
                 out.append(_tile(
@@ -206,7 +215,7 @@ def tiles(u, scope="assets", org=""):
                      ("Not satisfied", p_["counts"].get("not_satisfied", 0), "")],
                     L((f"/compliance/crosswalks/{p_['key']}", "Open crosswalk"), ("/compliance/crosswalks", "Manage crosswalks")),
                 ))
-            en_ov = cw.list_overlays_summary(oid_eff, only_enabled=True)
+            en_ov = cw.list_overlays_summary(oid_eff, only_enabled=True, posture=pos)
             for o_ in en_ov:
                 st = ST_READY if o_["coverage_pct"] >= 80 else (ST_ATTN if o_["counts"].get("not_satisfied") else ST_NODATA)
                 out.append(_tile(

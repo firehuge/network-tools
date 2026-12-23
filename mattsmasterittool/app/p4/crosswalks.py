@@ -235,13 +235,62 @@ def _network_rule_nist() -> dict[str, str]:
     return _NET_RULE_NIST
 
 
-def _library_nist(ids: list[str]) -> list[str]:
+def _preload_fw_control_nist() -> tuple[dict[str, list[str]], dict[str, str]]:
+    """Preload fw_controls NIST mappings once per nist_posture() call to avoid N+1 scans.
+
+    Returns (all_map, first_map):
+      - all_map: {id_str: [unique normalized NIST IDs across all matching fw_controls rows]}
+      - first_map: {id_str: first raw nist string in table order} (exact grc.ctrl_for LIMIT 1 semantics)
+    """
+    all_map: dict[str, list[str]] = {}
+    first_map: dict[str, str] = {}
+    if not _has_table("fw_controls"):
+        return all_map, first_map
+    for r in ten.q_raw("SELECT ctrl_id, vuln_id, rule_id, nist FROM fw_controls WHERE nist IS NOT NULL AND nist<>''"):
+        raw_nist = str(r["nist"] or "")
+        if not raw_nist:
+            continue
+        cids = _norm_nist(raw_nist)
+        for col in ("ctrl_id", "vuln_id", "rule_id"):
+            val = r.get(col)
+            if not val:
+                continue
+            k = str(val)
+            if k not in first_map:
+                first_map[k] = raw_nist
+            if cids:
+                bucket = all_map.setdefault(k, [])
+                for cid in cids:
+                    if cid not in bucket:
+                        bucket.append(cid)
+    return all_map, first_map
+
+
+def _ctrl_for_finding(f: dict[str, Any], first_map: dict[str, str], kind_ctrl: dict[str, str]) -> str:
+    ref = f.get("ref")
+    if ref:
+        raw = first_map.get(str(ref))
+        if raw:
+            return re.split(r"[,\s]+", raw)[0]
+    return kind_ctrl.get((f.get("kind") or "").lower(), "SI-2" if f.get("cve") else "RA-5")
+
+
+def _library_nist(ids: list[str], fw_map: Optional[dict[str, list[str]]] = None) -> list[str]:
     """NIST 800-53 ids that imported Library controls (STIG rule id, V-ID, rule id) carry for any of ids."""
     ids = [str(i) for i in ids if i]
-    if not ids or not _has_table("fw_controls"):
+    if not ids:
+        return []
+    if fw_map is not None:
+        found: list[str] = []
+        for i in ids:
+            for cid in fw_map.get(i, ()):
+                if cid not in found:
+                    found.append(cid)
+        return found
+    if not _has_table("fw_controls"):
         return []
     ph = ",".join("?" * len(ids))
-    found: list[str] = []
+    found = []
     for r in ten.q_raw(
         f"SELECT nist FROM fw_controls WHERE nist IS NOT NULL AND nist<>'' AND (ctrl_id IN ({ph}) OR vuln_id IN ({ph}) OR rule_id IN ({ph}))",
         tuple(ids) * 3,
@@ -252,8 +301,8 @@ def _library_nist(ids: list[str]) -> list[str]:
     return found
 
 
-def _nist_for_network_ids(ids: list[str]) -> list[str]:
-    found = _library_nist(ids)
+def _nist_for_network_ids(ids: list[str], fw_map: Optional[dict[str, list[str]]] = None) -> list[str]:
+    found = _library_nist(ids, fw_map=fw_map)
     meta = _network_rule_nist()
     for i in ids:
         for cid in _norm_nist(meta.get(str(i), "")):
@@ -311,7 +360,12 @@ def nist_posture(org_id: Optional[int] = None) -> dict[str, dict[str, int]]:
             for cid in _norm_nist(r["control_id"]):
                 counts[cid][st] += 1
 
-    # 3. Open findings mapped to 800-53 via finding_controls or grc.ctrl_for
+    fw_all_map: dict[str, list[str]] = {}
+    fw_first_map: dict[str, str] = {}
+    if aids and (_has_table("findings") or _has_table("linux_evid_results")):
+        fw_all_map, fw_first_map = _preload_fw_control_nist()
+
+    # 3. Open findings mapped to 800-53 via finding_controls or preloaded fw_controls / grc.KIND_CTRL
     if aids and _has_table("findings"):
         fc_map: dict[int, list[str]] = defaultdict(list)
         if _has_table("finding_controls"):
@@ -319,10 +373,10 @@ def nist_posture(org_id: Optional[int] = None) -> dict[str, dict[str, int]]:
                 for cid in _norm_nist(r["control_id"]):
                     if cid not in fc_map[int(r["finding_id"])]:
                         fc_map[int(r["finding_id"])].append(cid)
-        grc_fn = None
+        kind_ctrl: Optional[dict[str, str]] = None
         try:
             from . import grc
-            grc_fn = grc.ctrl_for
+            kind_ctrl = dict(getattr(grc, "KIND_CTRL", {}) or {})
         except Exception:
             pass
         for f in ten.q_raw("SELECT id, asset_id, ref, kind, cve, source FROM findings WHERE status IN ('Open','Pending Verification')"):
@@ -333,10 +387,10 @@ def nist_posture(org_id: Optional[int] = None) -> dict[str, dict[str, int]]:
             if not cids and net_ev:
                 # Network evidence findings carry a STIG rule id: map it through the Library / shipped rule metadata.
                 # Never fall back to the generic default (RA-5), which would blame vulnerability scanning for a firewall finding.
-                cids = _nist_for_network_ids([f.get("ref") or ""])
-            elif not cids and grc_fn:
+                cids = _nist_for_network_ids([f.get("ref") or ""], fw_map=fw_all_map)
+            elif not cids and kind_ctrl is not None:
                 try:
-                    cids = _norm_nist(grc_fn(f) or "")
+                    cids = _norm_nist(_ctrl_for_finding(f, fw_first_map, kind_ctrl) or "")
                 except Exception:
                     cids = []
             for cid in cids:
@@ -359,12 +413,12 @@ def nist_posture(org_id: Optional[int] = None) -> dict[str, dict[str, int]]:
     #    device has no STIG library assigned. Latest result per (asset, rule); the effective verdict is a live sign-off
     #    or the deterministic verdict. review / attest (unsigned proposals) never count as pass or fail.
     if aids and _has_table("linux_evid_results"):
-        _evid_network_posture(aids, counts)
+        _evid_network_posture(aids, counts, fw_map=fw_all_map)
 
     return dict(counts)
 
 
-def _evid_network_posture(aids: set[int], counts) -> None:
+def _evid_network_posture(aids: set[int], counts, fw_map: Optional[dict[str, list[str]]] = None) -> None:
     try:
         rows = ten.q_raw("SELECT * FROM linux_evid_results WHERE COALESCE(domain,'linux')='network' ORDER BY id DESC")
     except Exception:
@@ -403,7 +457,7 @@ def _evid_network_posture(aids: set[int], counts) -> None:
         st = {"pass": "pass", "fail": "fail", "na": "na"}.get(str(verdict or "").strip().lower())
         if not st:
             continue
-        for cid in _nist_for_network_ids(ids):
+        for cid in _nist_for_network_ids(ids, fw_map=fw_map):
             counts[cid][st] += 1
 
 
@@ -520,8 +574,8 @@ def evaluate_crosswalk(key: str, org_id: Optional[int] = None, *, posture: Optio
     }
 
 
-def list_crosswalks_summary(org_id: Optional[int] = None, *, only_enabled: bool = False) -> list[dict[str, Any]]:
-    pos = nist_posture(org_id)
+def list_crosswalks_summary(org_id: Optional[int] = None, *, only_enabled: bool = False, posture: Optional[dict[str, dict[str, int]]] = None) -> list[dict[str, Any]]:
+    pos = posture if posture is not None else nist_posture(org_id)
     out = []
     for key in sorted(load_crosswalks()):
         ev = evaluate_crosswalk(key, org_id, posture=pos)
@@ -590,8 +644,8 @@ def evaluate_overlay(key: str, org_id: Optional[int] = None, *, posture: Optiona
     }
 
 
-def list_overlays_summary(org_id: Optional[int] = None, *, only_enabled: bool = False) -> list[dict[str, Any]]:
-    pos = nist_posture(org_id)
+def list_overlays_summary(org_id: Optional[int] = None, *, only_enabled: bool = False, posture: Optional[dict[str, dict[str, int]]] = None) -> list[dict[str, Any]]:
+    pos = posture if posture is not None else nist_posture(org_id)
     out = []
     for key in sorted(load_overlays()):
         ev = evaluate_overlay(key, org_id, posture=pos)
@@ -837,7 +891,8 @@ JINJA = {"fti_banner_for": fti_banner_for}
 def web_crosswalks(request: Request, org: str = "", msg: str = "", u=Depends(user)):
     require(u, *VIEW)
     oid = _active_org_for_user(u, org)
-    packs = list_crosswalks_summary(oid)
+    pos = nist_posture(oid)
+    packs = list_crosswalks_summary(oid, posture=pos)
     orgs = ten.q_raw("SELECT id, name, COALESCE(data_class,'standard') data_class FROM orgs ORDER BY name") if u.get("is_platform_admin") else []
     return render(
         request, "crosswalks.html", u,

@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 0.63.0-beta.1 - 2026-12-23 (Public Beta)
+
+### Added
+- **Opportunity Radar & Watchlist (`/business/opportunity-radar`, `GET/POST /api/v1/opportunity-radar`, `/api/v1/opportunity-radar/watchlists`, `/api/v1/opportunity-radar/{item_id}/promote`):** Federal (SAM.gov Opportunities API + USAspending incumbent/recompete lookup) and SLED (open-data/RSS/JSON/CSV feed ingest + BYOK aggregator adapter) RFP/RFI tracker with saved NAICS/PSC/keyword/state watchlists, org-scoped deduplication, deterministic fit scoring, deadline alert buckets, human-in-UI bid/no-bid governance, formula-safe `.csv` and SHA-256 `.json` exports, and 1-click **Promote to Capture** into RFP Shred, Proposal Library, and Pricing/BOE.
+- **BYO MCP Connector & Optional Inbound MMIT MCP Server (`/integrations/mcp`, `/api/v1/integrations/mcp`, `GET/POST /api/v1/mcp`):** Outbound opt-in (`enabled=0` offline-first default) SSRF-guarded Streamable-HTTP JSON-RPC 2.0 MCP client with encrypted/redacted secrets, tool discovery, configurable field mapping, 5 MiB offline JSON import, and live Opportunity Radar bridge; plus an opt-in per-org, token-scoped, read-only-by-default inbound MMIT MCP endpoint exposing 6 allowlisted tools (`mmit_list_assets`, `mmit_compliance_posture`, `mmit_list_rfp_matrices`, `mmit_list_proposals`, `mmit_list_pricing_sheets`, `mmit_list_mcp_records`) with full audit logging.
+- **Firewall Ports Guide (`docs/FIREWALL-PORTS.md`):** Documented opt-in outbound HTTPS (TCP 443) destinations for Opportunity Radar and BYO MCP Connector plus the inbound `/api/v1/mcp` endpoint riding on the existing TLS reverse proxy.
+
+### Fixed
+- **Compliance Workspace & Crosswalks Performance:** Eliminated N+1 `fw_controls` query fan-out on `/compliance/workspace` and crosswalk views to prevent request timeouts on large control catalogs.
+
+### Notes
+- **FIPS:** Tested on Rocky 9 FIPS; Rocky 10 untested.
+- **Release channel:** Public Beta (`RELEASE_CHANNEL = "Public Beta"`).
+
 ## 0.62.0-beta.1 - 2026-12-20 (Public Beta)
 
 ### Added

@@ -1,0 +1,289 @@
+{% extends "base.html" %}{% block body %}
+<h1>MCP Connector &amp; Server Hub</h1>
+<p class="muted">Connect to external Streamable-HTTP MCP servers (public federal or state/local opportunity feeds) on an opt-in basis, upload exported JSON payloads offline for air-gapped teams, or expose an optional read-only MMIT MCP endpoint scoped by organization token.</p>
+
+{% if msg %}
+<div class="card"><strong>{{ msg }}</strong></div>
+{% endif %}
+{% if err %}
+<div class="card"><strong class="bad">{{ err }}</strong></div>
+{% endif %}
+{% if new_token %}
+<div class="card">
+  <h2>New Inbound MCP Token (Shown Once)</h2>
+  <p class="muted">Copy this Bearer token now. Only its SHA-256 hash is stored and it cannot be displayed again.</p>
+  <pre><code>{{ new_token }}</code></pre>
+</div>
+{% endif %}
+
+<div class="kpi-grid">
+  <div class="card kpi">
+    <div class="kpi-label">Outbound MCP Servers</div>
+    <div class="kpi-value">{{ summary.outbound_total }}</div>
+    <div class="muted">{{ summary.outbound_enabled }} enabled (opt-in)</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Normalized Records</div>
+    <div class="kpi-value">{{ summary.records_total }}</div>
+    <div class="muted">Pulled or imported offline</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Inbound MMIT MCP</div>
+    <div class="kpi-value">{% if summary.inbound_enabled %}Enabled{% else %}Disabled{% endif %}</div>
+    <div class="muted">Read-only, org-scoped</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">Active Inbound Tokens</div>
+    <div class="kpi-value">{{ summary.active_tokens }}</div>
+    <div class="muted">SHA-256 hashed Bearer tokens</div>
+  </div>
+</div>
+
+{% if can_manage %}
+<div class="card">
+  <h2>Register Outbound Streamable-HTTP MCP Server</h2>
+  <p class="muted">Outbound servers are disabled by default for offline-first operation. All URLs are SSRF-guarded against loopback, private, and metadata addresses.</p>
+  <form method="post" action="/integrations/mcp/servers" class="row">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label for="mcp_name">Name</label>
+    <input id="mcp_name" name="name" type="text" required placeholder="Public Federal Opportunities MCP">
+    <label for="mcp_url">Endpoint URL</label>
+    <input id="mcp_url" name="endpoint_url" type="url" required placeholder="https://mcp.example.org/stream">
+    <label for="mcp_auth_type">Auth Type</label>
+    <select id="mcp_auth_type" name="auth_type">
+      <option value="none">None</option>
+      <option value="bearer">Bearer Token</option>
+      <option value="header">Custom Header</option>
+    </select>
+    <label for="mcp_auth_header">Header Name (if Custom)</label>
+    <input id="mcp_auth_header" name="auth_header" type="text" placeholder="X-API-Key">
+    <label for="mcp_secret">Secret / Token (encrypted at rest)</label>
+    <input id="mcp_secret" name="secret" type="password" autocomplete="off">
+    <label for="mcp_default_tool">Default Tool Name</label>
+    <input id="mcp_default_tool" name="default_tool" type="text" placeholder="search_opportunities">
+    <label for="mcp_field_map">Field Map JSON (optional)</label>
+    <input id="mcp_field_map" name="field_map_json" type="text" value="{}">
+    <label for="mcp_enabled">
+      <input id="mcp_enabled" name="enabled" type="checkbox" value="1"> Enable immediately (opt-in)
+    </label>
+    <button type="submit" class="btn">Save Outbound Server</button>
+  </form>
+</div>
+{% endif %}
+
+<div class="card">
+  <h2>Configured Outbound MCP Servers</h2>
+  {% if servers %}
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Name</th>
+        <th scope="col">Endpoint URL</th>
+        <th scope="col">Auth</th>
+        <th scope="col">Status</th>
+        <th scope="col">Default Tool</th>
+        <th scope="col">Last Sync</th>
+        {% if can_manage %}<th scope="col">Actions</th>{% endif %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for s in servers %}
+      <tr>
+        <td><strong>{{ s.name }}</strong></td>
+        <td><code>{{ s.endpoint_url }}</code></td>
+        <td>{{ s.auth_type }}{% if s.auth_configured %} (secret set){% endif %}</td>
+        <td>{% if s.enabled %}Enabled{% else %}Disabled{% endif %} &middot; {{ s.last_status }}</td>
+        <td><code>{{ s.default_tool or "-" }}</code></td>
+        <td>{{ s.last_sync_at or "-" }}</td>
+        {% if can_manage %}
+        <td>
+          <form method="post" action="/integrations/mcp/servers/{{ s.id }}/toggle">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button type="submit" class="btn">{% if s.enabled %}Disable{% else %}Enable{% endif %}</button>
+          </form>
+          <form method="post" action="/integrations/mcp/servers/{{ s.id }}/discover">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button type="submit" class="btn">Discover Tools</button>
+          </form>
+          <form method="post" action="/integrations/mcp/servers/{{ s.id }}/pull">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input name="tool_name" type="text" value="{{ s.default_tool }}" placeholder="tool_name" aria-label="Tool name">
+            <input name="args_json" type="text" value="{}" placeholder="{}" aria-label="Tool JSON arguments">
+            <button type="submit" class="btn">Pull Now</button>
+          </form>
+          <form method="post" action="/integrations/mcp/servers/{{ s.id }}/delete">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button type="submit" class="btn">Delete</button>
+          </form>
+        </td>
+        {% endif %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No outbound MCP servers registered yet.</p>
+  {% endif %}
+</div>
+
+{% if can_manage %}
+<div class="card">
+  <h2>Offline JSON Import (Air-Gapped Mode)</h2>
+  <p class="muted">Upload an exported MCP tool result or opportunity JSON file (5 MiB max). Records are normalized and deduplicated by external identifier.</p>
+  <form method="post" action="/integrations/mcp/import" enctype="multipart/form-data" class="row">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label for="mcp_json_file">Opportunity JSON File</label>
+    <input id="mcp_json_file" name="json_file" type="file" accept=".json,application/json" required>
+    <button type="submit" class="btn">Import JSON Offline</button>
+  </form>
+</div>
+{% endif %}
+
+<div class="card">
+  <h2>Pulled &amp; Imported Opportunity Records</h2>
+  <form method="get" action="/integrations/mcp" class="row">
+    <label for="filter_q">Search</label>
+    <input id="filter_q" name="q" type="text" value="{{ filter_q }}" placeholder="Title, agency, or summary">
+    <label for="filter_naics">NAICS</label>
+    <input id="filter_naics" name="naics" type="text" value="{{ filter_naics }}" placeholder="541512">
+    <button type="submit" class="btn">Filter</button>
+    <a class="btn" href="/integrations/mcp/export.csv">Export CSV</a>
+    <a class="btn" href="/integrations/mcp/export.json">Export JSON</a>
+  </form>
+  {% if records %}
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">External ID</th>
+        <th scope="col">Title</th>
+        <th scope="col">Agency</th>
+        <th scope="col">NAICS</th>
+        <th scope="col">Type</th>
+        <th scope="col">Due Date</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in records %}
+      <tr>
+        <td><code>{{ r.external_id or "-" }}</code></td>
+        <td>{% if r.url %}<a href="{{ r.url }}" rel="noopener noreferrer" target="_blank">{{ r.title }}</a>{% else %}{{ r.title }}{% endif %}</td>
+        <td>{{ r.agency or "-" }}</td>
+        <td><code>{{ r.naics or "-" }}</code></td>
+        <td>{{ r.opportunity_type or "-" }}</td>
+        <td>{{ r.due_date or "-" }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No pulled or imported records match the current filter.</p>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h2>Optional Inbound MMIT MCP Server (<code>POST /api/v1/mcp</code>)</h2>
+  <p class="muted">Expose a token-scoped, read-only JSON-RPC 2.0 MCP endpoint for your organization. Manifest is available at <code>GET /api/v1/mcp</code>.</p>
+  {% if can_manage %}
+  <form method="post" action="/integrations/mcp/inbound/config" class="row">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label for="inbound_enabled">
+      <input id="inbound_enabled" name="enabled" type="checkbox" value="1"{% if inbound_cfg.enabled %} checked{% endif %}> Enable Inbound MMIT MCP Endpoint
+    </label>
+    <fieldset>
+      <legend>Allowed Read-Only Tools</legend>
+      {% for t in inbound_tools %}
+      <label>
+        <input type="checkbox" name="allowed_tools" value="{{ t.name }}"{% if t.name in inbound_cfg.allowed_tools %} checked{% endif %}>
+        <code>{{ t.name }}</code> &mdash; {{ t.description }}
+      </label>
+      {% endfor %}
+    </fieldset>
+    <button type="submit" class="btn">Save Inbound Settings</button>
+  </form>
+
+  <h3>Issue Inbound MCP Bearer Token</h3>
+  <form method="post" action="/integrations/mcp/inbound/tokens" class="row">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label for="tok_label">Label</label>
+    <input id="tok_label" name="label" type="text" required placeholder="Analytics Workstation">
+    <label for="tok_days">Expires (days)</label>
+    <input id="tok_days" name="expires_days" type="number" min="1" max="365" value="90">
+    <button type="submit" class="btn">Create Token</button>
+  </form>
+  {% endif %}
+
+  {% if tokens %}
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Label</th>
+        <th scope="col">Prefix</th>
+        <th scope="col">Scopes</th>
+        <th scope="col">Expires</th>
+        <th scope="col">Last Used</th>
+        <th scope="col">Status</th>
+        {% if can_manage %}<th scope="col">Action</th>{% endif %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for t in tokens %}
+      <tr>
+        <td>{{ t.label }}</td>
+        <td><code>{{ t.token_prefix }}...</code></td>
+        <td>{{ t.scopes }}</td>
+        <td>{{ t.expires_at }}</td>
+        <td>{{ t.last_used_at or "-" }}</td>
+        <td>{% if t.revoked %}Revoked{% else %}Active{% endif %}</td>
+        {% if can_manage %}
+        <td>
+          {% if not t.revoked %}
+          <form method="post" action="/integrations/mcp/inbound/tokens/{{ t.id }}/revoke">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button type="submit" class="btn">Revoke</button>
+          </form>
+          {% else %}
+          <span class="muted">Revoked</span>
+          {% endif %}
+        </td>
+        {% endif %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No inbound MCP tokens created yet.</p>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h2>Recent MCP Audit Activity</h2>
+  {% if audits %}
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Timestamp</th>
+        <th scope="col">Direction</th>
+        <th scope="col">Actor</th>
+        <th scope="col">Tool / Action</th>
+        <th scope="col">Status</th>
+        <th scope="col">Detail</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for a in audits %}
+      <tr>
+        <td>{{ a.created_at }}</td>
+        <td>{{ a.direction }}</td>
+        <td>{{ a.actor }}</td>
+        <td><code>{{ a.tool_name }}</code></td>
+        <td>{{ a.status }}</td>
+        <td>{{ a.detail }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No MCP activity logged yet.</p>
+  {% endif %}
+</div>
+{% endblock %}

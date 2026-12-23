@@ -68,6 +68,7 @@ All external integrations are **opt-in and disabled by default**, communicating 
 | Integration Category | Direction | Protocol / Port | Destinations (Only If Configured) |
 |---|---|---|---|
 | **AI Compliance Evaluator** *(optional, B-23, off by default)* | MMIT -> Local / BYO LLM | **TCP 11434** *(loopback Ollama)* / **TCP 443** *(HTTPS BYO)* | Localhost Ollama (`127.0.0.1:11434`) or admin-configured OpenAI-compatible HTTPS endpoint; gated by admin kill switch, SSRF controls, and pre-egress redaction |
+| **BYO MCP Connector (Outbound Streamable-HTTP)** *(optional, B-16, off by default)* | MMIT -> Admin-Registered MCP Servers | **TCP 443** | Admin-registered HTTPS Streamable-HTTP JSON-RPC 2.0 MCP endpoints (SSRF-hardened; private IPs/redirects blocked; offline JSON import requires zero outbound ports) |
 | **Certificate Automation (ACME)** | MMIT -> ACME CA | **TCP 443** | Let's Encrypt or internal ACME CA |
 | **ChatOps Alerting** *(off by default)* | MMIT -> SaaS Webhook / Bot APIs | **TCP 443** | Microsoft Teams (`outlook.office.com` / Power Automate), Slack (`hooks.slack.com` / `slack.com/api`) |
 | **CISA KEV Catalog Feed** *(optional, off by default)* | MMIT -> CISA KEV Feed | **TCP 443** | `cisa.gov`, `raw.githubusercontent.com/cisagov` (HTTPS-only allowlist + SSRF guard; manual JSON upload requires zero outbound ports) |
@@ -79,6 +80,7 @@ All external integrations are **opt-in and disabled by default**, communicating 
 | **Itential Automation Platform** *(off by default)* | MMIT <-> Itential API | **TCP 443** | Admin-configured HTTPS Itential webhook endpoint (SSRF-hardened outbound triggers; HMAC-verified inbound callback rides on existing TCP 443 reverse proxy at `/api/v1/integrations/itential/callback`) |
 | **ITSM / CMDB / Incident Management** *(off by default)* | MMIT -> SaaS / Self-Hosted APIs | **TCP 443** | Cisco Meraki, Jira (Cloud/Server), Juniper Mist, NetBox, PagerDuty (`api.pagerduty.com`, `events.pagerduty.com`), ServiceNow |
 | **Market & Competitor Intelligence** *(optional, user-initiated only)* | MMIT -> Federal Data APIs | **TCP 443** | `api.usaspending.gov` (no key required) and `api.sam.gov` (optional user-supplied API key); never auto-polled in the background |
+| **Opportunity Radar & Watchlist** *(optional, user-initiated only)* | MMIT -> Federal / SLED Feeds | **TCP 443** | `api.sam.gov` (optional user API key), `api.usaspending.gov` (no key), and admin-configured HTTPS SLED open-data/RSS/JSON/CSV or BYOK aggregator endpoints (SSRF-hardened; offline import requires zero outbound ports) |
 | **Outbound Webhooks & Report Delivery** | MMIT -> Webhook Target | **TCP 443** | Administrator-configured HTTPS endpoints (SSRF-hardened; HTTP/redirects/private IPs blocked by default) |
 | **Signed Update Checks** *(manual click only)* | MMIT -> GitHub | **TCP 443** | `github.com/firehuge/network-tools` (only when an admin clicks **About > Check for updates**) |
 

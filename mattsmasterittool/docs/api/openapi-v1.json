@@ -35141,6 +35141,554 @@
         ]
       }
     },
+    "/api/v1/integrations/mcp": {
+      "get": {
+        "description": "Returns organization-scoped outbound Streamable-HTTP MCP server configurations (secrets never returned) plus inbound MCP status, active token count, and pulled record summary.",
+        "operationId": "listMcpServers",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "org_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Page size: 100 by default, at most 1000 (larger values are reduced to 1000).",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "1-based page.",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Keywords across every column: words are ANDed, \"quoted phrase\", -word excludes.",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Column, or -column for descending; up to 3, comma separated. Default id ascending.",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Server ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Organization ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_org_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Server name (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on MCP endpoint URL (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_endpoint_url",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Auth type (none, bearer, header) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_auth_type",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Custom auth header (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_auth_header",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Secret configured (bool). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_auth_configured",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Enabled (opt-in) (bool). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_enabled",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Default MCP tool (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_default_tool",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Last sync timestamp (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_last_sync_at",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Last sync status (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_last_status",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Created timestamp (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_created_at",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Updated timestamp (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_updated_at",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "count": {
+                      "description": "Rows in this page",
+                      "type": "integer"
+                    },
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "auth_configured": {
+                            "description": "Secret configured",
+                            "type": "boolean"
+                          },
+                          "auth_header": {
+                            "description": "Custom auth header",
+                            "type": "string"
+                          },
+                          "auth_type": {
+                            "description": "Auth type (none, bearer, header)",
+                            "type": "string"
+                          },
+                          "created_at": {
+                            "description": "Created timestamp",
+                            "type": "string"
+                          },
+                          "default_tool": {
+                            "description": "Default MCP tool",
+                            "type": "string"
+                          },
+                          "enabled": {
+                            "description": "Enabled (opt-in)",
+                            "type": "boolean"
+                          },
+                          "endpoint_url": {
+                            "description": "MCP endpoint URL",
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "Server ID",
+                            "type": "integer"
+                          },
+                          "last_status": {
+                            "description": "Last sync status",
+                            "type": "string"
+                          },
+                          "last_sync_at": {
+                            "description": "Last sync timestamp",
+                            "type": "string"
+                          },
+                          "name": {
+                            "description": "Server name",
+                            "type": "string"
+                          },
+                          "org_id": {
+                            "description": "Organization ID",
+                            "type": "integer"
+                          },
+                          "updated_at": {
+                            "description": "Updated timestamp",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next_after_id": {
+                      "description": "Pass as after_id for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "next_page": {
+                      "description": "Pass as page for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "total": {
+                      "description": "Rows matching the filters, all pages",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "count"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of rows. The Link header (rel=next) carries the next page's URL.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Link": {
+                "description": "rel=next URL when more rows follow",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-Total-Count": {
+                "description": "Same as total",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matched ETag)"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "alerts:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List configured outbound MCP servers and MCP hub summary (no secrets)",
+        "tags": [
+          "Integrations"
+        ]
+      }
+    },
+    "/api/v1/integrations/mcp/servers": {
+      "post": {
+        "description": "Registers an SSRF-validated outbound Streamable-HTTP MCP server for the token's organization. Supports Idempotency-Key replay.",
+        "operationId": "createMcpServer",
+        "parameters": [
+          {
+            "description": "Unique per create. Repeating the same request with the same key returns the first answer (Idempotent-Replayed: true) and creates nothing; keys last 24 hours.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "auth_header": {
+                    "default": "",
+                    "description": "Header name when auth_type is header.",
+                    "maxLength": 64,
+                    "type": "string"
+                  },
+                  "auth_type": {
+                    "default": "none",
+                    "description": "Authentication mode: none, bearer, or header.",
+                    "type": "string"
+                  },
+                  "default_tool": {
+                    "default": "",
+                    "description": "Optional default tool name for pulls.",
+                    "maxLength": 128,
+                    "type": "string"
+                  },
+                  "enabled": {
+                    "default": false,
+                    "description": "Opt-in enablement (default false for offline-first safety).",
+                    "type": "boolean"
+                  },
+                  "endpoint_url": {
+                    "description": "Public HTTP(S) Streamable-HTTP MCP URL.",
+                    "maxLength": 512,
+                    "minLength": 8,
+                    "type": "string"
+                  },
+                  "field_map_json": {
+                    "default": "{}",
+                    "description": "Optional JSON field mapping overrides.",
+                    "maxLength": 4096,
+                    "type": "string"
+                  },
+                  "name": {
+                    "description": "Display name for the outbound MCP server.",
+                    "maxLength": 120,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "org_id": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Target organization ID (defaults to token primary org)."
+                  },
+                  "secret": {
+                    "default": "",
+                    "description": "Optional token/API key (encrypted at rest, never returned).",
+                    "maxLength": 1024,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "endpoint_url"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "auth_configured": {
+                      "description": "Secret configured",
+                      "type": "boolean"
+                    },
+                    "auth_header": {
+                      "description": "Custom auth header",
+                      "type": "string"
+                    },
+                    "auth_type": {
+                      "description": "Auth type (none, bearer, header)",
+                      "type": "string"
+                    },
+                    "created_at": {
+                      "description": "Created timestamp",
+                      "type": "string"
+                    },
+                    "default_tool": {
+                      "description": "Default MCP tool",
+                      "type": "string"
+                    },
+                    "enabled": {
+                      "description": "Enabled (opt-in)",
+                      "type": "boolean"
+                    },
+                    "endpoint_url": {
+                      "description": "MCP endpoint URL",
+                      "type": "string"
+                    },
+                    "id": {
+                      "description": "Server ID",
+                      "type": "integer"
+                    },
+                    "last_status": {
+                      "description": "Last sync status",
+                      "type": "string"
+                    },
+                    "last_sync_at": {
+                      "description": "Last sync timestamp",
+                      "type": "string"
+                    },
+                    "name": {
+                      "description": "Server name",
+                      "type": "string"
+                    },
+                    "org_id": {
+                      "description": "Organization ID",
+                      "type": "integer"
+                    },
+                    "updated_at": {
+                      "description": "Updated timestamp",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Created. Location points at the new record.",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true when this is a stored answer for a repeated key",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "alerts:write"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Register an outbound Streamable-HTTP MCP server (disabled by default)",
+        "tags": [
+          "Integrations"
+        ]
+      }
+    },
     "/api/v1/intel/awards": {
       "get": {
         "description": "Lists tenant-scoped awards imported from USAspending, SAM Contract Awards, or offline CSV/JSON.",
@@ -40576,6 +41124,89 @@
         ]
       }
     },
+    "/api/v1/mcp": {
+      "get": {
+        "description": "Returns public protocol version, transport, and read-only tool descriptors for the optional MMIT MCP server without exposing organization data.",
+        "operationId": "getMcpManifest",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          }
+        },
+        "security": [],
+        "summary": "Get the optional MMIT MCP server capability manifest",
+        "tags": [
+          "Integrations"
+        ]
+      },
+      "post": {
+        "description": "Authenticates via SHA-256 hashed MCP Bearer token and requires per-organization inbound MCP opt-in. Supports initialize, ping, tools/list, and allowlisted read-only tools/call.",
+        "operationId": "invokeMcpRpc",
+        "parameters": [
+          {
+            "description": "Optional client-supplied idempotency key; check-ins are naturally idempotent upserts.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          }
+        },
+        "security": [],
+        "summary": "Invoke the optional token-scoped read-only MMIT MCP JSON-RPC 2.0 endpoint",
+        "tags": [
+          "Integrations"
+        ]
+      }
+    },
     "/api/v1/netbox/devices": {
       "get": {
         "description": "Devices synced from NetBox and linked to MMIT assets for this customer.",
@@ -45330,6 +45961,1955 @@
         "summary": "This document",
         "tags": [
           "Docs"
+        ]
+      }
+    },
+    "/api/v1/opportunity-radar": {
+      "get": {
+        "description": "Returns organization-scoped Federal (SAM.gov, USAspending) and SLED (open-data, RSS, CSV, BYOK aggregator) RFI/RFP opportunities with automated deterministic fit scores, deadline alert buckets, incumbent/recompete metadata, and summary KPIs.",
+        "operationId": "listOpportunityRadar",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "org_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "jurisdiction",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "notice_type",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Exact match on status (older filter, kept for v1)",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "deadline_bucket",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_fit",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Page size: 100 by default, at most 1000 (larger values are reduced to 1000).",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "1-based page.",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Keywords across every column: words are ANDed, \"quoted phrase\", -word excludes.",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Column, or -column for descending; up to 3, comma separated. Default id ascending.",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Opportunity radar item identifier (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Organization identifier (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_org_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Deterministic deduplication key (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_dedup_key",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Ingestion source kind (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_source_kind",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Source provider name (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_provider",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Source external notice identifier (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_external_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Solicitation or RFP/RFI number (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_solicitation_no",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Opportunity title (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_title",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Jurisdiction (federal, state, local) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_jurisdiction",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Notice type (RFI, RFP, RFQ, Sources Sought, Grant, Other) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_notice_type",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Issuing agency or municipality (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_agency",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Two-letter state code (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_state",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on NAICS code (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_naics",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on PSC code (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_psc",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Set-aside designation (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_set_aside",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Estimated contract value in USD (num). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_est_value",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Posted date (YYYY-MM-DD) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_posted_date",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Response due date (YYYY-MM-DD) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_response_due",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Deadline alert bucket (overdue, due_7d, due_30d, future, unscheduled) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_deadline_bucket",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Days until response due date (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_days_until_due",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Automated deterministic fit score (0-100) (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_fit_score",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Fit tier (Strong Fit, Review, Low Fit) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_fit_tier",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Names of matched watchlists (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_matched_watchlists",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Human bid/no-bid decision (pending, go, no_go, watch) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_bid_decision",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Workflow status (new, watching, go, no_go, promoted, archived) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_status",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on USAspending incumbent vendor if linked (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_incumbent_vendor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on USAspending incumbent award ID (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_incumbent_award_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Whether opportunity is flagged as an active recompete (bool). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_recompete_flag",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Promoted BD opportunity ID in bd_opps (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_promoted_opp_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Seeded RFP Shred document ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_promoted_doc_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Seeded Pricing/BOE model ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_promoted_price_model_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Source opportunity URL (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_url",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on First seen UTC timestamp (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_first_seen",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Last seen UTC timestamp (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_last_seen",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "count": {
+                      "description": "Rows in this page",
+                      "type": "integer"
+                    },
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "agency": {
+                            "description": "Issuing agency or municipality",
+                            "type": "string"
+                          },
+                          "bid_decision": {
+                            "description": "Human bid/no-bid decision (pending, go, no_go, watch)",
+                            "type": "string"
+                          },
+                          "days_until_due": {
+                            "description": "Days until response due date",
+                            "type": "integer"
+                          },
+                          "deadline_bucket": {
+                            "description": "Deadline alert bucket (overdue, due_7d, due_30d, future, unscheduled)",
+                            "type": "string"
+                          },
+                          "dedup_key": {
+                            "description": "Deterministic deduplication key",
+                            "type": "string"
+                          },
+                          "est_value": {
+                            "description": "Estimated contract value in USD",
+                            "type": "number"
+                          },
+                          "external_id": {
+                            "description": "Source external notice identifier",
+                            "type": "string"
+                          },
+                          "first_seen": {
+                            "description": "First seen UTC timestamp",
+                            "type": "string"
+                          },
+                          "fit_score": {
+                            "description": "Automated deterministic fit score (0-100)",
+                            "type": "integer"
+                          },
+                          "fit_tier": {
+                            "description": "Fit tier (Strong Fit, Review, Low Fit)",
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "Opportunity radar item identifier",
+                            "type": "integer"
+                          },
+                          "incumbent_award_id": {
+                            "description": "USAspending incumbent award ID",
+                            "type": "string"
+                          },
+                          "incumbent_vendor": {
+                            "description": "USAspending incumbent vendor if linked",
+                            "type": "string"
+                          },
+                          "jurisdiction": {
+                            "description": "Jurisdiction (federal, state, local)",
+                            "type": "string"
+                          },
+                          "last_seen": {
+                            "description": "Last seen UTC timestamp",
+                            "type": "string"
+                          },
+                          "matched_watchlists": {
+                            "description": "Names of matched watchlists",
+                            "type": "string"
+                          },
+                          "naics": {
+                            "description": "NAICS code",
+                            "type": "string"
+                          },
+                          "notice_type": {
+                            "description": "Notice type (RFI, RFP, RFQ, Sources Sought, Grant, Other)",
+                            "type": "string"
+                          },
+                          "org_id": {
+                            "description": "Organization identifier",
+                            "type": "integer"
+                          },
+                          "posted_date": {
+                            "description": "Posted date (YYYY-MM-DD)",
+                            "type": "string"
+                          },
+                          "promoted_doc_id": {
+                            "description": "Seeded RFP Shred document ID",
+                            "type": "integer"
+                          },
+                          "promoted_opp_id": {
+                            "description": "Promoted BD opportunity ID in bd_opps",
+                            "type": "integer"
+                          },
+                          "promoted_price_model_id": {
+                            "description": "Seeded Pricing/BOE model ID",
+                            "type": "integer"
+                          },
+                          "provider": {
+                            "description": "Source provider name",
+                            "type": "string"
+                          },
+                          "psc": {
+                            "description": "PSC code",
+                            "type": "string"
+                          },
+                          "recompete_flag": {
+                            "description": "Whether opportunity is flagged as an active recompete",
+                            "type": "boolean"
+                          },
+                          "response_due": {
+                            "description": "Response due date (YYYY-MM-DD)",
+                            "type": "string"
+                          },
+                          "set_aside": {
+                            "description": "Set-aside designation",
+                            "type": "string"
+                          },
+                          "solicitation_no": {
+                            "description": "Solicitation or RFP/RFI number",
+                            "type": "string"
+                          },
+                          "source_kind": {
+                            "description": "Ingestion source kind",
+                            "type": "string"
+                          },
+                          "state": {
+                            "description": "Two-letter state code",
+                            "type": "string"
+                          },
+                          "status": {
+                            "description": "Workflow status (new, watching, go, no_go, promoted, archived)",
+                            "type": "string"
+                          },
+                          "title": {
+                            "description": "Opportunity title",
+                            "type": "string"
+                          },
+                          "url": {
+                            "description": "Source opportunity URL",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next_after_id": {
+                      "description": "Pass as after_id for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "next_page": {
+                      "description": "Pass as page for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "total": {
+                      "description": "Rows matching the filters, all pages",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "count"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of rows. The Link header (rel=next) carries the next page's URL.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Link": {
+                "description": "rel=next URL when more rows follow",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-Total-Count": {
+                "description": "Same as total",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matched ETag)"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "proposals:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List deduplicated Federal and SLED RFI/RFP opportunities with fit scores and deadline alerts",
+        "tags": [
+          "Proposals"
+        ]
+      },
+      "post": {
+        "description": "Ingests and deduplicates an org-scoped Federal or SLED RFI/RFP opportunity, automatically evaluating fit score against active watchlists. Supports Idempotency-Key. Bid/no-bid governance decisions remain human-in-UI.",
+        "operationId": "ingestOpportunityRadar",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "org_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Unique per create. Repeating the same request with the same key returns the first answer (Idempotent-Replayed: true) and creates nothing; keys last 24 hours.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "agency": {
+                    "default": "",
+                    "maxLength": 240,
+                    "type": "string"
+                  },
+                  "bid_decision": {
+                    "default": "",
+                    "description": "Human-in-UI only; rejected via API",
+                    "type": "string"
+                  },
+                  "est_value": {
+                    "default": 0.0,
+                    "minimum": 0.0,
+                    "type": "number"
+                  },
+                  "external_id": {
+                    "default": "",
+                    "maxLength": 160,
+                    "type": "string"
+                  },
+                  "incumbent_award_id": {
+                    "default": "",
+                    "maxLength": 120,
+                    "type": "string"
+                  },
+                  "incumbent_obligated": {
+                    "default": 0.0,
+                    "minimum": 0.0,
+                    "type": "number"
+                  },
+                  "incumbent_pop_end": {
+                    "default": "",
+                    "maxLength": 32,
+                    "type": "string"
+                  },
+                  "incumbent_vendor": {
+                    "default": "",
+                    "maxLength": 200,
+                    "type": "string"
+                  },
+                  "jurisdiction": {
+                    "default": "federal",
+                    "description": "federal, state, or local",
+                    "type": "string"
+                  },
+                  "naics": {
+                    "default": "",
+                    "maxLength": 40,
+                    "type": "string"
+                  },
+                  "notice_type": {
+                    "default": "RFP",
+                    "description": "RFI, RFP, RFQ, Sources Sought, Grant, or Other",
+                    "type": "string"
+                  },
+                  "org_id": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Target organization ID"
+                  },
+                  "posted_date": {
+                    "default": "",
+                    "maxLength": 32,
+                    "type": "string"
+                  },
+                  "provider": {
+                    "default": "SAM.gov",
+                    "description": "Provider label",
+                    "type": "string"
+                  },
+                  "psc": {
+                    "default": "",
+                    "maxLength": 40,
+                    "type": "string"
+                  },
+                  "qa_due": {
+                    "default": "",
+                    "maxLength": 32,
+                    "type": "string"
+                  },
+                  "response_due": {
+                    "default": "",
+                    "maxLength": 32,
+                    "type": "string"
+                  },
+                  "set_aside": {
+                    "default": "",
+                    "maxLength": 120,
+                    "type": "string"
+                  },
+                  "solicitation_no": {
+                    "default": "",
+                    "maxLength": 160,
+                    "type": "string"
+                  },
+                  "source_kind": {
+                    "default": "sam_gov",
+                    "description": "Source kind (sam_gov, sled_open_data, sled_rss, sled_csv, byok_aggregator, mcp_connector)",
+                    "type": "string"
+                  },
+                  "state": {
+                    "default": "",
+                    "maxLength": 16,
+                    "type": "string"
+                  },
+                  "status": {
+                    "default": "new",
+                    "description": "Initial status (new or watching)",
+                    "type": "string"
+                  },
+                  "sub_agency": {
+                    "default": "",
+                    "maxLength": 240,
+                    "type": "string"
+                  },
+                  "summary": {
+                    "default": "",
+                    "maxLength": 8000,
+                    "type": "string"
+                  },
+                  "title": {
+                    "maxLength": 300,
+                    "minLength": 2,
+                    "type": "string"
+                  },
+                  "url": {
+                    "default": "",
+                    "maxLength": 500,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "title"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "agency": {
+                      "description": "Issuing agency or municipality",
+                      "type": "string"
+                    },
+                    "bid_decision": {
+                      "description": "Human bid/no-bid decision (pending, go, no_go, watch)",
+                      "type": "string"
+                    },
+                    "days_until_due": {
+                      "description": "Days until response due date",
+                      "type": "integer"
+                    },
+                    "deadline_bucket": {
+                      "description": "Deadline alert bucket (overdue, due_7d, due_30d, future, unscheduled)",
+                      "type": "string"
+                    },
+                    "dedup_key": {
+                      "description": "Deterministic deduplication key",
+                      "type": "string"
+                    },
+                    "est_value": {
+                      "description": "Estimated contract value in USD",
+                      "type": "number"
+                    },
+                    "external_id": {
+                      "description": "Source external notice identifier",
+                      "type": "string"
+                    },
+                    "first_seen": {
+                      "description": "First seen UTC timestamp",
+                      "type": "string"
+                    },
+                    "fit_score": {
+                      "description": "Automated deterministic fit score (0-100)",
+                      "type": "integer"
+                    },
+                    "fit_tier": {
+                      "description": "Fit tier (Strong Fit, Review, Low Fit)",
+                      "type": "string"
+                    },
+                    "id": {
+                      "description": "Opportunity radar item identifier",
+                      "type": "integer"
+                    },
+                    "incumbent_award_id": {
+                      "description": "USAspending incumbent award ID",
+                      "type": "string"
+                    },
+                    "incumbent_vendor": {
+                      "description": "USAspending incumbent vendor if linked",
+                      "type": "string"
+                    },
+                    "jurisdiction": {
+                      "description": "Jurisdiction (federal, state, local)",
+                      "type": "string"
+                    },
+                    "last_seen": {
+                      "description": "Last seen UTC timestamp",
+                      "type": "string"
+                    },
+                    "matched_watchlists": {
+                      "description": "Names of matched watchlists",
+                      "type": "string"
+                    },
+                    "naics": {
+                      "description": "NAICS code",
+                      "type": "string"
+                    },
+                    "notice_type": {
+                      "description": "Notice type (RFI, RFP, RFQ, Sources Sought, Grant, Other)",
+                      "type": "string"
+                    },
+                    "org_id": {
+                      "description": "Organization identifier",
+                      "type": "integer"
+                    },
+                    "posted_date": {
+                      "description": "Posted date (YYYY-MM-DD)",
+                      "type": "string"
+                    },
+                    "promoted_doc_id": {
+                      "description": "Seeded RFP Shred document ID",
+                      "type": "integer"
+                    },
+                    "promoted_opp_id": {
+                      "description": "Promoted BD opportunity ID in bd_opps",
+                      "type": "integer"
+                    },
+                    "promoted_price_model_id": {
+                      "description": "Seeded Pricing/BOE model ID",
+                      "type": "integer"
+                    },
+                    "provider": {
+                      "description": "Source provider name",
+                      "type": "string"
+                    },
+                    "psc": {
+                      "description": "PSC code",
+                      "type": "string"
+                    },
+                    "recompete_flag": {
+                      "description": "Whether opportunity is flagged as an active recompete",
+                      "type": "boolean"
+                    },
+                    "response_due": {
+                      "description": "Response due date (YYYY-MM-DD)",
+                      "type": "string"
+                    },
+                    "set_aside": {
+                      "description": "Set-aside designation",
+                      "type": "string"
+                    },
+                    "solicitation_no": {
+                      "description": "Solicitation or RFP/RFI number",
+                      "type": "string"
+                    },
+                    "source_kind": {
+                      "description": "Ingestion source kind",
+                      "type": "string"
+                    },
+                    "state": {
+                      "description": "Two-letter state code",
+                      "type": "string"
+                    },
+                    "status": {
+                      "description": "Workflow status (new, watching, go, no_go, promoted, archived)",
+                      "type": "string"
+                    },
+                    "title": {
+                      "description": "Opportunity title",
+                      "type": "string"
+                    },
+                    "url": {
+                      "description": "Source opportunity URL",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Created. Location points at the new record.",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true when this is a stored answer for a repeated key",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "proposals:write"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Ingest or deduplicate a Federal or SLED RFI/RFP opportunity into Opportunity Radar",
+        "tags": [
+          "Proposals"
+        ]
+      }
+    },
+    "/api/v1/opportunity-radar/watchlists": {
+      "get": {
+        "description": "Returns organization-scoped saved opportunity watchlists used for automated deterministic fit scoring.",
+        "operationId": "listOpportunityWatchlists",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "org_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Page size: 100 by default, at most 1000 (larger values are reduced to 1000).",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "1-based page.",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Keywords across every column: words are ANDed, \"quoted phrase\", -word excludes.",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Column, or -column for descending; up to 3, comma separated. Default id ascending.",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Watchlist identifier (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Organization identifier (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_org_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Watchlist name (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Target jurisdiction (all, federal, state, local) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_jurisdiction",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Comma-separated notice types (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_notice_types",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Comma-separated NAICS codes (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_naics_codes",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Comma-separated PSC codes (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_psc_codes",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Comma-separated keywords (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_keywords",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Comma-separated two-letter state codes (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_states",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Comma-separated agencies (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_agencies",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Comma-separated set-asides (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_set_asides",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Minimum estimated value (num). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_min_value",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Maximum estimated value (num). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_max_value",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Minimum fit score threshold (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_min_fit_score",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Whether watchlist is active (bool). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_active",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Creator username (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_created_by",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Creation UTC timestamp (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_created_at",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "count": {
+                      "description": "Rows in this page",
+                      "type": "integer"
+                    },
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "active": {
+                            "description": "Whether watchlist is active",
+                            "type": "boolean"
+                          },
+                          "agencies": {
+                            "description": "Comma-separated agencies",
+                            "type": "string"
+                          },
+                          "created_at": {
+                            "description": "Creation UTC timestamp",
+                            "type": "string"
+                          },
+                          "created_by": {
+                            "description": "Creator username",
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "Watchlist identifier",
+                            "type": "integer"
+                          },
+                          "jurisdiction": {
+                            "description": "Target jurisdiction (all, federal, state, local)",
+                            "type": "string"
+                          },
+                          "keywords": {
+                            "description": "Comma-separated keywords",
+                            "type": "string"
+                          },
+                          "max_value": {
+                            "description": "Maximum estimated value",
+                            "type": "number"
+                          },
+                          "min_fit_score": {
+                            "description": "Minimum fit score threshold",
+                            "type": "integer"
+                          },
+                          "min_value": {
+                            "description": "Minimum estimated value",
+                            "type": "number"
+                          },
+                          "naics_codes": {
+                            "description": "Comma-separated NAICS codes",
+                            "type": "string"
+                          },
+                          "name": {
+                            "description": "Watchlist name",
+                            "type": "string"
+                          },
+                          "notice_types": {
+                            "description": "Comma-separated notice types",
+                            "type": "string"
+                          },
+                          "org_id": {
+                            "description": "Organization identifier",
+                            "type": "integer"
+                          },
+                          "psc_codes": {
+                            "description": "Comma-separated PSC codes",
+                            "type": "string"
+                          },
+                          "set_asides": {
+                            "description": "Comma-separated set-asides",
+                            "type": "string"
+                          },
+                          "states": {
+                            "description": "Comma-separated two-letter state codes",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next_after_id": {
+                      "description": "Pass as after_id for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "next_page": {
+                      "description": "Pass as page for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "total": {
+                      "description": "Rows matching the filters, all pages",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "count"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of rows. The Link header (rel=next) carries the next page's URL.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Link": {
+                "description": "rel=next URL when more rows follow",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-Total-Count": {
+                "description": "Same as total",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matched ETag)"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "proposals:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List saved NAICS, keyword, agency, and state opportunity watchlists",
+        "tags": [
+          "Proposals"
+        ]
+      },
+      "post": {
+        "description": "Creates an org-scoped opportunity watchlist (NAICS, PSC, keywords, states, agencies, set-asides, value bounds) and automatically rescores existing radar opportunities.",
+        "operationId": "createOpportunityWatchlist",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "org_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Unique per create. Repeating the same request with the same key returns the first answer (Idempotent-Replayed: true) and creates nothing; keys last 24 hours.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "agencies": {
+                    "default": "",
+                    "maxLength": 300,
+                    "type": "string"
+                  },
+                  "jurisdiction": {
+                    "default": "all",
+                    "description": "all, federal, state, or local",
+                    "type": "string"
+                  },
+                  "keywords": {
+                    "default": "",
+                    "maxLength": 500,
+                    "type": "string"
+                  },
+                  "max_value": {
+                    "default": 0.0,
+                    "minimum": 0.0,
+                    "type": "number"
+                  },
+                  "min_fit_score": {
+                    "default": 50,
+                    "maximum": 100,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "min_value": {
+                    "default": 0.0,
+                    "minimum": 0.0,
+                    "type": "number"
+                  },
+                  "naics_codes": {
+                    "default": "",
+                    "maxLength": 300,
+                    "type": "string"
+                  },
+                  "name": {
+                    "maxLength": 160,
+                    "minLength": 2,
+                    "type": "string"
+                  },
+                  "notice_types": {
+                    "default": "RFI,RFP,RFQ,Sources Sought",
+                    "maxLength": 200,
+                    "type": "string"
+                  },
+                  "org_id": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Target organization ID"
+                  },
+                  "psc_codes": {
+                    "default": "",
+                    "maxLength": 300,
+                    "type": "string"
+                  },
+                  "set_asides": {
+                    "default": "",
+                    "maxLength": 240,
+                    "type": "string"
+                  },
+                  "states": {
+                    "default": "",
+                    "maxLength": 160,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "active": {
+                      "description": "Whether watchlist is active",
+                      "type": "boolean"
+                    },
+                    "agencies": {
+                      "description": "Comma-separated agencies",
+                      "type": "string"
+                    },
+                    "created_at": {
+                      "description": "Creation UTC timestamp",
+                      "type": "string"
+                    },
+                    "created_by": {
+                      "description": "Creator username",
+                      "type": "string"
+                    },
+                    "id": {
+                      "description": "Watchlist identifier",
+                      "type": "integer"
+                    },
+                    "jurisdiction": {
+                      "description": "Target jurisdiction (all, federal, state, local)",
+                      "type": "string"
+                    },
+                    "keywords": {
+                      "description": "Comma-separated keywords",
+                      "type": "string"
+                    },
+                    "max_value": {
+                      "description": "Maximum estimated value",
+                      "type": "number"
+                    },
+                    "min_fit_score": {
+                      "description": "Minimum fit score threshold",
+                      "type": "integer"
+                    },
+                    "min_value": {
+                      "description": "Minimum estimated value",
+                      "type": "number"
+                    },
+                    "naics_codes": {
+                      "description": "Comma-separated NAICS codes",
+                      "type": "string"
+                    },
+                    "name": {
+                      "description": "Watchlist name",
+                      "type": "string"
+                    },
+                    "notice_types": {
+                      "description": "Comma-separated notice types",
+                      "type": "string"
+                    },
+                    "org_id": {
+                      "description": "Organization identifier",
+                      "type": "integer"
+                    },
+                    "psc_codes": {
+                      "description": "Comma-separated PSC codes",
+                      "type": "string"
+                    },
+                    "set_asides": {
+                      "description": "Comma-separated set-asides",
+                      "type": "string"
+                    },
+                    "states": {
+                      "description": "Comma-separated two-letter state codes",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Created. Location points at the new record.",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true when this is a stored answer for a repeated key",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "proposals:write"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create a saved NAICS, keyword, and state watchlist and rescore the radar feed",
+        "tags": [
+          "Proposals"
+        ]
+      }
+    },
+    "/api/v1/opportunity-radar/{item_id}/promote": {
+      "post": {
+        "description": "Idempotently promotes an org-scoped opportunity radar item into bd_opps, bd_capture_plan, bd_documents (RFP Shred), Proposal Library matches, and draft price_models.",
+        "operationId": "promoteOpportunityToCapture",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "org_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Unique per create. Repeating the same request with the same key returns the first answer (Idempotent-Replayed: true) and creates nothing; keys last 24 hours.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "org_id": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Target organization ID"
+                  },
+                  "owner": {
+                    "default": "",
+                    "description": "Capture owner username",
+                    "maxLength": 120,
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "agency": {
+                      "description": "Issuing agency or municipality",
+                      "type": "string"
+                    },
+                    "bid_decision": {
+                      "description": "Human bid/no-bid decision (pending, go, no_go, watch)",
+                      "type": "string"
+                    },
+                    "days_until_due": {
+                      "description": "Days until response due date",
+                      "type": "integer"
+                    },
+                    "deadline_bucket": {
+                      "description": "Deadline alert bucket (overdue, due_7d, due_30d, future, unscheduled)",
+                      "type": "string"
+                    },
+                    "dedup_key": {
+                      "description": "Deterministic deduplication key",
+                      "type": "string"
+                    },
+                    "est_value": {
+                      "description": "Estimated contract value in USD",
+                      "type": "number"
+                    },
+                    "external_id": {
+                      "description": "Source external notice identifier",
+                      "type": "string"
+                    },
+                    "first_seen": {
+                      "description": "First seen UTC timestamp",
+                      "type": "string"
+                    },
+                    "fit_score": {
+                      "description": "Automated deterministic fit score (0-100)",
+                      "type": "integer"
+                    },
+                    "fit_tier": {
+                      "description": "Fit tier (Strong Fit, Review, Low Fit)",
+                      "type": "string"
+                    },
+                    "id": {
+                      "description": "Opportunity radar item identifier",
+                      "type": "integer"
+                    },
+                    "incumbent_award_id": {
+                      "description": "USAspending incumbent award ID",
+                      "type": "string"
+                    },
+                    "incumbent_vendor": {
+                      "description": "USAspending incumbent vendor if linked",
+                      "type": "string"
+                    },
+                    "jurisdiction": {
+                      "description": "Jurisdiction (federal, state, local)",
+                      "type": "string"
+                    },
+                    "last_seen": {
+                      "description": "Last seen UTC timestamp",
+                      "type": "string"
+                    },
+                    "matched_watchlists": {
+                      "description": "Names of matched watchlists",
+                      "type": "string"
+                    },
+                    "naics": {
+                      "description": "NAICS code",
+                      "type": "string"
+                    },
+                    "notice_type": {
+                      "description": "Notice type (RFI, RFP, RFQ, Sources Sought, Grant, Other)",
+                      "type": "string"
+                    },
+                    "org_id": {
+                      "description": "Organization identifier",
+                      "type": "integer"
+                    },
+                    "posted_date": {
+                      "description": "Posted date (YYYY-MM-DD)",
+                      "type": "string"
+                    },
+                    "promoted_doc_id": {
+                      "description": "Seeded RFP Shred document ID",
+                      "type": "integer"
+                    },
+                    "promoted_opp_id": {
+                      "description": "Promoted BD opportunity ID in bd_opps",
+                      "type": "integer"
+                    },
+                    "promoted_price_model_id": {
+                      "description": "Seeded Pricing/BOE model ID",
+                      "type": "integer"
+                    },
+                    "provider": {
+                      "description": "Source provider name",
+                      "type": "string"
+                    },
+                    "psc": {
+                      "description": "PSC code",
+                      "type": "string"
+                    },
+                    "recompete_flag": {
+                      "description": "Whether opportunity is flagged as an active recompete",
+                      "type": "boolean"
+                    },
+                    "response_due": {
+                      "description": "Response due date (YYYY-MM-DD)",
+                      "type": "string"
+                    },
+                    "set_aside": {
+                      "description": "Set-aside designation",
+                      "type": "string"
+                    },
+                    "solicitation_no": {
+                      "description": "Solicitation or RFP/RFI number",
+                      "type": "string"
+                    },
+                    "source_kind": {
+                      "description": "Ingestion source kind",
+                      "type": "string"
+                    },
+                    "state": {
+                      "description": "Two-letter state code",
+                      "type": "string"
+                    },
+                    "status": {
+                      "description": "Workflow status (new, watching, go, no_go, promoted, archived)",
+                      "type": "string"
+                    },
+                    "title": {
+                      "description": "Opportunity title",
+                      "type": "string"
+                    },
+                    "url": {
+                      "description": "Source opportunity URL",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Created. Location points at the new record.",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true when this is a stored answer for a repeated key",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "proposals:write"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Promote a radar opportunity in 1 click into BD Capture, RFP Shred, Proposal Library, and Pricing/BOE",
+        "tags": [
+          "Proposals"
         ]
       }
     },
