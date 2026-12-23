@@ -161,7 +161,7 @@ def test_versions_are_250_everywhere():
 def test_capabilities_advertised():
     assert {"agent_update", "telemetry", "service_restart"} <= set(A.CAPS)
     assert {"agent_update", "telemetry", "service_restart"} <= set(A.ident()["caps"])
-    assert '$Caps = @("agent_update", "telemetry", "service_restart")' in PS1
+    assert '$Caps = @("agent_update", "telemetry", "service_restart", "script_runner")' in PS1
 
 
 def test_enrolled_agent_caps_stored(env):

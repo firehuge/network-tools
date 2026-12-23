@@ -1,6 +1,6 @@
 # Matt's Master IT Tool (MMIT) — Public Beta
 
-**Version 0.64.0-beta.1 · Public Beta · Apache-2.0 · free and open source**
+**Version 0.65.0-beta.1 · Public Beta · Apache-2.0 · free and open source**
 
 MMIT is a self-hosted, offline-first IT operations, service management, and compliance platform: one web app that gives every part of an IT shop (network, servers, security/ISSO, service desk, finance, and leadership) a single pane of glass fed by live data. It replaces a pile of separate tools with one install you control.
 
@@ -147,7 +147,7 @@ Every section links to its chapter in the [User Guide](docs/USER_GUIDE.md).
 - [REST API v1 Reference](docs/api/README.md): endpoints, scopes, webhooks, and OpenAPI spec
 - [Network patching](docs/NETWORK-PATCHING.md): firmware compliance, vendor support, Palo Alto and FortiGate upgrades, lab live-verification
 - [Upgrading](docs/UPGRADING.md) · [Upgrade, backup, rollback & hardened migration guide](docs/UPGRADE-GUIDE.md) · [Container install](install/container/README.md) · [Linux install notes](install/server/INSTALL.md)
-- [Security policy](SECURITY.md) · [Security self-assessment pack](docs/security/) · [Changelog](CHANGELOG.md)
+- [Security policy](SECURITY.md) · [Security self-assessment pack](docs/security/) · [Cert Rotation Security](docs/CERT-ROTATION-SECURITY.md) · [Agent Script Security](docs/AGENT-SCRIPT-SECURITY.md) · [Changelog](CHANGELOG.md)
 
 ## Feedback and contributing
 

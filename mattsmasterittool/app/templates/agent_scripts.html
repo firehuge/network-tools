@@ -1,0 +1,201 @@
+{% extends "base.html" %}{% block body %}
+{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
+<h1>Agent script runner</h1>
+<p class="muted">Run curated troubleshooting and maintenance scripts (Bash &amp; PowerShell) or custom scripts over the outbound-443 agent. Execution is off-by-default per host, SHA-256 content-pinned, HMAC-signed, and requires two-person approval for maintenance and custom scripts.</p>
+
+<div class="grid">
+  <div class="card"><div class="muted">Built-in scripts</div><h2>{{builtin_count}}</h2></div>
+  <div class="card"><div class="muted">Custom scripts</div><h2>{{custom_count}}</h2></div>
+  <div class="card"><div class="muted">Opted-in hosts</div><h2>{{enabled_hosts|length}}</h2></div>
+  <div class="card"><div class="muted">Recent runs</div><h2>{{jobs|length}}</h2></div>
+</div>
+
+{% if can_run %}
+<form method="post" action="/agent-scripts/run" class="card">
+  <h2>Run a script</h2>
+  <label for="run_script">Script</label>
+  <select id="run_script" name="script_id" required>
+    {% for s in all_scripts %}
+    <option value="{{s.id}}">[{{s.platform|upper}}] {{s.name}} ({{s.risk_tier}}{% if not s.builtin %}, custom{% endif %})</option>
+    {% endfor %}
+  </select>
+  <label for="run_assets">Target host(s) (hold Ctrl/Cmd for multiple)</label>
+  <select id="run_assets" name="asset_ids" multiple size="4" required>
+    {% for h in enabled_hosts %}
+    <option value="{{h.asset_id}}">{{h.name}}{% if h.os %} — {{h.os}}{% endif %}{% if h.allow_custom %} [custom OK]{% endif %}</option>
+    {% else %}
+    <option value="" disabled>No hosts opted in yet — enable a host below</option>
+    {% endfor %}
+  </select>
+  <label for="run_reason">Reason</label>
+  <input id="run_reason" name="reason" placeholder="Investigate high disk usage or verify NTP drift" required>
+  <label for="run_ticket">Ticket / change ref</label>
+  <input id="run_ticket" name="ticket_ref" placeholder="INC-2048">
+  <button type="submit">Queue script run</button>
+</form>
+{% endif %}
+
+<h2>Execution history &amp; approvals</h2>
+<table class="stack">
+  <thead>
+    <tr>
+      <th scope="col">ID</th>
+      <th scope="col">Host</th>
+      <th scope="col">Script</th>
+      <th scope="col">Status</th>
+      <th scope="col">Requested</th>
+      <th scope="col">Approved / Rejected</th>
+      <th scope="col">Exit / Duration</th>
+      <th scope="col">Output / Action</th>
+    </tr>
+  </thead>
+  <tbody>
+  {% for j in jobs %}
+  <tr>
+    <td>#{{j.id}}</td>
+    <td>{{j.asset_name}}</td>
+    <td><code>{{j.script_slug}}</code><br><span class="muted">{{j.script_name}} ({{j.platform}}, {{j.risk_tier}})</span></td>
+    <td><b>{{j.status}}</b></td>
+    <td>{{j.requested_by}}<br><span class="muted">{{j.requested_ts}}</span></td>
+    <td>{% if j.approved_by %}{{j.approved_by}}<br><span class="muted">{{j.approved_ts}}</span>{% elif j.rejected_by %}Rejected by {{j.rejected_by}}{% else %}<span class="muted">Awaiting approval</span>{% endif %}</td>
+    <td>{% if j.completed_ts %}<code>{{j.exit_code}}</code> <span class="muted">({{j.duration_ms}} ms)</span>{% else %}<span class="muted">-</span>{% endif %}</td>
+    <td>
+      {% if j.status == 'pending' and can_approve %}
+        {% if j.can_self_approve %}
+        <form method="post" action="/agent-scripts/jobs/{{j.id}}/approve"><input name="decision_note" placeholder="Approval note"><button type="submit">Approve</button></form>
+        {% else %}
+        <span class="muted">Awaiting second approver</span>
+        {% endif %}
+        <form method="post" action="/agent-scripts/jobs/{{j.id}}/reject"><input name="decision_note" placeholder="Rejection note"><button type="submit">Reject</button></form>
+      {% endif %}
+      {% if j.stdout or j.stderr %}
+      <details>
+        <summary>View output</summary>
+        {% if j.stdout %}<pre>{{j.stdout}}</pre>{% endif %}
+        {% if j.stderr %}<p class="muted">stderr:</p><pre>{{j.stderr}}</pre>{% endif %}
+      </details>
+      {% endif %}
+    </td>
+  </tr>
+  {% else %}
+  <tr><td colspan="8" class="muted">No script jobs yet.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+<h2>Script library</h2>
+<p>
+  <a href="/agent-scripts">All ({{all_scripts|length}})</a> &middot;
+  <a href="/agent-scripts?platform=linux">Linux Bash</a> &middot;
+  <a href="/agent-scripts?platform=windows">Windows PowerShell</a>
+</p>
+<table class="stack">
+  <thead>
+    <tr>
+      <th scope="col">Slug</th>
+      <th scope="col">Name</th>
+      <th scope="col">Platform</th>
+      <th scope="col">Category</th>
+      <th scope="col">Risk / Approval</th>
+      <th scope="col">Timeout</th>
+      <th scope="col">Source &amp; Code</th>
+    </tr>
+  </thead>
+  <tbody>
+  {% for s in scripts %}
+  <tr>
+    <td><code>{{s.slug}}</code></td>
+    <td><b>{{s.name}}</b><br><span class="muted">{{s.description}}</span></td>
+    <td>{{s.platform}}</td>
+    <td>{{s.category}}</td>
+    <td>{% if s.builtin and s.risk_tier == 'read_only' %}Read-only (1-click){% else %}{{s.risk_tier}} (2-person){% endif %}</td>
+    <td>{{s.timeout_sec}}s</td>
+    <td>
+      <details>
+        <summary>{% if s.builtin %}Built-in{% else %}Custom ({{s.created_by}}){% endif %} &middot; <code>{{s.sha256[:10]}}</code></summary>
+        <pre>{{s.body}}</pre>
+      </details>
+      {% if not s.builtin and can_approve %}
+      <form method="post" action="/agent-scripts/custom/{{s.id}}/delete"><button type="submit">Delete</button></form>
+      {% endif %}
+    </td>
+  </tr>
+  {% else %}
+  <tr><td colspan="7" class="muted">No scripts match this filter.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+{% if can_run %}
+<form method="post" action="/agent-scripts/custom" class="card">
+  <h2>Author a custom script</h2>
+  <label for="cs_slug">Slug (lowercase, digits, -, _, .)</label>
+  <input id="cs_slug" name="slug" placeholder="linux-check-app-pool" required>
+  <label for="cs_name">Display name</label>
+  <input id="cs_name" name="name" placeholder="Check App Worker Pool" required>
+  <label for="cs_plat">Platform</label>
+  <select id="cs_plat" name="platform"><option value="linux">Linux (Bash)</option><option value="windows">Windows (PowerShell)</option></select>
+  <label for="cs_cat">Category</label>
+  <input id="cs_cat" name="category" value="custom">
+  <label for="cs_tier">Risk tier</label>
+  <select id="cs_tier" name="risk_tier"><option value="read_only">Read-only (still 2-person for custom)</option><option value="maintenance">Maintenance (2-person)</option></select>
+  <label for="cs_timeout">Timeout (seconds, 5-300)</label>
+  <input id="cs_timeout" name="timeout_sec" type="number" min="5" max="300" value="60">
+  <label for="cs_desc">Description</label>
+  <input id="cs_desc" name="description" placeholder="Short explanation of what this script checks or fixes">
+  <label for="cs_body">Script body</label>
+  <textarea id="cs_body" name="body" rows="8" placeholder="#!/usr/bin/env bash" required></textarea>
+  <button type="submit">Save custom script</button>
+</form>
+{% endif %}
+
+<h2>Per-host script opt-in policy</h2>
+<p class="muted">Hosts are disabled by default. In addition to enabling a host here, the agent requires local opt-in (<code>MMIT_ALLOW_SCRIPTS=1</code> or the local <code>allow-scripts</code> sentinel file).</p>
+<table class="stack">
+  <thead>
+    <tr>
+      <th scope="col">Host</th>
+      <th scope="col">OS</th>
+      <th scope="col">Enabled</th>
+      <th scope="col">Custom scripts</th>
+      <th scope="col">Max timeout</th>
+      <th scope="col">Notes</th>
+      <th scope="col">Updated by</th>
+    </tr>
+  </thead>
+  <tbody>
+  {% for h in host_rows %}
+  <tr>
+    <td>{{h.name}}</td>
+    <td>{{h.os or '-'}}</td>
+    <td>{% if h.enabled %}<b>Enabled</b>{% else %}<span class="muted">Disabled</span>{% endif %}</td>
+    <td>{% if h.allow_custom %}Allowed{% else %}<span class="muted">Built-in only</span>{% endif %}</td>
+    <td>{{h.max_timeout_sec}}s</td>
+    <td>{{h.notes}}</td>
+    <td>{{h.updated_by or '-'}}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="7" class="muted">No assets found.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+{% if can_approve %}
+<form method="post" action="/agent-scripts/hosts" class="card">
+  <h3>Configure host opt-in</h3>
+  <label for="hp_asset">Host</label>
+  <select id="hp_asset" name="asset_id" required>
+    {% for h in host_rows %}<option value="{{h.asset_id}}">{{h.name}}</option>{% endfor %}
+  </select>
+  <label for="hp_enabled">Script execution</label>
+  <select id="hp_enabled" name="enabled"><option value="1">Enabled</option><option value="0">Disabled</option></select>
+  <label for="hp_custom">Custom scripts</label>
+  <select id="hp_custom" name="allow_custom"><option value="0">Built-in library only</option><option value="1">Allow custom scripts</option></select>
+  <label for="hp_timeout">Max timeout (seconds)</label>
+  <input id="hp_timeout" name="max_timeout_sec" type="number" min="5" max="300" value="120">
+  <label for="hp_notes">Notes</label>
+  <input id="hp_notes" name="notes" placeholder="Approved by server team">
+  <button type="submit">Save host policy</button>
+</form>
+{% endif %}
+{% endblock %}

@@ -1197,7 +1197,8 @@ def case_view(request: Request, cid: int, msg: str = "", u=Depends(user)):
     if not c: raise HTTPException(404, "Not found")
     subj = f"[{c['severity']}] Support request" + (f" - case {c['case_no']}" if c["case_no"] else "") + (f" - account {c['account_id']}" if c["account_id"] else "")
     mailto = f"mailto:{c['vemail'] or ''}?subject={quote(subj)}&body={quote(c['summary'] or '')}"
-    return render(request, "case.html", u, c=c, mailto=mailto, msg=msg, notes=q("SELECT * FROM ticket_notes WHERE ticket_id=? ORDER BY id DESC", (c["ticket_id"],)),
+    from .p4 import vendor_diag as VD
+    return render(request, "case.html", u, c=c, mailto=mailto, msg=msg, diags=VD.list_case_diags(cid), notes=q("SELECT * FROM ticket_notes WHERE ticket_id=? ORDER BY id DESC", (c["ticket_id"],)),
                   t=q("SELECT * FROM tickets WHERE id=?", (c["ticket_id"],), one=True), a=q("SELECT * FROM assets WHERE id=?", (c["asset_id"],), one=True) if c["asset_id"] else None)
 
 @router.post("/cases/{cid}/update")

@@ -19,6 +19,10 @@
     "help": "Add people, give them a role, and turn off accounts that are no longer needed.",
     "label": "Users"
   },
+  "/agent-scripts": {
+    "help": "Run curated Linux Bash and Windows PowerShell troubleshooting scripts or custom scripts on opted-in hosts with SHA-256 pinning and two-person approval.",
+    "label": "Script runner"
+  },
   "/agent-telemetry": {
     "help": "See listening ports, network interfaces, routes, local accounts, certificates and installed software reported by each server's agent.",
     "label": "Agent telemetry"

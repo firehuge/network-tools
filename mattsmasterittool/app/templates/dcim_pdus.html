@@ -1,22 +1,76 @@
 {% extends "base.html" %}{% block body %}{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
-<h1>Rack power</h1><p class="muted">MMIT reads each PDU's live load over SNMP every {{interval}} minutes, updates the rack's measured power, and alerts at 90% and 100% of the circuit's derated capacity. <a href="/dcim/power">Circuits</a> · <a href="/dcim/library">Device library</a></p>
-<table><tr><th scope="col">PDU</th><th scope="col">Rack</th><th scope="col">Circuit capacity</th><th scope="col">Load now</th><th scope="col">Trend</th><th scope="col">Polling</th></tr>
-{% for p in pdus %}<tr><td><b>{{p.name}}</b> ({{p.feed}})</td><td><a href="/dcim/racks/{{p.rack_id}}">{{p.rack}}</a></td><td>{{p.cap_w|round|int}} W <small>{{p.panel or ''}} {{p.circuit or ''}}</small></td>
-<td>{% if p.measured_w is not none %}<b class="{{ 'c-err' if p.cap_w and p.measured_w > p.cap_w else 'c-warn' if p.cap_w and p.measured_w > 0.9*p.cap_w else '' }}">{{p.measured_w|int}} W</b>{% if p.cap_w %} ({{(100*p.measured_w/p.cap_w)|round|int}}%){% endif %}{% else %}—{% endif %}
-{% if p.error %}<br><small class="u-876f15b1">{{p.error}}</small>{% elif p.last_poll %}<br><small class="muted">polled {{p.last_poll}}</small>{% endif %}</td>
-<td>{% if p.hist|length > 1 %}{% set mx = (p.hist|max) or 1 %}<svg width="120" height="28" viewBox="0 0 120 28" role="img" aria-label="PDU load history sparkline"><title>PDU load history sparkline</title><polyline fill="none" stroke="#2563eb" stroke-width="1.5" points="{% for v in p.hist %}{{ (loop.index0 * 120 / (p.hist|length - 1))|round(1) }},{{ (27 - 26 * v / mx)|round(1) }} {% endfor %}"/></svg>{% endif %}</td>
-<td>{% if can_edit %}<form method="post" action="/dcim/pdus/{{p.id}}/poll" class="row"><input name="ip" value="{{p.ip or ''}}" placeholder="PDU IP" size="12"><select name="vendor">{% for k, v in vendors|dictsort %}<option value="{{k}}" {{'selected' if p.vendor==k}} title="{{v[2]}}">{{k}}</option>{% endfor %}</select>
-<input type="hidden" name="csrf_token" value="{{ csrf_token or csrf_for(request) }}">
-<input name="snmp_user" placeholder="SNMPv3 user" size="10" autocomplete="off">
-<select name="snmp_auth_proto"><option value="SHA256">SHA-256</option><option value="SHA512">SHA-512</option><option value="SHA">SHA-1</option></select>
-<input name="snmp_auth_pass" type="password" placeholder="{{ 'auth (leave blank to keep)' if p.has_v3 else 'auth passphrase' }}" size="12" autocomplete="new-password">
-<select name="snmp_priv_proto"><option value="AES">AES-128</option><option value="AES256">AES-256</option></select>
-<input name="snmp_priv_pass" type="password" placeholder="{{ 'priv (leave blank to keep)' if p.has_v3 else 'priv passphrase' }}" size="12" autocomplete="new-password">
-<input name="oid" value="{{p.oid or ''}}" placeholder="custom OID" size="14"><input name="mult" value="{{p.mult or 1}}" size="3" title="multiplier to watts">
-<label><input type="checkbox" name="enabled" {{'checked' if p.enabled or p.enabled is none}}> on</label>
-{% if p.snmp_needs_v3 %}<span class="pill yellow">SNMP needs v3 setup</span>{% endif %}
-<button class="btn sec sm">Save</button></form>
-{% if p.ip %}<form method="post" action="/dcim/pdus/{{p.id}}/poll-now"><button class="btn sm">Poll now</button></form>{% endif %}{% else %}{{p.vendor or 'manual'}} {{p.ip or ''}}{% endif %}</td></tr>
-{% else %}<tr><td colspan="6" class="muted">No PDUs yet. Add them on a rack page.</td></tr>{% endfor %}</table>
-{% if can_edit %}<form method="post" action="/dcim/pdus/settings" class="row card">Poll every <input class="u-41470a8e" name="minutes" type="number" value="{{interval}}"> minutes <button class="btn sec sm">Save</button></form>{% endif %}
+<h1>Rack power &amp; thermal</h1>
+<p class="muted">MMIT reads each PDU or BMC's live load and temperature over <b>SNMPv3</b>, <b>DMTF Redfish REST API</b> (Dell iDRAC, HPE iLO, Lenovo XCC, Supermicro, APC, Raritan PX3/PX4, Eaton ePDU, Vertiv/Geist), or <b>SSH CLI</b> every {{interval}} minutes, updates the rack's measured power, and alerts at 90% / 100% of derated circuit capacity and 40 °C / 45 °C thermal thresholds. <a href="/dcim/power">Circuits</a> · <a href="/dcim/library">Device library</a> · <a href="/api/dcim/pdus/telemetry">JSON telemetry</a></p>
+<table>
+  <thead>
+    <tr>
+      <th scope="col">PDU / BMC</th>
+      <th scope="col">Rack</th>
+      <th scope="col">Circuit capacity</th>
+      <th scope="col">Load &amp; thermal</th>
+      <th scope="col">Trend</th>
+      <th scope="col">Polling configuration</th>
+    </tr>
+  </thead>
+  <tbody>
+  {% for p in pdus %}
+    <tr>
+      <td><b>{{p.name}}</b> ({{p.feed}})<br><small class="muted">{{p.protocol or 'snmpv3'}} · {{p.vendor or 'manual'}}</small></td>
+      <td><a href="/dcim/racks/{{p.rack_id}}">{{p.rack}}</a></td>
+      <td>{{p.cap_w|round|int}} W <small>{{p.panel or ''}} {{p.circuit or ''}}</small></td>
+      <td>
+        {% if p.measured_w is not none %}<b class="{{ 'c-err' if p.cap_w and p.measured_w > p.cap_w else 'c-warn' if p.cap_w and p.measured_w > 0.9*p.cap_w else '' }}">{{p.measured_w|int}} W</b>{% if p.cap_w %} ({{(100*p.measured_w/p.cap_w)|round|int}}%){% endif %}{% else %}—{% endif %}
+        {% if p.last_temp_c is not none %}<br><span class="pill {{ 'red' if p.last_temp_c >= 45 else 'yellow' if p.last_temp_c >= 40 else 'green' }}">{{p.last_temp_c}} °C</span>{% endif %}
+        {% if p.last_health %}<span class="pill {{ 'red' if p.last_health == 'Critical' else 'yellow' if p.last_health == 'Warning' else 'green' }}">{{p.last_health}}</span>{% endif %}
+        {% if p.error %}<br><small class="u-876f15b1">{{p.error}}</small>{% elif p.last_poll %}<br><small class="muted">polled {{p.last_poll}}</small>{% endif %}
+      </td>
+      <td>{% if p.hist|length > 1 %}{% set mx = (p.hist|max) or 1 %}<svg width="120" height="28" viewBox="0 0 120 28" role="img" aria-label="PDU load history sparkline"><title>PDU load history sparkline</title><polyline fill="none" stroke="#2563eb" stroke-width="1.5" points="{% for v in p.hist %}{{ (loop.index0 * 120 / (p.hist|length - 1))|round(1) }},{{ (27 - 26 * v / mx)|round(1) }} {% endfor %}"/></svg>{% endif %}</td>
+      <td>
+        {% if can_edit %}
+        <form method="post" action="/dcim/pdus/{{p.id}}/poll" class="row">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token or csrf_for(request) }}">
+          <select name="protocol" aria-label="Polling protocol">
+            {% for pk, pl in protocols|dictsort %}<option value="{{pk}}" {{'selected' if (p.protocol or 'snmpv3')==pk}}>{{pl}}</option>{% endfor %}
+          </select>
+          <select name="vendor" aria-label="Vendor">
+            {% for k, v in vendors|dictsort %}<option value="{{k}}" {{'selected' if p.vendor==k}} title="{{v[2]}}">{{k}}</option>{% endfor %}
+          </select>
+          <input name="ip" value="{{p.ip or ''}}" placeholder="PDU IP[:port]" size="12">
+          <input name="api_url" value="{{p.api_url or ''}}" placeholder="Redfish URL (https://...)" size="20">
+          <input name="api_user" value="{{p.api_user or ''}}" placeholder="API / SSH user" size="10" autocomplete="off">
+          <input name="api_pass" type="password" placeholder="{{ 'pass (saved)' if p.has_api_pass else 'API / SSH pass' }}" size="12" autocomplete="new-password">
+          <input name="host_fp" value="{{p.host_fp or ''}}" placeholder="SSH SHA256:..." size="14">
+          <label><input type="checkbox" name="tls_verify" value="1" {{'checked' if p.tls_verify or p.tls_verify is none}}> TLS verify</label>
+          <input name="snmp_user" placeholder="SNMPv3 user" size="10" autocomplete="off">
+          <select name="snmp_auth_proto" aria-label="SNMP auth protocol"><option value="SHA256">SHA-256</option><option value="SHA512">SHA-512</option><option value="SHA">SHA-1</option></select>
+          <input name="snmp_auth_pass" type="password" placeholder="{{ 'auth (leave blank to keep)' if p.has_v3 else 'auth passphrase' }}" size="12" autocomplete="new-password">
+          <select name="snmp_priv_proto" aria-label="SNMP priv protocol"><option value="AES">AES-128</option><option value="AES256">AES-256</option></select>
+          <input name="snmp_priv_pass" type="password" placeholder="{{ 'priv (leave blank to keep)' if p.has_v3 else 'priv passphrase' }}" size="12" autocomplete="new-password">
+          <input name="oid" value="{{p.oid or ''}}" placeholder="custom OID" size="14">
+          <input name="mult" value="{{p.mult or 1}}" size="3" title="multiplier to watts">
+          <label><input type="checkbox" name="enabled" {{'checked' if p.enabled or p.enabled is none}}> on</label>
+          {% if p.snmp_needs_v3 and (p.protocol or 'snmpv3') == 'snmpv3' %}<span class="pill yellow">SNMP needs v3 setup</span>{% endif %}
+          <button class="btn sec sm">Save</button>
+        </form>
+        {% if p.ip or p.api_url %}
+        <form method="post" action="/dcim/pdus/{{p.id}}/poll-now">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token or csrf_for(request) }}">
+          <button class="btn sm">Poll now</button>
+        </form>
+        {% endif %}
+        {% else %}{{p.protocol or 'snmpv3'}} {{p.vendor or 'manual'}} {{p.api_url or p.ip or ''}}{% endif %}
+      </td>
+    </tr>
+  {% else %}
+    <tr><td colspan="6" class="muted">No PDUs yet. Add them on a rack page.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% if can_edit %}
+<form method="post" action="/dcim/pdus/settings" class="row card">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token or csrf_for(request) }}">
+  Poll every <input class="u-41470a8e" name="minutes" type="number" value="{{interval}}"> minutes
+  <button class="btn sec sm">Save</button>
+</form>
+{% endif %}
 {% endblock %}

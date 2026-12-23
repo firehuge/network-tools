@@ -1,6 +1,6 @@
 # MMIT Buyer & Deployment Guide
 
-**Applies to:** MMIT Public Beta (`0.64.0-beta.1`) · **License:** Apache-2.0 · **Architecture:** Self-hosted, offline-first
+**Applies to:** MMIT Public Beta (`0.65.0-beta.1`) · **License:** Apache-2.0 · **Architecture:** Self-hosted, offline-first
 
 MMIT (Matt's Master IT Tool) is designed to scale from a five-minute single-node install for a small business or MSP all the way to a hardened, FIPS-capable, multi-tenant deployment for large enterprises, hyperscale engineering organizations, and US federal / defense contractors — using the exact same codebase, database schema, and REST API.
 
@@ -43,6 +43,8 @@ MMIT is built around US federal security guidance and US commercial industry sta
 1. **Unified CMDB & Real-Time Server Agents**
    - Outbound-443 pull agents (Linux, Windows, macOS) with pinned TLS, 1-click signed self-update, live CPU/RAM/disk/service telemetry, and polkit-scoped service actions.
    - Single-search CMDB linking hosts, network devices, IPAM/VLANs, software inventory, CVEs, certificates, contracts, and change history — plus read-only NetBox CMDB/IPAM sync.
+   - Off-by-default **Agent Script Runner** (`/agent-scripts`, [security model](AGENT-SCRIPT-SECURITY.md)) with 20 built-in Linux/Windows IT troubleshooting & maintenance scripts, custom script authoring, SHA-256 pinning, and two-person approval.
+   - **Vendor Ticket 1-Click Diagnostics** (`/cases/{cid}`) pulling bounded, secret-redacted tech-support bundles (PAN-OS, FortiGate, F5 BIG-IP, pfSense, Junos, IOS-XE, agents) and **DCIM Redfish / SSH / SNMP** rack power & thermal polling.
 2. **1-Click End-to-End Certificate Lifecycle (Vendored ACR Core)**
    - Unified inventory, expiration alerting (`/certmon/expiring`), and 1-click full certificate rotation across internal CAs (Active Directory Certificate Services / internal PKI) and external CAs (Let's Encrypt ACME DNS-01 / ARI).
    - Covers management interfaces, web servers (IIS/Nginx), load-balancer VIPs (F5 BIG-IP), firewalls & IPsec gateways (PAN-OS/Panorama, FortiGate, Juniper vSRX, Cisco FTD/IOS-XE, pfSense, MikroTik, VyOS), and Kubernetes TLS Secrets.

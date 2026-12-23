@@ -1,6 +1,6 @@
 # MMIT Data-Flow & Trust-Boundary Architecture
 
-**Applies to:** Matt's Master IT Tool (MMIT) Public Beta (`0.63.0-beta.1`)  
+**Applies to:** Matt's Master IT Tool (MMIT) Public Beta (`0.64.0-beta.1`)  
 **Scope:** Formal data-flow and trust-boundary reference for cyber / ISSO review (pairs with `MMIT-SECURITY-ARCHITECTURE.md` and `MMIT-PPSM.md`).
 
 ## 1. Trust Boundaries
@@ -69,10 +69,10 @@ flowchart LR
 - **Import-Only Agency Checklists (`B-30`):** User-supplied CSV/JSON/CKLB/XCCDF files validated inside TB-2 (`5 MiB` / `5,000`-item cap, Expat `DOCTYPE`/`ENTITY` XXE rejection) before persistence to TB-3.
 - **Optional Pre-Egress AI Evaluator (`B-23`, OFF by default):** Only active when explicitly enabled by an admin (kill-switch guarded). Targets a customer-chosen local or internal OpenAI-compatible/Ollama endpoint across TB-4 after mandatory redaction preview + audit logging; AI proposals cannot auto-attest over API.
 - **Opt-In Public GovCon Feeds (`E-02`, `E-05`, OFF by default):** SSRF-guarded outbound HTTPS reads to USAspending, SAM.gov, and GSA CALC+ when explicitly enabled; full offline/manual import supported when disabled.
-## 7. Additional Data Flows Added in `0.54.0-beta.1` – `0.63.0-beta.1`
+## 7. Additional Data Flows Added in `0.54.0-beta.1` – `0.64.0-beta.1`
 - **Unified Integrations Hub (`B-16`, `B-38`, OFF by default):** Opt-in outbound HTTPS connectors across TB-4 (Jira, PagerDuty, CrowdStrike Falcon, Ansible runner, AWS/Azure/GCP posture, Slack/Teams, Itential) using AES-256-GCM vault credentials and strict SSRF pinning; zero outbound calls unless configured by an admin.
 - **Assessor Audit Bundle & ConMon Pipeline (`0.55`–`0.62`):** Local TB-3 generation of `SHA256SUMS` + optional Ed25519-signed auditor bundles, OSCAL 1.2.3 SSP control narratives (`/compliance/ssp-workbench`), PIA & PII/CUI data inventory (`/compliance/pia-register`), and offline cross-vendor network/firewall audits (`N-01`–`N-13`) against cached config snapshots.
-- **BYO MCP Connector & Inbound MMIT MCP Server (`0.63.0-beta.1`, OFF by default):**
+- **BYO MCP Connector & Inbound MMIT MCP Server (`0.64.0-beta.1`, OFF by default):**
   - *Outbound (`/integrations/mcp`, TB-4):* Org-scoped Streamable-HTTP JSON-RPC 2.0 client (`enabled=0` by default) with SSRF guardrails, encrypted/redacted tokens, and a `5 MiB` (`HTTP 413`) cap on offline JSON imports.
   - *Inbound (`GET`/`POST /api/v1/mcp`, TB-1 -> TB-2):* Opt-in per org (`enabled=0` by default), SHA-256-hashed revocable bearer tokens, read-only by default, full `audit_log` recording, restricted to 6 allowlisted read-only tools.
-- **Opportunity Radar & Watchlist (`0.63.0-beta.1`, OFF by default):** Opt-in SSRF-guarded HTTPS reads to SAM.gov, USAspending, and user-configured SLED/BYO-MCP feeds bridging into E-03/E-04/E-05 capture workflows; full offline CSV/JSON import supported.
+- **Opportunity Radar & Watchlist (`0.64.0-beta.1`, OFF by default):** Opt-in SSRF-guarded HTTPS reads to SAM.gov, USAspending, and user-configured SLED/BYO-MCP feeds bridging into E-03/E-04/E-05 capture workflows; full offline CSV/JSON import supported.

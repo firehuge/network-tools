@@ -1,7 +1,7 @@
 # Matt's Master IT Tool agent for Windows - pure PowerShell 5.1+, no Python. Runs once per invocation (scheduled task every minute).
 param([string]$Server, [string]$KeyFile = "$env:ProgramData\MMITAgent\agent.key", [string]$Enroll = "", [switch]$Insecure, [string]$CaFile = "")
 $Version = "2.5.0"
-$Caps = @("agent_update", "telemetry", "service_restart")   # 2.4.0: click-only self-update; 2.5.0: telemetry suite + approval-gated service restart
+$Caps = @("agent_update", "telemetry", "service_restart", "script_runner")   # 2.4.0: click-only self-update; 2.5.0: telemetry suite + approval-gated service restart
 # -Insecure (self-signed lab cert): a compiled policy, because a scriptblock callback fails with 'no Runspace' under remoting/RMM/scheduled runs
 if ($Insecure) { Add-Type 'using System.Net; using System.Security.Cryptography.X509Certificates; public class MmitTrustAll : ICertificatePolicy { public bool CheckValidationResult(ServicePoint s, X509Certificate c, WebRequest r, int p) { return true; } }' -ErrorAction SilentlyContinue; [System.Net.ServicePointManager]::CertificatePolicy = New-Object MmitTrustAll }
 # Pinned TLS (0.37): trust only the MMIT certificate whose SHA-256 was in the install command. Compiled C# delegate (a scriptblock
@@ -458,6 +458,62 @@ function Invoke-MmitServiceRestarts([string]$AgentKey) {
 }
 
 
+
+function Invoke-MmitScripts([string]$AgentKey) {
+  try {
+    $pending = Invoke-RestMethod -Method Get -Uri ($Server.TrimEnd('/') + "/api/agent/scripts/pending") -Headers @{ "X-Agent-Token" = $AgentKey } -TimeoutSec 20
+  } catch { return }
+  $sentinel = Join-Path (Split-Path -Parent $KeyFile) "allow-scripts"
+  $optedIn = ($env:MMIT_ALLOW_SCRIPTS -eq "1") -or (Test-Path $sentinel)
+  foreach ($j in @($pending.jobs | Select-Object -First 5)) {
+    if (-not $j) { continue }
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    $rc = 1; $out = ""; $err = ""
+    $plat = "$($j.platform)".Trim().ToLower()
+    $body = "$($j.body)"
+    $expectedSha = "$($j.sha256)".Trim().ToLower()
+    $timeout = [Math]::Max(5, [Math]::Min([int]($j.timeout_sec), 300))
+    $shaBytes = [System.Security.Cryptography.SHA256]::Create().ComputeHash([System.Text.Encoding]::UTF8.GetBytes($body))
+    $actualSha = ([System.BitConverter]::ToString($shaBytes) -replace '-', '').ToLower()
+    if (-not $optedIn) {
+      $rc = 126; $err = "Script execution not enabled on this host (set MMIT_ALLOW_SCRIPTS=1 or create allow-scripts sentinel)"
+    } elseif ($plat -ne "windows") {
+      $rc = 125; $err = "Platform mismatch: Windows agent refused '$plat' script"
+    } elseif (-not $expectedSha -or $actualSha -ne $expectedSha) {
+      $rc = 126; $err = "SHA-256 verification failed"
+    } else {
+      $tmp = Join-Path $env:TEMP ("mmit-script-" + [Guid]::NewGuid().ToString("N") + ".ps1")
+      try {
+        [System.IO.File]::WriteAllText($tmp, $body, [System.Text.Encoding]::UTF8)
+        $psi = New-Object System.Diagnostics.ProcessStartInfo
+        $psi.FileName = "powershell.exe"
+        $psi.Arguments = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$tmp`""
+        $psi.RedirectStandardOutput = $true
+        $psi.RedirectStandardError = $true
+        $psi.UseShellExecute = $false
+        $psi.CreateNoWindow = $true
+        $proc = [System.Diagnostics.Process]::Start($psi)
+        if ($proc.WaitForExit($timeout * 1000)) {
+          $rc = [int]$proc.ExitCode
+          $out = $proc.StandardOutput.ReadToEnd()
+          $err = $proc.StandardError.ReadToEnd()
+        } else {
+          try { $proc.Kill() } catch {}
+          $rc = 124; $err = "Script timed out after ${timeout}s"
+        }
+      } catch {
+        $rc = 1; $err = "$($_.Exception.Message)"
+      } finally {
+        Remove-Item -Path $tmp -Force -ErrorAction SilentlyContinue
+      }
+    }
+    $sw.Stop()
+    if ($out.Length -gt 16000) { $out = $out.Substring(0, 16000) }
+    if ($err.Length -gt 8000) { $err = $err.Substring(0, 8000) }
+    try { [void](Post "/api/agent/scripts/report" @{ job_id = [int]$j.job_id; exit_code = $rc; stdout = $out; stderr = $err; duration_ms = [int]$sw.ElapsedMilliseconds } $AgentKey) } catch {}
+  }
+}
+
 $sendInv = (-not (Test-Path $InvStamp)) -or ((Get-Item $InvStamp).LastWriteTime -lt (Get-Date).AddMinutes(-60))
 $b = Ident; $b.services = $svcs; $b.certs = $certs; $b.cpu = $cpu; $b.mem = $mem; $b.disk = $disk; $b.uptime = "{0}d {1}h {2}m" -f $up.Days, $up.Hours, $up.Minutes
 if ($sendInv) { try { $b.inventory = Inventory; Set-Content -Path $InvStamp -Value (Get-Date -Format o) } catch { Write-Output "inventory failed: $($_.Exception.Message)" } }
@@ -465,6 +521,7 @@ if ($sendInv) { try { $b.telemetry = Get-MmitTelemetry } catch {} }
 $r = Post "/api/agent/ingest" $b $key
 Send-MmitTelemetry $key
 try { Invoke-MmitServiceRestarts $key } catch { Write-Output "service restart poll skipped: $($_.Exception.Message)" }   # 2.5.0: every run; approved jobs only
+try { Invoke-MmitScripts $key } catch { Write-Output "script runner poll skipped: $($_.Exception.Message)" }
 if ($r.send_inventory -and -not $sendInv) { Remove-Item $InvStamp -ErrorAction SilentlyContinue }
 foreach ($job in @($r.jobs | Select-Object -First 5)) { if (-not $job) { continue }
   try { $res = RunJob $job } catch { $res = @{ status = "Failed"; output = "$($_.Exception.Message)" } }

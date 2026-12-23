@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 0.65.0-beta.1 - 2026-12-23 (Public Beta)
+- **Agent Script Runner (`/agent-scripts`):** Added Top-20 built-in Linux Bash & Windows PowerShell IT troubleshooting/maintenance scripts plus custom script authoring (64 KB cap) and multi-host targeting, with off-by-default per-host opt-in, SHA-256 content pinning, HMAC-SHA256 job signatures, 1-click built-in read-only execution vs. two-person approval for maintenance/custom scripts, and hash-chained audit logging.
+- **Vendor Support Case One-Click Diagnostics (`/cases/{cid}`):** Added bounded (`10 MiB`) `.tar.gz` diagnostics & tech-support bundle pull with `MANIFEST.json` SHA-256 checksums, automatic secret redaction (keys, passwords, PSKs, API keys, SNMP communities), and live read-only collectors (live-verified on PAN-OS, FortiGate FIPS-CC, and F5 BIG-IP).
+- **DCIM Redfish & SSH PDU Power/Thermal Polling (`/dcim/pdus`):** Added DMTF Redfish REST API (auto-discovering RackPDUs and BMC Chassis Power/Thermal) and pinned-host-key SSH CLI polling alongside SNMPv3, with `40 C` / `45 C` thermal alerts (live-verified against DMTF Redfish mockup server).
+- **Live Integration & Off-Box Backup Verification:** Live-verified S3 (`VersityGW` SigV4), Azure Blob (`Azurite` SharedKey, fixing path-style canonicalized-resource prepending), SFTP (`atmoz/sftp` pinned ED25519), Auth0 OIDC (`PKCE S256` + JWKS), Slack Block Kit webhooks, and PagerDuty Events API v2 (`trigger` + `resolve`), and synced the B-11 Assessor Security Pack (`docs/security/`).
+
 ## 0.64.0-beta.1 - 2026-12-23 (Public Beta)
 
 - **1-Click Certificate Rotation & Atomic Rollback (Internal AD CS + External Let's Encrypt):** Wired real CSR-only signing via Let's Encrypt DNS-01 (AWS Route 53, Cloudflare, RFC 2136, acme-dns) and Microsoft AD CS over pinned WinRM TLS + JEA (`app/certauto/signing.py`), plus 1-click rotation, live TLS SHA-256 readback, and atomic rollback across F5 BIG-IP, FortiGate, pfSense, `nginx`, `apache`, and `ssh-files` (`docs/CERT-ROTATION-SECURITY.md`).

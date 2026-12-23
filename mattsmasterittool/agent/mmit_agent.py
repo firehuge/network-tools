@@ -5,7 +5,7 @@ Usage:  python3 mmit_agent.py --server https://itops --enroll <enrollment token>
         python3 mmit_agent.py --server https://itops --token <legacy per-asset token>
 Install as a service on Linux: see README (systemd unit)."""
 VERSION = "2.5.0"
-CAPS = ["agent_update", "telemetry", "service_restart"]   # 2.4.0: click-only self-update; 2.5.0: telemetry suite + approval-gated service restart
+CAPS = ["agent_update", "telemetry", "service_restart", "script_runner"]   # 2.4.0: click-only self-update; 2.5.0: telemetry suite + approval-gated service restart; 0.65: opt-in script runner
 import argparse, base64, glob, hashlib, json, os, platform, re, shutil, socket, ssl, subprocess, sys, tempfile, time, urllib.parse, urllib.request, urllib.error
 
 def _os_release(path="/etc/os-release"):
@@ -897,6 +897,123 @@ def poll_service_restarts(server, key, ctx):
     return handled
 
 
+
+
+def _scripts_enabled(key_dir="/etc/mmit-agent"):
+    """Local host opt-in guard: requires MMIT_ALLOW_SCRIPTS=1 or a local allow-scripts sentinel."""
+    if os.environ.get("MMIT_ALLOW_SCRIPTS", "").strip().lower() in ("1", "true", "yes", "on"):
+        return True
+    for candidate in (os.path.join(key_dir or "/etc/mmit-agent", "allow-scripts"), "/etc/mmit-agent/allow-scripts"):
+        try:
+            if os.path.exists(candidate):
+                return True
+        except OSError:
+            pass
+    return False
+
+
+def _script_tmp_dir(key_dir="/etc/mmit-agent"):
+    for d in (
+        os.environ.get("STATE_DIRECTORY"),
+        os.environ.get("CACHE_DIRECTORY"),
+        os.environ.get("HOME"),
+        "/var/lib/mmit-agent",
+        key_dir,
+    ):
+        if d and os.path.isdir(d) and os.access(d, os.W_OK):
+            return d
+    return tempfile.gettempdir()
+
+
+def poll_agent_scripts(server, key, ctx, key_dir="/etc/mmit-agent"):
+    """Fetch approved, HMAC-signed script jobs, verify local opt-in + SHA-256 content pin, run with
+    /bin/bash (argv, no subshell) and bounded timeout/output, then report results."""
+    handled = 0
+    try:
+        data = _optional_call(server, "/api/agent/scripts/pending", ctx, key, None, "GET")
+        if not isinstance(data, dict):
+            return 0
+        jobs = data.get("jobs") or []
+        if not isinstance(jobs, list):
+            return 0
+        for j in jobs[:5]:
+            if not isinstance(j, dict):
+                continue
+            try:
+                jid = int(j.get("job_id"))
+            except (TypeError, ValueError):
+                continue
+            plat = str(j.get("platform") or "linux").strip().lower()
+            body = str(j.get("body") or "")
+            expected_sha = str(j.get("sha256") or "").strip().lower()
+            try:
+                timeout_sec = max(5, min(int(j.get("timeout_sec") or 60), 300))
+            except (TypeError, ValueError):
+                timeout_sec = 60
+            t0 = time.time()
+            rc = 1; stdout_s = ""; stderr_s = ""
+            actual_sha = hashlib.sha256(body.encode("utf-8")).hexdigest()
+            if not _scripts_enabled(key_dir):
+                rc = 126
+                stderr_s = "Script execution not enabled on this host (set MMIT_ALLOW_SCRIPTS=1 or create allow-scripts sentinel)"
+            elif plat != "linux":
+                rc = 125
+                stderr_s = "Platform mismatch: Linux agent refused '%s' script" % plat
+            elif not expected_sha or actual_sha != expected_sha:
+                rc = 126
+                stderr_s = "SHA-256 verification failed: script body did not match pinned hash"
+            elif not body.strip() or len(body.encode("utf-8")) > 65536:
+                rc = 126
+                stderr_s = "Refused empty or oversized script body"
+            else:
+                bash_bin = shutil.which("bash") or "/bin/bash"
+                tmp_dir = _script_tmp_dir(key_dir)
+                tmp_path = ""
+                try:
+                    fd, tmp_path = tempfile.mkstemp(prefix="mmit-script-", suffix=".sh", dir=tmp_dir)
+                    try:
+                        os.chmod(tmp_path, 0o700)
+                        os.write(fd, body.encode("utf-8"))
+                    finally:
+                        os.close(fd)
+                    p1 = subprocess.run(
+                        [bash_bin, "--noprofile", "--norc", tmp_path],
+                        capture_output=True,
+                        text=True,
+                        timeout=timeout_sec,
+                        check=False,
+                    )
+                    rc = int(p1.returncode)
+                    stdout_s = (p1.stdout or "")[:16000]
+                    stderr_s = (p1.stderr or "")[:8000]
+                except subprocess.TimeoutExpired as e:
+                    rc = 124
+                    stdout_s = (e.stdout.decode("utf-8", "replace") if isinstance(e.stdout, bytes) else (e.stdout or ""))[:16000]
+                    stderr_s = ("Script timed out after %ds" % timeout_sec)[:8000]
+                except Exception as e:
+                    rc = 1
+                    stderr_s = "Script execution error: %s" % type(e).__name__
+                finally:
+                    if tmp_path:
+                        try:
+                            os.unlink(tmp_path)
+                        except OSError:
+                            pass
+            dur_ms = int((time.time() - t0) * 1000)
+            _optional_call(
+                server,
+                "/api/agent/scripts/report",
+                ctx,
+                key,
+                {"job_id": jid, "exit_code": rc, "stdout": stdout_s, "stderr": stderr_s, "duration_ms": dur_ms},
+                "POST",
+            )
+            handled += 1
+    except Exception:
+        pass
+    return handled
+
+
 def save_key(path, key):
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600); os.write(fd, key.encode()); os.close(fd)
@@ -952,6 +1069,8 @@ def main():
             except Exception as e: print("telemetry failed:", type(e).__name__)
             try: poll_service_restarts(a.server, key, ctx)   # 2.5.0: poll every interval (approved jobs only); non-fatal on older servers
             except Exception as e: print("service restart poll failed:", type(e).__name__)
+            try: poll_agent_scripts(a.server, key, ctx, key_dir)
+            except Exception as e: print("script runner poll failed:", type(e).__name__)
             restart = False
             for job in (r.get("jobs") or [])[:5]:
                 try:

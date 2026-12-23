@@ -514,7 +514,7 @@ def _azure_shared_key_headers(method, url, content_len, account, key_b64, extra_
     ct_str = hdrs.get("content-type", "")
     x_ms = "".join(f"{k}:{hdrs[k]}\n" for k in sorted(hdrs) if k.startswith("x-ms-"))
     path_part = p.path or "/"
-    canon_res = path_part if path_part.startswith(f"/{account}") else f"/{account}{path_part}"
+    canon_res = f"/{account}{path_part}"
     qs = sorted(parse_qsl(p.query, keep_blank_values=True))
     if qs:
         canon_res += "".join(f"\n{k.lower()}:{v}" for k, v in qs)

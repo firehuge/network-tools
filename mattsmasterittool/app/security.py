@@ -55,6 +55,7 @@ CSRF_EXEMPT_EXACT = {
     "/api/agent/hostfw/report", # X-Agent-Token
     "/api/agent/telemetry",     # X-Agent-Token
     "/api/agent/service-restart/report", # X-Agent-Token
+    "/api/agent/scripts/report",         # X-Agent-Token
     "/api/backups/report",      # X-Backup-Token
     "/api/fim/report",          # X-FIM-Token
     "/api/oncall/trigger",      # X-Page-Token
