@@ -46,6 +46,7 @@ from . import itil_iso20k as ITIL20K, cloud_posture as CLDPOST, backup_verify as
 from . import itential as IT
 from . import rule_hygiene as RHYG
 from . import kev_priority as KEVPRIO
+from . import threat_intel as TI
 from . import policy_diff as PDIFF
 from . import segmentation_matrix as SEGMAT
 from . import mcp_hub as MCPH
@@ -317,6 +318,8 @@ PUBLIC = {
                                              desc="Per-tenant ConMon readiness score/status, overdue POA&Ms & SLA breaches, open High/Critical findings, CP-9 restore health, and expiring contracts/licenses strictly across the token's authorized organizations. Filter with org_id, status, expiring_days, and q."),
     ("GET", "/api/v1/assets/eol-radar"): _P("listAssetsEolRadar", "List End-of-Life (EoL) & OS/firmware lifecycle risk matches", "assets:read", "Assets", EOLR.COLS_EOL_RADAR,
                                             desc="Correlates org-scoped assets (OS/firmware/platform) and SBOM components against imported EoL catalog cycles, classifying Already EoL, <= 90d, <= 180d, and Supported with ConMon POA&M promotion state and summary rollup."),
+    ("GET", "/api/v1/security/threat-intel"): _P("listSecurityThreatIntel", "List cached threat-intel IP reputation lookups", "compliance:read", "Compliance", TI.COLS_THREAT_INTEL,
+                                                    desc="Returns cached opt-in external IP reputation lookups (AbuseIPDB v2 and AlienVault OTX) scoped to the token's organizations, plus configured provider status."),
     ("GET", "/api/v1/security/kev-priority"): _P("listSecurityKevPriority", "List CISA KEV risk-based prioritized vulnerabilities", "vulns:read", "Vulnerabilities", KEVPRIO.COLS_KEV_PRIORITY,
                                                  desc="Deterministic, tenant-scoped CISA Known Exploited Vulnerabilities (KEV) prioritization correlating vs_findings, asset_cves, and SBOM components against BOD 22-01 due dates, ransomware campaign use, and asset criticality. Supports optional priority, due_state, ransomware, org_id, and q query parameters."),
     ("GET", "/api/v1/network/rule-hygiene"): _P("listNetworkRuleHygiene", "List cross-vendor firewall rule hygiene findings", "compliance:read", "Firewall", RHYG.COLS_RULE_HYGIENE,
@@ -599,6 +602,7 @@ _EXTRA_TREES = {
     ("GET", "/api/v1/portfolio/summary"): {"items": {c[0]: True for c in PORTF.COLS_PORTFOLIO}, "summary": True, **_ENV},
     ("GET", "/api/v1/network/rule-hygiene"): {"items": {c[0]: True for c in RHYG.COLS_RULE_HYGIENE}, "summary": True, **_ENV},
     ("GET", "/api/v1/assets/eol-radar"): {"items": {c[0]: True for c in EOLR.COLS_EOL_RADAR}, "summary": True, **_ENV},
+    ("GET", "/api/v1/security/threat-intel"): {"items": {c[0]: True for c in TI.COLS_THREAT_INTEL}, "providers": True, **_ENV},
     ("GET", "/api/v1/security/kev-priority"): {"items": {c[0]: True for c in KEVPRIO.COLS_KEV_PRIORITY}, "summary": True, **_ENV},
     ("GET", "/api/v1/security/cert-radar"): {"items": {c[0]: True for c in CRADAR.COLS_CERT_RADAR}, "summary": True, **_ENV},
     ("GET", "/api/v1/network/routing-audit"): {"items": {c[0]: True for c in RTAUD.COLS_ROUTING_AUDIT}, "summary": True, **_ENV},

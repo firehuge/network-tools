@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% block title %}Threat-Intel IP Reputation — MMIT{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Threat-Intel IP Reputation</h1>
+    <p class="muted">Opt-in external IP reputation enrichment (AbuseIPDB v2 &amp; AlienVault OTX). Only globally-routable public IPs may be queried; RFC 1918 and internal addresses are refused locally.</p>
+  </div>
+</div>
+
+{% if msg %}<div class="banner ok" role="status">{{ msg }}</div>{% endif %}
+{% if err %}<div class="banner err" role="alert">{{ err }}</div>{% endif %}
+
+<section class="card">
+  <h2>Look Up Public IP</h2>
+  <form method="post" action="/security/threat-intel/check" class="row">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label for="ti-ip">Public IPv4 / IPv6</label>
+    <input id="ti-ip" name="ip" type="text" required placeholder="e.g. 1.1.1.1">
+    <label for="ti-prov">Provider</label>
+    <select id="ti-prov" name="provider">
+      <option value="abuseipdb">AbuseIPDB v2</option>
+      <option value="otx">AlienVault OTX</option>
+    </select>
+    <label><input type="checkbox" name="force_refresh" value="1"> Bypass 24h cache</label>
+    <button type="submit" class="btn primary">Check IP</button>
+  </form>
+</section>
+
+<section class="card">
+  <h2>Providers (Off by Default)</h2>
+  <div class="grid-2">
+    {% for p in providers %}
+    <form method="post" action="/security/threat-intel/config" class="card">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="provider" value="{{ p.provider }}">
+      <h3>{{ p.label }}</h3>
+      <p class="muted">Key status: {% if p.has_key %}Encrypted key stored{% else %}Not configured{% endif %}</p>
+      <label><input type="checkbox" name="enabled" value="1" {% if p.enabled %}checked{% endif %}> Enable outbound lookups</label>
+      <label for="key-{{ p.provider }}">API Key (leave blank to keep existing)</label>
+      <input id="key-{{ p.provider }}" name="api_key" type="password" autocomplete="new-password" placeholder="Enter API key">
+      {% if p.provider == "abuseipdb" %}
+      <label for="age-{{ p.provider }}">Lookback window (days)</label>
+      <input id="age-{{ p.provider }}" name="max_age_days" type="number" min="1" max="365" value="{{ p.max_age_days }}">
+      {% endif %}
+      <button type="submit" class="btn">Save {{ p.label }}</button>
+    </form>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="card">
+  <h2>Recent IP Reputation Checks (24h Cache)</h2>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">IP Address</th>
+        <th scope="col">Provider</th>
+        <th scope="col">Risk</th>
+        <th scope="col">Score</th>
+        <th scope="col">Reports / Pulses</th>
+        <th scope="col">Country</th>
+        <th scope="col">ISP / ASN</th>
+        <th scope="col">Summary</th>
+        <th scope="col">Checked (UTC)</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for it in items %}
+      <tr>
+        <td><code>{{ it.ip }}</code></td>
+        <td>{{ it.provider }}</td>
+        <td><span class="badge">{{ it.risk_level }}</span></td>
+        <td>{{ it.confidence_score }}</td>
+        <td>{{ it.reports_or_pulses }}</td>
+        <td>{{ it.country_code or "-" }}</td>
+        <td>{{ it.isp_or_asn or "-" }}</td>
+        <td>{{ it.summary }}</td>
+        <td>{{ it.checked_at }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="9" class="muted">No IP reputation lookups cached yet.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

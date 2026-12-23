@@ -1,6 +1,6 @@
 # MMIT OWASP ASVS 4.0.3 Level 2 Baseline Self-Assessment
 
-**Product:** Matt's Master IT Tool (MMIT) Public Beta (`0.64.0-beta.1`) | **Updated:** 2026-12-23  
+**Product:** Matt's Master IT Tool (MMIT) Public Beta (`0.65.0-beta.1`) | **Updated:** 2026-12-23  
 **Status:** Honest engineering self-assessment mapped directly to implemented controls and automated tests. Items marked *Deployment-Dependent* or *Open* are explicitly called out; no controls are overstated.
 
 | ASVS Chapter | Status | Implemented Controls & Verification | Open / Next (Pre-1.0 GA) |

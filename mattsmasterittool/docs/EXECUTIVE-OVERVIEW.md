@@ -1,0 +1,51 @@
+# MMIT Executive Overview & Buyer Value Brief
+
+**Product:** Matt's Master IT Tool (MMIT) · **License:** Apache-2.0 (Open Source, Self-Hosted) · **Release Line:** `0.65.0-beta.1`
+
+---
+
+## 1. The Problem MMIT Solves
+
+Most IT and security teams — from a 2-person small business shop to a multi-thousand-seat enterprise or federal/defense contractor — end up paying for **8 to 15 disconnected tools**:
+
+- Service desk & ITIL change management
+- CMDB, IPAM, DCIM, and software inventory
+- Server monitoring, patching, and remote script execution
+- Network device config backup, firewall rule hygiene, and topology mapping
+- Certificate lifecycle & auto-renewal across internal AD CS and external Let's Encrypt
+- GRC / NIST 800-53 / STIG / CIS / POA&M / OSCAL compliance tracking
+- FinOps, TBM cost showback, license/EOL tracking, and GovCon capture / BOE pricing
+
+Every extra tool adds per-seat or per-node licensing fees, duplicate databases, brittle custom glue scripts, and blind spots during an outage or audit.
+
+**MMIT replaces that sprawl with a single, offline-first, self-hosted web application** backed by live data from outbound-443 server agents and agentless network device collectors.
+
+---
+
+## 2. How MMIT Fits Every Buyer Segment
+
+| Buyer Segment | Primary Pain Solved | Why MMIT Wins |
+|---|---|---|
+| **Small Businesses & MSPs** | Tool fatigue and per-agent SaaS bills eating margin | 5-minute container/Linux/Windows install, multi-tenant customer isolation, zero per-node licensing, built-in Service Desk + CMDB + Patching + Top-20 Agent Scripts + Cert Renewal. |
+| **Mid-Market Enterprises** | Disconnected NOC, SysAdmin, and Audit teams | Single-search CMDB linking assets, live telemetry, CVEs, configs, certificates, changes, and Vendor Ticket 1-Click Diagnostics; OIDC/SAML SSO (Okta, Auth0), Jira/PagerDuty/Slack integrations, universal CSV export & custom reports. |
+| **Large Enterprises & Hyperscalers** | Multi-vendor network complexity, rapid change risk, and API-first automation | Live-tested multi-vendor firewall hygiene & pre-flight policy diff (`N-07`–`N-13`), 1-click cert rotation & atomic rollback (F5 VIPs, FortiGate, PAN-OS, pfSense, Nginx/Apache), DCIM Redfish/SSH rack power & thermal polling, S3/Azure Blob/SFTP off-box backups, versioned `/api/v1/*` REST API + BYO MCP hub. |
+| **Federal Agencies & Defense Contractors** | High-cost GRC/ATO overhead, FIPS/air-gap rules, and GovCon capture | 100% offline-first (zero CDNs), `MMIT_FIPS=1`, mTLS/PIV proxy auth, IRS Pub 1075 FTI mode, NIST 800-53 Rev 5 / OSCAL 1.2.3 / CMMC / STIG / POA&M + Auditor Evidence packs, plus Opportunity Radar (USAspending.gov, SAM.gov MCP), RFP Shred, and live GSA CALC+ v3 BOE pricing. |
+
+---
+
+## 3. Built for Security Reviewers from Day One
+
+Security teams don't have to take marketing claims on faith — every control is documented and verifiable in-repo:
+
+- **Security Architecture & Assessor Pack:** [`docs/security/`](security/) (Architecture, Data Flow, Ports/Protocols/Services Matrix, OWASP ASVS L2, Section 508 VPAT, and 0-Open DISA ASD STIG self-assessment CKLB).
+- **High-Privilege Feature Security Models:** [`docs/CERT-ROTATION-SECURITY.md`](CERT-ROTATION-SECURITY.md) (CSR-only AD CS JEA + Let's Encrypt DNS-01 + live TLS SHA-256 verify/rollback) and [`docs/AGENT-SCRIPT-SECURITY.md`](AGENT-SCRIPT-SECURITY.md) (dual opt-in, SHA-256 pinning, HMAC job signing, two-person approval).
+- **Honest Verification Matrix:** [`docs/TESTING-MATRIX.md`](TESTING-MATRIX.md) clearly distinguishes **Live-tested (real device / lab)**, **Live-tested (public / dev API)**, **Simulated**, and **Inferred** for every vendor and integration.
+- **Supply-Chain Integrity:** Ed25519-signed release manifests, pinned-key click-only updates, signed CycloneDX 1.5 SBOM, and automated Bandit/Semgrep/Trivy/pip-audit CI gates.
+
+---
+
+## 4. Evaluating MMIT in 15 Minutes
+
+1. **Try the live public sandbox:** Visit the hosted demo (seeded with realistic multi-vendor assets, compliance rollups, Opportunity Radar, and Agent 2.5.0 telemetry; reset hourly).
+2. **Stand up an isolated lab pilot:** Follow [`docs/BUYER-DEPLOYMENT-GUIDE.md`](BUYER-DEPLOYMENT-GUIDE.md) for the 30-day pilot path (5-minute container/Linux/Windows install through hardened FIPS/PostgreSQL deployment).
+3. **Review network & firewall rules:** Hand [`docs/FIREWALL-PORTS.md`](FIREWALL-PORTS.md) directly to network security.

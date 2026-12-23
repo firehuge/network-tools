@@ -158,3 +158,65 @@ def test_adcs_configuration_name_alias(monkeypatch):
     assert seen["settings"]["jea_configuration"] == "ACR.CertReq"
     assert b"BEGIN CERTIFICATE" in leaf
     assert b"BEGIN CERTIFICATE" in chain
+
+
+def test_iosxe_ikev2_profile_bind_and_validation():
+    import pytest
+    from app.certauto.acr.adapters.cisco_iosxe import IosXE
+    from app.certauto.acr.adapters.base import AdapterError
+
+    calls = []
+    class _FakeSh:
+        def send(self, cmd, expect=None, timeout=10):
+            calls.append(cmd.strip())
+            return "(config-ikev2-profile)#"
+    class _FakeS:
+        def close(self): pass
+
+    ad = IosXE("192.0.2.34", 22, {"username": "u", "password": "p"}, {}, False, lambda *a, **k: None)
+    ad._exec = lambda cmd, timeout=60: "crypto ikev2 profile CORP-VPN\n pki trustpoint mmit-old-tp\n"
+    ad._open = lambda: (_FakeS(), _FakeSh())
+
+    prev = ad.bind("mmit-new-tp", {"type": "ikev2-profile", "target": "CORP-VPN"})
+    assert prev == "mmit-old-tp"
+    assert "crypto ikev2 profile CORP-VPN" in calls
+    assert "pki trustpoint mmit-new-tp" in calls
+
+    with pytest.raises(AdapterError):
+        ad.bind("mmit-new-tp", {"type": "ikev2-profile", "target": "BAD;reload"})
+
+
+def test_fortigate_ipsec_phase1_bind_and_rollback():
+    from app.certauto.acr.adapters.fortigate import FortiGate
+    from app.certauto.acr.adapters.base import AdapterError
+    import pytest
+
+    state = {"authmethod": "signature", "certificate": [{"name": "old-ipsec-cert"}]}
+
+    class _Resp:
+        def __init__(self, code, data):
+            self.status_code = code
+            self._data = data
+        def json(self):
+            return self._data
+
+    fgt = FortiGate({"host": "198.51.100.10", "verify_tls": False}, {"api_key": "k"})
+    def fake_req(method, path, **kw):
+        if method == "GET" and path.endswith("/vpn.ipsec/phase1-interface/tun1"):
+            return _Resp(200, {"results": [dict(state)]})
+        if method == "PUT" and path.endswith("/vpn.ipsec/phase1-interface/tun1"):
+            state["certificate"] = kw["json"]["certificate"]
+            return _Resp(200, {"status": "success"})
+        return _Resp(404, {})
+
+    fgt._req = fake_req
+    prev = fgt.bind("acr-new-ipsec", {"type": "ipsec-phase1", "name": "tun1"})
+    assert prev == "old-ipsec-cert"
+    assert fgt._read_binding({"type": "ipsec-phase1", "name": "tun1"}) == "acr-new-ipsec"
+
+    fgt.bind(prev, {"type": "ipsec-phase1", "name": "tun1"})
+    assert fgt._read_binding({"type": "ipsec-phase1", "name": "tun1"}) == "old-ipsec-cert"
+
+    state["authmethod"] = "psk"
+    with pytest.raises(AdapterError):
+        fgt.bind("acr-new-ipsec", {"type": "ipsec-phase1", "name": "tun1"})

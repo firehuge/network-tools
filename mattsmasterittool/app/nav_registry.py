@@ -323,6 +323,7 @@ PAGES = (
 )
 
 HIDDEN = (
+    Page('/security/threat-intel', 'Threat-intel IP reputation', None, None, roles=('ISSO', 'Network', 'Server', 'Auditor'), kind='detail', parent='/compliance/findings', reason='Opt-in AbuseIPDB v2 and AlienVault OTX public IP reputation enrichment linked from Findings'),
     Page('/exec/board-pack/{pack_id}', 'Board pack', None, None, roles=('Executive',), kind='detail', parent='/exec', reason='Quarterly printable board pack snapshot opened from Executive dashboard'),
     Page('/persona/{persona}', 'Role view', None, None, roles='staff', kind='detail', parent='/persona', reason='Role-specific persona dashboard tiles opened from Role dashboard'),
     Page('/intel', 'Market intel', None, None, roles=('BD', 'Executive', 'Proposal', 'Contracts'), kind='detail', parent='/intel/recompetes', reason='Redirects to Market intel recompete radar (/intel/recompetes)'),

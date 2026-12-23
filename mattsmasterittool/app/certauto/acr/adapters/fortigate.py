@@ -6,6 +6,7 @@ Check:   GET  /api/v2/monitor/system/certificate/download?mkey=<name>&type=local
 Bind:    admin-gui      PUT /api/v2/cmdb/system/global          {"admin-server-cert": name}
          sslvpn         PUT /api/v2/cmdb/vpn.ssl/settings        {"servercert": name}
          ssl-ssh-profile PUT /api/v2/cmdb/firewall/ssl-ssh-profile/<p> {"server-cert": [{"name": name}]}
+         ipsec-phase1    PUT /api/v2/cmdb/vpn.ipsec/phase1-interface/<p> {"certificate": [{"name": name}]}
 Remove:  DELETE /api/v2/cmdb/vpn.certificate/local/<name>
 FortiOS changes are live immediately (no candidate config), so ACR verifies right after each change: an API read-back of
 the binding, plus a TLS handshake when the binding has verify_port (admin-gui and sslvpn listen; an ssl-ssh-profile does not).
@@ -29,7 +30,7 @@ from .base import Adapter, AdapterError, Capability
 class FortiGate(Adapter):
     cap = Capability(
         kind="fortigate", label="Fortinet FortiGate", status="live-verified",
-        bindings=["admin-gui", "sslvpn", "ssl-ssh-profile", "user-peer"],
+        bindings=["admin-gui", "ipsec-phase1", "sslvpn", "ssl-ssh-profile", "user-peer"],
         creds=["api_key"],
         limitations=[
             "FortiOS has its own ACME client (config system acme / 'Use Let's Encrypt'), but only HTTP-01 on port 80 of an interface and only for the GUI/SSL VPN certificate; no DNS-01, no wildcards, no pushing to other devices. ACR replaces that with central DNS-01.",
@@ -247,6 +248,20 @@ class FortiGate(Adapter):
             self._json(self._req("PUT", "/api/v2/cmdb/vpn.ssl/settings", json={"servercert": name}), "set sslvpn servercert")
         elif t == "user-peer":
             return self._bind_peer(name, binding)
+        elif t == "ipsec-phase1":
+            p = binding["name"]
+            r = self._req("GET", f"/api/v2/cmdb/vpn.ipsec/phase1-interface/{p}")
+            if r.status_code == 404:
+                raise AdapterError(f"ipsec phase1-interface '{p}' does not exist")
+            res = self._json(r, "read ipsec phase1-interface")["results"]
+            res = res[0] if isinstance(res, list) else res
+            if res.get("authmethod") != "signature":
+                raise AdapterError(f"ipsec phase1-interface '{p}' uses authmethod={res.get('authmethod')}; "
+                                   "certificate rotation requires authmethod=signature")
+            certs = res.get("certificate") or []
+            prev = certs[0]["name"] if isinstance(certs, list) and certs else (certs if isinstance(certs, str) else None)
+            self._json(self._req("PUT", f"/api/v2/cmdb/vpn.ipsec/phase1-interface/{p}",
+                                 json={"certificate": [{"name": name}]}), "set ipsec phase1 certificate")
         elif t == "ssl-ssh-profile":
             p = binding["name"]
             r = self._req("GET", f"/api/v2/cmdb/firewall/ssl-ssh-profile/{p}")
@@ -345,6 +360,16 @@ class FortiGate(Adapter):
                 return None
             res = self._json(r, "read user peer")["results"]
             return (res[0] if isinstance(res, list) else res).get("ca")
+        if t == "ipsec-phase1":
+            r = self._req("GET", f"/api/v2/cmdb/vpn.ipsec/phase1-interface/{binding['name']}")
+            if r.status_code == 404:
+                return None
+            res = self._json(r, "read ipsec phase1-interface")["results"]
+            res = res[0] if isinstance(res, list) else res
+            if res.get("authmethod") != "signature":
+                return None
+            certs = res.get("certificate") or []
+            return certs[0]["name"] if isinstance(certs, list) and certs else (certs if isinstance(certs, str) else None)
         if t == "ssl-ssh-profile":
             r = self._req("GET", f"/api/v2/cmdb/firewall/ssl-ssh-profile/{binding['name']}")
             if r.status_code == 404:
@@ -370,7 +395,7 @@ class FortiGate(Adapter):
             ok = cur == getattr(self, "_last_peer_ca", object())
             self.log(f"fortigate: user peer {binding['name']} read-back CA {cur}: {'ok' if ok else 'MISMATCH'}")
             return ok
-        if binding.get("type") in ("admin-gui", "sslvpn", "ssl-ssh-profile") and cur != bundle.name:
+        if binding.get("type") in ("admin-gui", "ipsec-phase1", "sslvpn", "ssl-ssh-profile") and cur != bundle.name:
             self.log(f"fortigate: read-back shows {binding.get('type')} -> {cur}, expected {bundle.name}")
             return False
         try:
@@ -426,6 +451,11 @@ class FortiGate(Adapter):
             for prof in r.json().get("results", []):
                 for sc in prof.get("server-cert") or []:
                     used.setdefault(sc.get("name"), []).append(f"ssl-ssh-profile:{prof.get('name')}")
+        r = self._req("GET", "/api/v2/cmdb/vpn.ipsec/phase1-interface")
+        if r.status_code < 400:
+            for p1 in r.json().get("results", []):
+                for c in p1.get("certificate") or []:
+                    used.setdefault(c.get("name"), []).append(f"ipsec-phase1:{p1.get('name')}")
         for e in self._json(self._req("GET", "/api/v2/cmdb/vpn.certificate/local"), "list local")["results"]:
             pem = self._download(e["name"])
             row = pem_row(e["name"], pem) if pem else {"name": e["name"], "error": "no certificate body"}

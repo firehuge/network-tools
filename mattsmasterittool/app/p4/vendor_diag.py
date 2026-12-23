@@ -86,6 +86,10 @@ def _detect_vendor_kind(asset: dict, target: dict | None = None) -> str:
         return "junos"
     if any(k in raw for k in ("cisco", "ios-xe", "iosxe", "c8000", "c8kv", "catalyst", "csr")):
         return "iosxe"
+    if any(k in raw for k in ("mikrotik", "routeros", "chr")):
+        return "mikrotik"
+    if "vyos" in raw:
+        return "vyos"
     if any(k in raw for k in ("windows", "win20", "server 20")):
         return "windows"
     if any(k in raw for k in ("linux", "ubuntu", "fedora", "rocky", "rhel", "debian")):
@@ -190,6 +194,18 @@ def _collect_ssh(vendor_kind: str, host: str, port: int, creds: dict, timeout: f
             "iosxe_interfaces.txt": "show ip interface brief",
             "iosxe_routes.txt": "show ip route summary",
         },
+        "mikrotik": {
+            "mikrotik_resource.txt": "/system resource print",
+            "mikrotik_interfaces.txt": "/interface print brief",
+            "mikrotik_addresses.txt": "/ip address print",
+            "mikrotik_routes.txt": "/ip route print count-only",
+        },
+        "vyos": {
+            "vyos_version.txt": "/opt/vyatta/bin/vyatta-op-cmd-wrapper show version",
+            "vyos_interfaces.txt": "/opt/vyatta/bin/vyatta-op-cmd-wrapper show interfaces",
+            "vyos_routes.txt": "/opt/vyatta/bin/vyatta-op-cmd-wrapper show ip route summary",
+            "vyos_uptime.txt": "/opt/vyatta/bin/vyatta-op-cmd-wrapper show system uptime",
+        },
     }
     cmds = cmds_map.get(vendor_kind) or {"device_info.txt": "uname -a"}
     artifacts: dict[str, str] = {}
@@ -218,7 +234,7 @@ def collect_live_diagnostics(vendor_kind: str, host: str, port: int, creds: dict
         return _collect_fortigate(host, port or 443, creds, verify_tls)
     if vendor_kind == "f5":
         return _collect_f5(host, port or 443, creds, verify_tls)
-    if vendor_kind in ("pfsense", "junos", "iosxe"):
+    if vendor_kind in ("pfsense", "junos", "iosxe", "mikrotik", "vyos"):
         return _collect_ssh(vendor_kind, host, port or 22, creds)
     return {}
 

@@ -21,7 +21,7 @@ PROMPT = ("#",)
 
 class IosXE(Adapter):
     cap = Capability(
-        kind="cisco-iosxe", label="Cisco IOS XE", status="live-verified", bindings=["https-server"],
+        kind="cisco-iosxe", label="Cisco IOS XE", status="live-verified", bindings=["https-server", "ikev2-profile"],
         creds=["username", "password", "enable_password"],
         limitations=["IOS XE 17.18 rejects ECDSA keys in PKCS#12 import (PKI-3-PKCS12_IMPORT_FAILURE); use key rsa3072 for this device (verified live).",
             "ACR imports a PKCS#12 bundle with `crypto pki import <tp> pkcs12 terminal` over SSH (PBES2/AES-256; legacy 3DES only if the device refuses it, logged as a crypto exception).", "The bundle carries only the issuing CA certificate (a full LE chain overflows the terminal paste buffer).",
@@ -101,7 +101,27 @@ class IosXE(Adapter):
         return sha1 in self._tp_cert_fps(bundle.name)
 
     def bind(self, name, binding):
-        if binding.get("type") != "https-server":
+        btype = binding.get("type")
+        if btype == "ikev2-profile":
+            target = (binding.get("target") or "").strip()
+            if not target or not re.fullmatch(r"[A-Za-z0-9._-]+", target):
+                raise AdapterError("ikev2-profile binding requires a valid profile name in binding.target")
+            cur = self._exec(f"show running-config | section ^crypto ikev2 profile {target}$")
+            m = re.search(r"^\s+pki trustpoint (\S+)", cur, re.M)
+            prev = m.group(1) if m else None
+            s, sh = self._open()
+            try:
+                sh.send("configure terminal\n", "(config)#", 10)
+                sh.send(f"crypto ikev2 profile {target}\n", ["(config-ikev2-profile)#", "(config)#"], 15)
+                o = sh.send(f"pki trustpoint {name}\n", ["(config-ikev2-profile)#", "(config)#"], 20)
+                sh.send("end\n", "#", 10)
+            finally:
+                s.close()
+            if "%" in o and ("Invalid" in o or "Error" in o):
+                raise AdapterError(f"IOS XE refused ikev2-profile pki trustpoint: {o[:200]}")
+            self.log(f"iosxe: crypto ikev2 profile {target} -> pki trustpoint {name} (was {prev})")
+            return prev
+        if btype != "https-server":
             return super().bind(name, binding)
         cur = self._exec("show running-config | include ^ip http secure-trustpoint")
         m = re.search(r"ip http secure-trustpoint (\S+)", cur)
