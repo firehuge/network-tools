@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% block title %}Win/Loss &amp; FAR 15.506 Debriefing Analytics{% endblock %}
+{% block body %}
+<div class="hdr">
+  <div>
+    <h1>Win/Loss &amp; FAR 15.506 Debriefing Analytics</h1>
+    <p class="muted">Track bid win rates by count and dollar value, B&amp;P ROI, Price-to-Win deltas, and FAR 15.505/15.506 debrief lessons learned.</p>
+  </div>
+  <div>
+    <a class="btn" href="/proposals">Proposals</a>
+    <a class="btn" href="/proposals/win-loss/export.csv">Export CSV</a>
+  </div>
+</div>
+
+<div class="card">
+  <h2>Executive Capture Scorecard</h2>
+  <div class="grid">
+    <div class="kpi"><div class="muted">Win Rate (Count)</div><div class="val">{{ summary.win_rate_count_pct }}% ({{ summary.won }}/{{ summary.decided }})</div></div>
+    <div class="kpi"><div class="muted">Win Rate (Dollar)</div><div class="val">{{ summary.win_rate_value_pct }}%</div></div>
+    <div class="kpi"><div class="muted">Awarded Value</div><div class="val">${{ "{:,.0f}".format(summary.won_value) }}</div></div>
+    <div class="kpi"><div class="muted">B&amp;P Spend / ROI</div><div class="val">${{ "{:,.0f}".format(summary.total_bp_cost) }} ({{ summary.bp_roi }}x)</div></div>
+    <div class="kpi"><div class="muted">Avg PTW Price Delta</div><div class="val">{{ summary.avg_price_delta_pct }}%</div></div>
+  </div>
+</div>
+
+<div class="card">
+  <h2>Root-Cause Breakdown</h2>
+  <table>
+    <thead><tr><th scope="col">Primary Reason</th><th scope="col">Records</th><th scope="col">Won</th><th scope="col">Lost</th><th scope="col">Submitted Value</th></tr></thead>
+    <tbody>
+      {% for b in summary.by_reason %}
+      <tr><td>{{ b.reason }}</td><td>{{ b.count }}</td><td>{{ b.won }}</td><td>{{ b.lost }}</td><td>${{ "{:,.0f}".format(b.value) }}</td></tr>
+      {% else %}
+      <tr><td colspan="5" class="muted">No debrief records yet.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<div class="card">
+  <h2>Debriefing Log ({{ rows|length }})</h2>
+  <table>
+    <thead><tr><th scope="col">Opp #</th><th scope="col">Title</th><th scope="col">Agency / Customer</th><th scope="col">Outcome</th><th scope="col">Reason</th><th scope="col">Our Price</th><th scope="col">Winning Price</th><th scope="col">B&amp;P Cost</th><th scope="col">Debrief</th><th scope="col">Lessons Learned</th></tr></thead>
+    <tbody>
+      {% for r in rows %}
+      <tr>
+        <td>{{ r.opp_number }}</td>
+        <td>{{ r.title }}</td>
+        <td>{{ r.customer_agency }}</td>
+        <td><strong>{{ r.outcome }}</strong></td>
+        <td>{{ r.primary_reason }}</td>
+        <td>${{ "{:,.0f}".format(r.our_price or 0) }}</td>
+        <td>${{ "{:,.0f}".format(r.winning_price or 0) }}</td>
+        <td>${{ "{:,.0f}".format(r.bp_cost or 0) }}</td>
+        <td>{{ r.debrief_type }} ({{ r.debrief_date }})</td>
+        <td>{{ r.lessons_learned }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="10" class="muted">No debrief records logged yet.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<div class="card">
+  <h2>Record FAR 15.505 / 15.506 Debrief</h2>
+  <form method="post" action="/proposals/win-loss" class="grid">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div><label for="wl-num">Opp #</label><input id="wl-num" name="opp_number" placeholder="OPP-2026-014"></div>
+    <div><label for="wl-title">Title</label><input id="wl-title" name="title" required></div>
+    <div><label for="wl-ag">Customer / Agency</label><input id="wl-ag" name="customer_agency"></div>
+    <div><label for="wl-out">Outcome</label><select id="wl-out" name="outcome">{% for o in outcomes %}<option value="{{ o }}">{{ o }}</option>{% endfor %}</select></div>
+    <div><label for="wl-rsn">Primary Reason</label><select id="wl-rsn" name="primary_reason">{% for rs in reasons %}<option value="{{ rs }}">{{ rs }}</option>{% endfor %}</select></div>
+    <div><label for="wl-op">Our Price ($)</label><input id="wl-op" name="our_price" type="number" step="1" value="0"></div>
+    <div><label for="wl-wp">Winning Price ($)</label><input id="wl-wp" name="winning_price" type="number" step="1" value="0"></div>
+    <div><label for="wl-bp">B&amp;P Spend ($)</label><input id="wl-bp" name="bp_cost" type="number" step="1" value="0"></div>
+    <div><label for="wl-win">Awardee / Winner</label><input id="wl-win" name="winner_name"></div>
+    <div><label for="wl-dt">Debrief Type</label><select id="wl-dt" name="debrief_type">{% for d in debrief_types %}<option value="{{ d }}">{{ d }}</option>{% endfor %}</select></div>
+    <div><label for="wl-dd">Debrief Date</label><input id="wl-dd" name="debrief_date" type="date"></div>
+    <div><label for="wl-lsn">Lessons Learned</label><input id="wl-lsn" name="lessons_learned"></div>
+    <div><button type="submit" class="btn primary">Save Debrief</button></div>
+  </form>
+</div>
+{% endblock %}

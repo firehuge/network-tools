@@ -57588,6 +57588,721 @@
         ]
       }
     },
+    "/api/v1/proposals/win-loss": {
+      "get": {
+        "description": "List Win/Loss & FAR 15.505/15.506 debriefing records for capture analytics.",
+        "operationId": "listWinLossDebriefs",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "outcome",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "agency",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Page size: 100 by default, at most 1000 (larger values are reduced to 1000).",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "1-based page.",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Keywords across every column: words are ANDed, \"quoted phrase\", -word excludes.",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Column, or -column for descending; up to 3, comma separated. Default id ascending.",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Debrief record ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Linked opportunity ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_opp_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Opportunity number (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_opp_number",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Opportunity / proposal title (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_title",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Customer or federal agency (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_customer_agency",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Won, Lost, or No-Bid (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_outcome",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Primary win/loss root cause (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_primary_reason",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Our submitted price ($) (num). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_our_price",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Awarded / winning price ($) (num). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_winning_price",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Bid & Proposal (B&P) spend ($) (num). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_bp_cost",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Awardee / incumbent name (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_winner_name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on FAR 15.506 / 15.505 / Commercial (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_debrief_type",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Debrief date (YYYY-MM-DD) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_debrief_date",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Evaluator-cited strengths (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_strengths",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Evaluator-cited weaknesses/deficiencies (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_weaknesses",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Actionable capture/proposal lessons (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_lessons_learned",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Recorded by (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_created_by",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Recorded timestamp (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_created_ts",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "count": {
+                      "description": "Rows in this page",
+                      "type": "integer"
+                    },
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "bp_cost": {
+                            "description": "Bid & Proposal (B&P) spend ($)",
+                            "type": "number"
+                          },
+                          "created_by": {
+                            "description": "Recorded by",
+                            "type": "string"
+                          },
+                          "created_ts": {
+                            "description": "Recorded timestamp",
+                            "type": "string"
+                          },
+                          "customer_agency": {
+                            "description": "Customer or federal agency",
+                            "type": "string"
+                          },
+                          "debrief_date": {
+                            "description": "Debrief date (YYYY-MM-DD)",
+                            "type": "string"
+                          },
+                          "debrief_type": {
+                            "description": "FAR 15.506 / 15.505 / Commercial",
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "Debrief record ID",
+                            "type": "integer"
+                          },
+                          "lessons_learned": {
+                            "description": "Actionable capture/proposal lessons",
+                            "type": "string"
+                          },
+                          "opp_id": {
+                            "description": "Linked opportunity ID",
+                            "type": "integer"
+                          },
+                          "opp_number": {
+                            "description": "Opportunity number",
+                            "type": "string"
+                          },
+                          "our_price": {
+                            "description": "Our submitted price ($)",
+                            "type": "number"
+                          },
+                          "outcome": {
+                            "description": "Won, Lost, or No-Bid",
+                            "type": "string"
+                          },
+                          "primary_reason": {
+                            "description": "Primary win/loss root cause",
+                            "type": "string"
+                          },
+                          "strengths": {
+                            "description": "Evaluator-cited strengths",
+                            "type": "string"
+                          },
+                          "title": {
+                            "description": "Opportunity / proposal title",
+                            "type": "string"
+                          },
+                          "weaknesses": {
+                            "description": "Evaluator-cited weaknesses/deficiencies",
+                            "type": "string"
+                          },
+                          "winner_name": {
+                            "description": "Awardee / incumbent name",
+                            "type": "string"
+                          },
+                          "winning_price": {
+                            "description": "Awarded / winning price ($)",
+                            "type": "number"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next_after_id": {
+                      "description": "Pass as after_id for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "next_page": {
+                      "description": "Pass as page for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "total": {
+                      "description": "Rows matching the filters, all pages",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "count"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of rows. The Link header (rel=next) carries the next page's URL.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Link": {
+                "description": "rel=next URL when more rows follow",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-Total-Count": {
+                "description": "Same as total",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matched ETag)"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "proposals:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List Win/Loss & FAR 15.506 debrief records",
+        "tags": [
+          "Proposals"
+        ]
+      },
+      "post": {
+        "description": "Create a Win/Loss debriefing record.",
+        "operationId": "createWinLossDebrief",
+        "parameters": [
+          {
+            "description": "Unique per create. Repeating the same request with the same key returns the first answer (Idempotent-Replayed: true) and creates nothing; keys last 24 hours.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "bp_cost": {
+                    "default": 0.0,
+                    "type": "number"
+                  },
+                  "customer_agency": {
+                    "default": "",
+                    "type": "string"
+                  },
+                  "debrief_date": {
+                    "default": "",
+                    "type": "string"
+                  },
+                  "debrief_type": {
+                    "default": "FAR 15.506 Post-Award",
+                    "type": "string"
+                  },
+                  "lessons_learned": {
+                    "default": "",
+                    "type": "string"
+                  },
+                  "opp_id": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  },
+                  "opp_number": {
+                    "default": "",
+                    "type": "string"
+                  },
+                  "our_price": {
+                    "default": 0.0,
+                    "type": "number"
+                  },
+                  "outcome": {
+                    "default": "Won",
+                    "type": "string"
+                  },
+                  "primary_reason": {
+                    "default": "Technical fit",
+                    "type": "string"
+                  },
+                  "strengths": {
+                    "default": "",
+                    "type": "string"
+                  },
+                  "title": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "weaknesses": {
+                    "default": "",
+                    "type": "string"
+                  },
+                  "winner_name": {
+                    "default": "",
+                    "type": "string"
+                  },
+                  "winning_price": {
+                    "default": 0.0,
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "title"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "bp_cost": {
+                      "description": "Bid & Proposal (B&P) spend ($)",
+                      "type": "number"
+                    },
+                    "created_by": {
+                      "description": "Recorded by",
+                      "type": "string"
+                    },
+                    "created_ts": {
+                      "description": "Recorded timestamp",
+                      "type": "string"
+                    },
+                    "customer_agency": {
+                      "description": "Customer or federal agency",
+                      "type": "string"
+                    },
+                    "debrief_date": {
+                      "description": "Debrief date (YYYY-MM-DD)",
+                      "type": "string"
+                    },
+                    "debrief_type": {
+                      "description": "FAR 15.506 / 15.505 / Commercial",
+                      "type": "string"
+                    },
+                    "id": {
+                      "description": "Debrief record ID",
+                      "type": "integer"
+                    },
+                    "lessons_learned": {
+                      "description": "Actionable capture/proposal lessons",
+                      "type": "string"
+                    },
+                    "opp_id": {
+                      "description": "Linked opportunity ID",
+                      "type": "integer"
+                    },
+                    "opp_number": {
+                      "description": "Opportunity number",
+                      "type": "string"
+                    },
+                    "our_price": {
+                      "description": "Our submitted price ($)",
+                      "type": "number"
+                    },
+                    "outcome": {
+                      "description": "Won, Lost, or No-Bid",
+                      "type": "string"
+                    },
+                    "primary_reason": {
+                      "description": "Primary win/loss root cause",
+                      "type": "string"
+                    },
+                    "strengths": {
+                      "description": "Evaluator-cited strengths",
+                      "type": "string"
+                    },
+                    "title": {
+                      "description": "Opportunity / proposal title",
+                      "type": "string"
+                    },
+                    "weaknesses": {
+                      "description": "Evaluator-cited weaknesses/deficiencies",
+                      "type": "string"
+                    },
+                    "winner_name": {
+                      "description": "Awardee / incumbent name",
+                      "type": "string"
+                    },
+                    "winning_price": {
+                      "description": "Awarded / winning price ($)",
+                      "type": "number"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Created. Location points at the new record.",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true when this is a stored answer for a repeated key",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "proposals:write"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Record a Win/Loss & FAR 15.506 debrief",
+        "tags": [
+          "Proposals"
+        ]
+      }
+    },
+    "/api/v1/proposals/win-loss/summary": {
+      "get": {
+        "description": "Aggregated win-rate by count and dollar value, B&P ROI, average PTW delta, and root-cause breakdown.",
+        "operationId": "getWinLossSummary",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "proposals:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Get Win/Loss win-rate, B&P ROI & root-cause summary",
+        "tags": [
+          "Proposals"
+        ]
+      }
+    },
     "/api/v1/proposals/{oid}/outline": {
       "get": {
         "description": "Lists proposal volumes, outline sections, page limits, owners, writers, and drafting statuses.",

@@ -6,7 +6,11 @@ revenue contract + initial budget, draft baseline-BOM purchase requests, Contrac
 platform-internal (org_id NULL): /proposals is global-admin only (GLOBAL_ONLY_PREFIXES) and tenant SQL scope hides bd_* rows."""
 import json, datetime as dt
 from fastapi import APIRouter, Request, Depends, HTTPException, Form
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response
+import csv, io
+from pydantic import BaseModel, Field
+from .. import csvsafe
+from . import tenancy
 from ..db import q, ex, now, conn
 from ..main import user, render, audit
 from .. import nav as _nav
@@ -39,9 +43,17 @@ CREATE TABLE IF NOT EXISTS bd_requirements(id INTEGER PRIMARY KEY, opp_id INTEGE
 CREATE TABLE IF NOT EXISTS bd_pricing(id INTEGER PRIMARY KEY, opp_id INTEGER, category TEXT, description TEXT, part_no TEXT, qty REAL DEFAULT 1, unit_cost REAL DEFAULT 0, markup_pct REAL DEFAULT 0, source TEXT DEFAULT 'manual', notes TEXT);
 CREATE TABLE IF NOT EXISTS bd_activity(id INTEGER PRIMARY KEY, opp_id INTEGER, ts TEXT, who TEXT, kind TEXT, note TEXT);
 CREATE TABLE IF NOT EXISTS bd_handoffs(id INTEGER PRIMARY KEY, opp_id INTEGER UNIQUE, status TEXT, created_ids TEXT, who TEXT, ts TEXT);
+CREATE TABLE IF NOT EXISTS bd_win_loss(
+  id INTEGER PRIMARY KEY, opp_id INTEGER, opp_number TEXT DEFAULT '', title TEXT NOT NULL,
+  customer_agency TEXT DEFAULT '', outcome TEXT NOT NULL DEFAULT 'Won', primary_reason TEXT DEFAULT 'Technical fit',
+  our_price REAL DEFAULT 0, winning_price REAL DEFAULT 0, bp_cost REAL DEFAULT 0,
+  winner_name TEXT DEFAULT '', debrief_type TEXT DEFAULT 'FAR 15.506 Post-Award', debrief_date TEXT DEFAULT '',
+  strengths TEXT DEFAULT '', weaknesses TEXT DEFAULT '', lessons_learned TEXT DEFAULT '',
+  created_by TEXT DEFAULT '', created_ts TEXT DEFAULT ''
+);
 CREATE TABLE IF NOT EXISTS fin_customer_contracts(id INTEGER PRIMARY KEY, org_id INTEGER, opp_id INTEGER, name TEXT, kind TEXT, start TEXT, end_date TEXT, value REAL, status TEXT DEFAULT 'Active', notes TEXT, created TEXT);
 """
-INTERNAL = ("bd_opps", "bd_criteria", "bd_scores", "bd_requirements", "bd_pricing", "bd_activity", "bd_handoffs")
+INTERNAL = ("bd_opps", "bd_criteria", "bd_scores", "bd_requirements", "bd_pricing", "bd_activity", "bd_handoffs", "bd_win_loss")
 
 def migrate():
     with conn() as c:
@@ -304,5 +316,253 @@ def won_launch(oid: int, u=Depends(user), org_mode: str = Form("new"), org_name:
 def snapshot(kind, ref):
     o = dict(q("SELECT id, number, name, stage, est_value, decision_score FROM bd_opps WHERE id=?", (ref,), one=True) or {})
     o["scores"] = [dict(x) for x in q("SELECT criterion_id, score FROM bd_scores WHERE opp_id=? ORDER BY criterion_id", (ref,))]; return o
+
+
+
+# ---------------- Win/Loss & FAR 15.505/15.506 Debriefing Analytics (v0.76) ----------------
+
+WL_OUTCOMES = ("Won", "Lost", "No-Bid")
+DEBRIEF_TYPES = ("FAR 15.506 Post-Award", "FAR 15.505 Pre-Award", "Commercial Feedback", "Internal Review")
+
+COLS_WIN_LOSS = [
+    ("id", "Debrief record ID", "int"),
+    ("opp_id", "Linked opportunity ID", "int"),
+    ("opp_number", "Opportunity number", "text"),
+    ("title", "Opportunity / proposal title", "text"),
+    ("customer_agency", "Customer or federal agency", "text"),
+    ("outcome", "Won, Lost, or No-Bid", "text"),
+    ("primary_reason", "Primary win/loss root cause", "text"),
+    ("our_price", "Our submitted price ($)", "num"),
+    ("winning_price", "Awarded / winning price ($)", "num"),
+    ("bp_cost", "Bid & Proposal (B&P) spend ($)", "num"),
+    ("winner_name", "Awardee / incumbent name", "text"),
+    ("debrief_type", "FAR 15.506 / 15.505 / Commercial", "text"),
+    ("debrief_date", "Debrief date (YYYY-MM-DD)", "text"),
+    ("strengths", "Evaluator-cited strengths", "text"),
+    ("weaknesses", "Evaluator-cited weaknesses/deficiencies", "text"),
+    ("lessons_learned", "Actionable capture/proposal lessons", "text"),
+    ("created_by", "Recorded by", "text"),
+    ("created_ts", "Recorded timestamp", "text"),
+]
+
+
+class WinLossIn(BaseModel):
+    opp_id: int | None = None
+    opp_number: str = ""
+    title: str = Field(..., min_length=1, max_length=200)
+    customer_agency: str = ""
+    outcome: str = "Won"
+    primary_reason: str = "Technical fit"
+    our_price: float = 0.0
+    winning_price: float = 0.0
+    bp_cost: float = 0.0
+    winner_name: str = ""
+    debrief_type: str = "FAR 15.506 Post-Award"
+    debrief_date: str = ""
+    strengths: str = ""
+    weaknesses: str = ""
+    lessons_learned: str = ""
+
+
+def compute_win_loss_summary(rows: list[dict]) -> dict:
+    """Compute executive win-rate (count & dollar), B&P ROI, PTW delta, and root-cause breakdown."""
+    won = [r for r in rows if r.get("outcome") == "Won"]
+    lost = [r for r in rows if r.get("outcome") == "Lost"]
+    no_bid = [r for r in rows if r.get("outcome") == "No-Bid"]
+    decided = len(won) + len(lost)
+
+    won_val = round(sum(float(r.get("our_price") or 0) for r in won), 2)
+    lost_val = round(sum(float(r.get("our_price") or 0) for r in lost), 2)
+    decided_val = won_val + lost_val
+    bp_total = round(sum(float(r.get("bp_cost") or 0) for r in rows), 2)
+
+    deltas = []
+    for r in rows:
+        op = float(r.get("our_price") or 0)
+        wp = float(r.get("winning_price") or 0)
+        if op > 0 and wp > 0:
+            deltas.append(((op - wp) / wp) * 100.0)
+
+    by_reason: dict[str, dict] = {}
+    for r in rows:
+        k = (r.get("primary_reason") or "Other").strip() or "Other"
+        b = by_reason.setdefault(k, {"reason": k, "count": 0, "won": 0, "lost": 0, "value": 0.0})
+        b["count"] += 1
+        if r.get("outcome") == "Won":
+            b["won"] += 1
+        elif r.get("outcome") == "Lost":
+            b["lost"] += 1
+        b["value"] = round(b["value"] + float(r.get("our_price") or 0), 2)
+
+    return {
+        "total": len(rows),
+        "won": len(won),
+        "lost": len(lost),
+        "no_bid": len(no_bid),
+        "decided": decided,
+        "win_rate_count_pct": round((len(won) / decided) * 100.0, 1) if decided else 0.0,
+        "win_rate_value_pct": round((won_val / decided_val) * 100.0, 1) if decided_val else 0.0,
+        "won_value": won_val,
+        "lost_value": lost_val,
+        "total_bp_cost": bp_total,
+        "bp_roi": round(won_val / bp_total, 1) if bp_total > 0 else 0.0,
+        "avg_price_delta_pct": round(sum(deltas) / len(deltas), 1) if deltas else 0.0,
+        "by_reason": sorted(by_reason.values(), key=lambda x: (-x["count"], x["reason"])),
+    }
+
+
+def _can_wl_read(u):
+    if not u:
+        raise HTTPException(401, "Login required")
+    gs = set(u.get("groups") or [])
+    if u.get("platform_admin") or "Admin" in gs or any(r in gs for r in READ_ROLES):
+        return
+    raise HTTPException(403, "BD/Proposal role required")
+
+
+def _can_wl_write(u):
+    if not u:
+        raise HTTPException(401, "Login required")
+    gs = set(u.get("groups") or [])
+    if u.get("platform_admin") or "Admin" in gs or any(r in gs for r in WRITE_ROLES):
+        return
+    raise HTTPException(403, "Proposal/Admin role required")
+
+
+@router.get("/proposals/win-loss", response_class=HTMLResponse)
+def proposals_win_loss_page(request: Request, u=Depends(user), outcome: str = ""):
+    _can_wl_read(u)
+    all_rows = [dict(r) for r in q("SELECT * FROM bd_win_loss ORDER BY debrief_date DESC, id DESC")]
+    summary = compute_win_loss_summary(all_rows)
+    shown = [r for r in all_rows if not outcome or r.get("outcome") == outcome]
+    return render(
+        request,
+        "proposals_win_loss.html",
+        u,
+        rows=shown,
+        summary=summary,
+        outcome_filter=outcome,
+        outcomes=WL_OUTCOMES,
+        reasons=REASONS,
+        debrief_types=DEBRIEF_TYPES,
+    )
+
+
+@router.post("/proposals/win-loss")
+def proposals_win_loss_create(
+    request: Request,
+    u=Depends(user),
+    opp_number: str = Form(""),
+    title: str = Form(...),
+    customer_agency: str = Form(""),
+    outcome: str = Form("Won"),
+    primary_reason: str = Form("Technical fit"),
+    our_price: float = Form(0.0),
+    winning_price: float = Form(0.0),
+    bp_cost: float = Form(0.0),
+    winner_name: str = Form(""),
+    debrief_type: str = Form("FAR 15.506 Post-Award"),
+    debrief_date: str = Form(""),
+    strengths: str = Form(""),
+    weaknesses: str = Form(""),
+    lessons_learned: str = Form(""),
+):
+    _can_wl_write(u)
+    out = outcome if outcome in WL_OUTCOMES else "Won"
+    dt_kind = debrief_type if debrief_type in DEBRIEF_TYPES else "FAR 15.506 Post-Award"
+    ex(
+        """INSERT INTO bd_win_loss(opp_number, title, customer_agency, outcome, primary_reason, our_price,
+           winning_price, bp_cost, winner_name, debrief_type, debrief_date, strengths, weaknesses,
+           lessons_learned, created_by, created_ts)
+           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+        (
+            opp_number.strip()[:40], title.strip()[:200], customer_agency.strip()[:160], out,
+            primary_reason.strip()[:80], max(0.0, float(our_price)), max(0.0, float(winning_price)),
+            max(0.0, float(bp_cost)), winner_name.strip()[:160], dt_kind,
+            debrief_date.strip()[:20], strengths.strip()[:1000], weaknesses.strip()[:1000],
+            lessons_learned.strip()[:1000], u["username"], now(),
+        ),
+    )
+    audit(u, f"win_loss recorded: {out} {title.strip()[:80]}")
+    return go("/proposals/win-loss", "Win/Loss debrief recorded")
+
+
+@router.get("/proposals/win-loss/export.csv")
+def proposals_win_loss_csv(request: Request, u=Depends(user)):
+    _can_wl_read(u)
+    rows = [dict(r) for r in q("SELECT * FROM bd_win_loss ORDER BY debrief_date DESC, id DESC")]
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["Opp #", "Title", "Customer/Agency", "Outcome", "Primary Reason", "Our Price", "Winning Price", "B&P Cost", "Winner", "Debrief Type", "Debrief Date", "Lessons Learned"])
+    for r in rows:
+        w.writerow([
+            csvsafe.safe_cell(r.get("opp_number") or ""),
+            csvsafe.safe_cell(r.get("title") or ""),
+            csvsafe.safe_cell(r.get("customer_agency") or ""),
+            csvsafe.safe_cell(r.get("outcome") or ""),
+            csvsafe.safe_cell(r.get("primary_reason") or ""),
+            r.get("our_price") or 0,
+            r.get("winning_price") or 0,
+            r.get("bp_cost") or 0,
+            csvsafe.safe_cell(r.get("winner_name") or ""),
+            csvsafe.safe_cell(r.get("debrief_type") or ""),
+            csvsafe.safe_cell(r.get("debrief_date") or ""),
+            csvsafe.safe_cell(r.get("lessons_learned") or ""),
+        ])
+    return Response(
+        buf.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="mmit-win-loss-debriefs.csv"'},
+    )
+
+
+@router.get("/api/v1/proposals/win-loss")
+def api_list_win_loss(request: Request, outcome: str = "", agency: str = "", limit: int = 100, offset: int = 0):
+    tenancy.api_auth(request, "proposals:read")
+    lim = min(max(int(limit), 1), 1000)
+    off = max(int(offset), 0)
+    all_rows = [dict(r) for r in q("SELECT * FROM bd_win_loss ORDER BY id DESC")]
+    if outcome and outcome in WL_OUTCOMES:
+        all_rows = [r for r in all_rows if r.get("outcome") == outcome]
+    if agency.strip():
+        needle = agency.strip().lower()
+        all_rows = [r for r in all_rows if needle in (r.get("customer_agency") or "").lower()]
+    total = len(all_rows)
+    page = all_rows[off : off + lim]
+    return JSONResponse(
+        {"items": page, "count": len(page), "total": total},
+        headers={"X-Page-Limit": str(lim), "X-Total-Count": str(total)},
+    )
+
+
+@router.post("/api/v1/proposals/win-loss", status_code=201)
+def api_create_win_loss(request: Request, body: WinLossIn):
+    tok = tenancy.api_auth(request, "proposals:write")
+    out = body.outcome if body.outcome in WL_OUTCOMES else "Won"
+    dt_kind = body.debrief_type if body.debrief_type in DEBRIEF_TYPES else "FAR 15.506 Post-Award"
+    wid = ex(
+        """INSERT INTO bd_win_loss(opp_id, opp_number, title, customer_agency, outcome, primary_reason,
+           our_price, winning_price, bp_cost, winner_name, debrief_type, debrief_date, strengths,
+           weaknesses, lessons_learned, created_by, created_ts)
+           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+        (
+            body.opp_id, body.opp_number.strip()[:40], body.title.strip()[:200],
+            body.customer_agency.strip()[:160], out, body.primary_reason.strip()[:80],
+            max(0.0, float(body.our_price)), max(0.0, float(body.winning_price)),
+            max(0.0, float(body.bp_cost)), body.winner_name.strip()[:160], dt_kind,
+            body.debrief_date.strip()[:20], body.strengths.strip()[:1000],
+            body.weaknesses.strip()[:1000], body.lessons_learned.strip()[:1000],
+            tok.get("name") or "api", now(),
+        ),
+    )
+    row = dict(q("SELECT * FROM bd_win_loss WHERE id=?", (wid,), one=True) or {"id": wid})
+    return JSONResponse(row, status_code=201)
+
+
+@router.get("/api/v1/proposals/win-loss/summary")
+def api_win_loss_summary(request: Request):
+    tenancy.api_auth(request, "proposals:read")
+    rows = [dict(r) for r in q("SELECT * FROM bd_win_loss ORDER BY debrief_date DESC, id DESC")]
+    return JSONResponse(compute_win_loss_summary(rows))
 
 JINJA = {"BD_GLOSSARY": GLOSSARY}
