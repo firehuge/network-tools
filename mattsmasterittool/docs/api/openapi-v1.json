@@ -17909,6 +17909,188 @@
         ]
       }
     },
+    "/api/v1/compliance/nist-oscal-status": {
+      "get": {
+        "description": "Returns NIST SP 800-53 Rev 5 OSCAL catalog sync metadata, family rollups, and filterable controls (?family=AC&q_text=access&limit=100).",
+        "operationId": "getNistOscalStatus",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "family",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q_text",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Get NIST SP 800-53 Rev 5 OSCAL catalog status and filterable control browser",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/nist-oscal-sync": {
+      "post": {
+        "description": "Fetches the official NIST SP 800-53 Rev 5 OSCAL JSON catalog from usnistgov/oscal-content and caches control families, base controls, and enhancements.",
+        "operationId": "syncNistOscalCatalog",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "controls_count": {
+                      "description": "integer",
+                      "type": "string"
+                    },
+                    "enhancements_count": {
+                      "description": "integer",
+                      "type": "string"
+                    },
+                    "families_count": {
+                      "description": "integer",
+                      "type": "string"
+                    },
+                    "oscal_version": {
+                      "description": "string",
+                      "type": "string"
+                    },
+                    "provider": {
+                      "description": "string",
+                      "type": "string"
+                    },
+                    "synced_at": {
+                      "description": "string",
+                      "type": "string"
+                    },
+                    "version": {
+                      "description": "string",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:write"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Sync public-domain NIST SP 800-53 Rev 5 OSCAL JSON catalog",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/overlays": {
       "get": {
         "description": "Returns all available OSCAL 1.2.3 overlays with live NIST 800-53 coverage.",
@@ -46580,6 +46762,234 @@
           }
         ],
         "summary": "Run 1-click unified external perimeter audit (CISA BOD 18-01 + NIST SP 800-52 Rev 2 + OWASP + Cloud Edge)",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/intel/perimeter-batch": {
+      "post": {
+        "description": "Audits up to 10 comma-separated external domains (?domains=example.com,api.example.org&live=false) and returns a ranked fleet perimeter scoreboard.",
+        "operationId": "auditNetworkPerimeterBatch",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "domains",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "live",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "avg_grade": {
+                      "description": "Fleet-wide perimeter letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "avg_score": {
+                      "description": "Mean external perimeter score across domains (0-100)",
+                      "type": "integer"
+                    },
+                    "bod_18_01_pass_count": {
+                      "description": "Domains passing CISA BOD 18-01",
+                      "type": "integer"
+                    },
+                    "domains": {
+                      "description": "Per-domain perimeter scorecards ranked worst-first",
+                      "type": "array"
+                    },
+                    "federal_ready_count": {
+                      "description": "Domains passing BOD 18-01 + NIST 800-52 + OWASP",
+                      "type": "integer"
+                    },
+                    "nist_800_52_pass_count": {
+                      "description": "Domains passing NIST SP 800-52 Rev 2 TLS",
+                      "type": "integer"
+                    },
+                    "owasp_pass_count": {
+                      "description": "Domains passing OWASP HTTP security headers",
+                      "type": "integer"
+                    },
+                    "priority_remediations": {
+                      "description": "Top deduplicated remediation actions across the fleet",
+                      "type": "array"
+                    },
+                    "total_domains": {
+                      "description": "Number of external domains in the perimeter scoreboard",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Run batch external perimeter audit across up to 10 domains",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/intel/perimeter-scoreboard": {
+      "get": {
+        "description": "Offline-first executive scoreboard of all cached external perimeter audits ranked worst-first with fleet average score/grade, BOD 18-01 / NIST 800-52 / OWASP pass counts, and priority remediations.",
+        "operationId": "getNetworkPerimeterScoreboard",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "avg_grade": {
+                      "description": "Fleet-wide perimeter letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "avg_score": {
+                      "description": "Mean external perimeter score across domains (0-100)",
+                      "type": "integer"
+                    },
+                    "bod_18_01_pass_count": {
+                      "description": "Domains passing CISA BOD 18-01",
+                      "type": "integer"
+                    },
+                    "domains": {
+                      "description": "Per-domain perimeter scorecards ranked worst-first",
+                      "type": "array"
+                    },
+                    "federal_ready_count": {
+                      "description": "Domains passing BOD 18-01 + NIST 800-52 + OWASP",
+                      "type": "integer"
+                    },
+                    "nist_800_52_pass_count": {
+                      "description": "Domains passing NIST SP 800-52 Rev 2 TLS",
+                      "type": "integer"
+                    },
+                    "owasp_pass_count": {
+                      "description": "Domains passing OWASP HTTP security headers",
+                      "type": "integer"
+                    },
+                    "priority_remediations": {
+                      "description": "Top deduplicated remediation actions across the fleet",
+                      "type": "array"
+                    },
+                    "total_domains": {
+                      "description": "Number of external domains in the perimeter scoreboard",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Rank all cached external domains worst-first with fleet federal-readiness KPIs",
         "tags": [
           "Firewall"
         ]

@@ -525,6 +525,8 @@ def test_public_firewall_blocklist_sync_and_edl_render(monkeypatch):
             c.executescript(N.SCHEMA)
 
         def fake_fetch(host: str, path: str) -> str:
+            if "spamhaus" in host and "dropv6" in path:
+                return "; Spamhaus DROPv6\n2001:db8:dead::/48 ; SBL0002\n"
             if "spamhaus" in host:
                 return "; Spamhaus DROP\n192.0.2.0/26 ; SBL0001\nnot-an-ip\n"
             if "torproject" in host:
@@ -534,9 +536,48 @@ def test_public_firewall_blocklist_sync_and_edl_render(monkeypatch):
             return "192.0.2.99\n"
 
         res = N.sync_public_blocklist(feed="all", limit=50, fetcher=fake_fetch)
-        assert res["total_synced"] == 4 and res["total_cached"] == 4
+        assert res["total_synced"] == 5 and res["total_cached"] == 5
         assert res["synced_by_feed"]["spamhaus_drop"] == 1
         assert res["synced_by_feed"]["tor_exits"] == 1
 
         edl_body, edl_n = N.render_firewall_edl(kind="ip", fmt="panos", min_confidence=80)
-        assert edl_n == 4 and "192.0.2.0/26" in edl_body and "198.51.100.77" in edl_body
+        assert edl_n == 5 and "192.0.2.0/26" in edl_body and "2001:db8:dead::/48" in edl_body and "198.51.100.77" in edl_body
+
+
+def test_perimeter_scoreboard_batch_and_dropv6(monkeypatch):
+    with tempfile.TemporaryDirectory() as td:
+        _use_temp_db(monkeypatch, os.path.join(td, "netintel_sb.db"))
+        from app.db import conn
+        from app.p4 import net_intel as N
+
+        with conn() as c:
+            c.executescript(N.SCHEMA)
+
+        # Test Spamhaus DROPv6 parsing & sync
+        def fake_v6(host: str, path: str) -> str:
+            return "; Spamhaus DROPv6\n2001:db8:cafe::/48 ; SBL9999\n"
+
+        r6 = N.sync_public_blocklist(feed="spamhaus_dropv6", limit=10, fetcher=fake_v6)
+        assert r6["synced_by_feed"]["spamhaus_dropv6"] == 1
+        edl_body, edl_n = N.render_firewall_edl(kind="ip", fmt="panos", min_confidence=90)
+        assert edl_n == 1 and "2001:db8:cafe::/48" in edl_body
+
+        # Seed two perimeter records and check worst-first scoreboard
+        with conn() as c:
+            c.execute(
+                "INSERT INTO net_intel_perimeter_audit_cache(domain, overall_score, overall_grade, bod_18_01_compliant, nist_800_52_compliant, owasp_baseline_pass, federal_ready, top_findings_json, checked_at) VALUES(?,?,?,?,?,?,?,?,?)",
+                ("good.example.com", 100, "A", 1, 1, 1, 1, "[]", "2026-12-24"),
+            )
+            c.execute(
+                "INSERT INTO net_intel_perimeter_audit_cache(domain, overall_score, overall_grade, bod_18_01_compliant, nist_800_52_compliant, owasp_baseline_pass, federal_ready, top_findings_json, checked_at) VALUES(?,?,?,?,?,?,?,?,?)",
+                ("weak.example.net", 40, "F", 0, 0, 0, 0, '["[DNS/Email] Missing DMARC"]', "2026-12-24"),
+            )
+
+        sb = N.get_perimeter_scoreboard()
+        assert sb["total_domains"] == 2 and sb["avg_score"] == 70 and sb["avg_grade"] == "C"
+        assert sb["federal_ready_count"] == 1
+        assert sb["domains"][0]["domain"] == "weak.example.net"
+        assert any("weak.example.net" in r for r in sb["priority_remediations"])
+
+        batch = N.audit_perimeter_batch("good.example.com, weak.example.net", live=False)
+        assert batch["total_domains"] == 2 and batch["domains"][0]["domain"] == "weak.example.net"

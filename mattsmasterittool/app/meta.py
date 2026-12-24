@@ -4,7 +4,7 @@ import os, time, uuid
 from pathlib import Path
 
 APP_NAME = "Matt's Master IT Tool (MMIT)"
-APP_VERSION = "0.78.0-beta.1"
+APP_VERSION = "0.79.0-beta.1"
 RELEASE_CHANNEL = "Private build"   # the public export rewrites this line to "Public Beta" (scripts/set_release_channel.py)
 LATEST_URL = "https://github.com/firehuge/network-tools/tree/main/mattsmasterittool"
 SCHEMA_VERSION = "2026.11.10-release"

@@ -352,3 +352,218 @@ def grc_oscal_check(sid: int, u=Depends(user)):
 
 def tick(): pass
 JINJA = {}
+
+
+# ------------------------------------------------------------------ Live NIST SP 800-53 Rev 5 OSCAL Catalog Sync & Browser
+
+_NIST_OSCAL_SCHEMA = """
+CREATE TABLE IF NOT EXISTS nist_oscal_catalog_meta (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    title TEXT NOT NULL DEFAULT '',
+    version TEXT NOT NULL DEFAULT '',
+    oscal_version TEXT NOT NULL DEFAULT '',
+    last_modified TEXT NOT NULL DEFAULT '',
+    families_count INTEGER NOT NULL DEFAULT 0,
+    controls_count INTEGER NOT NULL DEFAULT 0,
+    enhancements_count INTEGER NOT NULL DEFAULT 0,
+    source_url TEXT NOT NULL DEFAULT '',
+    synced_at TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS nist_oscal_controls (
+    ctrl_id TEXT PRIMARY KEY,
+    family_id TEXT NOT NULL DEFAULT '',
+    family_title TEXT NOT NULL DEFAULT '',
+    title TEXT NOT NULL DEFAULT '',
+    ctrl_class TEXT NOT NULL DEFAULT '',
+    enhancement_count INTEGER NOT NULL DEFAULT 0,
+    parent_id TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_nist_oscal_family ON nist_oscal_controls(family_id, ctrl_id);
+"""
+
+_NIST_OSCAL_DEFAULT_URL = (
+    "https://raw.githubusercontent.com/usnistgov/oscal-content/main/"
+    "nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_catalog-min.json"
+)
+_NIST_OSCAL_ALLOWED_HOSTS = frozenset({"raw.githubusercontent.com"})
+_NIST_OSCAL_ALLOWED_PREFIX = "/usnistgov/oscal-content/"
+_NIST_OSCAL_MAX_BYTES = 25 * 1024 * 1024
+
+
+def ensure_nist_oscal_schema() -> None:
+    from .. import db as _db
+    with _db.conn() as c:
+        c.executescript(_NIST_OSCAL_SCHEMA)
+
+
+def fetch_nist_oscal_catalog(url: str = _NIST_OSCAL_DEFAULT_URL, *, timeout: int = 25) -> dict:
+    """Fetch public-domain NIST SP 800-53 Rev 5 OSCAL JSON catalog from NIST's official oscal-content repo."""
+    import urllib.parse
+    import httpx
+
+    target = (url or _NIST_OSCAL_DEFAULT_URL).strip()
+    parsed = urllib.parse.urlparse(target)
+    if (
+        parsed.scheme != "https"
+        or (parsed.hostname or "").lower() not in _NIST_OSCAL_ALLOWED_HOSTS
+        or not (parsed.path or "").startswith(_NIST_OSCAL_ALLOWED_PREFIX)
+        or ".." in (parsed.path or "")
+    ):
+        raise ValueError("NIST OSCAL URL must be https://raw.githubusercontent.com/usnistgov/oscal-content/...")
+
+    with httpx.Client(timeout=timeout, follow_redirects=False) as client:
+        with client.stream(
+            "GET",
+            target,
+            headers={"Accept": "application/json", "User-Agent": "MMIT-NIST-OSCAL/1.0"},
+        ) as resp:
+            resp.raise_for_status()
+            buf = bytearray()
+            for chunk in resp.iter_bytes():
+                buf.extend(chunk)
+                if len(buf) > _NIST_OSCAL_MAX_BYTES:
+                    raise ValueError("NIST OSCAL catalog exceeded 25 MiB safety limit")
+            return json.loads(buf.decode("utf-8", errors="replace"))
+
+
+def sync_nist_oscal_catalog(*, url: str = _NIST_OSCAL_DEFAULT_URL, fetcher=None, audit_user=None) -> dict:
+    """Parse and persist NIST SP 800-53 Rev 5 OSCAL catalog families, controls, and enhancements."""
+    from .. import db as _db
+
+    ensure_nist_oscal_schema()
+    fn = fetcher or fetch_nist_oscal_catalog
+    raw = fn(url)
+    cat = raw.get("catalog") if isinstance(raw, dict) else None
+    if not isinstance(cat, dict):
+        raise ValueError("invalid OSCAL catalog payload (missing catalog object)")
+
+    meta = cat.get("metadata") or {}
+    title = str(meta.get("title") or "NIST SP 800-53 Rev 5")[:200]
+    version = str(meta.get("version") or "")[:40]
+    oscal_ver = str(meta.get("oscal-version") or "")[:40]
+    last_mod = str(meta.get("last-modified") or "")[:40]
+
+    groups = [g for g in (cat.get("groups") or []) if isinstance(g, dict)]
+    rows = []
+    controls_count = 0
+    enhancements_count = 0
+
+    for g in groups:
+        fid = str(g.get("id") or "").upper()[:16]
+        ftitle = str(g.get("title") or "")[:160]
+        for c in (g.get("controls") or []):
+            if not isinstance(c, dict):
+                continue
+            cid = str(c.get("id") or "").upper()[:32]
+            ctitle = str(c.get("title") or "")[:200]
+            cclass = str(c.get("class") or "SP800-53")[:40]
+            enhs = [e for e in (c.get("controls") or []) if isinstance(e, dict)]
+            if cid:
+                controls_count += 1
+                rows.append((cid, fid, ftitle, ctitle, cclass, len(enhs), ""))
+            for e in enhs:
+                eid = str(e.get("id") or "").upper()[:32]
+                etitle = str(e.get("title") or "")[:200]
+                eclass = str(e.get("class") or "SP800-53-enhancement")[:40]
+                if eid:
+                    enhancements_count += 1
+                    rows.append((eid, fid, ftitle, etitle, eclass, 0, cid))
+
+    synced = now()
+    with _db.conn() as conn:
+        conn.execute("DELETE FROM nist_oscal_controls")
+        conn.executemany(
+            "INSERT OR REPLACE INTO nist_oscal_controls"
+            "(ctrl_id, family_id, family_title, title, ctrl_class, enhancement_count, parent_id) "
+            "VALUES(?,?,?,?,?,?,?)",
+            rows,
+        )
+        conn.execute(
+            "INSERT OR REPLACE INTO nist_oscal_catalog_meta"
+            "(id, title, version, oscal_version, last_modified, families_count, controls_count, enhancements_count, source_url, synced_at) "
+            "VALUES(1,?,?,?,?,?,?,?,?,?)",
+            (title, version, oscal_ver, last_mod, len(groups), controls_count, enhancements_count, url, synced),
+        )
+
+    if audit_user is not None:
+        audit(
+            audit_user,
+            f"NIST SP 800-53 OSCAL sync: v{version} ({len(groups)} families, {controls_count} controls, {enhancements_count} enhancements)",
+        )
+    return {
+        "provider": "nist/oscal-sp800-53-rev5",
+        "title": title,
+        "version": version,
+        "oscal_version": oscal_ver,
+        "last_modified": last_mod,
+        "families_count": len(groups),
+        "controls_count": controls_count,
+        "enhancements_count": enhancements_count,
+        "synced_at": synced,
+    }
+
+
+@router.post("/api/v1/compliance/nist-oscal-sync")
+def api_nist_oscal_sync(request: Request):
+    from . import apiq
+    from .apiq import ApiError
+
+    auth_hdr = request.headers.get("authorization") or ""
+    u = None
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:write")
+    else:
+        u = user(request)
+        require(u, "Admin", "ISSO")
+    try:
+        return JSONResponse(sync_nist_oscal_catalog(audit_user=u))
+    except ValueError as exc:
+        raise ApiError(400, "invalid_request", str(exc))
+    except Exception as exc:
+        raise ApiError(502, "upstream_error", f"NIST OSCAL sync failed: {str(exc)[:120]}")
+
+
+@router.get("/api/v1/compliance/nist-oscal-status")
+def api_nist_oscal_status(request: Request, family: str = "", q_text: str = "", limit: int = 100):
+    from . import apiq
+
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        u = user(request)
+        require(u, *VIEW)
+
+    ensure_nist_oscal_schema()
+    meta = q("SELECT * FROM nist_oscal_catalog_meta WHERE id=1", one=True) or {}
+    fams = q(
+        "SELECT family_id, family_title, "
+        "SUM(CASE WHEN parent_id='' THEN 1 ELSE 0 END) AS base_controls, "
+        "SUM(CASE WHEN parent_id!='' THEN 1 ELSE 0 END) AS enhancements "
+        "FROM nist_oscal_controls GROUP BY family_id, family_title ORDER BY family_id"
+    )
+    sql = "SELECT ctrl_id, family_id, family_title, title, ctrl_class, enhancement_count, parent_id FROM nist_oscal_controls WHERE 1=1"
+    args = []
+    if family.strip():
+        sql += " AND family_id=?"
+        args.append(family.strip().upper()[:16])
+    if q_text.strip():
+        like = f"%{q_text.strip()[:80]}%"
+        sql += " AND (ctrl_id LIKE ? OR title LIKE ?)"
+        args.extend([like, like])
+    lim = max(1, min(int(limit or 100), 500))
+    sql += " ORDER BY family_id, ctrl_id LIMIT ?"
+    args.append(lim)
+    ctrls = [dict(r) for r in q(sql, args)]
+    return JSONResponse({
+        "provider": "nist/oscal-sp800-53-rev5",
+        "synced": bool(meta),
+        "version": str(meta.get("version") or ""),
+        "oscal_version": str(meta.get("oscal_version") or ""),
+        "families_count": int(meta.get("families_count") or len(fams)),
+        "controls_count": int(meta.get("controls_count") or 0),
+        "enhancements_count": int(meta.get("enhancements_count") or 0),
+        "synced_at": str(meta.get("synced_at") or ""),
+        "families": [dict(f) for f in fams],
+        "controls": ctrls,
+    })

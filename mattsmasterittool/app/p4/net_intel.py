@@ -964,6 +964,18 @@ COLS_PUBLIC_BLOCKLIST_SYNC = (
     ("synced_at", "UTC ISO timestamp of sync"),
 )
 
+COLS_PERIMETER_SCOREBOARD = (
+    ("total_domains", "Number of external domains in the perimeter scoreboard", "int"),
+    ("avg_score", "Mean external perimeter score across domains (0-100)", "int"),
+    ("avg_grade", "Fleet-wide perimeter letter grade (A-F)"),
+    ("federal_ready_count", "Domains passing BOD 18-01 + NIST 800-52 + OWASP", "int"),
+    ("bod_18_01_pass_count", "Domains passing CISA BOD 18-01", "int"),
+    ("nist_800_52_pass_count", "Domains passing NIST SP 800-52 Rev 2 TLS", "int"),
+    ("owasp_pass_count", "Domains passing OWASP HTTP security headers", "int"),
+    ("domains", "Per-domain perimeter scorecards ranked worst-first", "list"),
+    ("priority_remediations", "Top deduplicated remediation actions across the fleet", "list"),
+)
+
 COLS_GITHUB_RELEASE = (
     ("repo", "GitHub repository in owner/repo format", "text"),
     ("tag_name", "Latest published release tag", "text"),
@@ -1328,6 +1340,13 @@ PUBLIC_BLOCKLIST_FEEDS: dict[str, dict[str, Any]] = {
         "host": "www.spamhaus.org",
         "path": "/drop/drop.txt",
         "threat_type": "hijacked_netblock",
+        "confidence": 95,
+    },
+    "spamhaus_dropv6": {
+        "label": "Spamhaus DROPv6 (IPv6 Hijacked Netblocks)",
+        "host": "www.spamhaus.org",
+        "path": "/drop/dropv6.txt",
+        "threat_type": "hijacked_netblock_v6",
         "confidence": 95,
     },
     "tor_exits": {
@@ -2788,6 +2807,164 @@ def api_network_intel_summary(request: Request):
     return JSONResponse(get_network_intel_summary())
 
 
+
+def _grade_for_score(score: int) -> str:
+    if score >= 90:
+        return "A"
+    if score >= 80:
+        return "B"
+    if score >= 70:
+        return "C"
+    if score >= 60:
+        return "D"
+    return "F"
+
+
+def get_perimeter_scoreboard(*, limit: int = 100) -> dict[str, Any]:
+    """Return all cached external perimeter audits ranked worst-first with fleet federal-readiness KPIs."""
+    lim = max(1, min(int(limit), 500))
+    with conn() as c:
+        rows = c.execute(
+            "SELECT * FROM net_intel_perimeter_audit_cache "
+            "ORDER BY overall_score ASC, domain ASC LIMIT ?",
+            (lim,),
+        ).fetchall()
+
+    items: list[dict[str, Any]] = []
+    rems: list[str] = []
+    seen_rems: set[str] = set()
+    fed_cnt = bod_cnt = nist_cnt = owasp_cnt = 0
+    score_sum = 0
+
+    for r in rows:
+        finds = json.loads(r["top_findings_json"] or "[]")
+        item = {
+            "domain": r["domain"],
+            "resolved_ip": r["resolved_ip"],
+            "cloud_providers": json.loads(r["cloud_providers_json"] or "[]"),
+            "domain_score": int(r["domain_score"]),
+            "tls_score": int(r["tls_score"]),
+            "http_score": int(r["http_score"]),
+            "overall_score": int(r["overall_score"]),
+            "overall_grade": r["overall_grade"],
+            "bod_18_01_compliant": bool(r["bod_18_01_compliant"]),
+            "nist_800_52_compliant": bool(r["nist_800_52_compliant"]),
+            "owasp_baseline_pass": bool(r["owasp_baseline_pass"]),
+            "federal_ready": bool(r["federal_ready"]),
+            "top_findings": finds,
+            "checked_at": r["checked_at"],
+        }
+        items.append(item)
+        score_sum += item["overall_score"]
+        if item["federal_ready"]:
+            fed_cnt += 1
+        if item["bod_18_01_compliant"]:
+            bod_cnt += 1
+        if item["nist_800_52_compliant"]:
+            nist_cnt += 1
+        if item["owasp_baseline_pass"]:
+            owasp_cnt += 1
+        for ftxt in finds:
+            key = f"{item['domain']}: {ftxt}"
+            if key not in seen_rems and len(rems) < 15:
+                seen_rems.add(key)
+                rems.append(key)
+
+    total = len(items)
+    avg_sc = round(score_sum / total) if total else 0
+    return {
+        "total_domains": total,
+        "avg_score": avg_sc,
+        "avg_grade": _grade_for_score(avg_sc) if total else "F",
+        "federal_ready_count": fed_cnt,
+        "bod_18_01_pass_count": bod_cnt,
+        "nist_800_52_pass_count": nist_cnt,
+        "owasp_pass_count": owasp_cnt,
+        "domains": items,
+        "priority_remediations": rems,
+    }
+
+
+def audit_perimeter_batch(
+    domains_raw: list[str] | str,
+    *,
+    live: bool = False,
+    doh_fetcher=None,
+    tls_probe=None,
+    http_probe=None,
+    ip_resolver=None,
+) -> dict[str, Any]:
+    """Run external perimeter audits across up to 10 domains and return a ranked fleet scoreboard."""
+    if isinstance(domains_raw, str):
+        raw_list = [x.strip() for x in re.split(r"[,;\s]+", domains_raw) if x.strip()]
+    else:
+        raw_list = [str(x).strip() for x in (domains_raw or []) if str(x).strip()]
+    if not raw_list:
+        raise ValueError("Provide at least one domain to audit")
+    seen: set[str] = set()
+    targets: list[str] = []
+    for d in raw_list:
+        norm = _normalize_domain(d)
+        if norm not in seen:
+            seen.add(norm)
+            targets.append(norm)
+        if len(targets) >= 10:
+            break
+
+    results = [
+        audit_external_perimeter(
+            dom,
+            live=live,
+            doh_fetcher=doh_fetcher,
+            tls_probe=tls_probe,
+            http_probe=http_probe,
+            ip_resolver=ip_resolver,
+        )
+        for dom in targets
+    ]
+    results.sort(key=lambda x: (int(x.get("overall_score", 0)), str(x.get("domain", ""))))
+    total = len(results)
+    avg_sc = round(sum(int(r.get("overall_score", 0)) for r in results) / total) if total else 0
+    rems: list[str] = []
+    for r in results:
+        for ftxt in r.get("top_findings") or []:
+            if len(rems) < 15:
+                rems.append(f"{r['domain']}: {ftxt}")
+    return {
+        "total_domains": total,
+        "avg_score": avg_sc,
+        "avg_grade": _grade_for_score(avg_sc) if total else "F",
+        "federal_ready_count": sum(1 for r in results if r.get("federal_ready")),
+        "bod_18_01_pass_count": sum(1 for r in results if r.get("bod_18_01_compliant")),
+        "nist_800_52_pass_count": sum(1 for r in results if r.get("nist_800_52_compliant")),
+        "owasp_pass_count": sum(1 for r in results if r.get("owasp_baseline_pass")),
+        "domains": results,
+        "priority_remediations": rems,
+    }
+
+
+@router.get("/api/v1/network/intel/perimeter-scoreboard")
+def api_network_intel_perimeter_scoreboard(request: Request, limit: int = 100):
+    tok = apiq.authenticate(request, "compliance:read")
+    if not apiq.allowed_orgs(tok):
+        raise ApiError(403, "forbidden", "Token has no organization access")
+    return JSONResponse(get_perimeter_scoreboard(limit=limit))
+
+
+@router.post("/api/v1/network/intel/perimeter-batch")
+def api_network_intel_perimeter_batch(request: Request, domains: str = "", live: bool = False):
+    tok = apiq.authenticate(request, "compliance:read")
+    if not apiq.allowed_orgs(tok):
+        raise ApiError(403, "forbidden", "Token has no organization access")
+    try:
+        res = audit_perimeter_batch(domains, live=live)
+    except ValueError as exc:
+        raise ApiError(400, "invalid_parameter", str(exc))
+    except Exception as exc:
+        raise ApiError(502, "upstream_error", f"Batch perimeter audit failed: {exc}")
+    return JSONResponse(res)
+
+
 def _cache_stats() -> dict[str, int]:
     out = {"cloud_prefixes": 0, "rpki": 0, "rdap": 0, "asn": 0, "ipinfo": 0, "peeringdb": 0, "github_releases": 0, "iocs": 0, "domain_posture": 0, "tls_audits": 0, "http_headers": 0, "perimeter_audits": 0, "urlscan": 0, "mitre_catalog": 0, "bgp_origin": 0}
     try:
@@ -2881,6 +3058,8 @@ def ui_network_intel_post(
             result = audit_http_headers(domain, live=is_live)
         elif action == "perimeter_audit":
             result = audit_external_perimeter(domain, live=is_live)
+        elif action == "perimeter_scoreboard":
+            result = get_perimeter_scoreboard(limit=100)
         elif action == "urlscan":
             result = lookup_urlscan_domain(domain, live=is_live)
         elif action == "mitre_attack":
