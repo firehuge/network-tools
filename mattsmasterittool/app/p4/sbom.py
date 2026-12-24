@@ -58,6 +58,14 @@ def migrate():
         cols = {r[1] for r in c.execute("PRAGMA table_info(sbom_docs)")}
         if cols and "org_id" not in cols: c.execute("ALTER TABLE sbom_docs ADD COLUMN org_id INTEGER")
         c.executescript(ORG_SCHEMA)
+        osv_cols = {r[1] for r in c.execute("PRAGMA table_info(sbom_osv_findings)")}
+        for col, decl in (
+            ("cve_ids_json", "TEXT NOT NULL DEFAULT '[]'"),
+            ("max_epss", "REAL NOT NULL DEFAULT 0.0"),
+            ("kev_hits", "INTEGER NOT NULL DEFAULT 0"),
+        ):
+            if osv_cols and col not in osv_cols:
+                c.execute(f"ALTER TABLE sbom_osv_findings ADD COLUMN {col} {decl}")
 def today(): return dt.date.today().isoformat()
 LEGACY = "legacy"
 def _docs_where(view):
@@ -488,3 +496,182 @@ def sbom_osv_agent_scan(u=Depends(user)):
         f"OSV.dev scanned {res['packages_queried']} agent pkg(s) across {res['assets_scanned']} host(s): "
         f"{res['vulnerable_packages']} vulnerable ({res['total_advisories']} advisories)",
     )
+
+
+# ------------------------------------------------------------------ Agent SBOM OSV -> FIRST.org EPSS + CISA KEV Prioritization
+
+_EPSS_ALLOWED_HOSTS = frozenset({"api.first.org"})
+_EPSS_MAX_BYTES = 2 * 1024 * 1024
+
+
+def extract_cve_ids(advisory_ids: list[str]) -> list[str]:
+    """Extract normalized CVE-YYYY-NNNN+ identifiers from OSV / Ubuntu / GHSA advisory IDs."""
+    import re
+    found: set[str] = set()
+    for aid in advisory_ids or []:
+        for m in re.findall(r"CVE-\d{4}-\d{4,7}", str(aid).upper()):
+            found.add(m)
+    return sorted(found)
+
+
+def _fetch_epss_scores(cve_ids: list[str], *, base_url: str = "https://api.first.org", timeout: int = 15) -> dict[str, float]:
+    import urllib.parse
+    import httpx
+
+    if not cve_ids:
+        return {}
+    base = (base_url or "https://api.first.org").rstrip("/")
+    url = base + "/data/v1/epss"
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme != "https" or (parsed.hostname or "").lower() not in _EPSS_ALLOWED_HOSTS:
+        raise ValueError("EPSS base URL must be https://api.first.org")
+
+    scores: dict[str, float] = {}
+    with httpx.Client(timeout=timeout, follow_redirects=False) as client:
+        for start in range(0, len(cve_ids), 80):
+            batch = cve_ids[start : start + 80]
+            with client.stream(
+                "GET",
+                url,
+                params={"cve": ",".join(batch)},
+                headers={"Accept": "application/json", "User-Agent": "MMIT-SBOM-EPSS/1.0"},
+            ) as resp:
+                resp.raise_for_status()
+                buf = bytearray()
+                for chunk in resp.iter_bytes():
+                    buf.extend(chunk)
+                    if len(buf) > _EPSS_MAX_BYTES:
+                        raise ValueError("EPSS response exceeded 2 MiB safety limit")
+                payload = json.loads(buf.decode("utf-8", errors="replace"))
+                for row in (payload.get("data") or []):
+                    if isinstance(row, dict) and row.get("cve"):
+                        try:
+                            scores[str(row["cve"]).upper()] = round(float(row.get("epss") or 0.0), 5)
+                        except (TypeError, ValueError):
+                            pass
+    return scores
+
+
+def enrich_sbom_osv_with_epss_kev(
+    org_ids: set[int] | None = None,
+    *,
+    fetcher=None,
+    audit_user=None,
+) -> dict:
+    """Enrich persisted sbom_osv_findings with live FIRST.org EPSS 30-day exploit probability and local CISA KEV matches."""
+    migrate()
+    rows = _R(
+        "SELECT id, org_id, asset_id, pkg_name, pkg_version, osv_ids_json FROM sbom_osv_findings WHERE vuln_count > 0",
+        (),
+    )
+    scoped = [
+        r for r in rows
+        if org_ids is None or (r.get("org_id") is not None and int(r["org_id"]) in org_ids)
+    ]
+    row_cves: dict[int, list[str]] = {}
+    all_cves: set[str] = set()
+    for r in scoped:
+        try:
+            advs = json.loads(r.get("osv_ids_json") or "[]")
+        except Exception:
+            advs = []
+        cves = extract_cve_ids(advs)
+        row_cves[int(r["id"])] = cves
+        all_cves.update(cves)
+
+    try:
+        kev_set = {
+            str(k.get("cve_id") or "").upper()
+            for k in _R("SELECT cve_id FROM kev_catalog", ())
+            if k.get("cve_id")
+        }
+    except Exception:
+        kev_set = set()
+
+    epss_fn = fetcher or _fetch_epss_scores
+    epss_map = epss_fn(sorted(all_cves)) if all_cves else {}
+
+    enriched = 0
+    high_epss = 0
+    kev_pkgs = 0
+    for r in scoped:
+        rid = int(r["id"])
+        cves = row_cves.get(rid, [])
+        max_epss = max((float(epss_map.get(c, 0.0)) for c in cves), default=0.0)
+        kev_hits = sum(1 for c in cves if c in kev_set)
+        if max_epss >= 0.10:
+            high_epss += 1
+        if kev_hits > 0:
+            kev_pkgs += 1
+        _W(
+            "UPDATE sbom_osv_findings SET cve_ids_json=?, max_epss=?, kev_hits=? WHERE id=?",
+            (json.dumps(cves[:50]), round(max_epss, 5), int(kev_hits), rid),
+        )
+        enriched += 1
+
+    if audit_user is not None:
+        audit(
+            audit_user,
+            f"SBOM EPSS/KEV enrichment: findings={enriched} cves={len(all_cves)} high_epss={high_epss} kev_pkgs={kev_pkgs}",
+        )
+    return {
+        "provider": "first.org/epss+cisa-kev",
+        "findings_enriched": enriched,
+        "unique_cves": len(all_cves),
+        "epss_scored": len(epss_map),
+        "high_epss_packages": high_epss,
+        "kev_matched_packages": kev_pkgs,
+        "enriched_at": now(),
+    }
+
+
+@router.post("/sbom/osv-epss-enrich")
+def sbom_osv_epss_enrich(u=Depends(user)):
+    require(u, *EDIT)
+    oids = None if u.get("is_platform_admin") else {o["id"] for o in _ten().writable_orgs(u)}
+    if oids is not None and not oids:
+        raise HTTPException(403, "Read-only tenant role")
+    try:
+        res = enrich_sbom_osv_with_epss_kev(oids, audit_user=u)
+    except Exception as exc:
+        return go("/sbom", f"EPSS/KEV enrichment failed: {str(exc)[:140]}")
+    return go(
+        "/sbom",
+        f"EPSS/KEV enriched {res['findings_enriched']} vulnerable pkg(s): "
+        f"{res['epss_scored']} CVE(s) scored, {res['high_epss_packages']} high-EPSS (>=10%), {res['kev_matched_packages']} CISA KEV",
+    )
+
+
+@router.get("/api/v1/sbom/agent-osv")
+def api_sbom_agent_osv(request: Request, org: int = 0):
+    from . import apiq
+    from .apiq import ApiError
+
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        tok = apiq.authenticate(request, "compliance:read")
+        allowed = set(apiq.allowed_orgs(tok))
+        if not allowed:
+            raise ApiError(403, "forbidden", "Token has no organization access")
+        view = None if 0 in allowed else allowed
+    else:
+        u = user(request)
+        require(u, *VIEW)
+        v = _ten().view_orgs(u, org)
+        view = None if v is None else set(v)
+
+    migrate()
+    rows = _R(
+        "SELECT org_id, asset_id, pkg_manager, ecosystem, pkg_name, pkg_version, vuln_count, max_epss, kev_hits, cve_ids_json, osv_ids_json, scanned_at "
+        "FROM sbom_osv_findings ORDER BY kev_hits DESC, max_epss DESC, vuln_count DESC LIMIT 200",
+        (),
+    )
+    items = [
+        dict(r) for r in rows
+        if view is None or (r.get("org_id") is not None and int(r["org_id"]) in view)
+    ]
+    if auth_hdr.lower().startswith("bearer "):
+        col_names = ["org_id", "asset_id", "pkg_manager", "ecosystem", "pkg_name", "pkg_version", "vuln_count", "max_epss", "kev_hits", "cve_ids_json", "osv_ids_json", "scanned_at"]
+        col_specs = [(c, c, "int" if c in ("org_id", "asset_id", "vuln_count", "kev_hits") else "text") for c in col_names]
+        return apiq.listing_py(request, tok, "sbom_osv_findings", items, col_specs, set(col_names))
+    return JSONResponse({"findings": items, "count": len(items)})

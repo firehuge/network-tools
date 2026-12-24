@@ -114,6 +114,21 @@ COLS_GSA_CALC = [
     ("fetched_at", "UTC timestamp when synced", "text"),
 ]
 
+COLS_SBOM_AGENT_OSV = [
+    ("org_id", "Owning organization ID", "int"),
+    ("asset_id", "Asset ID", "int"),
+    ("pkg_manager", "Package manager (dpkg, rpm, etc.)", "text"),
+    ("ecosystem", "OSV ecosystem identifier", "text"),
+    ("pkg_name", "Package name", "text"),
+    ("pkg_version", "Installed package version", "text"),
+    ("vuln_count", "Number of matching OSV advisories", "int"),
+    ("max_epss", "Highest FIRST.org EPSS exploitation probability (0-1)", "text"),
+    ("kev_hits", "Number of CISA KEV catalog matches", "int"),
+    ("cve_ids_json", "Normalized CVE IDs JSON list", "text"),
+    ("osv_ids_json", "OSV advisory IDs JSON list", "text"),
+    ("scanned_at", "UTC timestamp of scan", "text"),
+]
+
 PUBLIC = {
     ("GET", "/api/v1/assets"): _L("listAssets", "List assets (CMDB sync)", "assets:read", "Assets", apiq.COLS_ASSETS, extra=("changed_since",),
                                   desc="CMDB sync: hostname, serial, MAC, owner team, criticality and last_changed (moves only when a CMDB field changes, never on polling). "
@@ -366,6 +381,8 @@ PUBLIC = {
                                                 desc="Deterministic, tenant-scoped firewall rule hygiene findings across PAN-OS, FortiGate, Juniper Junos, pfSense, and Cisco FTD "
                                                      "(shadowed, redundant, disabled/stale, overly permissive any-any, exposed admin ports 22/23/80/3389, missing logging, missing descriptions). "
                                                      "Filter with vendor, finding_type, severity, org_id, and q."),
+    ("GET", "/api/v1/sbom/agent-osv"): _P("listSbomAgentOsvFindings", "List Agent 2.5.0 SBOM OSV.dev findings prioritized by CISA KEV and FIRST.org EPSS", "compliance:read", "SBOM", COLS_SBOM_AGENT_OSV,
+                                          "Returns org-scoped Agent 2.5.0 SBOM OSV.dev vulnerability findings enriched with CISA KEV hits and FIRST.org EPSS scores, sorted by exploit priority."),
     ("GET", "/api/v1/security/threat-intel/iocs"): _P("listThreatIntelIocs", "List cached abuse.ch IOC feed records (URLhaus, ThreatFox, MalwareBazaar)", "compliance:read", "Threat Intel", COLS_THREAT_IOCS,
                                                      "Returns org-scoped IOC records synced from abuse.ch URLhaus, ThreatFox, and MalwareBazaar."),
     ("GET", "/api/v1/executive/posture"): dict(id="getExecutiveReadinessPosture", kind="doc", media_type="application/json", summary="Executive Readiness Posture scorecard (0-100) across fleet health, SBOM/OSV vulns, certs, IOCs, cloud outages, and open tickets", scope="assets:read", tag="Observability", desc="Returns org-scoped executive readiness grade, score (0-100), and live operational KPIs for leadership dashboards."),
@@ -689,6 +706,7 @@ _EXTRA_TREES = {
     ("GET", "/api/v1/netcfg/{aid}/security-diff"): {"asset_id": True, "version_a": True, "version_b": True, "findings": True, "summary": True, "risk": True, "vendor": True},
     ("GET", "/api/v1/security/threat-intel"): {"items": {c[0]: True for c in TI.COLS_THREAT_INTEL}, "providers": True, **_ENV},
     ("GET", "/api/v1/security/kev-priority"): {"items": {c[0]: True for c in KEVPRIO.COLS_KEV_PRIORITY}, "summary": True, **_ENV},
+    ("GET", "/api/v1/sbom/agent-osv"): {"items": {c[0]: True for c in COLS_SBOM_AGENT_OSV}, **_ENV},
     ("GET", "/api/v1/security/threat-intel/iocs"): {"items": {c[0]: True for c in COLS_THREAT_IOCS}, **_ENV},
     ("GET", "/api/v1/opportunity-radar/gsa-calc"): {"items": {c[0]: True for c in COLS_GSA_CALC}, **_ENV},
     ("GET", "/api/v1/statuspage/upstream"): {"items": {c[0]: True for c in COLS_UPSTREAM_RADAR}, **_ENV},

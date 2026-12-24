@@ -82,3 +82,37 @@ def test_scan_agent_sboms_osv_persists_and_respects_tenancy(monkeypatch):
     assert "<script" not in tpl
     for th in re.findall(r"<th\b[^>]*>", tpl):
         assert 'scope="col"' in th or 'scope="row"' in th
+
+
+def test_enrich_sbom_osv_with_epss_kev(monkeypatch):
+    with tempfile.TemporaryDirectory(prefix="mmit-sbom-epss-") as td:
+        db_file = os.path.join(td, "itops.db")
+        import app.db as db_mod
+        import app.main  # noqa: F401
+        monkeypatch.setenv("ITOPS_DB", db_file)
+        monkeypatch.setattr(db_mod, "DB_PATH", db_file)
+        db_mod.init()
+        from app.p4 import init13, sbom
+        init13()
+
+        org1 = db_mod.ex("INSERT INTO orgs(name, parent_id, ts) VALUES(?,?,?)", ("EPSS Org", None, db_mod.now()))
+        a1 = db_mod.ex("INSERT INTO assets(name, type, os_version, ip, org_id) VALUES(?,?,?,?,?)", ("srv-epss", "Server", "Ubuntu 24.04.5 LTS", "192.0.2.40", org1))
+        db_mod.ex(
+            "INSERT INTO sbom_osv_findings(org_id, asset_id, pkg_manager, ecosystem, pkg_name, pkg_version, osv_ids_json, vuln_count, scanned_at) VALUES(?,?,?,?,?,?,?,?,?)",
+            (org1, a1, "dpkg", "Ubuntu:24.04:LTS", "openssl", "3.0.13", json.dumps(["UBUNTU-CVE-2024-5535", "CVE-2021-44228"]), 2, db_mod.now()),
+        )
+
+        with pytest.raises(ValueError):
+            sbom._fetch_epss_scores(["CVE-2024-5535"], base_url="https://172.16.0.10")
+
+        res = sbom.enrich_sbom_osv_with_epss_kev(
+            {org1},
+            fetcher=lambda cves: {"CVE-2024-5535": 0.042, "CVE-2021-44228": 0.943},
+        )
+        assert res["findings_enriched"] == 1
+        assert res["unique_cves"] == 2
+        assert res["high_epss_packages"] == 1
+
+        row = db_mod.q("SELECT max_epss, cve_ids_json FROM sbom_osv_findings WHERE pkg_name='openssl'", one=True)
+        assert row["max_epss"] == 0.943
+        assert "CVE-2021-44228" in row["cve_ids_json"]
