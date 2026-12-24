@@ -1,0 +1,160 @@
+{% extends "base.html" %}
+{% block body %}
+<div class="hd">
+  <div>
+    <h1>Past Performance &amp; CPARS Reference Library</h1>
+    <p class="muted">FAR 15.305 Recency, Relevance &amp; CPARS Confidence matcher for Proposal Volume III — rank your best citations against any RFP in one click.</p>
+  </div>
+  <div class="row tight">
+    <a class="btn sm sec" href="/contracts">Contracts</a>
+    <a class="btn sm sec" href="/proposals/capture">Capture Pipeline</a>
+    <a class="btn sm" href="/contracts/past-performance/export.csv?naics={{ naics }}&amp;value={{ value }}&amp;tags={{ tags }}&amp;recency_years={{ recency_years }}">Export Volume III CSV</a>
+  </div>
+</div>
+
+{% if msg %}
+<div class="card"><p><strong>{{ msg }}</strong></p></div>
+{% endif %}
+
+<div class="kpis">
+  <div class="kpi">
+    <div class="k">{{ total_citations }}</div>
+    <div class="l">Total Citations</div>
+    <div class="muted small">{{ prime_count }} Prime · {{ total_citations - prime_count }} Subcontractor</div>
+  </div>
+  <div class="kpi">
+    <div class="k">{{ substantial_count }}</div>
+    <div class="l">Substantial Confidence</div>
+    <div class="muted small">CPARS Avg &ge; Very Good</div>
+  </div>
+  <div class="kpi">
+    <div class="k">${{ "{:,.0f}".format(total_val) }}</div>
+    <div class="l">Cumulative Reference Value</div>
+    <div class="muted small">Across indexed PoP periods</div>
+  </div>
+</div>
+
+<section class="card">
+  <h2>FAR 15.305 Relevance &amp; Recency Matcher</h2>
+  <form method="get" action="/contracts/past-performance" class="row tight">
+    <label for="pp-naics">Target NAICS
+      <input id="pp-naics" type="text" name="naics" value="{{ naics }}" placeholder="541512" maxlength="6">
+    </label>
+    <label for="pp-value">Target Contract Value ($)
+      <input id="pp-value" type="number" name="value" value="{{ value }}" placeholder="15000000" min="0" step="100000">
+    </label>
+    <label for="pp-tags">Required Capabilities (comma-separated)
+      <input id="pp-tags" type="text" name="tags" value="{{ tags }}" placeholder="Zero Trust, Firewall, Cloud, CMMC">
+    </label>
+    <label for="pp-recency">Recency Window (Yrs)
+      <input id="pp-recency" type="number" name="recency_years" value="{{ recency_years }}" min="1" max="15">
+    </label>
+    <button class="btn" type="submit">Match Citations</button>
+  </form>
+</section>
+
+<section class="card">
+  <h2>Ranked Past Performance Citations ({{ citations|length }})</h2>
+  {% if citations %}
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Contract</th>
+        <th scope="col">Agency / Customer</th>
+        <th scope="col">Role / NAICS</th>
+        <th scope="col">Value &amp; PoP</th>
+        <th scope="col">CPARS (Q / S / C / M)</th>
+        <th scope="col">FAR 15.305 Score</th>
+        <th scope="col">Relevance &amp; Confidence</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for c in citations %}
+      <tr>
+        <td>
+          <strong>{{ c.contract_number }}</strong> — {{ c.title }}
+          {% if c.capabilities %}<div class="muted small">{{ c.capabilities }}</div>{% endif %}
+        </td>
+        <td>{{ c.customer_agency }}{% if c.cor_name %}<div class="muted small">COR: {{ c.cor_name }}</div>{% endif %}</td>
+        <td>{{ c.role }} · {{ c.naics }}<div class="muted small">{{ c.contract_type }}</div></td>
+        <td>${{ "{:,.0f}".format(c.total_value) }}<div class="muted small">{{ c.pop_start or '?' }} to {{ c.pop_end or 'Active' }}</div></td>
+        <td class="small">{{ c.cpars_quality }} / {{ c.cpars_schedule }} / {{ c.cpars_cost }} / {{ c.cpars_management }}</td>
+        <td><strong>{{ c.score }} / 100</strong></td>
+        <td>
+          <strong>{{ c.relevance }}</strong>
+          <div class="muted small">{{ c.cpars_confidence }} ({{ c.cpars_avg }})</div>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No past performance citations yet. Add one below.</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Add Past Performance Citation</h2>
+  <form method="post" action="/contracts/past-performance">
+    <div class="row tight">
+      <label for="add-cnum">Contract Number
+        <input id="add-cnum" type="text" name="contract_number" required maxlength="80" placeholder="GS-35F-0123X / TO-04">
+      </label>
+      <label for="add-title">Program Title
+        <input id="add-title" type="text" name="title" required maxlength="160" placeholder="Enterprise Zero-Trust Network Modernization">
+      </label>
+      <label for="add-agency">Customer Agency / Enterprise
+        <input id="add-agency" type="text" name="customer_agency" maxlength="120" placeholder="Federal Civilian Cyber Office">
+      </label>
+      <label for="add-role">Role
+        <select id="add-role" name="role">
+          {% for r in pp_roles %}<option value="{{ r }}">{{ r }}</option>{% endfor %}
+        </select>
+      </label>
+      <label for="add-naics">NAICS
+        <input id="add-naics" type="text" name="naics" value="541512" maxlength="6">
+      </label>
+      <label for="add-type">Contract Type
+        <select id="add-type" name="contract_type">
+          {% for t in pp_types %}<option value="{{ t }}">{{ t }}</option>{% endfor %}
+        </select>
+      </label>
+      <label for="add-val">Total Value ($)
+        <input id="add-val" type="number" name="total_value" value="5000000" min="0" step="10000">
+      </label>
+      <label for="add-start">PoP Start
+        <input id="add-start" type="date" name="pop_start">
+      </label>
+      <label for="add-end">PoP End
+        <input id="add-end" type="date" name="pop_end">
+      </label>
+    </div>
+    <div class="row tight">
+      <label for="add-cq">CPARS Quality
+        <select id="add-cq" name="cpars_quality">{% for r in cpars_ratings %}<option value="{{ r }}"{% if r == 'Very Good' %} selected{% endif %}>{{ r }}</option>{% endfor %}</select>
+      </label>
+      <label for="add-cs">CPARS Schedule
+        <select id="add-cs" name="cpars_schedule">{% for r in cpars_ratings %}<option value="{{ r }}"{% if r == 'Very Good' %} selected{% endif %}>{{ r }}</option>{% endfor %}</select>
+      </label>
+      <label for="add-cc">CPARS Cost
+        <select id="add-cc" name="cpars_cost">{% for r in cpars_ratings %}<option value="{{ r }}"{% if r == 'Very Good' %} selected{% endif %}>{{ r }}</option>{% endfor %}</select>
+      </label>
+      <label for="add-cm">CPARS Management
+        <select id="add-cm" name="cpars_management">{% for r in cpars_ratings %}<option value="{{ r }}"{% if r == 'Very Good' %} selected{% endif %}>{{ r }}</option>{% endfor %}</select>
+      </label>
+      <label for="add-cor">COR / Reference
+        <input id="add-cor" type="text" name="cor_name" maxlength="120" placeholder="Jane Doe, COR">
+      </label>
+    </div>
+    <div class="row tight">
+      <label for="add-caps">Capabilities (comma-separated)
+        <input id="add-caps" type="text" name="capabilities" maxlength="300" placeholder="Zero Trust, Firewall, PKI, SBOM, CMMC, Cloud">
+      </label>
+      <label for="add-sum">Key Accomplishments
+        <input id="add-sum" type="text" name="summary" maxlength="800" placeholder="Delivered 99.98% uptime and zero critical STIG findings across 1,200 endpoints.">
+      </label>
+      <button class="btn" type="submit">Add Citation</button>
+    </div>
+  </form>
+</section>
+{% endblock %}

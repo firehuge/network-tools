@@ -13,6 +13,7 @@ with flowdown checks, a FAR / DFARS clause library (eCFR text cached by date, pl
   Contracts staff with their acquisition.gov reference and shown over the codified text. No AI; nothing needs the network except a text fetch.
 Customer-side accounts get 403 (they keep seeing only their CDRLs in the portal)."""
 import datetime as dt, hashlib, json, re, urllib.error, urllib.parse, urllib.request
+from pydantic import BaseModel, Field
 from fastapi import APIRouter, Request, Depends, HTTPException, Form
 from fastapi.responses import HTMLResponse, JSONResponse
 from ..db import q, ex, now, conn
@@ -110,11 +111,34 @@ CREATE TABLE IF NOT EXISTS k_burn(id INTEGER PRIMARY KEY, contract_id INTEGER NO
 CREATE TABLE IF NOT EXISTS k_alerts(id INTEGER PRIMARY KEY, key TEXT UNIQUE NOT NULL, contract_id INTEGER, clin_id INTEGER, kind TEXT, text TEXT, ts TEXT, ack_by TEXT);
 CREATE TABLE IF NOT EXISTS k_evm(id INTEGER PRIMARY KEY, contract_id INTEGER NOT NULL, period TEXT NOT NULL, bac REAL DEFAULT 0, pv REAL DEFAULT 0, ev REAL DEFAULT 0, ac REAL DEFAULT 0, note TEXT, who TEXT, ts TEXT, UNIQUE(contract_id, period));
 CREATE TABLE IF NOT EXISTS k_transition(id INTEGER PRIMARY KEY, contract_id INTEGER NOT NULL, phase TEXT NOT NULL, milestone TEXT NOT NULL, owner TEXT, due TEXT, status TEXT DEFAULT 'Open', evidence TEXT, updated_by TEXT, updated_ts TEXT);
+CREATE TABLE IF NOT EXISTS k_past_perf(
+    id INTEGER PRIMARY KEY,
+    org_id INTEGER NOT NULL DEFAULT 1,
+    contract_number TEXT NOT NULL,
+    title TEXT NOT NULL,
+    customer_agency TEXT NOT NULL DEFAULT '',
+    role TEXT NOT NULL DEFAULT 'Prime',
+    naics TEXT NOT NULL DEFAULT '541512',
+    contract_type TEXT NOT NULL DEFAULT 'FFP',
+    total_value REAL NOT NULL DEFAULT 0,
+    pop_start TEXT,
+    pop_end TEXT,
+    cpars_quality TEXT NOT NULL DEFAULT 'Very Good',
+    cpars_schedule TEXT NOT NULL DEFAULT 'Very Good',
+    cpars_cost TEXT NOT NULL DEFAULT 'Very Good',
+    cpars_management TEXT NOT NULL DEFAULT 'Very Good',
+    capabilities TEXT NOT NULL DEFAULT '',
+    summary TEXT NOT NULL DEFAULT '',
+    cor_name TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL DEFAULT '',
+    created_ts TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS ix_k_past_perf_org ON k_past_perf(org_id, naics);
 """
 K_COLS = [("vehicle_id", "INTEGER"), ("parent_id", "INTEGER"), ("contract_no", "TEXT"), ("agency_path", "TEXT"), ("contract_type", "TEXT"), ("ceiling", "REAL"),
           ("pop_start", "TEXT"), ("pop_end", "TEXT"), ("co_name", "TEXT"), ("cor_name", "TEXT"), ("sb_plan_required", "INTEGER DEFAULT 0"), ("prime_or_sub", "TEXT DEFAULT 'prime'"),
           ("export_flag", "INTEGER DEFAULT 0"), ("cui_flag", "INTEGER DEFAULT 0"), ("pm_owner", "TEXT")]
-INTERNAL = ("k_clins", "k_mods", "k_options", "k_subs", "k_clauses", "k_contract_clauses", "k_clause_text", "k_cpars", "k_burn", "k_alerts", "k_evm", "k_transition")
+INTERNAL = ("k_clins", "k_mods", "k_options", "k_subs", "k_clauses", "k_contract_clauses", "k_clause_text", "k_cpars", "k_burn", "k_alerts", "k_evm", "k_transition", "k_past_perf")
 try:
     from . import tenancy as _ten
     for _t in INTERNAL: _ten.EXTRA_TABLE_RULES[_t] = "in_scope(-1)"   # contract structure, funding and burn: provider staff only
@@ -329,8 +353,10 @@ def add_cpars(u, kid, period, interim_or_final, notice_date, due=""):
 
 
 def _http_get(url, timeout=30):
+    if not url.startswith("https://"): raise ValueError("https:// required")
     req = urllib.request.Request(url, headers={"User-Agent": "MMIT clause library", "Accept": "application/xml"})
-    with urllib.request.urlopen(req, timeout=timeout) as r: return r.status, r.read(5 * 1024 * 1024)
+    opener = urllib.request.build_opener(urllib.request.HTTPSHandler())
+    with opener.open(req, timeout=timeout) as r: return r.status, r.read(5 * 1024 * 1024)
 
 
 def _strip_xml(x):
@@ -845,3 +871,381 @@ async def api_contract_transition_create(request: Request, kid: int):
        (kid, ph, ms, str(body.get("owner") or "")[:80], due, st, str(body.get("evidence") or "")[:400], who, now()))
     row = ten.q_raw("SELECT * FROM k_transition WHERE contract_id=? ORDER BY id DESC LIMIT 1", (kid,))[0]
     return JSONResponse(dict(row), status_code=201)
+
+
+# ---------------------------------------------------------------------------
+# Past Performance & CPARS Reference Library + FAR 15.305 Matcher (v0.72)
+# ---------------------------------------------------------------------------
+CPARS_RATINGS = ("Exceptional", "Very Good", "Satisfactory", "Marginal", "Unsatisfactory", "N/A")
+CPARS_SCORE = {"Exceptional": 5.0, "Very Good": 4.0, "Satisfactory": 3.0, "Marginal": 2.0, "Unsatisfactory": 1.0}
+PP_ROLES = ("Prime", "Subcontractor")
+PP_CONTRACT_TYPES = ("FFP", "T&M", "CPFF", "IDIQ", "BPA", "Hybrid")
+
+COLS_PAST_PERF = [
+    ("id", "Past performance citation ID", "int"),
+    ("org_id", "Organization ID", "int"),
+    ("contract_number", "Contract or task order number", "text"),
+    ("title", "Program or contract title", "text"),
+    ("customer_agency", "Customer agency or enterprise", "text"),
+    ("role", "Prime or Subcontractor", "text"),
+    ("naics", "6-digit NAICS code", "text"),
+    ("contract_type", "Contract type (FFP, T&M, CPFF, IDIQ)", "text"),
+    ("total_value", "Total contract ceiling/value (USD)", "num"),
+    ("pop_start", "Period of performance start (YYYY-MM-DD)", "text"),
+    ("pop_end", "Period of performance end (YYYY-MM-DD)", "text"),
+    ("cpars_quality", "CPARS Quality rating", "text"),
+    ("cpars_schedule", "CPARS Schedule rating", "text"),
+    ("cpars_cost", "CPARS Cost Control rating", "text"),
+    ("cpars_management", "CPARS Management rating", "text"),
+    ("capabilities", "Comma-separated capability tags", "text"),
+    ("cor_name", "COR / customer reference contact", "text"),
+    ("created_by", "Created by", "text"),
+    ("created_ts", "Created timestamp", "text"),
+]
+
+
+class ContractPastPerfIn(BaseModel):
+    contract_number: str = Field(..., min_length=1, max_length=80)
+    title: str = Field(..., min_length=1, max_length=160)
+    customer_agency: str = Field("", max_length=120)
+    role: str = Field("Prime", max_length=24)
+    naics: str = Field("541512", max_length=10)
+    contract_type: str = Field("FFP", max_length=20)
+    total_value: float = Field(0.0, ge=0.0)
+    pop_start: str = Field("", max_length=20)
+    pop_end: str = Field("", max_length=20)
+    cpars_quality: str = Field("Very Good", max_length=24)
+    cpars_schedule: str = Field("Very Good", max_length=24)
+    cpars_cost: str = Field("Very Good", max_length=24)
+    cpars_management: str = Field("Very Good", max_length=24)
+    capabilities: str = Field("", max_length=300)
+    summary: str = Field("", max_length=800)
+    cor_name: str = Field("", max_length=120)
+
+
+def _cpars_confidence(rec: dict) -> tuple[str, float]:
+    vals = [CPARS_SCORE[rec.get(k, "")] for k in ("cpars_quality", "cpars_schedule", "cpars_cost", "cpars_management") if rec.get(k) in CPARS_SCORE]
+    if not vals:
+        return "Neutral / Unknown", 0.0
+    avg = round(sum(vals) / len(vals), 2)
+    if avg >= 4.0:
+        return "Substantial Confidence", avg
+    if avg >= 3.0:
+        return "Satisfactory Confidence", avg
+    return "Limited Confidence", avg
+
+
+def score_past_perf(
+    rec: dict,
+    target_naics: str = "",
+    target_value: float = 0.0,
+    target_tags: str = "",
+    recency_years: int = 5,
+    today: dt.date | None = None,
+) -> dict:
+    """Deterministic FAR 15.305 Past Performance Recency, Relevance & CPARS Confidence scorer."""
+    ref_day = today or dt.date.today()
+    recency_pts = 15
+    pop_end_s = (rec.get("pop_end") or "").strip()
+    if pop_end_s:
+        try:
+            end_d = dt.date.fromisoformat(pop_end_s[:10])
+            age_yrs = (ref_day - end_d).days / 365.25
+            if age_yrs <= 0 or age_yrs <= min(3, recency_years):
+                recency_pts = 25
+            elif age_yrs <= recency_years:
+                recency_pts = 20
+            elif age_yrs <= recency_years + 2:
+                recency_pts = 10
+            else:
+                recency_pts = 0
+        except ValueError:
+            recency_pts = 10
+
+    t_naics = re.sub(r"[^0-9]", "", str(target_naics or ""))
+    r_naics = re.sub(r"[^0-9]", "", str(rec.get("naics") or ""))
+    if not t_naics:
+        naics_pts = 20
+    elif t_naics == r_naics and len(t_naics) >= 6:
+        naics_pts = 30
+    elif len(t_naics) >= 4 and r_naics[:4] == t_naics[:4]:
+        naics_pts = 18
+    elif len(t_naics) >= 2 and r_naics[:2] == t_naics[:2]:
+        naics_pts = 8
+    else:
+        naics_pts = 0
+
+    val = float(rec.get("total_value") or 0.0)
+    t_val = float(target_value or 0.0)
+    if t_val <= 0:
+        mag_pts = 15
+    else:
+        ratio = val / t_val
+        if ratio >= 0.5:
+            mag_pts = 20
+        elif ratio >= 0.25:
+            mag_pts = 12
+        elif ratio >= 0.10:
+            mag_pts = 6
+        else:
+            mag_pts = 0
+
+    req_tags = [t.strip().lower() for t in re.split(r"[,;]+", str(target_tags or "")) if t.strip()]
+    have_blob = (str(rec.get("capabilities") or "") + " " + str(rec.get("title") or "") + " " + str(rec.get("summary") or "")).lower()
+    if not req_tags:
+        cap_pts = 20 if rec.get("role") == "Prime" else 15
+        matched_tags = []
+    else:
+        matched_tags = [t for t in req_tags if t in have_blob]
+        base_cap = round((len(matched_tags) / len(req_tags)) * 20)
+        prime_bonus = 5 if (rec.get("role") == "Prime" and matched_tags) else 0
+        cap_pts = min(25, base_cap + prime_bonus)
+
+    total = recency_pts + naics_pts + mag_pts + cap_pts
+    if total >= 80:
+        relevance = "Very Relevant"
+    elif total >= 60:
+        relevance = "Relevant"
+    elif total >= 40:
+        relevance = "Somewhat Relevant"
+    else:
+        relevance = "Not Relevant"
+
+    confidence, cpars_avg = _cpars_confidence(rec)
+    return {
+        "score": total,
+        "relevance": relevance,
+        "cpars_confidence": confidence,
+        "cpars_avg": cpars_avg,
+        "recency_pts": recency_pts,
+        "naics_pts": naics_pts,
+        "magnitude_pts": mag_pts,
+        "capability_pts": cap_pts,
+        "matched_tags": matched_tags,
+    }
+
+
+def _list_past_perf(org_ids: set[int] | None = None) -> list[dict]:
+    rows = ten.q_raw("SELECT * FROM k_past_perf ORDER BY total_value DESC, id DESC")
+    if org_ids is not None:
+        rows = [r for r in rows if int(r.get("org_id") or 0) in org_ids]
+    return [dict(r) for r in rows]
+
+
+@router.get("/contracts/past-performance", response_class=HTMLResponse)
+def past_perf_page(
+    request: Request,
+    naics: str = "",
+    value: str = "",
+    tags: str = "",
+    recency_years: str = "5",
+    msg: str = "",
+    u=Depends(user),
+):
+    from ..main import render
+    rows = _list_past_perf(None)
+    t_val = 0.0
+    try:
+        t_val = float(str(value).replace(",", "").replace("$", "")) if value else 0.0
+    except ValueError:
+        t_val = 0.0
+    rec_yrs = int(recency_years) if str(recency_years).isdigit() else 5
+    has_query = bool(naics.strip() or t_val > 0 or tags.strip())
+    enriched = [{**r, **score_past_perf(r, target_naics=naics, target_value=t_val, target_tags=tags, recency_years=rec_yrs)} for r in rows]
+    if has_query:
+        enriched.sort(key=lambda x: (-x["score"], -x["cpars_avg"], -float(x["total_value"] or 0)))
+
+    return render(
+        request,
+        "kcontracts_past_perf.html",
+        u,
+        citations=enriched,
+        naics=naics,
+        value=value,
+        tags=tags,
+        recency_years=rec_yrs,
+        has_query=has_query,
+        total_citations=len(enriched),
+        prime_count=sum(1 for r in enriched if r["role"] == "Prime"),
+        substantial_count=sum(1 for r in enriched if r["cpars_confidence"] == "Substantial Confidence"),
+        total_val=sum(float(r.get("total_value") or 0.0) for r in enriched),
+        cpars_ratings=CPARS_RATINGS,
+        pp_roles=PP_ROLES,
+        pp_types=PP_CONTRACT_TYPES,
+        msg=msg,
+    )
+
+
+@router.post("/contracts/past-performance")
+def past_perf_add(
+    u=Depends(user),
+    contract_number: str = Form(...),
+    title: str = Form(...),
+    customer_agency: str = Form(""),
+    role: str = Form("Prime"),
+    naics: str = Form("541512"),
+    contract_type: str = Form("FFP"),
+    total_value: str = Form("0"),
+    pop_start: str = Form(""),
+    pop_end: str = Form(""),
+    cpars_quality: str = Form("Very Good"),
+    cpars_schedule: str = Form("Very Good"),
+    cpars_cost: str = Form("Very Good"),
+    cpars_management: str = Form("Very Good"),
+    capabilities: str = Form(""),
+    summary: str = Form(""),
+    cor_name: str = Form(""),
+):
+    from ..main import audit
+    try:
+        val = max(0.0, float(str(total_value).replace(",", "").replace("$", "") or 0.0))
+    except ValueError:
+        val = 0.0
+    o = ten.q_raw("SELECT id FROM orgs ORDER BY id LIMIT 1")
+    oid = int(o[0]["id"]) if o else 1
+    cid = ex(
+        """INSERT INTO k_past_perf
+           (org_id, contract_number, title, customer_agency, role, naics, contract_type, total_value,
+            pop_start, pop_end, cpars_quality, cpars_schedule, cpars_cost, cpars_management,
+            capabilities, summary, cor_name, created_by, created_ts)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+        (
+            oid,
+            contract_number.strip()[:80],
+            title.strip()[:160],
+            customer_agency.strip()[:120],
+            role if role in PP_ROLES else "Prime",
+            re.sub(r"[^0-9]", "", naics)[:6] or "541512",
+            contract_type if contract_type in PP_CONTRACT_TYPES else "FFP",
+            val,
+            _date(pop_start) if pop_start else None,
+            _date(pop_end) if pop_end else None,
+            cpars_quality if cpars_quality in CPARS_RATINGS else "Very Good",
+            cpars_schedule if cpars_schedule in CPARS_RATINGS else "Very Good",
+            cpars_cost if cpars_cost in CPARS_RATINGS else "Very Good",
+            cpars_management if cpars_management in CPARS_RATINGS else "Very Good",
+            capabilities.strip()[:300],
+            summary.strip()[:800],
+            cor_name.strip()[:120],
+            u["username"],
+            now(),
+        ),
+    )
+    audit(u, f"past_perf_add:{cid} {contract_number.strip()}")
+    return go("/contracts/past-performance", f"Added past performance citation {contract_number.strip()}")
+
+
+@router.get("/contracts/past-performance/export.csv")
+def past_perf_export_csv(
+    naics: str = "",
+    value: str = "",
+    tags: str = "",
+    recency_years: str = "5",
+    u=Depends(user),
+):
+    from .. import csvsafe
+    import csv, io
+    from fastapi.responses import Response
+    rows = _list_past_perf(None)
+    t_val = 0.0
+    try:
+        t_val = float(str(value).replace(",", "").replace("$", "")) if value else 0.0
+    except ValueError:
+        t_val = 0.0
+    rec_yrs = int(recency_years) if str(recency_years).isdigit() else 5
+    enriched = [{**r, **score_past_perf(r, naics, t_val, tags, rec_yrs)} for r in rows]
+    enriched.sort(key=lambda x: (-x["score"], -x["cpars_avg"]))
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow([csvsafe.safe_cell(x) for x in (
+        "Contract Number", "Title", "Customer Agency", "Role", "NAICS", "Type",
+        "Total Value (USD)", "PoP Start", "PoP End", "Quality", "Schedule", "Cost", "Management",
+        "FAR 15.305 Score", "Relevance", "CPARS Confidence", "Capabilities", "COR Reference",
+    )])
+    for r in enriched:
+        w.writerow([csvsafe.safe_cell(x) for x in (
+            r["contract_number"], r["title"], r["customer_agency"], r["role"], r["naics"], r["contract_type"],
+            r["total_value"], r["pop_start"] or "", r["pop_end"] or "",
+            r["cpars_quality"], r["cpars_schedule"], r["cpars_cost"], r["cpars_management"],
+            r["score"], r["relevance"], r["cpars_confidence"], r["capabilities"], r["cor_name"],
+        )])
+    return Response(
+        buf.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="mmit-volume3-past-performance.csv"'},
+    )
+
+
+@router.get("/api/v1/contracts/past-performance")
+def api_past_perf_list(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    allowed = {int(tok["org_id"])} if tok.get("org_id") is not None else None
+    rows = _list_past_perf(allowed)
+    return apiq.listing_py(request, tok, "past_performance", rows, COLS_PAST_PERF, tuple(c[0] for c in COLS_PAST_PERF))
+
+
+@router.post("/api/v1/contracts/past-performance")
+async def api_past_perf_create(request: Request):
+    tok = apiq.authenticate(request, "compliance:write")
+    try:
+        body = await request.json()
+    except Exception:
+        raise ApiError(400, "invalid_json", "Expected JSON body")
+    cnum = str(body.get("contract_number") or "").strip()[:80]
+    title = str(body.get("title") or "").strip()[:160]
+    if not cnum or not title:
+        raise ApiError(400, "invalid_parameter", "contract_number and title are required")
+    oid = int(tok.get("org_id") or 1)
+    who = tok.get("name") or tok.get("username") or "api"
+    cid = ex(
+        """INSERT INTO k_past_perf
+           (org_id, contract_number, title, customer_agency, role, naics, contract_type, total_value,
+            pop_start, pop_end, cpars_quality, cpars_schedule, cpars_cost, cpars_management,
+            capabilities, summary, cor_name, created_by, created_ts)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+        (
+            oid,
+            cnum,
+            title,
+            str(body.get("customer_agency") or "")[:120],
+            body.get("role") if body.get("role") in PP_ROLES else "Prime",
+            re.sub(r"[^0-9]", "", str(body.get("naics") or "541512"))[:6] or "541512",
+            body.get("contract_type") if body.get("contract_type") in PP_CONTRACT_TYPES else "FFP",
+            max(0.0, float(body.get("total_value") or 0.0)),
+            _date(body.get("pop_start") or "") if body.get("pop_start") else None,
+            _date(body.get("pop_end") or "") if body.get("pop_end") else None,
+            body.get("cpars_quality") if body.get("cpars_quality") in CPARS_RATINGS else "Very Good",
+            body.get("cpars_schedule") if body.get("cpars_schedule") in CPARS_RATINGS else "Very Good",
+            body.get("cpars_cost") if body.get("cpars_cost") in CPARS_RATINGS else "Very Good",
+            body.get("cpars_management") if body.get("cpars_management") in CPARS_RATINGS else "Very Good",
+            str(body.get("capabilities") or "")[:300],
+            str(body.get("summary") or "")[:800],
+            str(body.get("cor_name") or "")[:120],
+            who,
+            now(),
+        ),
+    )
+    row = dict(ten.q_raw("SELECT * FROM k_past_perf WHERE id=?", (cid,))[0])
+    return JSONResponse(row, status_code=201)
+
+
+@router.get("/api/v1/contracts/past-performance/match")
+def api_past_perf_match(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    allowed = {int(tok["org_id"])} if tok.get("org_id") is not None else None
+    p = request.query_params
+    naics = str(p.get("naics") or "")
+    try:
+        t_val = float(p.get("value") or 0.0)
+    except ValueError:
+        t_val = 0.0
+    tags = str(p.get("tags") or "")
+    rec_yrs = int(p.get("recency_years")) if str(p.get("recency_years") or "").isdigit() else 5
+    rows = _list_past_perf(allowed)
+    matches = [{**r, **score_past_perf(r, naics, t_val, tags, rec_yrs)} for r in rows]
+    matches.sort(key=lambda x: (-x["score"], -x["cpars_avg"]))
+    return JSONResponse({
+        "query": {"naics": naics, "value": t_val, "tags": tags, "recency_years": rec_yrs},
+        "total": len(matches),
+        "matches": matches,
+    })

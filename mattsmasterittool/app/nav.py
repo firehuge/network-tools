@@ -41,7 +41,7 @@ BUSINESS_PAGES = ("/", "/home/start-here", "/about", "/legal", "/health", "/stat
                   # e.g. global-admin-only feed run / search settings, Finance-only /time/codes)
                   "/time", "/finance/budget", "/finance/rules", "/finance/requests", "/finance/attachments", "/approvals/delegations",
                   "/proposals/capture", "/proposals/feed", "/proposals/searches", "/proposals/vehicles", "/proposals/forecasts", "/intel", "/exec", "/exec/roi", "/portfolio", "/persona",
-                  "/contracts/new", "/contracts/clauses", "/contracts/vehicles",
+                  "/contracts/new", "/contracts/clauses", "/contracts/vehicles", "/contracts/past-performance",
                   # Supply-chain pages for the E-00 business groups (E-08 Executive affirmation, E-09 FSO, E-11 Contracts / FSO waivers);
                   # each page keeps its own role checks, so other business groups still get 403 there
                   "/cmmc", "/dfars", "/export-control", "/supply-chain",
