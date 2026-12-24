@@ -22,6 +22,7 @@
         <th scope="col">HTTP Headers</th>
         <th scope="col">Perimeter Audits</th>
         <th scope="col">urlscan.io</th>
+        <th scope="col">MITRE ATT&amp;CK</th>
       </tr>
     </thead>
     <tbody>
@@ -39,6 +40,7 @@
         <td>{{ stats.http_headers }}</td>
         <td>{{ stats.perimeter_audits }}</td>
         <td>{{ stats.urlscan }}</td>
+        <td>{{ stats.mitre_catalog }}</td>
       </tr>
     </tbody>
   </table>
@@ -63,6 +65,7 @@
           <option value="github_release" {% if form_action == 'github_release' %}selected{% endif %}>Firmware &amp; Infrastructure Release Check (GitHub)</option>
           <option value="http_headers" {% if form_action == 'http_headers' %}selected{% endif %}>HTTP Security Headers &amp; OWASP Grader</option>
           <option value="ipinfo" {% if form_action == 'ipinfo' %}selected{% endif %}>IP Geolocation &amp; Anycast (IPinfo)</option>
+          <option value="mitre_attack" {% if form_action == 'mitre_attack' %}selected{% endif %}>MITRE ATT&amp;CK Network Defense Matrix &amp; STIX 2.1 Sync</option>
           <option value="peeringdb" {% if form_action == 'peeringdb' %}selected{% endif %}>PeeringDB ASN &amp; IXP Profile</option>
           <option value="rdap" {% if form_action == 'rdap' %}selected{% endif %}>RDAP IP Ownership (RIR)</option>
           <option value="rpki" {% if form_action == 'rpki' %}selected{% endif %}>RPKI ROA Validation (RIPEstat)</option>

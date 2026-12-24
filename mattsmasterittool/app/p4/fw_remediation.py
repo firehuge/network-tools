@@ -673,6 +673,7 @@ def compute_compliance_scorecard(
             "title": "Boundary Protection & Deny-by-Default (No Any-Any)",
             "status": "fail" if has_any_any else "pass",
             "crosswalk": "PCI-DSS 4.0 Req 1.2.1 | DISA NET-FW-000100 | CIS-FW-4.1",
+            "mitre_attack": ["T1190", "T1046", "T1572", "T1048"],
         },
         {
             "id": "CM-7 / AC-17",
@@ -680,6 +681,7 @@ def compute_compliance_scorecard(
             "title": "Management Plane Least-Privilege Isolation (SSH/RDP/Admin)",
             "status": "fail" if has_mgmt_exposed else "pass",
             "crosswalk": "PCI-DSS 4.0 Req 1.3.1 | DISA NET-FW-000220 | CIS-FW-4.4",
+            "mitre_attack": ["T1133", "T1021"],
         },
         {
             "id": "AU-2 / AU-12",
@@ -687,6 +689,7 @@ def compute_compliance_scorecard(
             "title": "Security Policy Audit Logging Enabled",
             "status": "fail" if has_logging_gap else "pass",
             "crosswalk": "PCI-DSS 4.0 Req 10.2.1 | DISA NET-FW-000310 | CIS-FW-8.2",
+            "mitre_attack": ["T1562.004", "T1595"],
         },
         {
             "id": "SC-8",
@@ -694,6 +697,7 @@ def compute_compliance_scorecard(
             "title": "Transmission Confidentiality (No Cleartext Protocols)",
             "status": "fail" if has_cleartext else "pass",
             "crosswalk": "PCI-DSS 4.0 Req 4.2.1 | DISA NET-FW-000410 | CIS-FW-3.10",
+            "mitre_attack": ["T1040", "T1557"],
         },
     ]
 
@@ -718,6 +722,12 @@ def compute_compliance_scorecard(
     else:
         grade = "F"
 
+    exposed_mitre = sorted({
+        tid
+        for c in controls
+        if c["status"] == "fail"
+        for tid in c.get("mitre_attack", [])
+    })
     return {
         "vendor": _norm_vendor(vendor),
         "score": score,
@@ -725,6 +735,7 @@ def compute_compliance_scorecard(
         "passed_controls": passed,
         "failed_controls": failed,
         "total_controls": len(controls),
+        "exposed_mitre_techniques": exposed_mitre,
         "controls": controls,
     }
 

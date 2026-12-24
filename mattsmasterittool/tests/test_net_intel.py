@@ -391,3 +391,55 @@ def test_urlscan_public_sightings_offline_and_cache(monkeypatch):
         assert res["source"] == "live" and res["total_hits"] == 18
         assert res["unique_ips"] == ["198.51.100.10"] and res["unique_asns"] == ["AS13335"]
         assert N.lookup_urlscan_domain("example.com", live=False)["source"] == "cache"
+
+
+def test_mitre_attack_matrix_offline_sync_and_coverage(monkeypatch):
+    with tempfile.TemporaryDirectory() as td:
+        _use_temp_db(monkeypatch, os.path.join(td, "netintel_mitre.db"))
+        from app.db import conn
+        from app.p4 import net_intel as N
+
+        with conn() as c:
+            c.executescript(N.SCHEMA)
+
+        # Offline empty cache -> gap score 0, grade F, 12 techniques
+        empty = N.get_mitre_attack_matrix(live=False)
+        assert empty["source"] == "cache"
+        assert empty["total_techniques"] == 12
+        assert empty["coverage_score"] == 0 and empty["grade"] == "F"
+        assert empty["gap_count"] == 12
+
+        # Mock STIX 2.1 index sync + partial telemetry populated
+        def fake_stix():
+            return {
+                "name": "MITRE ATT&CK",
+                "collections": [
+                    {
+                        "id": "x-mitre-collection--enterprise",
+                        "name": "Enterprise ATT&CK",
+                        "versions": [{"version": "20.2", "modified": "2026-12-23T17:20:18Z", "url": "https://example.org/enterprise-20.2.json"}],
+                    },
+                    {
+                        "id": "x-mitre-collection--ics",
+                        "name": "ICS ATT&CK",
+                        "versions": [{"version": "20.2", "modified": "2026-12-23T17:21:46Z", "url": "https://example.org/ics-20.2.json"}],
+                    },
+                ],
+            }
+
+        with conn() as c:
+            c.execute("INSERT INTO net_intel_ioc_feed(source, ioc_type, indicator, updated_at) VALUES('threatfox','ip','198.51.100.5','2026-12-24')")
+            c.execute("INSERT INTO net_intel_urlscan_cache(domain, total_hits, checked_at) VALUES('example.com', 5, '2026-12-24')")
+
+        synced = N.get_mitre_attack_matrix(live=True, fetcher=fake_stix)
+        assert synced["source"] == "live"
+        assert synced["enterprise_version"] == "20.2"
+        assert len(synced["collections"]) == 2
+        assert synced["covered_count"] >= 1
+        assert synced["coverage_score"] > 0
+
+        # Tactic filter
+        c2 = N.get_mitre_attack_matrix(tactic="Command and Control", live=False)
+        assert c2["source"] == "cache"
+        assert c2["total_techniques"] == 3
+        assert all(t["tactic"] == "Command and Control" for t in c2["techniques"])

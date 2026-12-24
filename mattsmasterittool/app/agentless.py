@@ -1,3 +1,4 @@
+from .safe_xml import safe_fromstring as _safe_xml_fromstring
 """Agentless monitoring for firewalls / hardened appliances. RULE: these devices never get an agent.
 Methods: vendor API (key/token), read-only service account (SSH/NETCONF), SNMP. Credentials stored Fernet-encrypted."""
 import json, re, socket, datetime as dt, xml.etree.ElementTree as ET
@@ -105,7 +106,7 @@ def pan_keygen(host, user, password, transport=None):
         raise ValueError(f"Can't reach {host} on HTTPS 443. Check the IP, management profile (HTTPS) and permitted IPs.") from None
     except httpx.TimeoutException: raise ValueError(f"Timed out reaching {host} (15s).") from None
     except httpx.HTTPError as e: raise ValueError(f"Connection to {host} failed: {type(e).__name__}") from None
-    try: x = ET.fromstring(r.text)
+    try: x = _safe_xml_fromstring(r.text)
     except ET.ParseError: raise ValueError(f"{host} did not return a PAN-OS XML response (HTTP {r.status_code}).") from None
     key = x.findtext("result/key")
     if x.get("status") == "success" and key: return key
@@ -120,12 +121,12 @@ def poll_api(vendor, host, port, cr, verify=False):
     with httpx.Client(verify=verify, timeout=8) as c:
         if vendor == "paloalto":
             r = c.get(f"{base}/api/", params={"type": "op", "cmd": "<show><system><info></info></system></show>"}, headers={"X-PAN-KEY": cr["api_key"]})
-            x = ET.fromstring(r.text)
+            x = _safe_xml_fromstring(r.text)
             if x.get("status") != "success": raise RuntimeError("PAN-OS API: " + (x.findtext(".//msg") or x.findtext(".//line") or r.text[:120]))
             s = x.find(".//system"); g = lambda k: s.findtext(k)
             out = dict(hostname=g("hostname"), model=g("model"), serial=g("serial"), version="PAN-OS " + (g("sw-version") or ""), uptime=g("uptime"))
             try:
-                rr = ET.fromstring(c.get(f"{base}/api/", params={"type": "op", "cmd": "<show><running><resource-monitor><minute><last>1</last></minute></resource-monitor></running></show>"}, headers={"X-PAN-KEY": cr["api_key"]}).text)
+                rr = _safe_xml_fromstring(c.get(f"{base}/api/", params={"type": "op", "cmd": "<show><running><resource-monitor><minute><last>1</last></minute></resource-monitor></running></show>"}, headers={"X-PAN-KEY": cr["api_key"]}).text)
                 v = [int(e.text) for e in rr.iter("value") if e.text and e.text.strip().isdigit()]
                 if v: out["cpu"] = round(sum(v) / len(v), 1)  # dataplane avg
             except Exception: pass

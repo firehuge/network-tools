@@ -1,3 +1,4 @@
+from .safe_xml import safe_fromstring as _safe_xml_fromstring
 """Official, machine-readable control content — nothing hand-written except the FIPS 140-3 operational checks.
 - DISA STIGs: XCCDF from the DISA STIG Library compilation zip (zip of zips) or single STIG zips/XML (upload fallback)
 - NIST SP 800-53 Rev5 catalog + LOW/MODERATE/HIGH baselines, NIST SP 800-171 Rev3: NIST OSCAL JSON (usnistgov/oscal-content)
@@ -140,7 +141,7 @@ def _cis_xccdf_fields(r, title):
     return (n.group(1) if n else None), title, assess
 
 def parse_xccdf(data, kind="stig"):
-    root = _strip_ns(ET.fromstring(data))
+    root = _strip_ns(_safe_xml_fromstring(data))
     if root.tag == "data-stream-collection":
         bm = next(root.iter("Benchmark"), None)
         if bm is None: raise ValueError("no XCCDF Benchmark in datastream")
@@ -349,7 +350,7 @@ def import_cci(data=None):
     data = data or _fetch("CCI")
     if data[:2] == b"PK":
         z = zipfile.ZipFile(io.BytesIO(data)); data = z.read(next(n for n in z.namelist() if n.lower().endswith(".xml")))
-    root = _strip_ns(ET.fromstring(data)); n = 0
+    root = _strip_ns(_safe_xml_fromstring(data)); n = 0
     with conn() as c:
         for it in root.iter("cci_item"):
             refs = it.findall("references/reference")
@@ -427,7 +428,7 @@ def review_flags_for_asset(asset_id, framework_id=None):
 def import_ckl_to_checklist(asset, data, fname, who="ckl-import"):
     """Improved .ckl import into modern fw_controls checklist + stig_reviews. Falls back gracefully."""
     ensure_stig_carry_schema()
-    root = ET.fromstring(data); n = matched = 0
+    root = _safe_xml_fromstring(data); n = matched = 0
     for istig in root.iter("iSTIG"):
         info = {s.findtext("SID_NAME"): s.findtext("SID_DATA") for s in istig.iter("SI_DATA")}
         stigid = (info.get("stigid") or info.get("title") or "").strip()

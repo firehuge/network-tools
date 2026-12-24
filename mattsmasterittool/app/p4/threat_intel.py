@@ -865,3 +865,107 @@ async def api_password_breach_check(request: Request):
     except Exception as exc:
         raise ApiError(502, "upstream_error", f"HIBP k-Anonymity check failed: {str(exc)[:120]}")
     return JSONResponse(result)
+
+
+# ------------------------------------------------------------------ MITRE ATT&CK STIX 2.1 Live Catalog Sync
+
+_MITRE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS mitre_attack_collections (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL DEFAULT '',
+    description TEXT NOT NULL DEFAULT '',
+    latest_version TEXT NOT NULL DEFAULT '',
+    modified TEXT NOT NULL DEFAULT '',
+    stix_url TEXT NOT NULL DEFAULT '',
+    synced_at TEXT NOT NULL DEFAULT ''
+);
+"""
+
+_MITRE_ALLOWED_HOSTS = frozenset({"raw.githubusercontent.com"})
+_MITRE_MAX_BYTES = 2 * 1024 * 1024
+_MITRE_INDEX_URL = "https://raw.githubusercontent.com/mitre-attack/attack-stix-data/master/index.json"
+
+
+def ensure_mitre_schema() -> None:
+    from .. import db as _db
+    with _db.conn() as c:
+        c.executescript(_MITRE_SCHEMA)
+
+
+def fetch_mitre_attack_index(*, url: str = _MITRE_INDEX_URL, timeout: int = 12) -> list[dict]:
+    import urllib.parse
+    import httpx
+
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme != "https" or (parsed.hostname or "").lower() not in _MITRE_ALLOWED_HOSTS:
+        raise ValueError("MITRE ATT&CK index URL must be on https://raw.githubusercontent.com")
+    with httpx.Client(timeout=timeout, follow_redirects=False) as client:
+        with client.stream(
+            "GET",
+            url,
+            headers={"Accept": "application/json", "User-Agent": "MMIT-MITRE-STIX/1.0"},
+        ) as resp:
+            resp.raise_for_status()
+            buf = bytearray()
+            for chunk in resp.iter_bytes():
+                buf.extend(chunk)
+                if len(buf) > _MITRE_MAX_BYTES:
+                    raise ValueError("MITRE ATT&CK index exceeded 2 MiB safety limit")
+            data = json.loads(buf.decode("utf-8", errors="replace"))
+            return data.get("collections") or []
+
+
+def sync_mitre_attack_catalog(*, fetcher=None, audit_user=None) -> dict:
+    """Sync authoritative MITRE ATT&CK STIX 2.1 domain collections (Enterprise, Mobile, ICS) into SQLite."""
+    from .. import db as _db
+    ensure_mitre_schema()
+    fn = fetcher or fetch_mitre_attack_index
+    cols = fn()
+    ts = now()
+    synced = 0
+    for col in cols:
+        if not isinstance(col, dict) or not col.get("id"):
+            continue
+        versions = col.get("versions") or []
+        latest = versions[0] if versions and isinstance(versions[0], dict) else {}
+        _db.ex(
+            "INSERT INTO mitre_attack_collections(id, name, description, latest_version, modified, stix_url, synced_at) "
+            "VALUES(?,?,?,?,?,?,?) "
+            "ON CONFLICT(id) DO UPDATE SET name=excluded.name, description=excluded.description, "
+            "latest_version=excluded.latest_version, modified=excluded.modified, stix_url=excluded.stix_url, synced_at=excluded.synced_at",
+            (
+                str(col.get("id")),
+                str(col.get("name") or ""),
+                str(col.get("description") or "")[:400],
+                str(latest.get("version") or ""),
+                str(latest.get("modified") or ""),
+                str(latest.get("url") or ""),
+                ts,
+            ),
+        )
+        synced += 1
+    if audit_user is not None:
+        audit(audit_user, f"MITRE ATT&CK STIX 2.1 catalog sync: collections={synced}")
+    return {"provider": "mitre-attack/attack-stix-data", "collections_synced": synced, "synced_at": ts}
+
+
+@router.post("/security/threat-intel/mitre/sync")
+def threat_intel_mitre_sync(u=Depends(user)):
+    require(u, *EDIT)
+    res = sync_mitre_attack_catalog(audit_user=u)
+    return JSONResponse(res)
+
+
+@router.get("/api/v1/security/threat-intel/mitre")
+def api_threat_intel_mitre(request: Request):
+    from . import apiq
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        u = user(request)
+        require(u, *VIEW)
+    from .. import db as _db
+    ensure_mitre_schema()
+    rows = _db.q("SELECT id, name, description, latest_version, modified, stix_url, synced_at FROM mitre_attack_collections ORDER BY name ASC")
+    return JSONResponse({"collections": [dict(r) for r in rows], "count": len(rows)})

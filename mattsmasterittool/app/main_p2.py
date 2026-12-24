@@ -2,6 +2,7 @@
 circuits, vendors & vendor cases, SLA trends."""
 import os, io, csv, json, ipaddress, datetime as dt, html, hashlib, re
 import xml.etree.ElementTree as ET
+from .safe_xml import safe_fromstring as _safe_xml_fromstring
 from fastapi import APIRouter, Request, Form, UploadFile, File, HTTPException, Depends
 from starlette.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse, PlainTextResponse, JSONResponse, Response
@@ -792,7 +793,7 @@ def _asset_for(name, ip, u=None, create=True):
     return q("SELECT * FROM assets WHERE id=?", (aid,), one=True)
 
 def import_nessus(data, fname):
-    root = ET.fromstring(data); n = cvs = hosts = 0
+    root = _safe_xml_fromstring(data); n = cvs = hosts = 0
     for h in root.iter("ReportHost"):
         props = {t.get("name"): t.text for t in h.iter("tag")}; hosts += 1
         a = _asset_for(props.get("host-fqdn") or props.get("netbios-name") or h.get("name"), props.get("host-ip") or h.get("name"))
@@ -825,7 +826,7 @@ def _stig_rule(asset, stig, vid, title, sev, status, fname, fix=""):
 
 def import_ckl(data, fname, u=None):
     from . import content
-    root = ET.fromstring(data)
+    root = _safe_xml_fromstring(data)
     a = _asset_for(root.findtext(".//ASSET/HOST_NAME"), root.findtext(".//ASSET/HOST_IP"), u=u, create=not u or u.get("is_platform_admin"))
     ex("DELETE FROM findings WHERE asset_id=? AND source='stig' AND scan_file=?", (a["id"], fname))
     n = 0

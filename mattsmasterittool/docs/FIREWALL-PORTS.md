@@ -102,3 +102,5 @@ Whenever a new agent, listener, vendor connector, or external integration is add
 > **Note (B-95 Application Path Tracing):** Read-only offline hop correlation over cached DNS, firewall, load balancer, and host snapshots — requires **zero** new network ports.
 
 - **`api.gsa.gov` (TCP 443, opt-in):** Live GSA Per Diem v2 federal travel lodging & M&IE locality rates for GovCon Travel ODC estimation (`/pricing/per-diem`, `/api/v1/pricing/per-diem`).
+- **`raw.githubusercontent.com` (TCP 443, opt-in):** Zero-key MITRE ATT&CK STIX 2.1 catalog version index (`mitre-attack/attack-stix-data`) for the Network Defense Coverage Matrix (`/network/intel`, `/api/v1/network/intel/mitre-attack`).
+| OpenSSF Scorecard OSS Supply-Chain Risk Grader (`api.securityscorecards.dev`) | TCP 443 (HTTPS) | Outbound (MMIT -> Internet, opt-in) | Zero-key 0-10 supply-chain security scoring for GitHub SBOM dependencies |

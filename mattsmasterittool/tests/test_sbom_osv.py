@@ -116,3 +116,36 @@ def test_enrich_sbom_osv_with_epss_kev(monkeypatch):
         row = db_mod.q("SELECT max_epss, cve_ids_json FROM sbom_osv_findings WHERE pkg_name='openssl'", one=True)
         assert row["max_epss"] == 0.943
         assert "CVE-2021-44228" in row["cve_ids_json"]
+
+
+def test_openssf_scorecard_audit_and_allowlist(monkeypatch):
+    with tempfile.TemporaryDirectory(prefix="mmit-openssf-") as td:
+        db_file = os.path.join(td, "itops.db")
+        import app.db as db_mod
+        import app.main  # noqa: F401
+        monkeypatch.setenv("ITOPS_DB", db_file)
+        monkeypatch.setattr(db_mod, "DB_PATH", db_file)
+        db_mod.init()
+        from app.p4 import init13, sbom
+        init13()
+
+        with pytest.raises(ValueError):
+            sbom.fetch_openssf_scorecard("bad repo!!")
+        with pytest.raises(ValueError):
+            sbom.fetch_openssf_scorecard("tiangolo/fastapi", base_url="https://172.16.0.10")
+
+        res = sbom.audit_openssf_repo(
+            "tiangolo/fastapi",
+            fetcher=lambda slug: {
+                "date": "2026-12-20",
+                "score": 7.6,
+                "checks": [
+                    {"name": "Branch-Protection", "score": 9, "reason": "protected"},
+                    {"name": "Signed-Releases", "score": 0, "reason": "no signed releases"},
+                ],
+            },
+        )
+        assert res["repo"] == "tiangolo/fastapi"
+        assert res["score"] == 7.6
+        assert res["grade"] == "B"
+        assert "Signed-Releases (0/10)" in res["top_risks"]

@@ -151,3 +151,17 @@ def test_zero_trust_compliance_scorecard_and_8_vendor_samples():
         assert sc["grade"] in ("A", "B", "C", "D", "F")
         assert sc["total_controls"] == 4
         assert "## Zero-Trust Compliance Scorecard" in plan["markdown_change_plan"]
+
+
+def test_compliance_scorecard_includes_mitre_attack_crosswalk():
+    from app.p4.fw_remediation import compute_compliance_scorecard
+
+    steps = [
+        {"finding_id": "F1", "summary": "Overly broad any-any allow rule on untrust", "apply_commands": ["set status disable"]},
+        {"finding_id": "F2", "summary": "SSH port 22 exposed on management interface", "apply_commands": []},
+    ]
+    sc = compute_compliance_scorecard("fortigate", steps, {"severity_breakdown": {"critical": 1, "high": 1}})
+    assert "exposed_mitre_techniques" in sc
+    assert "T1190" in sc["exposed_mitre_techniques"]
+    assert "T1133" in sc["exposed_mitre_techniques"]
+    assert all("mitre_attack" in c and isinstance(c["mitre_attack"], list) for c in sc["controls"])

@@ -45909,6 +45909,143 @@
         ]
       }
     },
+    "/api/v1/network/intel/mitre-attack": {
+      "get": {
+        "description": "Offline-first MITRE ATT&CK Enterprise network/perimeter coverage matrix (?tactic=&live=true) mapping MMIT firewall, EDL, and perimeter telemetry to ATT&CK techniques with zero-key STIX 2.1 index sync.",
+        "operationId": "getNetworkMitreAttackMatrix",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "tactic",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "live",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "checked_at": {
+                      "description": "UTC timestamp of last catalog check",
+                      "type": "string"
+                    },
+                    "collections": {
+                      "description": "Cached MITRE ATT&CK STIX 2.1 collection versions",
+                      "type": "array"
+                    },
+                    "coverage_score": {
+                      "description": "Network/perimeter defense coverage score (0-100)",
+                      "type": "integer"
+                    },
+                    "covered_count": {
+                      "description": "Techniques with all mapped MMIT controls active",
+                      "type": "integer"
+                    },
+                    "enterprise_version": {
+                      "description": "Latest cached MITRE ATT&CK Enterprise STIX 2.1 version",
+                      "type": "string"
+                    },
+                    "gap_count": {
+                      "description": "Techniques with no mapped MMIT controls active yet",
+                      "type": "integer"
+                    },
+                    "grade": {
+                      "description": "Coverage letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "partial_count": {
+                      "description": "Techniques with at least one mapped MMIT control active",
+                      "type": "integer"
+                    },
+                    "source": {
+                      "description": "cache or live",
+                      "type": "string"
+                    },
+                    "tactic_summary": {
+                      "description": "Per-tactic coverage breakdown",
+                      "type": "array"
+                    },
+                    "techniques": {
+                      "description": "Mapped Enterprise ATT&CK network techniques with control status",
+                      "type": "array"
+                    },
+                    "total_techniques": {
+                      "description": "Total network/perimeter ATT&CK techniques evaluated",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Evaluate MITRE ATT&CK network/perimeter defense coverage with opt-in STIX 2.1 catalog sync",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/intel/peeringdb": {
       "get": {
         "description": "Offline-first SQLite-cached PeeringDB ASN/IXP profile with opt-in live query against www.peeringdb.com.",
@@ -62659,6 +62796,112 @@
         ]
       }
     },
+    "/api/v1/sbom/openssf-scorecard": {
+      "get": {
+        "description": "Zero-key OpenSSF Scorecard OSS supply-chain risk grader (api.securityscorecards.dev) with offline-first SQLite cache and optional ?repo=owner/name&refresh=1 live lookup.",
+        "operationId": "getSbomOpenssfScorecard",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "repo",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "refresh",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "org",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "count": {
+                      "description": "Number of scorecards returned",
+                      "type": "integer"
+                    },
+                    "scorecards": {
+                      "description": "Cached org-scoped OpenSSF Scorecard entries",
+                      "type": "array"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Query or refresh OpenSSF Scorecard OSS supply-chain security scores for GitHub dependencies",
+        "tags": [
+          "SBOM"
+        ]
+      }
+    },
     "/api/v1/security/access-reviews": {
       "get": {
         "description": "Returns organization-scoped privileged access review and entitlement campaigns covering MMIT users, API PATs, and directory/SSO role rosters with decision counts, privileged item counts, Evidence Vault artifact links, and a summary rollup. Filter with org_id, status, cadence, and q.",
@@ -66490,6 +66733,84 @@
           }
         ],
         "summary": "List cached abuse.ch IOC feed records (URLhaus, ThreatFox, MalwareBazaar)",
+        "tags": [
+          "Threat Intel"
+        ]
+      }
+    },
+    "/api/v1/security/threat-intel/mitre": {
+      "get": {
+        "description": "Returns locally cached MITRE ATT&CK STIX 2.1 collection metadata synced from mitre-attack/attack-stix-data.",
+        "operationId": "getThreatIntelMitreCatalog",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "collections": {
+                      "description": "Cached MITRE ATT&CK STIX 2.1 collections",
+                      "type": "array"
+                    },
+                    "count": {
+                      "description": "Number of collections cached",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List cached MITRE ATT&CK STIX 2.1 collections (Enterprise, ICS, Mobile)",
         "tags": [
           "Threat Intel"
         ]

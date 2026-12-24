@@ -675,3 +675,167 @@ def api_sbom_agent_osv(request: Request, org: int = 0):
         col_specs = [(c, c, "int" if c in ("org_id", "asset_id", "vuln_count", "kev_hits") else "text") for c in col_names]
         return apiq.listing_py(request, tok, "sbom_osv_findings", items, col_specs, set(col_names))
     return JSONResponse({"findings": items, "count": len(items)})
+
+
+# ------------------------------------------------------------------ OpenSSF Scorecard OSS Supply-Chain Risk Grader
+
+_OPENSSF_SCHEMA = """
+CREATE TABLE IF NOT EXISTS sbom_openssf_scores (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER,
+    repo TEXT NOT NULL UNIQUE,
+    score REAL NOT NULL DEFAULT 0.0,
+    grade TEXT NOT NULL DEFAULT 'F',
+    scorecard_date TEXT NOT NULL DEFAULT '',
+    top_risks_json TEXT NOT NULL DEFAULT '[]',
+    checks_json TEXT NOT NULL DEFAULT '[]',
+    audited_at TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_openssf_org ON sbom_openssf_scores(org_id, score);
+"""
+
+_OPENSSF_ALLOWED_HOSTS = frozenset({"api.securityscorecards.dev"})
+_OPENSSF_MAX_BYTES = 2 * 1024 * 1024
+
+
+def ensure_openssf_schema() -> None:
+    from .. import db as _db
+    with _db.conn() as c:
+        c.executescript(_OPENSSF_SCHEMA)
+
+
+def _normalize_github_repo(repo: str) -> str:
+    import re
+    r = (repo or "").strip()
+    if r.lower().startswith("https://github.com/"):
+        r = r[len("https://github.com/"):].strip("/")
+    elif r.lower().startswith("github.com/"):
+        r = r[len("github.com/"):].strip("/")
+    if not re.fullmatch(r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+", r):
+        raise ValueError("repo must be in owner/name format")
+    return r
+
+
+def fetch_openssf_scorecard(repo: str, *, base_url: str = "https://api.securityscorecards.dev", timeout: int = 12) -> dict:
+    import urllib.parse
+    import httpx
+
+    slug = _normalize_github_repo(repo)
+    url = (base_url or "https://api.securityscorecards.dev").rstrip("/") + f"/projects/github.com/{slug}"
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme != "https" or (parsed.hostname or "").lower() not in _OPENSSF_ALLOWED_HOSTS:
+        raise ValueError("OpenSSF base URL must be https://api.securityscorecards.dev")
+
+    with httpx.Client(timeout=timeout, follow_redirects=False) as client:
+        with client.stream(
+            "GET",
+            url,
+            headers={"Accept": "application/json", "User-Agent": "MMIT-OpenSSF-Grader/1.0"},
+        ) as resp:
+            resp.raise_for_status()
+            buf = bytearray()
+            for chunk in resp.iter_bytes():
+                buf.extend(chunk)
+                if len(buf) > _OPENSSF_MAX_BYTES:
+                    raise ValueError("OpenSSF Scorecard response exceeded 2 MiB safety limit")
+            return json.loads(buf.decode("utf-8", errors="replace"))
+
+
+def audit_openssf_repo(repo: str, *, org_id: int | None = None, fetcher=None, audit_user=None) -> dict:
+    """Fetch, grade, and persist an OpenSSF Scorecard (0-10) supply-chain risk report for a GitHub dependency."""
+    ensure_openssf_schema()
+    slug = _normalize_github_repo(repo)
+    fn = fetcher or fetch_openssf_scorecard
+    raw = fn(slug)
+    score = round(float(raw.get("score") or 0.0), 2)
+    grade = "A" if score >= 8.0 else "B" if score >= 6.5 else "C" if score >= 5.0 else "D" if score >= 3.5 else "F"
+    checks_out = []
+    risks = []
+    for ch in (raw.get("checks") or []):
+        if not isinstance(ch, dict):
+            continue
+        sc = int(ch.get("score") if ch.get("score") is not None else -1)
+        item = {"name": str(ch.get("name") or ""), "score": sc, "reason": str(ch.get("reason") or "")[:180]}
+        checks_out.append(item)
+        if 0 <= sc <= 4:
+            risks.append(f"{item['name']} ({sc}/10)")
+    risks = sorted(risks)[:8]
+    sc_date = str(raw.get("date") or "")[:24]
+    ts = now()
+    _W(
+        "INSERT INTO sbom_openssf_scores(org_id, repo, score, grade, scorecard_date, top_risks_json, checks_json, audited_at) "
+        "VALUES(?,?,?,?,?,?,?,?) "
+        "ON CONFLICT(repo) DO UPDATE SET org_id=excluded.org_id, score=excluded.score, grade=excluded.grade, "
+        "scorecard_date=excluded.scorecard_date, top_risks_json=excluded.top_risks_json, checks_json=excluded.checks_json, audited_at=excluded.audited_at",
+        (org_id, slug, score, grade, sc_date, json.dumps(risks), json.dumps(checks_out[:25]), ts),
+    )
+    if audit_user is not None:
+        audit(audit_user, f"OpenSSF Scorecard audit: repo={slug} score={score} grade={grade}")
+    return {
+        "provider": "openssf/scorecard",
+        "repo": slug,
+        "score": score,
+        "grade": grade,
+        "scorecard_date": sc_date,
+        "top_risks": risks,
+        "checks_count": len(checks_out),
+        "audited_at": ts,
+    }
+
+
+@router.get("/api/v1/sbom/openssf-scorecard")
+def api_sbom_openssf_scorecard(request: Request, repo: str = "", refresh: int = 0, org: int = 0):
+    from . import apiq
+    from .apiq import ApiError
+
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        tok = apiq.authenticate(request, "compliance:read")
+        allowed = set(apiq.allowed_orgs(tok))
+        if not allowed:
+            raise ApiError(403, "forbidden", "Token has no organization access")
+        view = None if 0 in allowed else allowed
+        write_org = next(iter(allowed), None) if allowed and 0 not in allowed else None
+    else:
+        u = user(request)
+        require(u, *VIEW)
+        v = _ten().view_orgs(u, org)
+        view = None if v is None else set(v)
+        write_org = org or None
+
+    ensure_openssf_schema()
+    if repo.strip():
+        try:
+            slug = _normalize_github_repo(repo)
+        except ValueError as exc:
+            raise ApiError(400, "invalid_request", str(exc))
+        existing = _R("SELECT * FROM sbom_openssf_scores WHERE repo=?", (slug,))
+        if existing and not refresh:
+            row = dict(existing[0])
+            row["top_risks"] = json.loads(row.pop("top_risks_json", "[]") or "[]")
+            row["checks"] = json.loads(row.pop("checks_json", "[]") or "[]")
+            return JSONResponse(row)
+        try:
+            return JSONResponse(audit_openssf_repo(slug, org_id=write_org))
+        except Exception as exc:
+            raise ApiError(502, "upstream_error", f"OpenSSF Scorecard lookup failed: {str(exc)[:120]}")
+
+    rows = _R(
+        "SELECT org_id, repo, score, grade, scorecard_date, top_risks_json, audited_at "
+        "FROM sbom_openssf_scores ORDER BY score ASC, repo ASC LIMIT 100",
+        (),
+    )
+    items = [
+        {
+            "org_id": r["org_id"],
+            "repo": r["repo"],
+            "score": r["score"],
+            "grade": r["grade"],
+            "scorecard_date": r["scorecard_date"],
+            "top_risks": json.loads(r["top_risks_json"] or "[]"),
+            "audited_at": r["audited_at"],
+        }
+        for r in rows
+        if view is None or (r.get("org_id") is not None and int(r["org_id"]) in view)
+    ]
+    return JSONResponse({"scorecards": items, "count": len(items)})

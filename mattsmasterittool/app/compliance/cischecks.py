@@ -15,6 +15,7 @@ Modes:
 from __future__ import annotations
 import re
 import xml.etree.ElementTree as ET
+from ..safe_xml import safe_fromstring as _safe_xml_fromstring
 from dataclasses import dataclass, field
 from typing import Callable, Optional
 
@@ -384,7 +385,7 @@ class Pan:
         body = "\n".join(l for l in main.splitlines() if not l.startswith("#"))
         i = body.find("<")
         try:
-            r = ET.fromstring(body[i:]) if i >= 0 else None
+            r = _safe_xml_fromstring(body[i:]) if i >= 0 else None
         except ET.ParseError:
             r = None
         if r is not None:
@@ -392,7 +393,7 @@ class Pan:
             if self.root is not None and not self.version: self.version = self.root.get("detail-version") or self.root.get("version") or ""
         if sup.strip():
             try:
-                lr = ET.fromstring(sup.strip()[sup.strip().find("<"):])
+                lr = _safe_xml_fromstring(sup.strip()[sup.strip().find("<"):])
                 self.licenses = {}
                 for e in lr.iter("entry"):
                     feat = (e.findtext("feature") or "").strip()

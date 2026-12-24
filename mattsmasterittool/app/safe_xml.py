@@ -33,3 +33,12 @@ def safe_fromstring(data: str | bytes, *, max_bytes: int = MAX_XML_BYTES) -> ET.
     if root is None:
         raise ET.ParseError("empty XML document")
     return root
+
+
+def safe_parse(source, *, max_bytes: int = MAX_XML_BYTES) -> ET.ElementTree:
+    if hasattr(source, "read"):
+        raw = source.read(max_bytes + 1)
+    else:
+        with open(source, "rb") as fh:
+            raw = fh.read(max_bytes + 1)
+    return ET.ElementTree(safe_fromstring(raw, max_bytes=max_bytes))

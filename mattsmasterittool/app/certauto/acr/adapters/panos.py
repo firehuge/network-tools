@@ -10,6 +10,7 @@ Commit:  partial commit for the automation admin only (other admins' pending cha
 """
 import time
 import xml.etree.ElementTree as ET
+from ....safe_xml import safe_fromstring as _safe_xml_fromstring
 from xml.sax.saxutils import escape, quoteattr
 
 import httpx
@@ -63,7 +64,7 @@ class PanOS(Adapter):
             return self.creds["api_key"]
         if not hasattr(self, "_k"):
             r = self._client().post("/api/", data={"type": "keygen", "user": self.creds.get("username", ""), "password": self.creds.get("password", "")})
-            root = ET.fromstring(r.text)
+            root = _safe_xml_fromstring(r.text)
             k = root.findtext(".//key")
             if not k:
                 raise AdapterError("PAN-OS keygen failed (check username/password)")
@@ -78,7 +79,7 @@ class PanOS(Adapter):
         if r.status_code in (401, 403):
             raise AdapterError(f"PAN-OS refused the API call ({r.status_code}): check the admin role")
         try:
-            root = ET.fromstring(r.text)
+            root = _safe_xml_fromstring(r.text)
         except ET.ParseError as e:
             raise AdapterError(f"PAN-OS returned non-XML (HTTP {r.status_code})") from e
         if check and root.get("status") != "success":

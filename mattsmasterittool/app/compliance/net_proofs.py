@@ -14,6 +14,7 @@ Buckets (data/network_manual_rules.json, from the 151 manual-style rules of the 
 from __future__ import annotations
 import json, os, re, hashlib
 import xml.etree.ElementTree as ET
+from ..safe_xml import safe_fromstring as _safe_xml_fromstring
 from ..db import q, ex, now
 from .redact import redact_config
 
@@ -127,7 +128,7 @@ def _pan(t):
     s = t[t.find("<"):] if "<" in t else ""
     if re.search(r"<!DOCTYPE|<!ENTITY", s): raise ValueError("DTD not accepted")
     s = re.sub(r"^#.*$", "", s, flags=re.M)
-    return ET.fromstring(s)
+    return _safe_xml_fromstring(s)
 
 def _members(el, path):
     return [m.text.strip() for m in el.findall(path) if m.text]

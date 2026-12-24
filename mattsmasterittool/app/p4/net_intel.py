@@ -12,6 +12,7 @@ hostnames), bounded timeouts, and never run unless explicitly requested.
 """
 from __future__ import annotations
 
+import http.client
 import ipaddress
 import json
 import os
@@ -198,6 +199,15 @@ CREATE TABLE IF NOT EXISTS net_intel_urlscan_cache (
     unique_ips_json TEXT NOT NULL DEFAULT '[]',
     unique_asns_json TEXT NOT NULL DEFAULT '[]',
     latest_scan_at TEXT NOT NULL DEFAULT '',
+    checked_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS net_intel_mitre_catalog_cache (
+    collection_id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    version TEXT NOT NULL DEFAULT '',
+    modified TEXT NOT NULL DEFAULT '',
+    stix_url TEXT NOT NULL DEFAULT '',
     checked_at TEXT NOT NULL
 );
 """
@@ -866,6 +876,21 @@ COLS_URLSCAN = (
     ("latest_scan_at", "Timestamp of the most recent public scan"),
     ("source", "cache, cache_miss, or live"),
     ("checked_at", "UTC timestamp of last check"),
+)
+
+COLS_MITRE_ATTACK = (
+    ("enterprise_version", "Latest cached MITRE ATT&CK Enterprise STIX 2.1 version"),
+    ("coverage_score", "Network/perimeter defense coverage score (0-100)", "int"),
+    ("grade", "Coverage letter grade (A-F)"),
+    ("covered_count", "Techniques with all mapped MMIT controls active", "int"),
+    ("partial_count", "Techniques with at least one mapped MMIT control active", "int"),
+    ("gap_count", "Techniques with no mapped MMIT controls active yet", "int"),
+    ("total_techniques", "Total network/perimeter ATT&CK techniques evaluated", "int"),
+    ("tactic_summary", "Per-tactic coverage breakdown", "list"),
+    ("techniques", "Mapped Enterprise ATT&CK network techniques with control status", "list"),
+    ("collections", "Cached MITRE ATT&CK STIX 2.1 collection versions", "list"),
+    ("source", "cache or live"),
+    ("checked_at", "UTC timestamp of last catalog check"),
 )
 
 COLS_GITHUB_RELEASE = (
@@ -1988,8 +2013,278 @@ def api_network_intel_urlscan(request: Request, domain: str, size: int = 5, live
     return JSONResponse(res)
 
 
+
+MITRE_NETWORK_TECHNIQUES: tuple[dict[str, Any], ...] = (
+    {
+        "id": "T1190",
+        "name": "Exploit Public-Facing Application",
+        "tactic": "Initial Access",
+        "controls": ("perimeter_audits", "http_headers", "iocs"),
+        "firewall_mitigation": "Enforce strict perimeter ingress filtering, OWASP headers, and automated EDL blocking.",
+    },
+    {
+        "id": "T1133",
+        "name": "External Remote Services",
+        "tactic": "Initial Access",
+        "controls": ("tls_audits", "perimeter_audits"),
+        "firewall_mitigation": "Restrict SSH/RDP/admin ports to management enclaves and enforce NIST SP 800-52 Rev 2 TLS.",
+    },
+    {
+        "id": "T1595",
+        "name": "Active Scanning",
+        "tactic": "Reconnaissance",
+        "controls": ("urlscan", "iocs"),
+        "firewall_mitigation": "Monitor public scan sightings (urlscan.io) and block known scanner/botnet IOCs via EDL.",
+    },
+    {
+        "id": "T1046",
+        "name": "Network Service Discovery",
+        "tactic": "Discovery",
+        "controls": ("perimeter_audits", "cloud_prefixes"),
+        "firewall_mitigation": "Eliminate overly permissive any-any rules and attribute unexpected cloud-edge scanners.",
+    },
+    {
+        "id": "T1021",
+        "name": "Remote Services",
+        "tactic": "Lateral Movement",
+        "controls": ("tls_audits", "cloud_prefixes"),
+        "firewall_mitigation": "Segment east-west admin services and enforce authenticated encrypted remote management.",
+    },
+    {
+        "id": "T1562.004",
+        "name": "Impair Defenses: Disable or Modify System Firewall",
+        "tactic": "Defense Evasion",
+        "controls": ("perimeter_audits", "github_releases"),
+        "firewall_mitigation": "Detect unauthorized firewall policy drift, enforce logging, and track firmware release drift.",
+    },
+    {
+        "id": "T1557",
+        "name": "Adversary-in-the-Middle",
+        "tactic": "Credential Access",
+        "controls": ("tls_audits", "domain_posture", "http_headers"),
+        "firewall_mitigation": "Enforce DNSSEC, CAA, HSTS preload, and modern TLS 1.3 cipher suites.",
+    },
+    {
+        "id": "T1040",
+        "name": "Network Sniffing",
+        "tactic": "Credential Access",
+        "controls": ("tls_audits", "domain_posture"),
+        "firewall_mitigation": "Eliminate cleartext management protocols and enforce encrypted transport (MTA-STS / TLS 1.3).",
+    },
+    {
+        "id": "T1071",
+        "name": "Application Layer Protocol",
+        "tactic": "Command and Control",
+        "controls": ("iocs", "domain_posture", "urlscan"),
+        "firewall_mitigation": "Sync ThreatFox/URLhaus C2 indicators into vendor-native firewall EDLs and validate domain posture.",
+    },
+    {
+        "id": "T1572",
+        "name": "Protocol Tunneling",
+        "tactic": "Command and Control",
+        "controls": ("iocs", "cloud_prefixes"),
+        "firewall_mitigation": "Restrict egress to approved destinations and block known C2/tunnel endpoints via EDL.",
+    },
+    {
+        "id": "T1090",
+        "name": "Proxy",
+        "tactic": "Command and Control",
+        "controls": ("iocs", "cloud_prefixes", "rpki"),
+        "firewall_mitigation": "Validate BGP RPKI origin integrity, attribute cloud-hosted proxies, and enforce egress EDLs.",
+    },
+    {
+        "id": "T1048",
+        "name": "Exfiltration Over Alternative Protocol",
+        "tactic": "Exfiltration",
+        "controls": ("domain_posture", "iocs", "cloud_prefixes"),
+        "firewall_mitigation": "Enforce DNS/egress controls, DMARC p=reject, and outbound C2 blocklists.",
+    },
+)
+
+_MITRE_STIX_HOST = "raw.githubusercontent.com"
+_MITRE_STIX_PATH = "/mitre-attack/attack-stix-data/master/index.json"
+
+
+def _fetch_mitre_stix_index() -> dict[str, Any]:
+    """Fetch official MITRE ATT&CK STIX 2.1 index.json over pinned HTTPS (no redirects, 2 MiB cap)."""
+    hc = http.client.HTTPSConnection(_MITRE_STIX_HOST, 443, timeout=12)
+    try:
+        hc.request(
+            "GET",
+            _MITRE_STIX_PATH,
+            headers={"User-Agent": "MMIT-NetIntel/0.76", "Accept": "application/json"},
+        )
+        resp = hc.getresponse()
+        if resp.status != 200:
+            raise ValueError(f"MITRE ATT&CK STIX index returned HTTP {resp.status}")
+        raw = resp.read(2 * 1024 * 1024)
+    finally:
+        hc.close()
+    return json.loads(raw.decode("utf-8", errors="replace"))
+
+
+def sync_mitre_attack_catalog(*, fetcher=None) -> dict[str, Any]:
+    """Opt-in live sync of MITRE ATT&CK STIX 2.1 collection versions into SQLite cache."""
+    payload = fetcher() if fetcher is not None else _fetch_mitre_stix_index()
+    cols = payload.get("collections") if isinstance(payload, dict) else []
+    if not isinstance(cols, list) or not cols:
+        raise ValueError("MITRE ATT&CK index contained no collections")
+    ts = now()
+    stored: list[dict[str, Any]] = []
+    enterprise_ver = ""
+    with conn() as c:
+        for col in cols:
+            if not isinstance(col, dict):
+                continue
+            cid = str(col.get("id") or "").strip()[:128]
+            name = str(col.get("name") or "").strip()[:128]
+            if not cid or not name:
+                continue
+            vers = col.get("versions") if isinstance(col.get("versions"), list) else []
+            latest = vers[0] if vers and isinstance(vers[0], dict) else {}
+            ver = str(latest.get("version") or "").strip()[:32]
+            mod = str(latest.get("modified") or "").strip()[:64]
+            surl = str(latest.get("url") or "").strip()[:256]
+            c.execute(
+                """INSERT OR REPLACE INTO net_intel_mitre_catalog_cache
+                (collection_id, name, version, modified, stix_url, checked_at)
+                VALUES (?,?,?,?,?,?)""",
+                (cid, name, ver, mod, surl, ts),
+            )
+            entry = {
+                "collection_id": cid,
+                "name": name,
+                "version": ver,
+                "modified": mod,
+                "stix_url": surl,
+                "checked_at": ts,
+            }
+            stored.append(entry)
+            if "enterprise" in name.lower() and ver:
+                enterprise_ver = ver
+    return {
+        "source": "live",
+        "collection_count": len(stored),
+        "enterprise_version": enterprise_ver,
+        "collections": stored,
+        "checked_at": ts,
+    }
+
+
+def get_mitre_attack_matrix(
+    *, tactic: str = "", live: bool = False, fetcher=None
+) -> dict[str, Any]:
+    """Offline-first MITRE ATT&CK network/perimeter defense coverage matrix with opt-in STIX 2.1 sync."""
+    source = "cache"
+    if live:
+        sync_mitre_attack_catalog(fetcher=fetcher)
+        source = "live"
+
+    stats = _cache_stats()
+    with conn() as c:
+        rows = c.execute(
+            "SELECT collection_id, name, version, modified, stix_url, checked_at "
+            "FROM net_intel_mitre_catalog_cache ORDER BY name ASC"
+        ).fetchall()
+    collections = [dict(r) for r in rows]
+    enterprise_ver = ""
+    checked_at = ""
+    for col in collections:
+        if col.get("checked_at") and col["checked_at"] > checked_at:
+            checked_at = col["checked_at"]
+        if "enterprise" in str(col.get("name") or "").lower() and col.get("version"):
+            enterprise_ver = str(col["version"])
+
+    tactic_filter = tactic.strip().lower()
+    techniques: list[dict[str, Any]] = []
+    tactic_buckets: dict[str, dict[str, int]] = {}
+    covered_count = 0
+    partial_count = 0
+    gap_count = 0
+    earned_pts = 0.0
+
+    for tech in MITRE_NETWORK_TECHNIQUES:
+        if tactic_filter and tactic_filter not in tech["tactic"].lower():
+            continue
+        ctrls = list(tech["controls"])
+        active = [k for k in ctrls if stats.get(k, 0) > 0]
+        missing = [k for k in ctrls if stats.get(k, 0) <= 0]
+        if len(active) == len(ctrls):
+            status = "covered"
+            covered_count += 1
+            earned_pts += 1.0
+        elif active:
+            status = "partial"
+            partial_count += 1
+            earned_pts += 0.5
+        else:
+            status = "gap"
+            gap_count += 1
+        techniques.append({
+            "id": tech["id"],
+            "name": tech["name"],
+            "tactic": tech["tactic"],
+            "status": status,
+            "active_controls": active,
+            "missing_controls": missing,
+            "firewall_mitigation": tech["firewall_mitigation"],
+        })
+        b = tactic_buckets.setdefault(
+            tech["tactic"], {"covered": 0, "partial": 0, "gap": 0, "total": 0}
+        )
+        b[status] += 1
+        b["total"] += 1
+
+    total_tech = len(techniques)
+    score = round((earned_pts / total_tech) * 100) if total_tech else 0
+    if score >= 90:
+        grade = "A"
+    elif score >= 80:
+        grade = "B"
+    elif score >= 70:
+        grade = "C"
+    elif score >= 60:
+        grade = "D"
+    else:
+        grade = "F"
+
+    tactic_summary = [
+        {"tactic": t_name, **counts}
+        for t_name, counts in sorted(tactic_buckets.items())
+    ]
+
+    return {
+        "enterprise_version": enterprise_ver or "offline-curated",
+        "coverage_score": score,
+        "grade": grade,
+        "covered_count": covered_count,
+        "partial_count": partial_count,
+        "gap_count": gap_count,
+        "total_techniques": total_tech,
+        "tactic_summary": tactic_summary,
+        "techniques": techniques,
+        "collections": collections,
+        "source": source,
+        "checked_at": checked_at,
+    }
+
+
+@router.get("/api/v1/network/intel/mitre-attack")
+def api_network_intel_mitre_attack(request: Request, tactic: str = "", live: bool = False):
+    tok = apiq.authenticate(request, "compliance:read")
+    if not apiq.allowed_orgs(tok):
+        raise ApiError(403, "forbidden", "Token has no organization access")
+    try:
+        res = get_mitre_attack_matrix(tactic=tactic, live=live)
+    except ValueError as exc:
+        raise ApiError(400, "invalid_parameter", str(exc))
+    except Exception as exc:
+        raise ApiError(502, "upstream_error", f"MITRE ATT&CK lookup failed: {exc}")
+    return JSONResponse(res)
+
+
 def _cache_stats() -> dict[str, int]:
-    out = {"cloud_prefixes": 0, "rpki": 0, "rdap": 0, "asn": 0, "ipinfo": 0, "peeringdb": 0, "github_releases": 0, "iocs": 0, "domain_posture": 0, "tls_audits": 0, "http_headers": 0, "perimeter_audits": 0, "urlscan": 0}
+    out = {"cloud_prefixes": 0, "rpki": 0, "rdap": 0, "asn": 0, "ipinfo": 0, "peeringdb": 0, "github_releases": 0, "iocs": 0, "domain_posture": 0, "tls_audits": 0, "http_headers": 0, "perimeter_audits": 0, "urlscan": 0, "mitre_catalog": 0}
     try:
         with conn() as c:
             out["cloud_prefixes"] = c.execute("SELECT COUNT(*) FROM net_intel_cloud_prefixes").fetchone()[0]
@@ -2005,6 +2300,7 @@ def _cache_stats() -> dict[str, int]:
             out["http_headers"] = c.execute("SELECT COUNT(*) FROM net_intel_http_headers_cache").fetchone()[0]
             out["perimeter_audits"] = c.execute("SELECT COUNT(*) FROM net_intel_perimeter_audit_cache").fetchone()[0]
             out["urlscan"] = c.execute("SELECT COUNT(*) FROM net_intel_urlscan_cache").fetchone()[0]
+            out["mitre_catalog"] = c.execute("SELECT COUNT(*) FROM net_intel_mitre_catalog_cache").fetchone()[0]
     except Exception:
         pass
     return out
@@ -2081,6 +2377,8 @@ def ui_network_intel_post(
             result = audit_external_perimeter(domain, live=is_live)
         elif action == "urlscan":
             result = lookup_urlscan_domain(domain, live=is_live)
+        elif action == "mitre_attack":
+            result = get_mitre_attack_matrix(live=is_live)
         elif action == "sync_iocs":
             result = sync_abusech_iocs(feed="all", days=1, limit=100)
         elif action == "edl":

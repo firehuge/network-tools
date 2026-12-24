@@ -1,3 +1,4 @@
+from .safe_xml import safe_fromstring as _safe_xml_fromstring, safe_parse as _safe_xml_parse
 """MMIT Scan engine: Discovery (nmap), Vulnerability (nmap -sV/CPE -> NVD/KEV, authenticated package inventory + distro OVAL via oscap),
 Compliance (OpenSCAP + SSG over SSH, Windows PowerShell via WinRM, network config rules for PAN-OS/FortiGate/Cisco), Certificate (TLS), Full.
 Background worker with a job queue, schedules, progress, live log, cancel. Unified findings with auto-close."""
@@ -349,7 +350,7 @@ def nmap_privileged(b):
     except Exception: return False
 
 def parse_nmap(xml):
-    root = ET.fromstring(xml); hosts = []
+    root = _safe_xml_fromstring(xml); hosts = []
     for h in root.findall("host"):
         if h.find("status") is not None and h.find("status").get("state") != "up": continue
         ip = next((a.get("addr") for a in h.findall("address") if a.get("addrtype") in ("ipv4", "ipv6")), None)
@@ -577,7 +578,7 @@ def fetch_oval(url, job):
 
 def parse_oval_results(path):
     # nosemgrep  (reviewed: stdlib expat rejects external entities and caps entity amplification; see docs/security/bandit-suppressions.md)
-    root = content._strip_ns(ET.parse(path).getroot())
+    root = content._strip_ns(_safe_xml_parse(path).getroot())
     res = root.find("results")
     true_ids = {d.get("definition_id") for d in (res.iter("definition") if res is not None else []) if d.get("result") == "true"}
     out = []
@@ -726,7 +727,7 @@ def ssg_rules(ds):
     """rule id -> title, severity, DISA STIG ids, CCIs, NIST refs, fix text (cached per datastream)."""
     if ds in _BENCH: return _BENCH[ds]
     # nosemgrep  (reviewed: stdlib expat rejects external entities and caps entity amplification; see docs/security/bandit-suppressions.md)
-    root = content._strip_ns(ET.parse(ds).getroot()); rules = {}
+    root = content._strip_ns(_safe_xml_parse(ds).getroot()); rules = {}
     for r in root.iter("Rule"):
         refs = r.findall("reference")
         stig = sorted({x.text.strip() for x in refs if x.text and re.match(r"^[A-Z]{2,8}-\d{2}-\d{6}$", x.text.strip())})
@@ -739,7 +740,7 @@ def ssg_rules(ds):
 
 def parse_xccdf_results(path):
     # nosemgrep  (reviewed: stdlib expat rejects external entities and caps entity amplification; see docs/security/bandit-suppressions.md)
-    root = content._strip_ns(ET.parse(path).getroot())
+    root = content._strip_ns(_safe_xml_parse(path).getroot())
     tr = next(root.iter("TestResult"), None)
     if tr is None: return []
     return [(r.get("idref"), r.findtext("result"), r.get("severity")) for r in tr.findall("rule-result")]
@@ -747,7 +748,7 @@ def parse_xccdf_results(path):
 def parse_xccdf_score(path):
     """OpenSCAP's own benchmark score (XCCDF default scoring model: rule weights, notchecked/notselected excluded) from the TestResult, or None."""
     # nosemgrep  (reviewed: stdlib expat rejects external entities and caps entity amplification; see docs/security/bandit-suppressions.md)
-    tr = next(content._strip_ns(ET.parse(path).getroot()).iter("TestResult"), None)
+    tr = next(content._strip_ns(_safe_xml_parse(path).getroot()).iter("TestResult"), None)
     if tr is None: return None
     scores = tr.findall("score"); sc = next((x for x in scores if "default" in (x.get("system") or "")), scores[0] if scores else None)
     try: return round(float(sc.text), 2) if sc is not None and sc.text else None
@@ -815,7 +816,7 @@ def _linux_profile_scan(job, a, cred, info, ds, ds_eval, rules, pid, ptitle):
     subprocess.run(["oscap", "xccdf", "generate", "fix", "--fix-type", "ansible", "--output", fix, "--result-id", "", res], capture_output=True, timeout=900)
     if not (os.path.exists(fix) and os.path.getsize(fix) > 50):
         # nosemgrep  (reviewed: stdlib expat rejects external entities and caps entity amplification; see docs/security/bandit-suppressions.md)
-        tr = next(content._strip_ns(ET.parse(res).getroot()).iter("TestResult"), None)
+        tr = next(content._strip_ns(_safe_xml_parse(res).getroot()).iter("TestResult"), None)
         if tr is not None: subprocess.run(["oscap", "xccdf", "generate", "fix", "--fix-type", "ansible", "--output", fix, "--result-id", tr.get("id"), res], capture_output=True, timeout=900)
     has_fix = os.path.exists(fix) and os.path.getsize(fix) > 50
     sh = os.path.join(job.dir, f"fix-{a['id']}-{short}.sh")   # bash flavour; both are split per rule below (LS-03) - the whole-scan files are kept only as scan artifacts
