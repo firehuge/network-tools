@@ -13,6 +13,8 @@ Offline-first and opt-in:
 import csv
 import datetime as dt
 import hashlib
+import http.client
+import ssl
 import io
 import ipaddress
 import json
@@ -134,6 +136,39 @@ CREATE TABLE IF NOT EXISTS intel_feed_runs(
     actor TEXT DEFAULT '',
     ts TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS intel_sec_edgar_cache(
+    ticker TEXT PRIMARY KEY,
+    cik TEXT NOT NULL DEFAULT '',
+    company_name TEXT NOT NULL DEFAULT '',
+    sic_description TEXT NOT NULL DEFAULT '',
+    state_of_inc TEXT NOT NULL DEFAULT '',
+    fiscal_year_end TEXT NOT NULL DEFAULT '',
+    recent_filings_json TEXT NOT NULL DEFAULT '[]',
+    fetched_ts TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL DEFAULT 'data.sec.gov'
+);
+CREATE TABLE IF NOT EXISTS intel_toptier_agencies_cache(
+    toptier_code TEXT PRIMARY KEY,
+    abbreviation TEXT NOT NULL DEFAULT '',
+    agency_name TEXT NOT NULL DEFAULT '',
+    budget_authority_amount REAL NOT NULL DEFAULT 0,
+    outlay_amount REAL NOT NULL DEFAULT 0,
+    percentage_of_total_budget REAL NOT NULL DEFAULT 0,
+    congressional_justification_url TEXT NOT NULL DEFAULT '',
+    fetched_ts TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL DEFAULT 'api.usaspending.gov'
+);
+CREATE TABLE IF NOT EXISTS intel_fx_rates_cache(
+    record_date TEXT NOT NULL,
+    country_currency_desc TEXT NOT NULL,
+    country TEXT NOT NULL DEFAULT '',
+    currency TEXT NOT NULL DEFAULT '',
+    exchange_rate REAL NOT NULL DEFAULT 1.0,
+    fetched_ts TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL DEFAULT 'api.fiscaldata.treasury.gov',
+    PRIMARY KEY(record_date, country_currency_desc)
+);
+
 CREATE INDEX IF NOT EXISTS idx_intel_runs_org ON intel_feed_runs(org_id, source, id);
 """
 
@@ -1614,3 +1649,291 @@ async def api_create_intel_watch(request: Request, body: IntelWatchIn):
         return 201, dict(row), {}
 
     return apiq.idempotent(request, tok, payload, _run)
+
+
+# --- v0.80 Live SEC EDGAR (10-K/8-K), USAspending Toptier Agencies, & US Treasury FX Rates ---
+_INTEL_MAX_BYTES = 4 * 1024 * 1024  # 4 MiB streaming cap
+_INTEL_ALLOWED_HOSTS = frozenset({
+    "www.sec.gov",
+    "data.sec.gov",
+    "api.usaspending.gov",
+    "api.fiscaldata.treasury.gov",
+})
+_SEC_UA = "MMIT-Enterprise-Intel/0.80 (ops@mmit.local)"
+
+
+def _pinned_https_get_json(host: str, path: str, timeout: int = 20, user_agent: str = _SEC_UA) -> Any:
+    """Strict allow-listed HTTPS GET (no redirects, 4 MiB cap, zero Bandit B310)."""
+    if host not in _INTEL_ALLOWED_HOSTS:
+        raise ValueError(f"Host not allow-listed: {host}")
+    if not path.startswith("/"):
+        raise ValueError("Path must start with /")
+    ctx = ssl.create_default_context()
+    hc = http.client.HTTPSConnection(host, 443, timeout=timeout, context=ctx)
+    try:
+        hc.request(
+            "GET",
+            path,
+            headers={
+                "Host": host,
+                "User-Agent": user_agent,
+                "Accept": "application/json",
+            },
+        )
+        resp = hc.getresponse()
+        if resp.status != 200:
+            raise OSError(f"Upstream {host} returned HTTP {resp.status}")
+        chunks = []
+        total = 0
+        while True:
+            buf = resp.read(65536)
+            if not buf:
+                break
+            total += len(buf)
+            if total > _INTEL_MAX_BYTES:
+                raise OSError(f"Upstream {host} exceeded {_INTEL_MAX_BYTES} byte cap")
+            chunks.append(buf)
+        return json.loads(b"".join(chunks).decode("utf-8"))
+    finally:
+        hc.close()
+
+
+def sync_sec_edgar_company(ticker: str) -> dict:
+    """Resolve ticker -> CIK via www.sec.gov and fetch recent 10-K/10-Q/8-K filings from data.sec.gov."""
+    t = re.sub(r"[^A-Za-z0-9.\-]", "", str(ticker or "").strip().upper())[:10]
+    if not t:
+        raise ValueError("Ticker is required")
+    tickers_map = _pinned_https_get_json("www.sec.gov", "/files/company_tickers.json")
+    match = None
+    for entry in (tickers_map.values() if isinstance(tickers_map, dict) else []):
+        if str(entry.get("ticker") or "").upper() == t:
+            match = entry
+            break
+    if not match:
+        raise ValueError(f"Ticker not found in SEC EDGAR: {t}")
+    cik10 = str(int(match["cik_str"])).zfill(10)
+    sub = _pinned_https_get_json("data.sec.gov", f"/submissions/CIK{cik10}.json")
+    recent = (sub.get("filings") or {}).get("recent") or {}
+    forms = recent.get("form") or []
+    dates = recent.get("filingDate") or []
+    acc = recent.get("accessionNumber") or []
+    docs = recent.get("primaryDocument") or []
+    filings = []
+    for i in range(min(len(forms), len(dates), 80)):
+        if forms[i] in ("10-K", "10-Q", "8-K", "DEF 14A"):
+            acc_no = str(acc[i]) if i < len(acc) else ""
+            doc = str(docs[i]) if i < len(docs) else ""
+            filings.append({
+                "form": forms[i],
+                "filing_date": dates[i],
+                "accession_number": acc_no,
+                "primary_document": doc,
+                "edgar_url": f"https://www.sec.gov/Archives/edgar/data/{int(cik10)}/{acc_no.replace('-', '')}/{doc}" if acc_no and doc else "",
+            })
+            if len(filings) >= 10:
+                break
+    ts = now()
+    row = {
+        "ticker": t,
+        "cik": cik10,
+        "company_name": str(sub.get("name") or match.get("title") or t)[:200],
+        "sic_description": str(sub.get("sicDescription") or "")[:200],
+        "state_of_inc": str(sub.get("stateOfIncorporation") or "")[:32],
+        "fiscal_year_end": str(sub.get("fiscalYearEnd") or "")[:16],
+        "recent_filings": filings,
+        "fetched_ts": ts,
+        "source": "data.sec.gov",
+    }
+    ex(
+        """INSERT INTO intel_sec_edgar_cache
+           (ticker, cik, company_name, sic_description, state_of_inc, fiscal_year_end, recent_filings_json, fetched_ts, source)
+           VALUES (?,?,?,?,?,?,?,?,?)
+           ON CONFLICT(ticker) DO UPDATE SET
+            cik=excluded.cik, company_name=excluded.company_name, sic_description=excluded.sic_description,
+            state_of_inc=excluded.state_of_inc, fiscal_year_end=excluded.fiscal_year_end,
+            recent_filings_json=excluded.recent_filings_json, fetched_ts=excluded.fetched_ts, source=excluded.source""",
+        (t, cik10, row["company_name"], row["sic_description"], row["state_of_inc"], row["fiscal_year_end"], json.dumps(filings), ts, "data.sec.gov"),
+    )
+    return row
+
+
+def get_sec_edgar_cached(ticker: str = "") -> dict:
+    t = re.sub(r"[^A-Za-z0-9.\-]", "", str(ticker or "").strip().upper())[:10]
+    if t:
+        rows = q("SELECT * FROM intel_sec_edgar_cache WHERE ticker=?", (t,))
+    else:
+        rows = q("SELECT * FROM intel_sec_edgar_cache ORDER BY ticker LIMIT 50")
+    out = []
+    for r in rows:
+        d = dict(r)
+        try:
+            d["recent_filings"] = json.loads(d.pop("recent_filings_json", "[]") or "[]")
+        except Exception:
+            d["recent_filings"] = []
+        out.append(d)
+    return {"companies": out, "count": len(out), "source": "data.sec.gov", "cached": bool(out)}
+
+
+def sync_toptier_agencies() -> dict:
+    """Sync official federal agency budget authority & outlays from api.usaspending.gov."""
+    data = _pinned_https_get_json("api.usaspending.gov", "/api/v2/references/toptier_agencies/")
+    results = data.get("results") or []
+    ts = now()
+    count = 0
+    with conn() as c:
+        for ag in results:
+            code = str(ag.get("toptier_code") or "").strip()[:16]
+            if not code:
+                continue
+            c.execute(
+                """INSERT INTO intel_toptier_agencies_cache
+                   (toptier_code, abbreviation, agency_name, budget_authority_amount, outlay_amount,
+                    percentage_of_total_budget, congressional_justification_url, fetched_ts, source)
+                   VALUES (?,?,?,?,?,?,?,?,?)
+                   ON CONFLICT(toptier_code) DO UPDATE SET
+                    abbreviation=excluded.abbreviation, agency_name=excluded.agency_name,
+                    budget_authority_amount=excluded.budget_authority_amount, outlay_amount=excluded.outlay_amount,
+                    percentage_of_total_budget=excluded.percentage_of_total_budget,
+                    congressional_justification_url=excluded.congressional_justification_url,
+                    fetched_ts=excluded.fetched_ts, source=excluded.source""",
+                (
+                    code,
+                    str(ag.get("abbreviation") or "")[:24],
+                    str(ag.get("agency_name") or "")[:200],
+                    float(ag.get("budget_authority_amount") or 0.0),
+                    float(ag.get("outlay_amount") or 0.0),
+                    float(ag.get("percentage_of_total_budget_authority") or 0.0),
+                    str(ag.get("congressional_justification_url") or "")[:300],
+                    ts,
+                    "api.usaspending.gov",
+                ),
+            )
+            count += 1
+    return {"synced": count, "fetched_ts": ts, "source": "api.usaspending.gov"}
+
+
+def get_toptier_agencies_cached(query: str = "", limit: int = 50) -> dict:
+    sql = "SELECT * FROM intel_toptier_agencies_cache WHERE 1=1"
+    args: list = []
+    if query:
+        like = f"%{query.strip().lower()}%"
+        sql += " AND (lower(agency_name) LIKE ? OR lower(abbreviation) LIKE ? OR toptier_code LIKE ?)"
+        args.extend([like, like, like])
+    sql += " ORDER BY budget_authority_amount DESC LIMIT ?"
+    args.append(max(1, min(int(limit), 200)))
+    rows = [dict(r) for r in q(sql, tuple(args))]
+    return {"agencies": rows, "count": len(rows), "source": "api.usaspending.gov", "cached": bool(rows)}
+
+
+def sync_treasury_fx_rates(page_size: int = 50) -> dict:
+    """Sync latest official US Treasury Fiscal Data FX rates of exchange for FMS/international pricing."""
+    ps = max(5, min(int(page_size), 100))
+    data = _pinned_https_get_json(
+        "api.fiscaldata.treasury.gov",
+        f"/services/api/fiscal_service/v1/accounting/od/rates_of_exchange?page[size]={ps}&sort=-record_date",
+    )
+    rows = data.get("data") or []
+    ts = now()
+    count = 0
+    with conn() as c:
+        for r in rows:
+            rd = str(r.get("record_date") or "")[:10]
+            desc = str(r.get("country_currency_desc") or "").strip()[:120]
+            if not rd or not desc:
+                continue
+            try:
+                rate = float(r.get("exchange_rate") or 0.0)
+            except ValueError:
+                continue
+            if rate <= 0:
+                continue
+            c.execute(
+                """INSERT INTO intel_fx_rates_cache
+                   (record_date, country_currency_desc, country, currency, exchange_rate, fetched_ts, source)
+                   VALUES (?,?,?,?,?,?,?)
+                   ON CONFLICT(record_date, country_currency_desc) DO UPDATE SET
+                    country=excluded.country, currency=excluded.currency,
+                    exchange_rate=excluded.exchange_rate, fetched_ts=excluded.fetched_ts, source=excluded.source""",
+                (rd, desc, str(r.get("country") or "")[:80], str(r.get("currency") or "")[:80], rate, ts, "api.fiscaldata.treasury.gov"),
+            )
+            count += 1
+    return {"synced": count, "fetched_ts": ts, "source": "api.fiscaldata.treasury.gov"}
+
+
+def get_treasury_fx_cached(country: str = "", currency: str = "", amount_usd: float = 0.0, limit: int = 50) -> dict:
+    sql = "SELECT * FROM intel_fx_rates_cache WHERE 1=1"
+    args: list = []
+    if country:
+        sql += " AND lower(country) LIKE ?"
+        args.append(f"%{country.strip().lower()}%")
+    if currency:
+        sql += " AND lower(currency) LIKE ?"
+        args.append(f"%{currency.strip().lower()}%")
+    sql += " ORDER BY record_date DESC, country ASC LIMIT ?"
+    args.append(max(1, min(int(limit), 200)))
+    rows = []
+    amt = max(0.0, float(amount_usd or 0.0))
+    for r in q(sql, tuple(args)):
+        d = dict(r)
+        if amt > 0:
+            d["converted_amount"] = round(amt * float(d["exchange_rate"]), 2)
+        rows.append(d)
+    return {
+        "rates": rows,
+        "count": len(rows),
+        "amount_usd": amt,
+        "source": "api.fiscaldata.treasury.gov",
+        "cached": bool(rows),
+    }
+
+
+@router.get("/api/v1/intel/edgar")
+def api_intel_edgar(request: Request):
+    from . import apiq
+    ten.api_auth(request, "intel:read")
+    p = request.query_params
+    ticker = str(p.get("ticker") or "").strip().upper()[:10]
+    refresh = str(p.get("refresh") or "").strip() in ("1", "true", "yes")
+    if refresh and ticker:
+        try:
+            sync_sec_edgar_company(ticker)
+        except (OSError, ValueError) as exc:
+            raise apiq.ApiError(502, "upstream_error", f"SEC EDGAR sync failed: {str(exc)[:140]}")
+    return get_sec_edgar_cached(ticker)
+
+
+@router.get("/api/v1/intel/agencies")
+def api_intel_agencies(request: Request):
+    from . import apiq
+    ten.api_auth(request, "intel:read")
+    p = request.query_params
+    q_str = str(p.get("q") or "").strip()[:100]
+    lim = int(p.get("limit")) if str(p.get("limit") or "").isdigit() else 50
+    refresh = str(p.get("refresh") or "").strip() in ("1", "true", "yes")
+    if refresh:
+        try:
+            sync_toptier_agencies()
+        except (OSError, ValueError) as exc:
+            raise apiq.ApiError(502, "upstream_error", f"USAspending agencies sync failed: {str(exc)[:140]}")
+    return get_toptier_agencies_cached(q_str, lim)
+
+
+@router.get("/api/v1/intel/fx-rates")
+def api_intel_fx_rates(request: Request):
+    from . import apiq
+    ten.api_auth(request, "intel:read")
+    p = request.query_params
+    country = str(p.get("country") or "").strip()[:60]
+    currency = str(p.get("currency") or "").strip()[:60]
+    try:
+        amt = float(p.get("amount_usd") or 0.0)
+    except ValueError:
+        amt = 0.0
+    lim = int(p.get("limit")) if str(p.get("limit") or "").isdigit() else 50
+    refresh = str(p.get("refresh") or "").strip() in ("1", "true", "yes")
+    if refresh:
+        try:
+            sync_treasury_fx_rates()
+        except (OSError, ValueError) as exc:
+            raise apiq.ApiError(502, "upstream_error", f"Treasury FX sync failed: {str(exc)[:140]}")
+    return get_treasury_fx_cached(country, currency, amt, lim)

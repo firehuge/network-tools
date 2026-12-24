@@ -574,3 +574,276 @@ def api_nist_oscal_status(request: Request, family: str = "", q_text: str = "", 
         "families": [dict(f) for f in fams],
         "controls": ctrls,
     })
+
+
+# ------------------------------------------------------------------ NIST SP 800-53 Rev 5 LOW / MODERATE / HIGH OSCAL Baseline Profiles
+
+class NistOscalBaselineSyncIn(_BaseModel):
+    baseline: str = "all"
+
+
+_NIST_OSCAL_BASELINES_SCHEMA = """
+CREATE TABLE IF NOT EXISTS nist_oscal_baseline_meta (
+    baseline TEXT PRIMARY KEY,
+    version TEXT NOT NULL DEFAULT '',
+    oscal_version TEXT NOT NULL DEFAULT '',
+    families_count INTEGER NOT NULL DEFAULT 0,
+    controls_count INTEGER NOT NULL DEFAULT 0,
+    enhancements_count INTEGER NOT NULL DEFAULT 0,
+    synced_at TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS nist_oscal_baseline_controls (
+    baseline TEXT NOT NULL,
+    ctrl_id TEXT NOT NULL,
+    family_id TEXT NOT NULL DEFAULT '',
+    title TEXT NOT NULL DEFAULT '',
+    is_enhancement INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(baseline, ctrl_id)
+);
+CREATE INDEX IF NOT EXISTS idx_nist_bl_fam ON nist_oscal_baseline_controls(baseline, family_id);
+"""
+
+_NIST_BASELINE_URLS = {
+    "LOW": "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_LOW-baseline-resolved-profile_catalog-min.json",
+    "MODERATE": "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_MODERATE-baseline-resolved-profile_catalog-min.json",
+    "HIGH": "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_HIGH-baseline-resolved-profile_catalog-min.json",
+}
+
+
+def ensure_nist_baseline_schema() -> None:
+    from .. import db as _db
+    with _db.conn() as c:
+        c.executescript(_NIST_OSCAL_BASELINES_SCHEMA)
+
+
+def sync_nist_oscal_baselines(baseline: str = "all", *, fetcher=None, audit_user=None) -> dict:
+    """Sync official NIST SP 800-53 Rev 5 LOW, MODERATE, and/or HIGH OSCAL resolved-profile catalogs."""
+    from .. import db as _db
+
+    ensure_nist_baseline_schema()
+    bl = (baseline or "all").strip().upper()
+    targets = ("LOW", "MODERATE", "HIGH") if bl == "ALL" else (bl,)
+    for t in targets:
+        if t not in _NIST_BASELINE_URLS:
+            raise ValueError("baseline must be one of: all, LOW, MODERATE, HIGH")
+
+    fn = fetcher or fetch_nist_oscal_catalog
+    synced = now()
+    summary = {}
+    for t in targets:
+        raw = fn(_NIST_BASELINE_URLS[t])
+        cat = raw.get("catalog") if isinstance(raw, dict) else None
+        if not isinstance(cat, dict):
+            raise ValueError(f"invalid OSCAL baseline payload for {t}")
+        meta = cat.get("metadata") or {}
+        ver = str(meta.get("version") or "")[:40]
+        over = str(meta.get("oscal-version") or "")[:40]
+        groups = [g for g in (cat.get("groups") or []) if isinstance(g, dict)]
+        rows = []
+        bc = 0
+        ec = 0
+        for g in groups:
+            fid = str(g.get("id") or "").upper()[:16]
+            for c in (g.get("controls") or []):
+                if not isinstance(c, dict):
+                    continue
+                cid = str(c.get("id") or "").upper()[:32]
+                ctitle = str(c.get("title") or "")[:200]
+                if cid:
+                    bc += 1
+                    rows.append((t, cid, fid, ctitle, 0))
+                for e in (c.get("controls") or []):
+                    if not isinstance(e, dict):
+                        continue
+                    eid = str(e.get("id") or "").upper()[:32]
+                    etitle = str(e.get("title") or "")[:200]
+                    if eid:
+                        ec += 1
+                        rows.append((t, eid, fid, etitle, 1))
+        with _db.conn() as conn:
+            conn.execute("DELETE FROM nist_oscal_baseline_controls WHERE baseline=?", (t,))
+            conn.executemany(
+                "INSERT OR REPLACE INTO nist_oscal_baseline_controls(baseline, ctrl_id, family_id, title, is_enhancement) "
+                "VALUES(?,?,?,?,?)",
+                rows,
+            )
+            conn.execute(
+                "INSERT OR REPLACE INTO nist_oscal_baseline_meta"
+                "(baseline, version, oscal_version, families_count, controls_count, enhancements_count, synced_at) "
+                "VALUES(?,?,?,?,?,?,?)",
+                (t, ver, over, len(groups), bc, ec, synced),
+            )
+        summary[t] = {
+            "version": ver,
+            "oscal_version": over,
+            "families_count": len(groups),
+            "controls_count": bc,
+            "enhancements_count": ec,
+        }
+
+    if audit_user is not None:
+        audit(audit_user, f"NIST SP 800-53 OSCAL baseline sync ({bl}): " + ", ".join(f"{k}={v['controls_count']}+{v['enhancements_count']}" for k, v in summary.items()))
+    return {"provider": "nist/oscal-sp800-53-baselines", "baselines": summary, "synced_at": synced}
+
+
+@router.post("/api/v1/compliance/nist-oscal-baselines/sync")
+def api_nist_oscal_baselines_sync(request: Request, baseline: str = "all"):
+    from . import apiq
+    from .apiq import ApiError
+
+    auth_hdr = request.headers.get("authorization") or ""
+    u = None
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:write")
+    else:
+        u = user(request)
+        require(u, "Admin", "ISSO")
+    try:
+        return JSONResponse(sync_nist_oscal_baselines(baseline=baseline, audit_user=u))
+    except ValueError as exc:
+        raise ApiError(400, "invalid_request", str(exc))
+    except Exception as exc:
+        raise ApiError(502, "upstream_error", f"NIST OSCAL baseline sync failed: {str(exc)[:120]}")
+
+
+@router.get("/api/v1/compliance/nist-oscal-baselines")
+def api_nist_oscal_baselines(request: Request, baseline: str = "", family: str = "", limit: int = 100):
+    from . import apiq
+
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        u = user(request)
+        require(u, *VIEW)
+
+    ensure_nist_baseline_schema()
+    metas = [dict(r) for r in q("SELECT * FROM nist_oscal_baseline_meta ORDER BY CASE baseline WHEN 'LOW' THEN 1 WHEN 'MODERATE' THEN 2 WHEN 'HIGH' THEN 3 ELSE 4 END")]
+    sql = "SELECT baseline, ctrl_id, family_id, title, is_enhancement FROM nist_oscal_baseline_controls WHERE 1=1"
+    args = []
+    if baseline.strip():
+        sql += " AND baseline=?"
+        args.append(baseline.strip().upper()[:16])
+    if family.strip():
+        sql += " AND family_id=?"
+        args.append(family.strip().upper()[:16])
+    lim = max(1, min(int(limit or 100), 500))
+    sql += " ORDER BY baseline, family_id, ctrl_id LIMIT ?"
+    args.append(lim)
+    ctrls = [dict(r) for r in q(sql, args)]
+    return JSONResponse({"provider": "nist/oscal-sp800-53-baselines", "baselines": metas, "controls": ctrls, "count": len(ctrls)})
+
+
+# ------------------------------------------------------------------ Automated CMMC L2 / FedRAMP SSP & POA&M Evidence Pack Generator
+
+def build_compliance_evidence_pack(framework: str = "CMMC-L2", *, org_id: int | None = None) -> dict:
+    """Assemble live cross-module auditor evidence (CMDB, SBOM/KEV/EPSS, OS EOL, NIST OSCAL, certs, findings, firewalls)."""
+    fw = (framework or "CMMC-L2").strip().upper()
+    if fw not in ("CMMC-L2", "FEDRAMP-MODERATE", "FEDRAMP-HIGH", "NIST-800-53"):
+        raise ValueError("framework must be one of: CMMC-L2, FEDRAMP-MODERATE, FEDRAMP-HIGH, NIST-800-53")
+
+    def _safe_count(sql: str, params: tuple = ()) -> int:
+        try:
+            row = q(sql, params, one=True)
+            return int(row["n"]) if row and row.get("n") is not None else 0
+        except Exception:
+            return 0
+
+    def _safe_rows(sql: str, params: tuple = ()) -> list[dict]:
+        try:
+            return [dict(r) for r in q(sql, params)]
+        except Exception:
+            return []
+
+    org_w = " WHERE org_id=?" if org_id else ""
+    org_p = (org_id,) if org_id else ()
+
+    assets_total = _safe_count(f"SELECT COUNT(*) n FROM assets{org_w}", org_p)
+    open_findings = _safe_count(
+        "SELECT COUNT(*) n FROM findings WHERE status IN ('Open','Pending Verification')" + (" AND asset_id IN (SELECT id FROM assets WHERE org_id=?)" if org_id else ""),
+        org_p,
+    )
+    poam_items = _safe_count(
+        "SELECT COUNT(*) n FROM findings WHERE disposition='POA&M'" + (" AND asset_id IN (SELECT id FROM assets WHERE org_id=?)" if org_id else ""),
+        org_p,
+    )
+    sbom_snaps = _safe_count("SELECT COUNT(*) n FROM agent_sbom_snapshots")
+    sbom_vulns = _safe_count("SELECT COUNT(*) n FROM sbom_osv_findings")
+    kev_entries = _safe_count("SELECT COUNT(*) n FROM kev_catalog_entries")
+    eol_total = _safe_count("SELECT COUNT(*) n FROM asset_eol_status")
+    eol_expired = _safe_count("SELECT COUNT(*) n FROM asset_eol_status WHERE status='eol'")
+    oscal_controls = _safe_count("SELECT COUNT(*) n FROM nist_oscal_controls")
+    linux_advisories = _safe_count("SELECT COUNT(*) n FROM sbom_linux_advisories")
+    bgp_audits = _safe_count("SELECT COUNT(*) n FROM net_intel_bgp_origin_cache")
+    ioc_indicators = _safe_count("SELECT COUNT(*) n FROM net_intel_ioc_feed")
+    certs_tracked = _safe_count("SELECT COUNT(*) n FROM tls_certs")
+
+    domains = [
+        {
+            "domain": "Asset & Configuration Management (CM-8 / CM-2)",
+            "controls": ["CM-2", "CM-6", "CM-8"],
+            "status": "evidence_present" if assets_total > 0 else "needs_data",
+            "metrics": {"cmdb_assets": assets_total, "os_eol_tracked": eol_total, "os_eol_expired": eol_expired},
+        },
+        {
+            "domain": "Vulnerability & Supply-Chain Remediation (RA-5 / SI-2 / SR-3)",
+            "controls": ["RA-5", "SI-2", "SR-3"],
+            "status": "evidence_present" if (sbom_snaps > 0 or kev_entries > 0 or linux_advisories > 0) else "needs_data",
+            "metrics": {
+                "agent_sbom_snapshots": sbom_snaps,
+                "sbom_osv_findings": sbom_vulns,
+                "cisa_kev_catalog_entries": kev_entries,
+                "linux_oss_advisories": linux_advisories,
+            },
+        },
+        {
+            "domain": "Boundary Protection & Routing Security (SC-7 / SC-8)",
+            "controls": ["SC-7", "SC-8", "SC-12"],
+            "status": "evidence_present" if (bgp_audits > 0 or ioc_indicators > 0 or certs_tracked > 0) else "needs_data",
+            "metrics": {"bgp_manrs_audits": bgp_audits, "edl_ioc_indicators": ioc_indicators, "tls_certs_tracked": certs_tracked},
+        },
+        {
+            "domain": "Continuous Monitoring & POA&M Governance (CA-5 / CA-7)",
+            "controls": ["CA-5", "CA-7", "PL-2"],
+            "status": "evidence_present" if (oscal_controls > 0 or open_findings > 0 or poam_items > 0) else "needs_data",
+            "metrics": {"nist_oscal_controls_cached": oscal_controls, "open_findings": open_findings, "poam_items": poam_items},
+        },
+    ]
+    covered = sum(1 for d in domains if d["status"] == "evidence_present")
+    readiness_pct = int(round((covered / len(domains)) * 100)) if domains else 0
+
+    return {
+        "framework": fw,
+        "generated_at": now(),
+        "org_id": org_id,
+        "readiness_pct": readiness_pct,
+        "domains_with_evidence": covered,
+        "domains_total": len(domains),
+        "domains": domains,
+    }
+
+
+@router.get("/api/v1/compliance/evidence-pack")
+def api_compliance_evidence_pack(request: Request, framework: str = "CMMC-L2", org: int = 0):
+    from . import apiq
+    from .apiq import ApiError
+
+    auth_hdr = request.headers.get("authorization") or ""
+    org_id = org or None
+    if auth_hdr.lower().startswith("bearer "):
+        tok = apiq.authenticate(request, "compliance:read")
+        allowed = set(apiq.allowed_orgs(tok))
+        if not allowed:
+            raise ApiError(403, "forbidden", "Token has no organization access")
+        if org_id and 0 not in allowed and org_id not in allowed:
+            raise ApiError(403, "forbidden", "Organization outside token scope")
+        if not org_id and 0 not in allowed:
+            org_id = next(iter(allowed), None)
+    else:
+        u = user(request)
+        require(u, *VIEW)
+
+    try:
+        return JSONResponse(build_compliance_evidence_pack(framework=framework, org_id=org_id))
+    except ValueError as exc:
+        raise ApiError(400, "invalid_request", str(exc))

@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% block title %}eCFR FAR &amp; CMMC Regulatory Tracker{% endblock %}
+{% block content %}
+<div class="row">
+  <div>
+    <h1>eCFR Regulatory Tracker — Title 48 (FAR / DFARS) &amp; Title 32 (CMMC / DoD)</h1>
+    <p class="muted">Live Federal Acquisition Regulation and DoD/CMMC amendment tracking via the official zero-key <code>www.ecfr.gov</code> versioner API, cross-referenced against your local Clause Library.</p>
+  </div>
+  <div class="row tight">
+    <a class="btn sm" href="/contracts/ecfr/export.csv?title={{ title_filter }}&amp;family={{ family_filter }}&amp;q_text={{ q_filter }}&amp;key_only={{ '1' if key_only else '' }}">Export CSV</a>
+    {% if can_sync %}
+    <form method="post" action="/contracts/ecfr/sync">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="btn sm primary" type="submit">Sync live from eCFR.gov</button>
+    </form>
+    {% endif %}
+  </div>
+</div>
+
+{% if msg %}<div class="flash">{{ msg }}</div>{% endif %}
+
+<div class="grid">
+  {% for t in snap.titles %}
+  <div class="card">
+    <div class="muted">CFR Title {{ t.title_num }}</div>
+    <div>{{ t.name }}</div>
+    <div>Latest amended: <strong>{{ t.latest_amended_on or '—' }}</strong></div>
+    <div class="muted">Up to date as of {{ t.up_to_date_as_of or '—' }} &middot; {{ t.chapter_count }} chapters &middot; {{ t.part_count }} parts</div>
+  </div>
+  {% endfor %}
+  <div class="card">
+    <div class="muted">Indexed Regulatory Parts</div>
+    <div>{{ snap.summary.parts_indexed }}</div>
+    <div class="muted">{{ snap.summary.key_parts_count }} highlighted GovCon / Cyber parts</div>
+  </div>
+  <div class="card">
+    <div class="muted">Local Clause Library</div>
+    <div>{{ snap.summary.local_clauses_count }}</div>
+    <div class="muted"><a href="/contracts/clauses">Manage codified clauses &amp; deviations</a></div>
+  </div>
+</div>
+
+<div class="card">
+  <form method="get" action="/contracts/ecfr" class="row tight">
+    <label>CFR Title
+      <select name="title">
+        <option value="">All (Title 48 &amp; 32)</option>
+        <option value="48" {% if title_filter == '48' %}selected{% endif %}>Title 48 — FAR / DFARS</option>
+        <option value="32" {% if title_filter == '32' %}selected{% endif %}>Title 32 — CMMC / DoD</option>
+      </select>
+    </label>
+    <label>Family
+      <input type="text" name="family" value="{{ family_filter }}" placeholder="FAR, DFARS, CMMC, NISPOM" size="22">
+    </label>
+    <label>Search Part / Keyword
+      <input type="text" name="q_text" value="{{ q_filter }}" placeholder="e.g. 170, 52, cost, cyber" size="24">
+    </label>
+    <label>
+      <input type="checkbox" name="key_only" value="1" {% if key_only %}checked{% endif %}> Key GovCon / Cyber parts only
+    </label>
+    <button class="btn sm" type="submit">Filter</button>
+    <a class="btn sm" href="/contracts/ecfr">Reset</a>
+  </form>
+</div>
+
+<div class="card">
+  <h2>Regulatory Structure ({{ snap.parts|length }} shown)</h2>
+  {% if snap.parts %}
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Title</th>
+        <th scope="col">Family</th>
+        <th scope="col">Part</th>
+        <th scope="col">Regulatory Part Title</th>
+        <th scope="col">Sections</th>
+        <th scope="col">Local Clauses</th>
+        <th scope="col">Source</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in snap.parts %}
+      <tr>
+        <td><strong>Title {{ r.title_num }}</strong><div class="muted">Ch {{ r.chapter_id }}</div></td>
+        <td>
+          {% if r.is_key_govcon %}<span class="pill ok">{{ r.regulatory_family }}</span>{% else %}<span class="pill">{{ r.regulatory_family }}</span>{% endif %}
+        </td>
+        <td><strong>Part {{ r.part_id }}</strong></td>
+        <td>{{ r.part_label }}</td>
+        <td>{{ r.section_count }}</td>
+        <td>{% if r.local_clause_count %}<a href="/contracts/clauses">{{ r.local_clause_count }} clause(s)</a>{% else %}<span class="muted">0</span>{% endif %}</td>
+        <td><a href="{{ r.ecfr_url }}" target="_blank" rel="noopener">eCFR &nearr;</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No eCFR structure cached yet. Click <strong>Sync live from eCFR.gov</strong> above to pull Title 48 (FAR/DFARS) and Title 32 (CMMC/DoD) structure directly from <code>www.ecfr.gov</code>.</p>
+  {% endif %}
+</div>
+{% endblock %}

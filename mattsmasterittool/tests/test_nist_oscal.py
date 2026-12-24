@@ -51,3 +51,28 @@ def test_nist_oscal_allowlist_and_sync(monkeypatch):
         assert res["enhancements_count"] == 1
         rows = db_mod.q("SELECT ctrl_id, family_id, parent_id FROM nist_oscal_controls ORDER BY ctrl_id")
         assert [r["ctrl_id"] for r in rows] == ["AC-2", "AC-2.1"]
+
+
+def test_nist_oscal_baselines_sync(monkeypatch):
+    with tempfile.TemporaryDirectory(prefix="mmit-oscal-bl-") as td:
+        db_file = os.path.join(td, "itops.db")
+        import app.db as db_mod
+        import app.main  # noqa: F401
+        monkeypatch.setenv("ITOPS_DB", db_file)
+        monkeypatch.setattr(db_mod, "DB_PATH", db_file)
+        db_mod.init()
+        from app.p4 import grc
+
+        with pytest.raises(ValueError):
+            grc.sync_nist_oscal_baselines("ULTRA")
+
+        sample = {
+            "catalog": {
+                "metadata": {"version": "5.2.0", "oscal-version": "1.2.3"},
+                "groups": [{"id": "ac", "controls": [{"id": "ac-2", "title": "Account Management", "controls": [{"id": "ac-2.1", "title": "Automated"}]}]}],
+            }
+        }
+        res = grc.sync_nist_oscal_baselines("all", fetcher=lambda u: sample)
+        assert set(res["baselines"].keys()) == {"LOW", "MODERATE", "HIGH"}
+        assert res["baselines"]["LOW"]["controls_count"] == 1
+        assert res["baselines"]["LOW"]["enhancements_count"] == 1

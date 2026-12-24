@@ -248,6 +248,18 @@ PROVIDERS: dict[str, dict[str, str]] = {
         "label": "GitHub Meta (Actions / Hooks / Git)",
         "url": "https://api.github.com/meta",
     },
+    "atlassian": {
+        "label": "Atlassian Cloud (Jira / Confluence / Bitbucket)",
+        "url": "https://ip-ranges.atlassian.com/",
+    },
+    "fastly": {
+        "label": "Fastly CDN Edge",
+        "url": "https://api.fastly.com/public-ip-list",
+    },
+    "oracle": {
+        "label": "Oracle Cloud Infrastructure (OCI)",
+        "url": "https://docs.oracle.com/en-us/iaas/tools/public_ip_ranges.json",
+    },
 }
 
 _RIPESTAT_RPKI_BASE = "https://stat.ripe.net/data/rpki-validation/data.json"
@@ -285,6 +297,9 @@ _ALLOWED_INTEL_HOSTS = frozenset({
     "api.github.com",
     "threatfox-api.abuse.ch",
     "urlhaus-api.abuse.ch",
+    "docs.oracle.com",
+    "api.fastly.com",
+    "ip-ranges.atlassian.com",
 })
 
 
@@ -362,6 +377,43 @@ def parse_cloud_feed(provider: str, payload: dict[str, Any]) -> tuple[str, list[
                 except ValueError:
                     continue
                 rows.append({"cidr": str(net), "ip_version": net.version, "service": cat, "region": "global"})
+        return tok, rows
+    if p == "oracle":
+        tok = str(payload.get("last_updated_timestamp") or "oci")
+        for reg in payload.get("regions") or []:
+            rname = str(reg.get("region") or "global")
+            for item in reg.get("cidrs") or []:
+                raw_cidr = str(item.get("cidr") or "").strip()
+                try:
+                    net = ipaddress.ip_network(raw_cidr, strict=False)
+                except ValueError:
+                    continue
+                tags = item.get("tags") or []
+                svc = str(tags[0]) if tags else "OCI"
+                rows.append({"cidr": str(net), "ip_version": net.version, "service": svc, "region": rname})
+        return tok, rows
+    if p == "fastly":
+        tok = "fastly-public-ip-list"
+        for raw_cidr in (payload.get("addresses") or []) + (payload.get("ipv6_addresses") or []):
+            try:
+                net = ipaddress.ip_network(str(raw_cidr).strip(), strict=False)
+            except ValueError:
+                continue
+            rows.append({"cidr": str(net), "ip_version": net.version, "service": "Fastly CDN", "region": "global"})
+        return tok, rows
+    if p == "atlassian":
+        tok = str(payload.get("syncToken") or payload.get("creationDate") or "atlassian")
+        for item in payload.get("items") or []:
+            raw_cidr = str(item.get("cidr") or "").strip()
+            try:
+                net = ipaddress.ip_network(raw_cidr, strict=False)
+            except ValueError:
+                continue
+            prods = item.get("product") or []
+            regs = item.get("region") or []
+            svc = str(prods[0]) if prods else "atlassian"
+            reg = str(regs[0]) if regs else "global"
+            rows.append({"cidr": str(net), "ip_version": net.version, "service": svc, "region": reg})
         return tok, rows
     raise ValueError(f"Unsupported cloud provider '{provider}'")
 
@@ -1327,6 +1379,13 @@ PUBLIC_BLOCKLIST_FEEDS: dict[str, dict[str, Any]] = {
         "path": "/list/ci-badguys.txt",
         "threat_type": "malicious_scanner",
         "confidence": 85,
+    },
+    "feodo_c2": {
+        "label": "abuse.ch Feodo Tracker Botnet C2 (Recommended IPv4)",
+        "host": "feodotracker.abuse.ch",
+        "path": "/downloads/ipblocklist_recommended.txt",
+        "threat_type": "botnet_c2",
+        "confidence": 98,
     },
     "emerging_threats": {
         "label": "Emerging Threats Compromised IPs",

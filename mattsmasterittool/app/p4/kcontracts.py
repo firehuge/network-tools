@@ -12,7 +12,7 @@ with flowdown checks, a FAR / DFARS clause library (eCFR text cached by date, pl
 * Clause library: codified text from the eCFR versioner API (title 48) on demand, cached per date with SHA-256; class deviations are entered by
   Contracts staff with their acquisition.gov reference and shown over the codified text. No AI; nothing needs the network except a text fetch.
 Customer-side accounts get 403 (they keep seeing only their CDRLs in the portal)."""
-import datetime as dt, hashlib, json, re, urllib.error, urllib.parse, urllib.request
+import datetime as dt, hashlib, http.client, json, re, ssl, urllib.error, urllib.parse, urllib.request
 from pydantic import BaseModel, Field
 from fastapi import APIRouter, Request, Depends, HTTPException, Form
 from fastapi.responses import HTMLResponse, JSONResponse
@@ -134,11 +134,36 @@ CREATE TABLE IF NOT EXISTS k_past_perf(
     created_ts TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS ix_k_past_perf_org ON k_past_perf(org_id, naics);
+CREATE TABLE IF NOT EXISTS k_ecfr_titles(
+    title_num INTEGER PRIMARY KEY,
+    name TEXT NOT NULL DEFAULT '',
+    latest_amended_on TEXT NOT NULL DEFAULT '',
+    latest_issue_date TEXT NOT NULL DEFAULT '',
+    up_to_date_as_of TEXT NOT NULL DEFAULT '',
+    chapter_count INTEGER NOT NULL DEFAULT 0,
+    part_count INTEGER NOT NULL DEFAULT 0,
+    fetched_ts TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL DEFAULT 'www.ecfr.gov'
+);
+CREATE TABLE IF NOT EXISTS k_ecfr_parts(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title_num INTEGER NOT NULL,
+    chapter_id TEXT NOT NULL DEFAULT '',
+    chapter_label TEXT NOT NULL DEFAULT '',
+    part_id TEXT NOT NULL,
+    part_label TEXT NOT NULL DEFAULT '',
+    section_count INTEGER NOT NULL DEFAULT 0,
+    regulatory_family TEXT NOT NULL DEFAULT '',
+    is_key_govcon INTEGER NOT NULL DEFAULT 0,
+    fetched_ts TEXT NOT NULL DEFAULT '',
+    UNIQUE(title_num, chapter_id, part_id)
+);
+CREATE INDEX IF NOT EXISTS ix_k_ecfr_parts_title ON k_ecfr_parts(title_num, regulatory_family, is_key_govcon);
 """
 K_COLS = [("vehicle_id", "INTEGER"), ("parent_id", "INTEGER"), ("contract_no", "TEXT"), ("agency_path", "TEXT"), ("contract_type", "TEXT"), ("ceiling", "REAL"),
           ("pop_start", "TEXT"), ("pop_end", "TEXT"), ("co_name", "TEXT"), ("cor_name", "TEXT"), ("sb_plan_required", "INTEGER DEFAULT 0"), ("prime_or_sub", "TEXT DEFAULT 'prime'"),
           ("export_flag", "INTEGER DEFAULT 0"), ("cui_flag", "INTEGER DEFAULT 0"), ("pm_owner", "TEXT")]
-INTERNAL = ("k_clins", "k_mods", "k_options", "k_subs", "k_clauses", "k_contract_clauses", "k_clause_text", "k_cpars", "k_burn", "k_alerts", "k_evm", "k_transition", "k_past_perf")
+INTERNAL = ("k_clins", "k_mods", "k_options", "k_subs", "k_clauses", "k_contract_clauses", "k_clause_text", "k_cpars", "k_burn", "k_alerts", "k_evm", "k_transition", "k_past_perf", "k_ecfr_titles", "k_ecfr_parts")
 try:
     from . import tenancy as _ten
     for _t in INTERNAL: _ten.EXTRA_TABLE_RULES[_t] = "in_scope(-1)"   # contract structure, funding and burn: provider staff only
@@ -426,7 +451,7 @@ def _render(request, u, title, sections, msg="", tabs=None, cards=None, subtitle
     return render(request, "ent_page.html", u, title=title, sections=sections, msg=msg, tabs=tabs or [], cards=cards or [], subtitle=subtitle, beta=True)
 
 
-TOP = [("/contracts", "Contracts"), ("/contracts/clauses", "Clause library"), ("/contracts/vehicles", "Contract vehicles")]
+TOP = [("/contracts", "Contracts"), ("/contracts/clauses", "Clause library"), ("/contracts/ecfr", "Federal regulations"), ("/contracts/vehicles", "Contract vehicles")]
 
 
 @router.get("/contracts", response_class=HTMLResponse)
@@ -1249,3 +1274,356 @@ def api_past_perf_match(request: Request):
         "total": len(matches),
         "matches": matches,
     })
+
+
+# --- v0.79 Live eCFR Title 48 (FAR/DFARS) & Title 32 (CMMC/DoD) Regulatory Tracker ---
+ECFR_HOST = "www.ecfr.gov"
+ECFR_MAX_BYTES = 6 * 1024 * 1024  # 6 MiB streaming cap (Title 48 ~3.9 MiB, Title 32 ~1.2 MiB)
+ECFR_TRACKED_TITLES = (48, 32)
+ECFR_KEY_PARTS = {
+    (48, "1"): ("FAR", "Federal Acquisition Regulations System"),
+    (48, "15"): ("FAR", "Contracting by Negotiation (Source Selection & Debriefing)"),
+    (48, "31"): ("FAR", "Contract Cost Principles & Procedures (DCAA / CAS)"),
+    (48, "32"): ("FAR", "Contract Financing & Prompt Payment Act"),
+    (48, "42"): ("FAR", "Contract Administration & Audit Services (CPARS / EVM)"),
+    (48, "52"): ("FAR", "Solicitation Provisions & Contract Clauses"),
+    (48, "204"): ("DFARS", "Administrative & Information Matters (Cyber / Safeguarding)"),
+    (48, "215"): ("DFARS", "Contracting by Negotiation (DoD Cost/Pricing)"),
+    (48, "252"): ("DFARS", "DoD Solicitation Provisions & Contract Clauses"),
+    (32, "117"): ("NISPOM (32 CFR 117)", "National Industrial Security Program Operating Manual"),
+    (32, "170"): ("CMMC (32 CFR 170)", "Cybersecurity Maturity Model Certification Program"),
+    (32, "236"): ("DIB CS (32 CFR 236)", "DoD Defense Industrial Base Cybersecurity Activities"),
+    (32, "2002"): ("CUI (32 CFR 2002)", "Controlled Unclassified Information"),
+}
+
+
+def _ecfr_https_get_json(path: str, timeout: int = 20) -> dict:
+    """Strict allow-listed HTTPS GET to www.ecfr.gov (no redirects, 6 MiB streaming cap)."""
+    if not path.startswith("/api/versioner/v1/"):
+        raise ValueError("Invalid eCFR versioner API path")
+    ctx = ssl.create_default_context()
+    hc = http.client.HTTPSConnection(ECFR_HOST, 443, timeout=timeout, context=ctx)
+    try:
+        hc.request(
+            "GET",
+            path,
+            headers={
+                "Host": ECFR_HOST,
+                "User-Agent": "MMIT-eCFR-Client/0.79",
+                "Accept": "application/json",
+            },
+        )
+        resp = hc.getresponse()
+        if resp.status != 200:
+            raise OSError(f"eCFR HTTP {resp.status} for {path}")
+        chunks = []
+        total = 0
+        while True:
+            buf = resp.read(65536)
+            if not buf:
+                break
+            total += len(buf)
+            if total > ECFR_MAX_BYTES:
+                raise OSError(f"eCFR response exceeded {ECFR_MAX_BYTES} byte cap")
+            chunks.append(buf)
+        return json.loads(b"".join(chunks).decode("utf-8"))
+    finally:
+        hc.close()
+
+
+def _classify_ecfr_part(title_num: int, chapter_id: str, part_id: str) -> tuple[str, int]:
+    """Return (regulatory_family, is_key_govcon) for a CFR part."""
+    key = (int(title_num), str(part_id).strip())
+    if key in ECFR_KEY_PARTS:
+        return ECFR_KEY_PARTS[key][0], 1
+    if int(title_num) == 48:
+        cid = str(chapter_id).strip()
+        if cid == "1":
+            return "FAR", 0
+        if cid == "2":
+            return "DFARS", 0
+        return "Agency FAR Supp", 0
+    if int(title_num) == 32:
+        return "DoD / National Defense", 0
+    return f"Title {title_num}", 0
+
+
+def parse_ecfr_structure(title_num: int, structure: dict) -> tuple[int, list[dict]]:
+    """Walk eCFR versioner structure JSON and return (chapter_count, part_rows)."""
+    chapters = structure.get("children") or []
+    parts: list[dict] = []
+
+    def _count_sections(node: dict) -> int:
+        cnt = 1 if node.get("type") == "section" else 0
+        for child in node.get("children") or []:
+            cnt += _count_sections(child)
+        return cnt
+
+    def _walk(node: dict, ch_id: str, ch_label: str) -> None:
+        ntype = node.get("type")
+        if ntype == "chapter":
+            ch_id = str(node.get("identifier") or "")[:32]
+            ch_label = str(node.get("label_description") or node.get("label") or "")[:200]
+        if ntype == "part":
+            pid = str(node.get("identifier") or "").strip()[:32]
+            plab = str(node.get("label_description") or node.get("label") or "").strip()[:260]
+            if pid and "[Reserved]" not in plab:
+                fam, is_key = _classify_ecfr_part(title_num, ch_id, pid)
+                parts.append({
+                    "title_num": int(title_num),
+                    "chapter_id": ch_id,
+                    "chapter_label": ch_label,
+                    "part_id": pid,
+                    "part_label": plab,
+                    "section_count": _count_sections(node),
+                    "regulatory_family": fam,
+                    "is_key_govcon": is_key,
+                })
+            return
+        for child in node.get("children") or []:
+            _walk(child, ch_id, ch_label)
+
+    for ch in chapters:
+        _walk(ch, "", "")
+    return len(chapters), parts
+
+
+def sync_ecfr_titles(titles: tuple[int, ...] = ECFR_TRACKED_TITLES) -> dict:
+    """Live-sync Title 48 (FAR/DFARS) and Title 32 (CMMC/DoD) metadata + structure from www.ecfr.gov."""
+    meta = _ecfr_https_get_json("/api/versioner/v1/titles.json")
+    by_num = {int(t["number"]): t for t in (meta.get("titles") or []) if t.get("number") is not None}
+    ts = now()
+    synced_titles = []
+    total_parts = 0
+    for tnum in titles:
+        tinfo = by_num.get(int(tnum))
+        if not tinfo:
+            continue
+        as_of = str(tinfo.get("up_to_date_as_of") or tinfo.get("latest_issue_date") or "")[:10]
+        if not re.match(r"^\d{4}-\d{2}-\d{2}$", as_of):
+            continue
+        struct = _ecfr_https_get_json(f"/api/versioner/v1/structure/{as_of}/title-{int(tnum)}.json")
+        ch_cnt, parts = parse_ecfr_structure(int(tnum), struct)
+        with conn() as c:
+            c.execute(
+                """INSERT INTO k_ecfr_titles
+                   (title_num, name, latest_amended_on, latest_issue_date, up_to_date_as_of,
+                    chapter_count, part_count, fetched_ts, source)
+                   VALUES (?,?,?,?,?,?,?,?,?)
+                   ON CONFLICT(title_num) DO UPDATE SET
+                    name=excluded.name,
+                    latest_amended_on=excluded.latest_amended_on,
+                    latest_issue_date=excluded.latest_issue_date,
+                    up_to_date_as_of=excluded.up_to_date_as_of,
+                    chapter_count=excluded.chapter_count,
+                    part_count=excluded.part_count,
+                    fetched_ts=excluded.fetched_ts,
+                    source=excluded.source""",
+                (
+                    int(tnum),
+                    str(tinfo.get("name") or f"Title {tnum}")[:200],
+                    str(tinfo.get("latest_amended_on") or "")[:10],
+                    str(tinfo.get("latest_issue_date") or "")[:10],
+                    as_of,
+                    ch_cnt,
+                    len(parts),
+                    ts,
+                    ECFR_HOST,
+                ),
+            )
+            c.execute("DELETE FROM k_ecfr_parts WHERE title_num=?", (int(tnum),))
+            for pr in parts:
+                c.execute(
+                    """INSERT OR REPLACE INTO k_ecfr_parts
+                       (title_num, chapter_id, chapter_label, part_id, part_label,
+                        section_count, regulatory_family, is_key_govcon, fetched_ts)
+                       VALUES (?,?,?,?,?,?,?,?,?)""",
+                    (
+                        pr["title_num"],
+                        pr["chapter_id"],
+                        pr["chapter_label"],
+                        pr["part_id"],
+                        pr["part_label"],
+                        pr["section_count"],
+                        pr["regulatory_family"],
+                        pr["is_key_govcon"],
+                        ts,
+                    ),
+                )
+        total_parts += len(parts)
+        synced_titles.append({
+            "title_num": int(tnum),
+            "name": tinfo.get("name"),
+            "latest_amended_on": tinfo.get("latest_amended_on"),
+            "up_to_date_as_of": as_of,
+            "chapter_count": ch_cnt,
+            "part_count": len(parts),
+        })
+    return {"synced_titles": synced_titles, "total_parts": total_parts, "fetched_ts": ts, "source": ECFR_HOST}
+
+
+def _ecfr_clause_counts() -> dict[str, int]:
+    """Count local k_clauses entries mapped by leading CFR part prefix (e.g. '52', '252')."""
+    counts: dict[str, int] = {}
+    for row in q("SELECT number FROM k_clauses"):
+        m = re.match(r"^(\d+)\.", str(row.get("number") or "").strip())
+        if m:
+            p = m.group(1)
+            counts[p] = counts.get(p, 0) + 1
+    return counts
+
+
+def ecfr_snapshot(title: int | None = None, family: str = "", query: str = "", key_only: bool = False, limit: int = 200) -> dict:
+    """Return cached eCFR Title 48 / Title 32 metadata, summary, key parts, and filtered parts."""
+    titles = [dict(r) for r in q("SELECT * FROM k_ecfr_titles ORDER BY title_num DESC")]
+    sql = "SELECT * FROM k_ecfr_parts WHERE 1=1"
+    args: list = []
+    if title in (32, 48):
+        sql += " AND title_num=?"
+        args.append(int(title))
+    if family:
+        fl = family.strip().lower()
+        if fl in ("far", "dfars"):
+            sql += " AND lower(regulatory_family) = ?"
+            args.append(fl)
+        else:
+            sql += " AND lower(regulatory_family) LIKE ?"
+            args.append(f"%{fl}%")
+    if query:
+        like = f"%{query.strip().lower()}%"
+        sql += " AND (lower(part_id) LIKE ? OR lower(part_label) LIKE ? OR lower(chapter_label) LIKE ?)"
+        args.extend([like, like, like])
+    if key_only:
+        sql += " AND is_key_govcon=1"
+    sql += " ORDER BY is_key_govcon DESC, title_num DESC, CAST(part_id AS INTEGER), part_id LIMIT ?"
+    args.append(max(1, min(int(limit), 500)))
+    clause_map = _ecfr_clause_counts()
+    parts = []
+    for r in q(sql, tuple(args)):
+        d = dict(r)
+        d["local_clause_count"] = clause_map.get(str(d["part_id"]), 0)
+        d["ecfr_url"] = f"https://www.ecfr.gov/current/title-{d['title_num']}/part-{d['part_id']}"
+        parts.append(d)
+    key_parts = [dict(r, local_clause_count=clause_map.get(str(r["part_id"]), 0))
+                 for r in q("SELECT * FROM k_ecfr_parts WHERE is_key_govcon=1 ORDER BY title_num DESC, CAST(part_id AS INTEGER)")]
+    total_indexed = (q("SELECT COUNT(*) c FROM k_ecfr_parts", one=True) or {}).get("c", 0)
+    total_clauses = (q("SELECT COUNT(*) c FROM k_clauses", one=True) or {}).get("c", 0)
+    return {
+        "titles": titles,
+        "summary": {
+            "titles_tracked": len(titles),
+            "parts_indexed": total_indexed,
+            "key_parts_count": len(key_parts),
+            "local_clauses_count": total_clauses,
+        },
+        "key_parts": key_parts,
+        "parts": parts,
+        "source": ECFR_HOST,
+        "cached": bool(titles),
+    }
+
+
+@router.get("/contracts/ecfr", response_class=HTMLResponse)
+def contracts_ecfr_page(
+    request: Request,
+    title: str = "",
+    family: str = "",
+    q_text: str = "",
+    key_only: str = "",
+    msg: str = "",
+    u=Depends(user),
+):
+    _gate(u)
+    t_num = int(title) if title in ("32", "48") else None
+    snap = ecfr_snapshot(
+        title=t_num,
+        family=family,
+        query=q_text,
+        key_only=(key_only == "1"),
+        limit=200,
+    )
+    return render(
+        request,
+        "kcontracts_ecfr.html",
+        u=u,
+        msg=msg,
+        title_filter=title,
+        family_filter=family,
+        q_filter=q_text,
+        key_only=(key_only == "1"),
+        snap=snap,
+        can_sync=can_write(u),
+        tabs=[(h, l, h == "/contracts/ecfr") for h, l in TOP],
+    )
+
+
+@router.post("/contracts/ecfr/sync")
+def contracts_ecfr_sync(u=Depends(user)):
+    _gate(u)
+    if not can_write(u):
+        raise HTTPException(403, f"Needs the {R.label('Contracts')} role")
+    try:
+        res = sync_ecfr_titles()
+    except (OSError, ValueError) as exc:
+        return go("/contracts/ecfr", f"eCFR sync failed: {str(exc)[:140]}")
+    audit(u, f"ecfr_sync titles={len(res['synced_titles'])} parts={res['total_parts']}")
+    return go("/contracts/ecfr", f"Synced {len(res['synced_titles'])} eCFR titles ({res['total_parts']} parts)")
+
+
+@router.get("/contracts/ecfr/export.csv")
+def contracts_ecfr_export_csv(
+    title: str = "",
+    family: str = "",
+    q_text: str = "",
+    key_only: str = "",
+    u=Depends(user),
+):
+    _gate(u)
+    import csv, io
+    from fastapi.responses import Response
+    from .. import csvsafe
+    t_num = int(title) if title in ("32", "48") else None
+    snap = ecfr_snapshot(title=t_num, family=family, query=q_text, key_only=(key_only == "1"), limit=500)
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow([csvsafe.safe_cell(x) for x in (
+        "CFR Title", "Chapter", "Part", "Regulatory Family", "Part Title",
+        "Sections", "Key GovCon/Cyber", "Local Clause Library Matches", "eCFR URL", "Fetched",
+    )])
+    for r in snap["parts"]:
+        w.writerow([csvsafe.safe_cell(x) for x in (
+            f"Title {r['title_num']}",
+            f"Ch {r['chapter_id']} - {r['chapter_label']}",
+            f"Part {r['part_id']}",
+            r["regulatory_family"],
+            r["part_label"],
+            r["section_count"],
+            "Yes" if r["is_key_govcon"] else "No",
+            r["local_clause_count"],
+            r["ecfr_url"],
+            r["fetched_ts"],
+        )])
+    return Response(
+        buf.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="mmit-ecfr-far-cmmc.csv"'},
+    )
+
+
+@router.get("/api/v1/contracts/ecfr")
+def api_contracts_ecfr(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    t_str = str(p.get("title") or "").strip()
+    t_num = int(t_str) if t_str in ("32", "48") else None
+    family = str(p.get("family") or "").strip()[:60]
+    query = str(p.get("q") or "").strip()[:120]
+    key_only = str(p.get("key_only") or "").strip() in ("1", "true", "yes")
+    refresh = str(p.get("refresh") or "").strip() in ("1", "true", "yes")
+    if refresh:
+        try:
+            sync_ecfr_titles((t_num,) if t_num else ECFR_TRACKED_TITLES)
+        except (OSError, ValueError) as exc:
+            raise ApiError(502, "upstream_error", f"eCFR sync failed: {str(exc)[:140]}")
+    snap = ecfr_snapshot(title=t_num, family=family, query=query, key_only=key_only, limit=200)
+    return JSONResponse(snap)

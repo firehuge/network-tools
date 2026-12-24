@@ -251,6 +251,7 @@ PAGES = (
     # Contracts
     Page('/contracts', 'Contracts', 'biz', 'contracts', roles=('Contracts', 'Executive', 'Finance', 'PM')),
     Page('/contracts/clauses', 'Clause library', 'biz', 'contracts', roles=('Contracts', 'Executive', 'Finance', 'PM')),
+    Page('/contracts/ecfr', 'Federal regulations', 'biz', 'contracts', roles=('Contracts', 'Executive', 'Finance', 'PM')),
     Page('/contracts/vehicles', 'Contract vehicles', 'biz', 'contracts', roles=('Contracts', 'Executive', 'Finance', 'PM'), kind='redirect', reason='the register lives at /proposals/vehicles (one home)'),
     # Finance
     Page('/exec', 'Executive dashboard', 'biz', 'finance', roles=('Executive',)),

@@ -1006,5 +1006,9 @@
     "help": "Save Windows computer settings as proof, and see which checks failed and why.",
     "label": "Windows computers"
   },
-  "_about": "Help lines shown under each page title (plain words). Keyed by route; each label matches app/nav_registry.py."
+  "_about": "Help lines shown under each page title (plain words). Keyed by route; each label matches app/nav_registry.py.",
+  "/contracts/ecfr": {
+    "what": "Live eCFR Title 48 (FAR/DFARS) and Title 32 (CMMC/NISPOM/DoD) amendment and structure tracker.",
+    "when": "Check when federal acquisition or CMMC regulations were last amended and cross-reference against your local Clause Library."
+  }
 }

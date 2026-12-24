@@ -1,6 +1,6 @@
 # MMIT Enterprise & GovCon Competitive Battlecard
 
-**Product:** Matt's Master IT Tool (MMIT) · **Release Line:** `0.73.0-beta.1` (Public Beta) · **License:** Apache-2.0 (Self-Hosted, Offline-First)
+**Product:** Matt's Master IT Tool (MMIT) · **Release Line:** `0.79.0-beta.1` (Public Beta) · **License:** Apache-2.0 (Self-Hosted, Offline-First)
 
 ---
 
@@ -35,4 +35,4 @@ MMIT replaces that stack with **one self-hosted, offline-first web platform** (`
 4. **"What does this save us compared to our current SaaS renewals?"**
    - Open `/exec/roi` (or [`docs/ENTERPRISE-ROI-PITCH.md`](ENTERPRISE-ROI-PITCH.md)) during the meeting, pick the closest buyer archetype (**SMB / MSP**, **Mid-Market Enterprise**, or **Federal / Defense Prime**), adjust seat/node counts, and export the 3-year TCO comparison CSV directly for Finance.
 5. **"Is it production-ready right now?"**
-   - MMIT is explicitly labeled **Public Beta (`0.73.0-beta.1`)** so buyers get honest engineering transparency. The recommended path is a zero-risk **30-day isolated lab pilot** ([`docs/BUYER-DEPLOYMENT-GUIDE.md`](BUYER-DEPLOYMENT-GUIDE.md)) starting with read-only collectors and non-production agents.
+   - MMIT is explicitly labeled **Public Beta (`0.79.0-beta.1`)** so buyers get honest engineering transparency. The recommended path is a zero-risk **30-day isolated lab pilot** ([`docs/BUYER-DEPLOYMENT-GUIDE.md`](BUYER-DEPLOYMENT-GUIDE.md)) starting with read-only collectors and non-production agents.

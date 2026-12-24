@@ -533,15 +533,17 @@ def test_public_firewall_blocklist_sync_and_edl_render(monkeypatch):
                 return "# Tor exits\n198.51.100.77\n"
             if "emergingthreats" in host:
                 return "203.0.113.88\n"
+            if "feodotracker" in host:
+                return "# Feodo C2\n203.0.113.222\n"
             return "192.0.2.99\n"
 
         res = N.sync_public_blocklist(feed="all", limit=50, fetcher=fake_fetch)
-        assert res["total_synced"] == 5 and res["total_cached"] == 5
+        assert res["total_synced"] == 6 and res["total_cached"] == 6
         assert res["synced_by_feed"]["spamhaus_drop"] == 1
         assert res["synced_by_feed"]["tor_exits"] == 1
 
         edl_body, edl_n = N.render_firewall_edl(kind="ip", fmt="panos", min_confidence=80)
-        assert edl_n == 5 and "192.0.2.0/26" in edl_body and "2001:db8:dead::/48" in edl_body and "198.51.100.77" in edl_body
+        assert edl_n == 6 and "192.0.2.0/26" in edl_body and "203.0.113.222" in edl_body and "2001:db8:dead::/48" in edl_body and "198.51.100.77" in edl_body
 
 
 def test_perimeter_scoreboard_batch_and_dropv6(monkeypatch):
@@ -581,3 +583,34 @@ def test_perimeter_scoreboard_batch_and_dropv6(monkeypatch):
 
         batch = N.audit_perimeter_batch("good.example.com, weak.example.net", live=False)
         assert batch["total_domains"] == 2 and batch["domains"][0]["domain"] == "weak.example.net"
+
+
+def test_oracle_fastly_atlassian_cloud_egress_and_feodo_c2(monkeypatch):
+    with tempfile.TemporaryDirectory() as td:
+        _use_temp_db(monkeypatch, os.path.join(td, "netintel_v080.db"))
+        from app.db import conn
+        from app.p4 import net_intel as N
+
+        with conn() as c:
+            c.executescript(N.SCHEMA)
+
+        def fake_json(url: str, **_kw):
+            if "oracle.com" in url:
+                return {"last_updated_timestamp": "2026-12-24", "regions": [{"region": "us-ashburn-1", "cidrs": [{"cidr": "192.0.2.128/26", "tags": ["OCI"]}]}]}
+            if "fastly.com" in url:
+                return {"addresses": ["198.51.100.128/26"], "ipv6_addresses": ["2001:db8:f00::/48"]}
+            if "atlassian.com" in url:
+                return {"syncToken": "99", "items": [{"cidr": "203.0.113.128/26", "product": ["jira"], "region": ["us-east-1"]}]}
+            raise AssertionError(url)
+
+        for prov in ("oracle", "fastly", "atlassian"):
+            r = N.sync_cloud_prefixes(prov, fetcher=fake_json)
+            assert r["prefix_count"] >= 1
+
+        edl, cnt = N.render_cloud_egress_edl(provider="oracle", fmt="panos", ip_version=4)
+        assert cnt == 1 and "192.0.2.128/26" in edl
+        edl2, cnt2 = N.render_cloud_egress_edl(provider="atlassian", fmt="fortigate", ip_version=4)
+        assert cnt2 == 1 and "203.0.113.128/26" in edl2
+
+        rf = N.sync_public_blocklist(feed="feodo_c2", limit=10, fetcher=lambda h, path: "# Feodo\n203.0.113.222\n")
+        assert rf["synced_by_feed"]["feodo_c2"] == 1

@@ -1,6 +1,6 @@
 # MMIT Federal & Enterprise Go-to-Market: Capture-to-Delivery Playbook
 
-**Product:** Matt's Master IT Tool (MMIT) · **Release Line:** `0.73.0-beta.1` · **Audience:** Capture Managers, Proposal Directors, Pricing/BOE Leads, Contracts Administrators, Program Managers, and Executives
+**Product:** Matt's Master IT Tool (MMIT) · **Release Line:** `0.79.0-beta.1` · **Audience:** Capture Managers, Proposal Directors, Pricing/BOE Leads, Contracts Administrators, Program Managers, and Executives
 
 ---
 

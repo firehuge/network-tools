@@ -1288,3 +1288,226 @@ def api_sbom_deps_dev(
         if view is None or (r.get("org_id") is not None and int(r["org_id"]) in view)
     ]
     return JSONResponse({"packages": items, "count": len(items)})
+
+
+# ------------------------------------------------------------------ Enterprise Linux & OSS Advisory Feeds (Red Hat, Ubuntu USN, GitHub GHSA)
+
+from pydantic import BaseModel as _AdvBaseModel
+
+
+class LinuxAdvisorySyncIn(_AdvBaseModel):
+    provider: str = "all"
+    limit: int = 20
+
+
+_LINUX_ADV_SCHEMA = """
+CREATE TABLE IF NOT EXISTS sbom_linux_advisories (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    provider TEXT NOT NULL,
+    advisory_id TEXT NOT NULL,
+    title TEXT NOT NULL DEFAULT '',
+    severity TEXT NOT NULL DEFAULT '',
+    published_at TEXT NOT NULL DEFAULT '',
+    cves TEXT NOT NULL DEFAULT '',
+    url TEXT NOT NULL DEFAULT '',
+    synced_at TEXT NOT NULL DEFAULT '',
+    UNIQUE(provider, advisory_id)
+);
+CREATE INDEX IF NOT EXISTS idx_linux_adv_provider ON sbom_linux_advisories(provider, published_at);
+"""
+
+_LINUX_ADV_SOURCES = {
+    "redhat": ("access.redhat.com", "https://access.redhat.com/hydra/rest/securitydata/cve.json"),
+    "ubuntu": ("ubuntu.com", "https://ubuntu.com/security/notices.json"),
+    "ghsa": ("api.github.com", "https://api.github.com/advisories"),
+}
+_LINUX_ADV_MAX_BYTES = 4 * 1024 * 1024
+
+
+def ensure_linux_advisory_schema() -> None:
+    from .. import db as _db
+    with _db.conn() as c:
+        c.executescript(_LINUX_ADV_SCHEMA)
+
+
+def fetch_linux_advisories(provider: str, *, limit: int = 20, base_url: str = "", timeout: int = 15) -> list[dict]:
+    """Fetch recent security advisories from Red Hat Security Data, Ubuntu USN, or GitHub GHSA over strict HTTPS allow-list."""
+    import urllib.parse
+    import httpx
+
+    prov = (provider or "").strip().lower()
+    if prov not in _LINUX_ADV_SOURCES:
+        raise ValueError("provider must be one of: redhat, ubuntu, ghsa")
+    allowed_host, default_url = _LINUX_ADV_SOURCES[prov]
+    lim = max(1, min(int(limit or 20), 50))
+    target = (base_url or default_url).strip()
+    parsed = urllib.parse.urlparse(target)
+    if parsed.scheme != "https" or (parsed.hostname or "").lower() != allowed_host:
+        raise ValueError(f"{prov} advisory URL must be https://{allowed_host}/...")
+
+    qparam = {"redhat": f"per_page={lim}", "ubuntu": f"limit={lim}", "ghsa": f"per_page={lim}"}[prov]
+    sep = "&" if "?" in target else "?"
+    full_url = f"{target}{sep}{qparam}"
+
+    headers = {"Accept": "application/json", "User-Agent": "MMIT-LinuxAdvisories/1.0"}
+    if prov == "ghsa":
+        headers["X-GitHub-Api-Version"] = "2022-11-28"
+
+    with httpx.Client(timeout=timeout, follow_redirects=False) as client:
+        with client.stream("GET", full_url, headers=headers) as resp:
+            resp.raise_for_status()
+            buf = bytearray()
+            for chunk in resp.iter_bytes():
+                buf.extend(chunk)
+                if len(buf) > _LINUX_ADV_MAX_BYTES:
+                    raise ValueError(f"{prov} advisory feed exceeded 4 MiB safety limit")
+            raw = json.loads(buf.decode("utf-8", errors="replace"))
+
+    out = []
+    if prov == "redhat" and isinstance(raw, list):
+        for r in raw[:lim]:
+            if not isinstance(r, dict):
+                continue
+            cid = str(r.get("CVE") or "")[:40]
+            if not cid:
+                continue
+            out.append({
+                "provider": "redhat",
+                "advisory_id": cid,
+                "title": str(r.get("bugzilla_description") or cid)[:200],
+                "severity": str(r.get("severity") or "unknown").lower()[:24],
+                "published_at": str(r.get("public_date") or "")[:24],
+                "cves": cid,
+                "url": str(r.get("resource_url") or "")[:240],
+            })
+    elif prov == "ubuntu" and isinstance(raw, dict):
+        for r in (raw.get("notices") or [])[:lim]:
+            if not isinstance(r, dict):
+                continue
+            nid = str(r.get("id") or "")[:40]
+            if not nid:
+                continue
+            cves = ",".join(str(c) for c in (r.get("cves_ids") or [])[:12])
+            out.append({
+                "provider": "ubuntu",
+                "advisory_id": nid,
+                "title": str(r.get("title") or nid)[:200],
+                "severity": str(r.get("priority") or "medium").lower()[:24],
+                "published_at": str(r.get("published") or "")[:24],
+                "cves": cves[:240],
+                "url": f"https://ubuntu.com/security/notices/{nid}",
+            })
+    elif prov == "ghsa" and isinstance(raw, list):
+        for r in raw[:lim]:
+            if not isinstance(r, dict):
+                continue
+            gid = str(r.get("ghsa_id") or "")[:40]
+            if not gid:
+                continue
+            cve = str(r.get("cve_id") or "")
+            out.append({
+                "provider": "ghsa",
+                "advisory_id": gid,
+                "title": str(r.get("summary") or gid)[:200],
+                "severity": str(r.get("severity") or "unknown").lower()[:24],
+                "published_at": str(r.get("published_at") or "")[:24],
+                "cves": cve[:80],
+                "url": str(r.get("html_url") or "")[:240],
+            })
+    return out
+
+
+def sync_linux_advisories(provider: str = "all", *, limit: int = 20, fetcher=None, audit_user=None) -> dict:
+    """Sync Red Hat RHSA/CVE, Ubuntu USN, and/or GitHub GHSA advisories into SQLite."""
+    from .. import db as _db
+
+    ensure_linux_advisory_schema()
+    prov = (provider or "all").strip().lower()
+    targets = ("redhat", "ubuntu", "ghsa") if prov == "all" else (prov,)
+    for t in targets:
+        if t not in _LINUX_ADV_SOURCES:
+            raise ValueError("provider must be one of: all, redhat, ubuntu, ghsa")
+
+    fn = fetcher or fetch_linux_advisories
+    ts = now()
+    counts = {}
+    total_synced = 0
+    for t in targets:
+        items = fn(t, limit=limit)
+        with _db.conn() as conn:
+            conn.executemany(
+                "INSERT OR REPLACE INTO sbom_linux_advisories"
+                "(provider, advisory_id, title, severity, published_at, cves, url, synced_at) "
+                "VALUES(?,?,?,?,?,?,?,?)",
+                [
+                    (
+                        t,
+                        it["advisory_id"],
+                        it.get("title", ""),
+                        it.get("severity", ""),
+                        it.get("published_at", ""),
+                        it.get("cves", ""),
+                        it.get("url", ""),
+                        ts,
+                    )
+                    for it in items
+                ],
+            )
+        counts[t] = len(items)
+        total_synced += len(items)
+
+    if audit_user is not None:
+        audit(audit_user, f"Linux/OSS advisory sync ({prov}): {total_synced} advisories")
+    return {
+        "provider": prov,
+        "synced_total": total_synced,
+        "by_provider": counts,
+        "synced_at": ts,
+    }
+
+
+@router.post("/api/v1/sbom/linux-advisories/sync")
+def api_sbom_linux_advisories_sync(request: Request, provider: str = "all", limit: int = 20):
+    from . import apiq
+    from .apiq import ApiError
+
+    auth_hdr = request.headers.get("authorization") or ""
+    u = None
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:write")
+    else:
+        u = user(request)
+        require(u, "Admin", "ISSO")
+    try:
+        return JSONResponse(sync_linux_advisories(provider=provider, limit=limit, audit_user=u))
+    except ValueError as exc:
+        raise ApiError(400, "invalid_request", str(exc))
+    except Exception as exc:
+        raise ApiError(502, "upstream_error", f"Advisory sync failed: {str(exc)[:120]}")
+
+
+@router.get("/api/v1/sbom/linux-advisories")
+def api_sbom_linux_advisories(request: Request, provider: str = "", severity: str = "", limit: int = 50):
+    from . import apiq
+
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        u = user(request)
+        require(u, *VIEW)
+
+    ensure_linux_advisory_schema()
+    sql = "SELECT provider, advisory_id, title, severity, published_at, cves, url, synced_at FROM sbom_linux_advisories WHERE 1=1"
+    args = []
+    if provider.strip():
+        sql += " AND provider=?"
+        args.append(provider.strip().lower()[:24])
+    if severity.strip():
+        sql += " AND severity=?"
+        args.append(severity.strip().lower()[:24])
+    lim = max(1, min(int(limit or 50), 200))
+    sql += " ORDER BY published_at DESC, id DESC LIMIT ?"
+    args.append(lim)
+    rows = [dict(r) for r in _R(sql, tuple(args))]
+    return JSONResponse({"advisories": rows, "count": len(rows)})

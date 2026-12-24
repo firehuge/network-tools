@@ -70,6 +70,7 @@ from . import config_baselines as CFGBL
 from . import pia_register as PIAREG
 from . import opportunity_radar as OPPRAD
 from . import grc as GRC
+from . import sbom as SBOM
 
 MACHINE = "machine endpoint with its own shared token (agents, collectors, device reports); not the integrator API"
 UI = "browser JSON for MMIT's own pages (session sign-in, CSRF); not a stable integration surface"
@@ -388,11 +389,23 @@ PUBLIC = {
                                           "Returns org-scoped Agent 2.5.0 SBOM OSV.dev vulnerability findings enriched with CISA KEV hits and FIRST.org EPSS scores, sorted by exploit priority."),
     ("GET", "/api/v1/security/threat-intel/mitre"): _I("getThreatIntelMitreCatalog", "List cached MITRE ATT&CK STIX 2.1 collections (Enterprise, ICS, Mobile)", "compliance:read", "Threat Intel", [("collections", "Cached MITRE ATT&CK STIX 2.1 collections", "list"), ("count", "Number of collections cached", "int")],
                                                        desc="Returns locally cached MITRE ATT&CK STIX 2.1 collection metadata synced from mitre-attack/attack-stix-data."), 
+    ("POST", "/api/v1/sbom/linux-advisories/sync"): dict(id="syncLinuxAdvisories", kind="create", model="LinuxAdvisorySyncIn", summary="Sync Red Hat RHSA, Ubuntu USN, and GitHub GHSA advisories", scope="compliance:write", tag="SBOM",
+        cols=(("provider", "string"), ("synced_total", "integer"), ("by_provider", "object"), ("synced_at", "string")),
+        desc="Opt-in live sync of enterprise Linux & OSS advisories from Red Hat Security Data, Ubuntu USN, and GitHub GHSA. Requires Idempotency-Key."),
+    ("GET", "/api/v1/sbom/linux-advisories"): dict(id="listLinuxAdvisories", kind="object", summary="List cached Red Hat, Ubuntu USN, and GitHub GHSA advisories", scope="compliance:read", tag="SBOM",
+        desc="Returns cached enterprise Linux & OSS security advisories filterable by ?provider=redhat|ubuntu|ghsa&severity=&limit=50."),
     ("GET", "/api/v1/sbom/deps-dev"): dict(id="getSbomDepsDev", kind="object", summary="Get Google deps.dev v3 multi-ecosystem package metadata & supply-chain cache", scope="compliance:read", tag="SBOM",
                                            desc="Queries cached or live Google deps.dev v3 package metadata (PyPI, npm, Go, Maven, Cargo) for SBOM supply-chain analysis."),
+    ("POST", "/api/v1/compliance/nist-oscal-baselines/sync"): dict(id="syncNistOscalBaselines", kind="create", model="NistOscalBaselineSyncIn", summary="Sync NIST SP 800-53 Rev 5 LOW/MODERATE/HIGH OSCAL baselines", scope="compliance:write", tag="Compliance",
+        cols=(("provider", "string"), ("baselines", "object"), ("synced_at", "string")),
+        desc="Fetches official NIST SP 800-53 Rev 5 LOW, MODERATE, and HIGH OSCAL resolved-profile catalogs. Requires Idempotency-Key."),
+    ("GET", "/api/v1/compliance/nist-oscal-baselines"): dict(id="getNistOscalBaselines", kind="object", summary="Get NIST SP 800-53 Rev 5 LOW/MODERATE/HIGH baseline summary and controls", scope="compliance:read", tag="Compliance",
+        desc="Returns cached NIST SP 800-53 Rev 5 LOW, MODERATE, and HIGH baseline rollups and filterable controls (?baseline=MODERATE&family=AC&limit=100)."),
     ("POST", "/api/v1/compliance/nist-oscal-sync"): dict(id="syncNistOscalCatalog", kind="create", model="NistOscalSyncIn", summary="Sync public-domain NIST SP 800-53 Rev 5 OSCAL JSON catalog", scope="compliance:write", tag="Compliance",
         cols=(("provider", "string"), ("version", "string"), ("oscal_version", "string"), ("families_count", "integer"), ("controls_count", "integer"), ("enhancements_count", "integer"), ("synced_at", "string")),
         desc="Fetches the official NIST SP 800-53 Rev 5 OSCAL JSON catalog from usnistgov/oscal-content and caches control families, base controls, and enhancements. Requires Idempotency-Key."),
+    ("GET", "/api/v1/compliance/evidence-pack"): dict(id="getComplianceEvidencePack", kind="object", summary="Generate live CMMC L2 / FedRAMP SSP & POA&M auditor evidence pack", scope="compliance:read", tag="Compliance",
+        desc="Aggregates live CMDB, Agent SBOM/KEV/EPSS, OS EOL, NIST OSCAL, TLS cert, firewall EDL/BGP, and POA&M evidence into an auditor-ready JSON pack (?framework=CMMC-L2|FEDRAMP-MODERATE|FEDRAMP-HIGH|NIST-800-53)."),
     ("GET", "/api/v1/compliance/nist-oscal-status"): dict(id="getNistOscalStatus", kind="object", summary="Get NIST SP 800-53 Rev 5 OSCAL catalog status and filterable control browser", scope="compliance:read", tag="Compliance",
         desc="Returns NIST SP 800-53 Rev 5 OSCAL catalog sync metadata, family rollups, and filterable controls (?family=AC&q_text=access&limit=100)."),
     ("GET", "/api/v1/sbom/kev-status"): dict(id="getSbomKevStatus", kind="object", summary="Get CISA KEV catalog sync status for SBOM prioritization", scope="compliance:read", tag="SBOM",
@@ -555,6 +568,12 @@ PUBLIC = {
                                                 desc="Returns cached SAM.gov registration metadata, advisory exclusion status, and award totals for a UEI."),
     ("GET", "/api/v1/intel/watch"): _P("listIntelWatch", "List market intelligence watchlist entries", "intel:read", "Market Intelligence", INT.COLS_WATCH,
                                        desc="Lists watched competitors, teaming partners, and agencies for this organization."),
+    ("GET", "/api/v1/intel/edgar"): dict(id="getIntelEdgar", kind="object", summary="Get cached or live SEC EDGAR 10-K/10-Q/8-K company filings by ticker", scope="intel:read", tag="Market Intelligence",
+                                         desc="Resolves ticker to CIK via www.sec.gov and fetches recent 10-K/10-Q/8-K filings from data.sec.gov (pass ticker= & refresh=1)."),
+    ("GET", "/api/v1/intel/agencies"): dict(id="getIntelAgencies", kind="object", summary="Get federal toptier agency budget authority & outlays from USAspending.gov", scope="intel:read", tag="Market Intelligence",
+                                            desc="Returns cached or live-synced federal agency budget authority and outlay rollups from api.usaspending.gov (pass q= & refresh=1)."),
+    ("GET", "/api/v1/intel/fx-rates"): dict(id="getIntelFxRates", kind="object", summary="Get US Treasury Fiscal Data FX rates of exchange & FMS currency conversion", scope="intel:read", tag="Market Intelligence",
+                                            desc="Returns official US Treasury rates of exchange for international/FMS contract pricing with optional amount_usd conversion (pass country=, currency=, amount_usd=, refresh=1)."),
     ("POST", "/api/v1/intel/watch"): dict(id="createIntelWatch", kind="create", summary="Add competitor, partner, or agency to watchlist", scope="intel:write", tag="Market Intelligence",
                                           model="IntelWatchIn", cols=INT.COLS_WATCH,
                                           desc="Adds or updates a competitor, teaming partner, or agency on the market intelligence watchlist. Requires Idempotency-Key."),
@@ -669,6 +688,8 @@ PUBLIC = {
                                                     desc="List tenant-scoped Past Performance & CPARS citations for Proposal Volume III."),
     ("POST", "/api/v1/contracts/past-performance"): dict(id="createContractPastPerformance", kind="create", summary="Create a Past Performance & CPARS citation", scope="compliance:write", tag="Contracts",
                                                          model="ContractPastPerfIn", cols=KCON.COLS_PAST_PERF, desc="Add a Past Performance & CPARS reference citation."),
+    ("GET", "/api/v1/contracts/ecfr"): dict(id="getContractsEcfr", kind="object", summary="Get cached or live-synced eCFR Title 48 (FAR/DFARS) and Title 32 (CMMC/DoD) regulatory structure", scope="compliance:read", tag="Contracts",
+                                            desc="Returns eCFR Title 48 and Title 32 amendment dates, chapter/part structure, key GovCon/cyber parts, and local Clause Library cross-references. Pass refresh=1 to live-sync from www.ecfr.gov."),
     ("GET", "/api/v1/contracts/past-performance/match"): dict(id="matchContractPastPerformance", kind="object", summary="Match Past Performance citations against an RFP (FAR 15.305)", scope="compliance:read", tag="Contracts",
                                                               desc="Ranks citations by FAR 15.305 recency, NAICS fit, dollar magnitude, capability tags, and CPARS confidence."),
     ("GET", "/api/v1/ai/status"): dict(id="getAiStatus", kind="object", summary="Get optional AI compliance evaluator status, egress policy, kill switch, and golden-set gate", scope="ai:read", tag="AI Evaluator",
@@ -759,8 +780,13 @@ _EXTRA_TREES = {
     ("GET", "/api/v1/sbom/agent-osv"): {"items": {c[0]: True for c in COLS_SBOM_AGENT_OSV}, **_ENV},
     ("GET", "/api/v1/security/threat-intel/mitre"): {"collections": True, "count": True},
     ("GET", "/api/v1/sbom/registry-drift"): {"items": True, "count": True},
+    ("POST", "/api/v1/sbom/linux-advisories/sync"): {"provider": True, "synced_total": True, "by_provider": True, "synced_at": True},
+    ("GET", "/api/v1/sbom/linux-advisories"): {"advisories": True, "count": True},
     ("GET", "/api/v1/sbom/deps-dev"): {"packages": True, "count": True},
+    ("POST", "/api/v1/compliance/nist-oscal-baselines/sync"): {"provider": True, "baselines": True, "synced_at": True},
+    ("GET", "/api/v1/compliance/nist-oscal-baselines"): {"provider": True, "baselines": True, "controls": True, "count": True},
     ("POST", "/api/v1/compliance/nist-oscal-sync"): {"provider": True, "version": True, "oscal_version": True, "families_count": True, "controls_count": True, "enhancements_count": True},
+    ("GET", "/api/v1/compliance/evidence-pack"): {"framework": True, "generated_at": True, "readiness_pct": True, "domains_with_evidence": True, "domains_total": True, "domains": True},
     ("GET", "/api/v1/compliance/nist-oscal-status"): {"provider": True, "synced": True, "version": True, "families_count": True, "controls_count": True, "families": True, "controls": True},
     ("GET", "/api/v1/sbom/kev-status"): {"provider": True, "total_entries": True, "ransomware_known": True, "last_synced_at": True},
     ("GET", "/api/v1/sbom/openssf-scorecard"): {"scorecards": True, "count": True},
@@ -893,9 +919,13 @@ _EXTRA_TREES = {
     ("POST", "/api/v1/pathtrace/{tid}/link-service"): {"trace_id": True, "created_edges": True, "updated_edges": True, "edges": {"id": True, "source_id": True, "target_id": True, "redundancy": True, "action": True}},
     ("POST", "/api/v1/intel/awards/import"): {c[0]: True for c in INT.COLS_IMPORT_RESULT},
     ("GET", "/api/v1/intel/entities/{uei}"): {**{c[0]: True for c in INT.COLS_ENTITY}, "sb_types": True, "naics": True, "awards_count": True, "total_obligated": True, "total_potential": True},
+    ("GET", "/api/v1/intel/edgar"): {"companies": True, "count": True, "source": True, "cached": True},
+    ("GET", "/api/v1/intel/agencies"): {"agencies": True, "count": True, "source": True, "cached": True},
+    ("GET", "/api/v1/intel/fx-rates"): {"rates": True, "count": True, "amount_usd": True, "source": True, "cached": True},
     ("POST", "/api/v1/intel/watch"): {c[0]: True for c in INT.COLS_WATCH},
     ("GET", "/api/v1/exec/summary"): {"as_of": True, "quarter": True, "org_id": True, "headlines": True, "pipeline_by_stage": True, "backlog_by_customer_type": True, "utilization_by_dept": True, "decisions_waiting": True, "top_risks": True, "service_health": True, "budget": True, "trend_4q": True},
     ("GET", "/api/v1/proposals/win-loss/summary"): {"total": True, "won": True, "lost": True, "no_bid": True, "decided": True, "win_rate_count_pct": True, "win_rate_value_pct": True, "won_value": True, "lost_value": True, "total_bp_cost": True, "bp_roi": True, "avg_price_delta_pct": True, "by_reason": True},
+    ("GET", "/api/v1/contracts/ecfr"): {"titles": True, "summary": True, "key_parts": True, "parts": True, "source": True, "cached": True},
     ("GET", "/api/v1/contracts/past-performance/match"): {"query": True, "total": True, "matches": True},
     ("GET", "/api/v1/pricing/per-diem"): {"zip_code": True, "fiscal_year": True, "city": True, "state": True, "county": True, "meals": True, "lodging_by_month": True, "source": True, "cached": True, "estimate": True},
     ("GET", "/api/v1/pricing/escalation"): {"bls_cpi": True, "federal_holidays": True, "calculation": True},
@@ -1029,7 +1059,7 @@ def _props(cols):
 
 PAGED = ("keyset", "list", "list_py", "paged_object")   # every collection kind: limit default DEFAULT_PAGE, at most MAX_PAGE
 SINGLE = ("create", "doc", "item", "oauth", "object", "update", "whoami")   # one record or one document, nothing to page
-SINGLE_OBJECTS = {("GET", "/api/v1/compliance/nist-oscal-status"), ("GET", "/api/v1/sbom/deps-dev"), ("GET", "/api/v1/sbom/kev-status"), ("GET", "/api/v1/pricing/treasury"), ("GET", "/api/v1/pricing/escalation"), ("GET", "/api/v1/proposals/win-loss/summary"), ('DELETE', '/api/v1/dependencies/{dep_id}'), ('DELETE', '/api/v1/report-builder/saved/{rid}'), ('GET', '/api/v1/ai/runs/{run_id}'), ('GET', '/api/v1/ai/status'), ('GET', '/api/v1/changes/{cid}/blast-radius'), ('GET', '/api/v1/compliance/conmon/sla'), ('GET', '/api/v1/connectors/status'), ('GET', '/api/v1/contracts/past-performance/match'), ('GET', '/api/v1/dependencies/blast-radius'), ('GET', '/api/v1/esign/verify'), ('GET', '/api/v1/evidence/artifacts/{aid}'), ('GET', '/api/v1/exec/board-packs/{pack_id}'), ('GET', '/api/v1/exec/personas/{persona}'), ('GET', '/api/v1/exec/roi/presets'), ('GET', '/api/v1/exec/summary'), ('GET', '/api/v1/network/remediation-plan/samples'), ('GET', '/api/v1/oscal/diffs/{did}'), ('GET', '/api/v1/pathtrace/{tid}'), ('GET', '/api/v1/pricing/per-diem'), ('GET', '/api/v1/proposals/{oid}/price'), ('GET', '/api/v1/report-builder/saved/{rid}'), ('GET', '/api/v1/report-builder/schema'), ('GET', '/api/v1/systems/{sid}/poam')}   # 'object' kinds allowed: each is one document
+SINGLE_OBJECTS = {("GET", "/api/v1/sbom/linux-advisories"), ("GET", "/api/v1/contracts/ecfr"), ("GET", "/api/v1/compliance/nist-oscal-status"), ("GET", "/api/v1/sbom/deps-dev"), ("GET", "/api/v1/sbom/kev-status"), ("GET", "/api/v1/pricing/treasury"), ("GET", "/api/v1/pricing/escalation"), ("GET", "/api/v1/proposals/win-loss/summary"), ("DELETE", "/api/v1/dependencies/{dep_id}"), ("DELETE", "/api/v1/report-builder/saved/{rid}"), ("GET", "/api/v1/ai/runs/{run_id}"), ("GET", "/api/v1/ai/status"), ("GET", "/api/v1/changes/{cid}/blast-radius"), ("GET", "/api/v1/compliance/conmon/sla"), ("GET", "/api/v1/connectors/status"), ("GET", "/api/v1/contracts/past-performance/match"), ("GET", "/api/v1/dependencies/blast-radius"), ("GET", "/api/v1/esign/verify"), ("GET", "/api/v1/evidence/artifacts/{aid}"), ("GET", "/api/v1/exec/board-packs/{pack_id}"), ("GET", "/api/v1/exec/personas/{persona}"), ("GET", "/api/v1/exec/roi/presets"), ("GET", "/api/v1/exec/summary"), ("GET", "/api/v1/network/remediation-plan/samples"), ("GET", "/api/v1/oscal/diffs/{did}"), ("GET", "/api/v1/pathtrace/{tid}"), ("GET", "/api/v1/pricing/per-diem"), ("GET", "/api/v1/proposals/{oid}/price"), ("GET", "/api/v1/report-builder/saved/{rid}"), ("GET", "/api/v1/report-builder/schema"), ("GET", "/api/v1/systems/{sid}/poam"), ("GET", "/api/v1/compliance/nist-oscal-baselines"), ("GET", "/api/v1/intel/edgar"), ("GET", "/api/v1/intel/agencies"), ("GET", "/api/v1/intel/fx-rates"), ("GET", "/api/v1/compliance/evidence-pack")}   # 'object' kinds allowed: each is one document
 
 def _limit_param():
     return {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": apiq.MAX_PAGE, "default": apiq.DEFAULT_PAGE},
@@ -1090,7 +1120,7 @@ def _op(method, path, m, op):
                  "TicketPatchIn": apiwrite.TicketPatchIn, "TicketNoteIn": apiwrite.TicketNoteIn,
                  "ChangeIn": apiwrite.ChangeIn, "ChangePatchIn": apiwrite.ChangePatchIn, "ChangeEvidenceIn": apiwrite.ChangeEvidenceIn,
                  "AssetPatchIn": apiwrite.AssetPatchIn, "FindingsBulkIn": apiwrite.FindingsBulkIn, "FindingPatchIn": apiwrite.FindingPatchIn, "CatalogOrderIn": catfulfill.CatalogOrderIn, "CatalogExecuteIn": catfulfill.CatalogExecuteIn, "PbcCreateIn": auditview.PbcCreateIn, "DependencyIn": SD.DependencyIn, "PathTraceRunIn": PT.PathTraceRunIn, "PathTraceLinkIn": PT.PathTraceLinkIn, "ArtifactVerifyIn": EA.ArtifactVerifyIn, "ClassCCreateIn": EA.ClassCCreateIn, "OscalDiffIn": EA.OscalDiffIn, "ReportPreviewIn": RB.ReportPreviewIn, "SavedReportIn": RB.SavedReportIn, "ShredRequestIn": RFP.ShredRequestIn, "RequirementCreateIn": RFP.RequirementCreateIn, "OutlineCreateIn": RFP.OutlineCreateIn, "ReviewCreateIn": RFP.ReviewCreateIn, "LibItemIn": PCL.LibItemIn, "PastPerfIn": PCL.PastPerfIn, "KeyPersonnelIn": PCL.KeyPersonnelIn, "RateSetIn": PRC.RateSetIn, "LcatIn": PRC.LcatIn, "LcatBenchmarkIn": PRC.LcatBenchmarkIn, "LaborLineIn": PRC.LaborLineIn, "OdcLineIn": PRC.OdcLineIn, "TeamingIn": PRC.TeamingIn, "WinLossIn": PROP.WinLossIn, "ContractEvmIn": KCON.ContractEvmIn, "ContractTransitionIn": KCON.ContractTransitionIn, "ContractPastPerfIn": KCON.ContractPastPerfIn, "AuditBundleIn": AUDBND.AuditBundleIn, "AgencyChecklistImportIn": AGCHK.AgencyChecklistImportIn, "ConmonPromotePoamIn": CONMON.ConmonPromotePoamIn, "PolicyDiffIn": PDIFF.PolicyDiffIn, "RemediationPlanIn": FWREM.RemediationPlanIn, "IrRunbookActionIn": IRRB.IrRunbookActionIn, "VendorRiskCreateIn": VRISK.VendorRiskCreateIn,
-    "DrExerciseCreateIn": DREX.DrExerciseCreateIn, "TrainingCompletionCreateIn": SECTRN.TrainingCompletionCreateIn, "SegMatrixWriteIn": SEGMAT.SegMatrixWriteIn, "AccessReviewActionIn": ACCREV.AccessReviewActionIn, "RiskWaiverCreateIn": RWAIV.RiskWaiverCreateIn, "SspNarrativeUpsertIn": SSPWB.SspNarrativeUpsertIn, "ConfigBaselineCreateIn": CFGBL.ConfigBaselineCreateIn, "PiaRecordCreateIn": PIAREG.PiaRecordCreateIn, "McpServerCreateIn": MCPH.McpServerCreateIn, "OpportunityRadarIngestIn": OPPRAD.OpportunityRadarIngestIn, "OpportunityWatchlistIn": OPPRAD.OpportunityWatchlistIn, "OpportunityPromoteIn": OPPRAD.OpportunityPromoteIn, "GrantsGovSyncIn": OPPRAD.GrantsGovSyncIn, "UsaSpendingSyncIn": OPPRAD.UsaSpendingSyncIn, "GsaCalcSyncIn": OPPRAD.GsaCalcSyncIn, "FederalRegisterSyncIn": OPPRAD.FederalRegisterSyncIn, "NistOscalSyncIn": GRC.NistOscalSyncIn}
+    "DrExerciseCreateIn": DREX.DrExerciseCreateIn, "TrainingCompletionCreateIn": SECTRN.TrainingCompletionCreateIn, "SegMatrixWriteIn": SEGMAT.SegMatrixWriteIn, "AccessReviewActionIn": ACCREV.AccessReviewActionIn, "RiskWaiverCreateIn": RWAIV.RiskWaiverCreateIn, "SspNarrativeUpsertIn": SSPWB.SspNarrativeUpsertIn, "ConfigBaselineCreateIn": CFGBL.ConfigBaselineCreateIn, "PiaRecordCreateIn": PIAREG.PiaRecordCreateIn, "McpServerCreateIn": MCPH.McpServerCreateIn, "OpportunityRadarIngestIn": OPPRAD.OpportunityRadarIngestIn, "OpportunityWatchlistIn": OPPRAD.OpportunityWatchlistIn, "OpportunityPromoteIn": OPPRAD.OpportunityPromoteIn, "GrantsGovSyncIn": OPPRAD.GrantsGovSyncIn, "UsaSpendingSyncIn": OPPRAD.UsaSpendingSyncIn, "GsaCalcSyncIn": OPPRAD.GsaCalcSyncIn, "FederalRegisterSyncIn": OPPRAD.FederalRegisterSyncIn, "NistOscalSyncIn": GRC.NistOscalSyncIn, "LinuxAdvisorySyncIn": SBOM.LinuxAdvisorySyncIn, "NistOscalBaselineSyncIn": GRC.NistOscalBaselineSyncIn}
         mod = _MODS[m["model"]].model_json_schema()
         if m.get("hmac"):
             ps.append({"name": "X-MMIT-Signature", "in": "header", "required": True, "schema": {"type": "string"},
