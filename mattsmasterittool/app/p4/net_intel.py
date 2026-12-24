@@ -118,6 +118,22 @@ CREATE TABLE IF NOT EXISTS net_intel_ioc_feed (
     PRIMARY KEY (source, ioc_type, indicator)
 );
 CREATE INDEX IF NOT EXISTS idx_net_intel_ioc_type ON net_intel_ioc_feed(ioc_type, confidence);
+
+CREATE TABLE IF NOT EXISTS net_intel_domain_posture_cache (
+    domain TEXT PRIMARY KEY,
+    dnssec_valid INTEGER NOT NULL DEFAULT 0,
+    caa_records_json TEXT NOT NULL DEFAULT '[]',
+    mx_records_json TEXT NOT NULL DEFAULT '[]',
+    spf_record TEXT NOT NULL DEFAULT '',
+    dmarc_record TEXT NOT NULL DEFAULT '',
+    dmarc_policy TEXT NOT NULL DEFAULT '',
+    mta_sts_record TEXT NOT NULL DEFAULT '',
+    score INTEGER NOT NULL DEFAULT 0,
+    grade TEXT NOT NULL DEFAULT 'F',
+    bod_18_01_compliant INTEGER NOT NULL DEFAULT 0,
+    findings_json TEXT NOT NULL DEFAULT '[]',
+    checked_at TEXT NOT NULL
+);
 """
 
 PROVIDERS: dict[str, dict[str, str]] = {
@@ -703,6 +719,23 @@ CURATED_INFRA_REPOS: dict[str, str] = {
     "tailscale/tailscale": "Tailscale Mesh VPN",
 }
 
+COLS_DOMAIN_POSTURE = (
+    ("domain", "Normalized domain name"),
+    ("dnssec_valid", "Whether DNSSEC AD/DS validation passed", "bool"),
+    ("caa_records", "Published CAA certificate authority authorization records", "list"),
+    ("mx_records", "Published MX mail exchanger records", "list"),
+    ("spf_record", "SPF v=spf1 TXT record"),
+    ("dmarc_record", "DMARC v=DMARC1 TXT record"),
+    ("dmarc_policy", "Parsed DMARC enforcement policy (reject, quarantine, none)"),
+    ("mta_sts_record", "MTA-STS v=STSv1 TXT record"),
+    ("score", "Domain & email security posture score (0-100)", "int"),
+    ("grade", "Letter grade (A-F)"),
+    ("bod_18_01_compliant", "CISA BOD 18-01 compliance (DNSSEC + DMARC p=reject)", "bool"),
+    ("findings", "Actionable remediation findings", "list"),
+    ("source", "cache, cache_miss, or live"),
+    ("checked_at", "UTC timestamp of last check"),
+)
+
 COLS_GITHUB_RELEASE = (
     ("repo", "GitHub repository in owner/repo format", "text"),
     ("tag_name", "Latest published release tag", "text"),
@@ -1085,8 +1118,225 @@ def api_network_intel_edl(
     )
 
 
+
+_DOMAIN_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$")
+_DOH_BASE = "https://cloudflare-dns.com/dns-query"
+
+
+def _normalize_domain(domain: str) -> str:
+    d = (domain or "").strip().lower().rstrip(".")
+    if not d or len(d) > 253 or not _DOMAIN_RE.match(d):
+        raise ValueError(f"Invalid domain name: {domain!r}")
+    return d
+
+
+def _doh_query(name: str, rtype: str, *, fetcher=None) -> dict[str, Any]:
+    url = f"{_DOH_BASE}?name={urllib.parse.quote(name)}&type={urllib.parse.quote(rtype)}"
+    if fetcher is not None:
+        return fetcher(url)
+    req = urllib.request.Request(
+        url,
+        headers={"Accept": "application/dns-json", "User-Agent": "MMIT-NetIntel/0.71"},
+    )
+    with urllib.request.urlopen(req, timeout=10) as resp:
+        return json.loads(resp.read().decode("utf-8", errors="replace"))
+
+
+def _extract_txt_values(payload: dict[str, Any]) -> list[str]:
+    out: list[str] = []
+    for ans in payload.get("Answer") or []:
+        if int(ans.get("type") or 0) == 16:
+            raw = str(ans.get("data") or "").strip()
+            # Cloudflare DoH wraps TXT chunks in quotes; join adjacent quoted chunks.
+            if raw.startswith('"') and raw.endswith('"'):
+                raw = raw[1:-1].replace('" "', "").replace('\"', '"')
+            out.append(raw)
+    return out
+
+
+def _score_domain_posture(
+    *,
+    dnssec_valid: bool,
+    caa_records: list[str],
+    spf_record: str,
+    dmarc_record: str,
+    dmarc_policy: str,
+    mta_sts_record: str,
+) -> tuple[int, str, bool, list[str]]:
+    score = 0
+    findings: list[str] = []
+
+    if dnssec_valid:
+        score += 25
+    else:
+        findings.append("DNSSEC is not validated (AD=false / no DS record); required by CISA BOD 18-01.")
+
+    if caa_records:
+        score += 15
+    else:
+        findings.append("No CAA record published; add CAA records to restrict authorized certificate authorities.")
+
+    spf_low = spf_record.lower()
+    if spf_record:
+        if "-all" in spf_low:
+            score += 20
+        elif "~all" in spf_low:
+            score += 14
+            findings.append("SPF uses softfail (~all); tighten to hardfail (-all) once authorized senders are verified.")
+        else:
+            score += 8
+            findings.append("SPF record lacks strict -all or ~all enforcement.")
+    else:
+        findings.append("No SPF (v=spf1) TXT record found.")
+
+    if dmarc_policy == "reject":
+        score += 25
+    elif dmarc_policy == "quarantine":
+        score += 18
+        findings.append("DMARC policy is p=quarantine; upgrade to p=reject for full CISA BOD 18-01 compliance.")
+    elif dmarc_record:
+        score += 8
+        findings.append("DMARC policy is p=none (monitor only); enforce p=quarantine or p=reject.")
+    else:
+        findings.append("No DMARC (_dmarc) TXT record found; required by CISA BOD 18-01.")
+
+    if mta_sts_record:
+        score += 15
+    else:
+        findings.append("No MTA-STS (_mta-sts) record published for inbound SMTP TLS enforcement.")
+
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    bod_18_01 = bool(dnssec_valid and dmarc_policy == "reject")
+    return score, grade, bod_18_01, findings
+
+
+def check_domain_posture(domain: str, *, live: bool = False, fetcher=None) -> dict[str, Any]:
+    """Offline-first Domain & Email Security Posture check (DNSSEC, CAA, MX, SPF, DMARC, MTA-STS, CISA BOD 18-01)."""
+    dom = _normalize_domain(domain)
+    if not live:
+        with conn() as c:
+            row = c.execute(
+                "SELECT * FROM net_intel_domain_posture_cache WHERE domain=?",
+                (dom,),
+            ).fetchone()
+        if row:
+            return {
+                "domain": row["domain"],
+                "dnssec_valid": bool(row["dnssec_valid"]),
+                "caa_records": json.loads(row["caa_records_json"] or "[]"),
+                "mx_records": json.loads(row["mx_records_json"] or "[]"),
+                "spf_record": row["spf_record"],
+                "dmarc_record": row["dmarc_record"],
+                "dmarc_policy": row["dmarc_policy"],
+                "mta_sts_record": row["mta_sts_record"],
+                "score": int(row["score"]),
+                "grade": row["grade"],
+                "bod_18_01_compliant": bool(row["bod_18_01_compliant"]),
+                "findings": json.loads(row["findings_json"] or "[]"),
+                "source": "cache",
+                "checked_at": row["checked_at"],
+            }
+        return {
+            "domain": dom,
+            "dnssec_valid": False,
+            "caa_records": [],
+            "mx_records": [],
+            "spf_record": "",
+            "dmarc_record": "",
+            "dmarc_policy": "",
+            "mta_sts_record": "",
+            "score": 0,
+            "grade": "F",
+            "bod_18_01_compliant": False,
+            "findings": ["Not cached locally; re-run with live=true to query DNS-over-HTTPS."],
+            "source": "cache_miss",
+            "checked_at": "",
+        }
+
+    ds_res = _doh_query(dom, "DS", fetcher=fetcher)
+    caa_res = _doh_query(dom, "CAA", fetcher=fetcher)
+    mx_res = _doh_query(dom, "MX", fetcher=fetcher)
+    txt_res = _doh_query(dom, "TXT", fetcher=fetcher)
+    dmarc_res = _doh_query(f"_dmarc.{dom}", "TXT", fetcher=fetcher)
+    sts_res = _doh_query(f"_mta-sts.{dom}", "TXT", fetcher=fetcher)
+
+    dnssec_valid = bool(ds_res.get("AD") or (ds_res.get("Answer") and any(int(a.get("type") or 0) == 43 for a in ds_res.get("Answer") or [])))
+    caa_records = [str(a.get("data") or "") for a in (caa_res.get("Answer") or []) if int(a.get("type") or 0) == 257]
+    mx_records = [str(a.get("data") or "") for a in (mx_res.get("Answer") or []) if int(a.get("type") or 0) == 15]
+    spf_candidates = [t for t in _extract_txt_values(txt_res) if t.lower().startswith("v=spf1")]
+    spf_record = spf_candidates[0] if spf_candidates else ""
+    dmarc_candidates = [t for t in _extract_txt_values(dmarc_res) if t.lower().startswith("v=dmarc1")]
+    dmarc_record = dmarc_candidates[0] if dmarc_candidates else ""
+    m_pol = re.search(r"(?:^|;\s*)p=(reject|quarantine|none)\b", dmarc_record, re.IGNORECASE)
+    dmarc_policy = m_pol.group(1).lower() if m_pol else ""
+    sts_candidates = [t for t in _extract_txt_values(sts_res) if t.lower().startswith("v=stsv1")]
+    mta_sts_record = sts_candidates[0] if sts_candidates else ""
+
+    score, grade, bod_18_01, findings = _score_domain_posture(
+        dnssec_valid=dnssec_valid,
+        caa_records=caa_records,
+        spf_record=spf_record,
+        dmarc_record=dmarc_record,
+        dmarc_policy=dmarc_policy,
+        mta_sts_record=mta_sts_record,
+    )
+    ts = now()
+    with conn() as c:
+        c.execute(
+            """INSERT OR REPLACE INTO net_intel_domain_posture_cache
+            (domain, dnssec_valid, caa_records_json, mx_records_json, spf_record, dmarc_record,
+             dmarc_policy, mta_sts_record, score, grade, bod_18_01_compliant, findings_json, checked_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (
+                dom,
+                1 if dnssec_valid else 0,
+                json.dumps(caa_records),
+                json.dumps(mx_records),
+                spf_record,
+                dmarc_record,
+                dmarc_policy,
+                mta_sts_record,
+                score,
+                grade,
+                1 if bod_18_01 else 0,
+                json.dumps(findings),
+                ts,
+            ),
+        )
+    return {
+        "domain": dom,
+        "dnssec_valid": dnssec_valid,
+        "caa_records": caa_records,
+        "mx_records": mx_records,
+        "spf_record": spf_record,
+        "dmarc_record": dmarc_record,
+        "dmarc_policy": dmarc_policy,
+        "mta_sts_record": mta_sts_record,
+        "score": score,
+        "grade": grade,
+        "bod_18_01_compliant": bod_18_01,
+        "findings": findings,
+        "source": "live",
+        "checked_at": ts,
+    }
+
+
+@router.get("/api/v1/network/intel/domain-posture")
+def api_network_intel_domain_posture(request: Request, domain: str, live: bool = False):
+    tok = apiq.authenticate(request, "compliance:read")
+    if not apiq.allowed_orgs(tok):
+        raise ApiError(403, "forbidden", "Token has no organization access")
+    try:
+        res = check_domain_posture(domain, live=live)
+    except ValueError as exc:
+        raise ApiError(400, "invalid_parameter", str(exc))
+    except Exception as exc:
+        raise ApiError(502, "upstream_error", f"Domain posture lookup failed: {exc}")
+    return JSONResponse(res)
+
+
 def _cache_stats() -> dict[str, int]:
-    out = {"cloud_prefixes": 0, "rpki": 0, "rdap": 0, "asn": 0, "ipinfo": 0, "peeringdb": 0, "github_releases": 0, "iocs": 0}
+    out = {"cloud_prefixes": 0, "rpki": 0, "rdap": 0, "asn": 0, "ipinfo": 0, "peeringdb": 0, "github_releases": 0, "iocs": 0, "domain_posture": 0}
     try:
         with conn() as c:
             out["cloud_prefixes"] = c.execute("SELECT COUNT(*) FROM net_intel_cloud_prefixes").fetchone()[0]
@@ -1097,6 +1347,7 @@ def _cache_stats() -> dict[str, int]:
             out["peeringdb"] = c.execute("SELECT COUNT(*) FROM net_intel_peeringdb_cache").fetchone()[0]
             out["github_releases"] = c.execute("SELECT COUNT(*) FROM net_intel_github_release_cache").fetchone()[0]
             out["iocs"] = c.execute("SELECT COUNT(*) FROM net_intel_ioc_feed").fetchone()[0]
+            out["domain_posture"] = c.execute("SELECT COUNT(*) FROM net_intel_domain_posture_cache").fetchone()[0]
     except Exception:
         pass
     return out
@@ -1125,6 +1376,7 @@ def ui_network_intel(request: Request, u=Depends(user)):
         form_current_version="",
         form_edl_kind="ip",
         form_edl_fmt="panos",
+        form_domain="",
         form_live=False,
     )
 
@@ -1141,6 +1393,7 @@ def ui_network_intel_post(
     current_version: str = Form(""),
     edl_kind: str = Form("ip"),
     edl_fmt: str = Form("panos"),
+    domain: str = Form(""),
     live: str = Form(""),
     u=Depends(user),
 ):
@@ -1161,6 +1414,8 @@ def ui_network_intel_post(
             result = lookup_peeringdb_asn(asn, live=is_live)
         elif action == "github_release":
             result = lookup_github_release(repo, current_version=current_version, live=is_live)
+        elif action == "domain_posture":
+            result = check_domain_posture(domain, live=is_live)
         elif action == "sync_iocs":
             result = sync_abusech_iocs(feed="all", days=1, limit=100)
         elif action == "edl":
@@ -1193,5 +1448,6 @@ def ui_network_intel_post(
         form_current_version=current_version,
         form_edl_kind=edl_kind,
         form_edl_fmt=edl_fmt,
+        form_domain=domain,
         form_live=is_live,
     )

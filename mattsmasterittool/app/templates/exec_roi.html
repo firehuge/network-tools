@@ -1,0 +1,155 @@
+{% extends "base.html" %}
+{% block body %}
+<div class="hd">
+  <div>
+    <h1>Enterprise Tool-Consolidation &amp; ROI / TCO Calculator</h1>
+    <p class="muted">Quantify annual software license savings, engineering hours reclaimed, payback period, and 3-year TCO when consolidating up to 14 IT, cybersecurity, and GovCon tools into self-hosted MMIT.</p>
+  </div>
+  <div class="row tight">
+    <a class="btn sm sec" href="/exec">Executive Dashboard</a>
+    <a class="btn sm sec" href="/contracts">Contracts &amp; EVM</a>
+  </div>
+</div>
+
+{% if msg %}
+<div class="card"><p><strong>{{ msg }}</strong></p></div>
+{% endif %}
+
+<section class="card">
+  <h2>1-Click Buyer Archetypes</h2>
+  <div class="row tight">
+    {% for p in presets %}
+    <a class="btn sm {% if active_preset == p.key %}{% else %}sec{% endif %}" href="/exec/roi?preset={{ p.key }}">{{ p.name }}</a>
+    {% endfor %}
+  </div>
+</section>
+
+<div class="kpis">
+  <div class="kpi">
+    <div class="k">{{ money(calc.year1_net_savings) }}</div>
+    <div class="l">Year-1 Net Savings</div>
+    <div class="muted small">License {{ money(calc.annual_license_savings) }} + Labor {{ money(calc.annual_labor_savings) }}</div>
+  </div>
+  <div class="kpi">
+    <div class="k">{{ money(calc.three_year_savings) }}</div>
+    <div class="l">3-Year Cumulative Savings</div>
+    <div class="muted small">3-Year ROI: {{ pct(calc.three_year_roi_pct) }}</div>
+  </div>
+  <div class="kpi">
+    <div class="k">{{ calc.payback_months }} mo</div>
+    <div class="l">Estimated Payback Period</div>
+    <div class="muted small">MMIT Annual Cost: {{ money(calc.mmit_annual_cost) }}</div>
+  </div>
+  <div class="kpi">
+    <div class="k">{{ calc.tools_consolidated }} / 14</div>
+    <div class="l">Tools Consolidated</div>
+    <div class="muted small">{{ pct(calc.license_reduction_pct) }} license reduction · {{ calc.annual_hours_saved }} eng hrs/yr</div>
+  </div>
+</div>
+
+<section class="card">
+  <h2>Model &amp; Save Custom Scenario</h2>
+  <form method="post" action="/exec/roi/save">
+    <input type="hidden" name="archetype" value="{{ active_preset }}">
+    <div class="row tight">
+      <label for="roi-name">Scenario Name
+        <input id="roi-name" type="text" name="name" value="{{ active_preset_name }}" required maxlength="140">
+      </label>
+      <label for="roi-assets">Managed Assets / Endpoints
+        <input id="roi-assets" type="number" name="assets_count" value="{{ calc.assets_count }}" min="1" max="1000000" required>
+      </label>
+      <label for="roi-headcount">IT &amp; Cyber Engineers
+        <input id="roi-headcount" type="number" name="it_headcount" value="{{ calc.it_headcount }}" min="1" max="50000" required>
+      </label>
+      <label for="roi-rate">Loaded Hourly Rate ($)
+        <input id="roi-rate" type="number" name="hourly_rate" value="{{ calc.hourly_rate }}" min="10" max="1000" step="1" required>
+      </label>
+      <label for="roi-mmit">MMIT Annual Cost ($)
+        <input id="roi-mmit" type="number" name="mmit_annual_cost" value="{{ calc.mmit_annual_cost }}" min="0" max="10000000" step="500" required>
+      </label>
+    </div>
+
+    <h3>14 Consolidated Tool Categories</h3>
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Include</th>
+          <th scope="col">Category</th>
+          <th scope="col">Typical Incumbent Stack</th>
+          <th scope="col">Annual Spend (USD)</th>
+          <th scope="col">Eng Hours Saved / Yr</th>
+          <th scope="col">Labor Value Saved</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for b in calc.breakdown %}
+        <tr>
+          <td>
+            <label for="cat-{{ b.key }}" class="sr-only">Include {{ b.label }}</label>
+            <input id="cat-{{ b.key }}" type="checkbox" name="cat_enabled" value="{{ b.key }}"{% if b.enabled %} checked{% endif %}>
+          </td>
+          <td><strong>{{ b.label }}</strong></td>
+          <td class="muted">{{ b.incumbents }}</td>
+          <td>
+            <label for="spend-{{ b.key }}" class="sr-only">Annual spend for {{ b.label }}</label>
+            <input id="spend-{{ b.key }}" type="number" name="spend_{{ b.key }}" value="{{ b.default_spend }}" min="0" step="100">
+          </td>
+          <td>{{ b.hours_saved }}</td>
+          <td>{{ money(b.labor_savings) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+
+    <div class="row tight">
+      <label for="roi-notes">Executive Notes
+        <input id="roi-notes" type="text" name="notes" placeholder="e.g., Q1 FY27 SaaS renewal consolidation target" maxlength="500">
+      </label>
+      <button class="btn" type="submit">Save Scenario</button>
+    </div>
+  </form>
+</section>
+
+<section class="card">
+  <h2>Saved ROI &amp; TCO Scenarios ({{ scenarios|length }})</h2>
+  {% if scenarios %}
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Scenario</th>
+        <th scope="col">Assets / Eng</th>
+        <th scope="col">Tools</th>
+        <th scope="col">Incumbent / Yr</th>
+        <th scope="col">Year-1 Net Savings</th>
+        <th scope="col">3-Year Savings</th>
+        <th scope="col">Payback</th>
+        <th scope="col">3-Yr ROI</th>
+        <th scope="col">Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for sc in scenarios %}
+      <tr>
+        <td><strong>{{ sc.name }}</strong>{% if sc.notes %}<div class="muted small">{{ sc.notes }}</div>{% endif %}</td>
+        <td>{{ sc.assets_count }} / {{ sc.it_headcount }}</td>
+        <td>{{ sc.tools_consolidated }}</td>
+        <td>{{ money(sc.incumbent_annual_spend) }}</td>
+        <td><strong>{{ money(sc.year1_net_savings) }}</strong></td>
+        <td>{{ money(sc.three_year_savings) }}</td>
+        <td>{{ sc.payback_months }} mo</td>
+        <td>{{ pct(sc.three_year_roi_pct) }}</td>
+        <td>
+          <a class="btn sm sec" href="/exec/roi/{{ sc.id }}.csv">CSV</a>
+          <form method="post" action="/exec/roi/{{ sc.id }}/delete" class="inline">
+            <button class="btn sm sec" type="submit">Delete</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No saved scenarios yet. Pick a buyer archetype above and click <strong>Save Scenario</strong>.</p>
+  {% endif %}
+</section>
+{% endblock %}

@@ -246,3 +246,40 @@ def test_abusech_ioc_sync_and_vendor_edl_exports(tmp_path, monkeypatch):
 
     dom_body, dom_cnt = N.render_firewall_edl("domain", "fortigate")
     assert dom_cnt == 1 and "bad-c2.example.org" in dom_body
+
+
+def test_domain_posture_offline_and_scoring(monkeypatch):
+    with tempfile.TemporaryDirectory() as td:
+        _use_temp_db(monkeypatch, os.path.join(td, "netintel_dom.db"))
+        from app.db import conn
+        from app.p4 import net_intel as N
+
+        with conn() as c:
+            c.executescript(N.SCHEMA)
+
+        def fake_doh(url: str):
+            if "type=DS" in url:
+                return {"Status": 0, "AD": True, "Answer": [{"type": 43, "data": "2371 13 2 ABCD"}]}
+            if "type=CAA" in url:
+                return {"Status": 0, "AD": True, "Answer": [{"type": 257, "data": '0 issue "letsencrypt.org"'}]}
+            if "type=MX" in url:
+                return {"Status": 0, "AD": True, "Answer": [{"type": 15, "data": "10 mail.example.com."}]}
+            if "_dmarc." in url:
+                return {"Status": 0, "AD": True, "Answer": [{"type": 16, "data": '"v=DMARC1; p=reject; rua=mailto:dmarc@example.com"'}]}
+            if "_mta-sts." in url:
+                return {"Status": 0, "AD": True, "Answer": [{"type": 16, "data": '"v=STSv1; id=20261223"'}]}
+            return {"Status": 0, "AD": True, "Answer": [{"type": 16, "data": '"v=spf1 include:_spf.example.com -all"'}]}
+
+        live = N.check_domain_posture("example.com", live=True, fetcher=fake_doh)
+        assert live["source"] == "live"
+        assert live["dnssec_valid"] is True
+        assert live["dmarc_policy"] == "reject"
+        assert live["score"] == 100
+        assert live["grade"] == "A"
+        assert live["bod_18_01_compliant"] is True
+        assert live["findings"] == []
+
+        cached = N.check_domain_posture("example.com", live=False)
+        assert cached["source"] == "cache"
+        assert cached["score"] == 100
+        assert cached["bod_18_01_compliant"] is True

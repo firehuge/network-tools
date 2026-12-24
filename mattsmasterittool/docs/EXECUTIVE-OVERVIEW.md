@@ -49,3 +49,7 @@ Security teams don't have to take marketing claims on faith — every control is
 1. **Try the live public sandbox:** Visit the hosted demo (seeded with realistic multi-vendor assets, compliance rollups, Opportunity Radar, and Agent 2.5.0 telemetry; reset hourly).
 2. **Stand up an isolated lab pilot:** Follow [`docs/BUYER-DEPLOYMENT-GUIDE.md`](BUYER-DEPLOYMENT-GUIDE.md) for the 30-day pilot path (5-minute container/Linux/Windows install through hardened FIPS/PostgreSQL deployment).
 3. **Review network & firewall rules:** Hand [`docs/FIREWALL-PORTS.md`](FIREWALL-PORTS.md) directly to network security.
+
+
+## Executive Buyer Pitch & ROI Calculator
+- See [`docs/ENTERPRISE-ROI-PITCH.md`](ENTERPRISE-ROI-PITCH.md) and `/exec/roi` for the interactive 14-tool consolidation ROI/TCO calculator and 5-minute executive demo script.

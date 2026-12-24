@@ -17,6 +17,7 @@
         <th scope="col">PeeringDB ASNs</th>
         <th scope="col">GitHub Releases</th>
         <th scope="col">IOC Blocklist</th>
+        <th scope="col">Domain Posture</th>
       </tr>
     </thead>
     <tbody>
@@ -29,6 +30,7 @@
         <td>{{ stats.peeringdb }}</td>
         <td>{{ stats.github_releases }}</td>
         <td>{{ stats.iocs }}</td>
+        <td>{{ stats.domain_posture }}</td>
       </tr>
     </tbody>
   </table>
@@ -47,6 +49,7 @@
         <select name="action">
           <option value="asn" {% if form_action == 'asn' %}selected{% endif %}>BGP ASN Overview &amp; Prefixes (RIPEstat)</option>
           <option value="cloud_match" {% if form_action == 'cloud_match' %}selected{% endif %}>Cloud Egress Prefix Match (AWS / GCP / Cloudflare)</option>
+          <option value="domain_posture" {% if form_action == 'domain_posture' %}selected{% endif %}>Domain &amp; Email Security Posture (DNSSEC / CAA / SPF / DMARC)</option>
           <option value="edl" {% if form_action == 'edl' %}selected{% endif %}>Firewall EDL / IOC Blocklist Generator</option>
           <option value="github_release" {% if form_action == 'github_release' %}selected{% endif %}>Firmware &amp; Infrastructure Release Check (GitHub)</option>
           <option value="ipinfo" {% if form_action == 'ipinfo' %}selected{% endif %}>IP Geolocation &amp; Anycast (IPinfo)</option>
@@ -56,6 +59,9 @@
           <option value="sync_cloud" {% if form_action == 'sync_cloud' %}selected{% endif %}>Sync Cloud Prefix Feeds (Live)</option>
           <option value="sync_iocs" {% if form_action == 'sync_iocs' %}selected{% endif %}>Sync ThreatFox &amp; URLhaus IOCs (Live)</option>
         </select>
+      </label>
+      <label>Domain (DNSSEC / CAA / SPF / DMARC)
+        <input type="text" name="domain" value="{{ form_domain }}" placeholder="e.g. example.com" maxlength="253">
       </label>
       <label>IP or CIDR (Cloud / RDAP / IPinfo)
         <input type="text" name="ip" value="{{ form_ip }}" placeholder="e.g. 198.51.100.10" maxlength="64">

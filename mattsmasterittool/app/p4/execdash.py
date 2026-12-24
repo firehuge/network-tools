@@ -64,6 +64,23 @@ CREATE TABLE IF NOT EXISTS exec_board_packs(
     created_ts TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS ix_exec_board_packs_org ON exec_board_packs(org_id, created_ts);
+
+CREATE TABLE IF NOT EXISTS exec_roi_scenarios(
+    id INTEGER PRIMARY KEY,
+    org_id INTEGER NOT NULL DEFAULT 0,
+    name TEXT NOT NULL,
+    archetype TEXT NOT NULL DEFAULT 'custom',
+    assets_count INTEGER NOT NULL DEFAULT 500,
+    it_headcount INTEGER NOT NULL DEFAULT 12,
+    hourly_rate REAL NOT NULL DEFAULT 115.0,
+    mmit_annual_cost REAL NOT NULL DEFAULT 24000.0,
+    categories_json TEXT NOT NULL,
+    summary_json TEXT NOT NULL,
+    notes TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL,
+    created_ts TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_exec_roi_org ON exec_roi_scenarios(org_id, created_ts);
 """
 
 MONEY_ROLES = frozenset({"Admin", "Executive", "Finance", "Pricing"})
@@ -1528,3 +1545,433 @@ def api_get_board_pack(request: Request, pack_id: int):
         **{k: pack[k] for k, _ in COLS_BOARD_PACKS},
         "payload": json.loads(pack["payload_json"]),
     })
+
+
+# ---------------------------------------------------------------------------
+# Enterprise Tool-Consolidation & ROI / TCO Calculator (v0.71)
+# ---------------------------------------------------------------------------
+COLS_ROI_SCENARIOS = [
+    ("id", "ROI scenario ID"),
+    ("org_id", "Organization ID"),
+    ("name", "Scenario name"),
+    ("archetype", "Buyer archetype preset key"),
+    ("assets_count", "Managed assets / endpoints"),
+    ("it_headcount", "IT & security engineering headcount"),
+    ("hourly_rate", "Fully loaded engineering hourly rate (USD)"),
+    ("mmit_annual_cost", "Annual MMIT hosting & enterprise support cost (USD)"),
+    ("incumbent_annual_spend", "Annual incumbent software stack spend (USD)"),
+    ("annual_license_savings", "Annual software license savings (USD)"),
+    ("annual_hours_saved", "Engineering hours saved per year"),
+    ("annual_labor_savings", "Annual engineering labor value saved (USD)"),
+    ("year1_net_savings", "Total Year-1 net savings (USD)"),
+    ("three_year_savings", "3-Year cumulative net savings (USD)"),
+    ("payback_months", "Estimated payback period in months"),
+    ("three_year_roi_pct", "3-Year return on investment (%)"),
+    ("tools_consolidated", "Number of standalone tools consolidated"),
+    ("created_by", "Created by"),
+    ("created_ts", "Created timestamp"),
+]
+
+# 14 enterprise IT / Cyber / GovCon tool categories MMIT consolidates.
+# Each entry: (key, label, typical_incumbents, base_annual_usd, per_asset_usd, hours_saved_per_eng_yr)
+ROI_CATEGORIES: list[dict[str, Any]] = [
+    {"key": "itsm", "label": "ITSM & Service Desk", "incumbents": "Enterprise SaaS ITSM / Ticketing", "base_usd": 36000.0, "per_asset_usd": 24.0, "hrs_per_eng": 28.0},
+    {"key": "cmdb_dcim", "label": "CMDB, Asset Inventory & DCIM", "incumbents": "Standalone CMDB + Rack/Power DCIM", "base_usd": 24000.0, "per_asset_usd": 14.0, "hrs_per_eng": 22.0},
+    {"key": "fw_config", "label": "Firewall Policy, Drift & CAB Prep", "incumbents": "Network Policy & Firewall Audit Suite", "base_usd": 42000.0, "per_asset_usd": 18.0, "hrs_per_eng": 36.0},
+    {"key": "pki_certs", "label": "PKI & Certificate Auto-Renewal", "incumbents": "Enterprise CLM / Cert Lifecycle SaaS", "base_usd": 28000.0, "per_asset_usd": 12.0, "hrs_per_eng": 24.0},
+    {"key": "vuln_sbom", "label": "SBOM, Vulnerability & EOL Radar", "incumbents": "Vuln Scanner + SBOM/SCA Platform", "base_usd": 34000.0, "per_asset_usd": 20.0, "hrs_per_eng": 30.0},
+    {"key": "grc_cmmc", "label": "GRC, CMMC / NIST / STIG Compliance", "incumbents": "Compliance & Audit Evidence GRC SaaS", "base_usd": 48000.0, "per_asset_usd": 10.0, "hrs_per_eng": 40.0},
+    {"key": "monitoring", "label": "Status Page, Uptime & Cloud Radar", "incumbents": "Synthetic Monitoring + Status SaaS", "base_usd": 16000.0, "per_asset_usd": 8.0, "hrs_per_eng": 16.0},
+    {"key": "threat_edl", "label": "Threat Intel & Firewall EDL Feeds", "incumbents": "TIP / Commercial IOC Feed Aggregator", "base_usd": 30000.0, "per_asset_usd": 6.0, "hrs_per_eng": 18.0},
+    {"key": "agent_ops", "label": "Multi-OS Agent Script Runner & Patching", "incumbents": "RMM / Endpoint Automation Suite", "base_usd": 22000.0, "per_asset_usd": 18.0, "hrs_per_eng": 32.0},
+    {"key": "backup_dr", "label": "Backup Verification & DR Testing", "incumbents": "DR Orchestration & Audit Tooling", "base_usd": 18000.0, "per_asset_usd": 8.0, "hrs_per_eng": 14.0},
+    {"key": "govcon_bd", "label": "GovCon Capture, Pipeline & Gate Reviews", "incumbents": "Federal BD / Capture CRM SaaS", "base_usd": 38000.0, "per_asset_usd": 4.0, "hrs_per_eng": 20.0},
+    {"key": "contracts_evm", "label": "Contracts, CLINs, EVM & Transition-In", "incumbents": "CLM + ANSI/EIA-748 EVM Suite", "base_usd": 44000.0, "per_asset_usd": 4.0, "hrs_per_eng": 24.0},
+    {"key": "finops_time", "label": "FinOps, Budgets, Procurement & Timekeeping", "incumbents": "ITFM / Spend & Project Time SaaS", "base_usd": 26000.0, "per_asset_usd": 6.0, "hrs_per_eng": 18.0},
+    {"key": "exec_bi", "label": "Executive Dashboards & Board Packs", "incumbents": "BI Reporting & Governance Portal", "base_usd": 20000.0, "per_asset_usd": 4.0, "hrs_per_eng": 16.0},
+]
+
+ROI_PRESETS: dict[str, dict[str, Any]] = {
+    "midmarket_msp": {
+        "key": "midmarket_msp",
+        "name": "Mid-Market IT Services / MSP (300 Assets)",
+        "description": "Managed service provider consolidating ITSM, CMDB, firewall audit, certs, patching, monitoring, and FinOps.",
+        "assets_count": 300,
+        "it_headcount": 10,
+        "hourly_rate": 105.0,
+        "mmit_annual_cost": 18000.0,
+        "enabled_keys": ["itsm", "cmdb_dcim", "fw_config", "pki_certs", "vuln_sbom", "monitoring", "agent_ops", "backup_dr", "finops_time", "exec_bi"],
+    },
+    "govcon_prime": {
+        "key": "govcon_prime",
+        "name": "Tier-1 Federal Systems Integrator / GovCon (1,500 Assets)",
+        "description": "Full Capture-to-Delivery defense contractor consolidating all 14 IT, cyber, CMMC/STIG, BD, and EVM/Contracts platforms.",
+        "assets_count": 1500,
+        "it_headcount": 35,
+        "hourly_rate": 135.0,
+        "mmit_annual_cost": 48000.0,
+        "enabled_keys": [c["key"] for c in ROI_CATEGORIES],
+    },
+    "high_velocity_ops": {
+        "key": "high_velocity_ops",
+        "name": "High-Velocity Aerospace / AI Infra Operations (2,500 Assets)",
+        "description": "First-principles engineering org eliminating bloated multi-vendor SaaS across data centers, firewalls, PKI, SBOM, and threat EDLs.",
+        "assets_count": 2500,
+        "it_headcount": 45,
+        "hourly_rate": 155.0,
+        "mmit_annual_cost": 60000.0,
+        "enabled_keys": ["itsm", "cmdb_dcim", "fw_config", "pki_certs", "vuln_sbom", "grc_cmmc", "monitoring", "threat_edl", "agent_ops", "backup_dr", "finops_time", "exec_bi"],
+    },
+}
+
+
+def compute_roi_tco(
+    assets_count: int,
+    it_headcount: int,
+    hourly_rate: float,
+    mmit_annual_cost: float,
+    enabled_keys: Optional[list[str]] = None,
+    custom_spends: Optional[dict[str, float]] = None,
+) -> dict[str, Any]:
+    """Pure deterministic Enterprise Tool-Consolidation ROI & 3-Year TCO model."""
+    assets = max(1, min(int(assets_count or 1), 1_000_000))
+    headcount = max(1, min(int(it_headcount or 1), 50_000))
+    rate = max(10.0, min(float(hourly_rate or 115.0), 1000.0))
+    mmit_cost = max(0.0, min(float(mmit_annual_cost or 0.0), 10_000_000.0))
+    enabled = set(enabled_keys) if enabled_keys is not None else {c["key"] for c in ROI_CATEGORIES}
+    overrides = custom_spends or {}
+
+    breakdown: list[dict[str, Any]] = []
+    incumbent_total = 0.0
+    hours_total = 0.0
+    tools_count = 0
+
+    for cat in ROI_CATEGORIES:
+        k = cat["key"]
+        is_on = k in enabled
+        default_spend = round(cat["base_usd"] + cat["per_asset_usd"] * assets, 2)
+        spend = round(max(0.0, float(overrides[k])), 2) if k in overrides and overrides[k] is not None else default_spend
+        hrs = round(cat["hrs_per_eng"] * headcount, 1) if is_on else 0.0
+        labor_usd = round(hrs * rate, 2)
+        if is_on:
+            incumbent_total += spend
+            hours_total += hrs
+            tools_count += 1
+        breakdown.append({
+            "key": k,
+            "label": cat["label"],
+            "incumbents": cat["incumbents"],
+            "enabled": is_on,
+            "annual_spend": spend if is_on else 0.0,
+            "default_spend": default_spend,
+            "hours_saved": hrs,
+            "labor_savings": labor_usd,
+        })
+
+    incumbent_total = round(incumbent_total, 2)
+    hours_total = round(hours_total, 1)
+    annual_license_savings = round(incumbent_total - mmit_cost, 2)
+    license_reduction_pct = round((annual_license_savings / incumbent_total) * 100.0, 1) if incumbent_total > 0 else 0.0
+    annual_labor_savings = round(hours_total * rate, 2)
+    year1_net_savings = round(annual_license_savings + annual_labor_savings, 2)
+    three_year_savings = round(year1_net_savings * 3.0, 2)
+    three_year_mmit_cost = round(mmit_cost * 3.0, 2)
+    if mmit_cost <= 0:
+        payback_months = 0.0
+        three_year_roi_pct = 999.9 if three_year_savings > 0 else 0.0
+    elif year1_net_savings > 0:
+        payback_months = round((mmit_cost / (year1_net_savings + mmit_cost)) * 12.0, 1)
+        three_year_roi_pct = round((three_year_savings / three_year_mmit_cost) * 100.0, 1)
+    else:
+        payback_months = 0.0
+        three_year_roi_pct = round((three_year_savings / three_year_mmit_cost) * 100.0, 1)
+
+    return {
+        "assets_count": assets,
+        "it_headcount": headcount,
+        "hourly_rate": rate,
+        "mmit_annual_cost": mmit_cost,
+        "incumbent_annual_spend": incumbent_total,
+        "annual_license_savings": annual_license_savings,
+        "license_reduction_pct": license_reduction_pct,
+        "annual_hours_saved": hours_total,
+        "annual_labor_savings": annual_labor_savings,
+        "year1_net_savings": year1_net_savings,
+        "three_year_savings": three_year_savings,
+        "three_year_mmit_cost": three_year_mmit_cost,
+        "payback_months": payback_months,
+        "three_year_roi_pct": three_year_roi_pct,
+        "tools_consolidated": tools_count,
+        "breakdown": breakdown,
+    }
+
+
+def _flatten_roi_row(row: dict[str, Any]) -> dict[str, Any]:
+    s = json.loads(row.get("summary_json") or "{}")
+    return {
+        "id": row["id"],
+        "org_id": row["org_id"],
+        "name": row["name"],
+        "archetype": row["archetype"],
+        "assets_count": row["assets_count"],
+        "it_headcount": row["it_headcount"],
+        "hourly_rate": row["hourly_rate"],
+        "mmit_annual_cost": row["mmit_annual_cost"],
+        "incumbent_annual_spend": s.get("incumbent_annual_spend", 0.0),
+        "annual_license_savings": s.get("annual_license_savings", 0.0),
+        "annual_hours_saved": s.get("annual_hours_saved", 0.0),
+        "annual_labor_savings": s.get("annual_labor_savings", 0.0),
+        "year1_net_savings": s.get("year1_net_savings", 0.0),
+        "three_year_savings": s.get("three_year_savings", 0.0),
+        "payback_months": s.get("payback_months", 0.0),
+        "three_year_roi_pct": s.get("three_year_roi_pct", 0.0),
+        "tools_consolidated": s.get("tools_consolidated", 0),
+        "notes": row.get("notes", ""),
+        "created_by": row["created_by"],
+        "created_ts": row["created_ts"],
+    }
+
+
+def list_roi_scenarios(allowed_orgs: Optional[set[int]]) -> list[dict[str, Any]]:
+    rows = _raw("SELECT * FROM exec_roi_scenarios ORDER BY id DESC")
+    if allowed_orgs is not None:
+        rows = [r for r in rows if int(r.get("org_id") or 0) in allowed_orgs]
+    return [_flatten_roi_row(r) for r in rows]
+
+
+def save_roi_scenario(
+    org_id: int,
+    name: str,
+    archetype: str,
+    assets_count: int,
+    it_headcount: int,
+    hourly_rate: float,
+    mmit_annual_cost: float,
+    enabled_keys: Optional[list[str]],
+    custom_spends: Optional[dict[str, float]],
+    notes: str,
+    created_by: str,
+) -> dict[str, Any]:
+    calc = compute_roi_tco(assets_count, it_headcount, hourly_rate, mmit_annual_cost, enabled_keys, custom_spends)
+    ts = now()
+    clean_name = (name or "Enterprise Consolidation Scenario").strip()[:140]
+    clean_arch = (archetype or "custom").strip()[:40]
+    clean_notes = (notes or "").strip()[:500]
+    with db.conn() as c:
+        cur = c.execute(
+            """INSERT INTO exec_roi_scenarios
+               (org_id, name, archetype, assets_count, it_headcount, hourly_rate, mmit_annual_cost,
+                categories_json, summary_json, notes, created_by, created_ts)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (
+                int(org_id),
+                clean_name,
+                clean_arch,
+                calc["assets_count"],
+                calc["it_headcount"],
+                calc["hourly_rate"],
+                calc["mmit_annual_cost"],
+                json.dumps(calc["breakdown"], separators=(",", ":")),
+                json.dumps({k: v for k, v in calc.items() if k != "breakdown"}, separators=(",", ":")),
+                clean_notes,
+                created_by,
+                ts,
+            ),
+        )
+        sid = cur.lastrowid
+        row = dict(c.execute("SELECT * FROM exec_roi_scenarios WHERE id=?", (sid,)).fetchone())
+    out = _flatten_roi_row(row)
+    out["breakdown"] = calc["breakdown"]
+    return out
+
+
+class RoiScenarioCreateIn(BaseModel):
+    name: str = Field(..., min_length=1, max_length=140, description="Scenario name")
+    archetype: str = Field("custom", max_length=40, description="Buyer archetype preset key")
+    assets_count: int = Field(500, ge=1, le=1_000_000, description="Managed assets / endpoints")
+    it_headcount: int = Field(12, ge=1, le=50_000, description="IT & security engineering headcount")
+    hourly_rate: float = Field(115.0, ge=10.0, le=1000.0, description="Loaded hourly rate (USD)")
+    mmit_annual_cost: float = Field(24000.0, ge=0.0, le=10_000_000.0, description="Annual MMIT hosting & support cost (USD)")
+    enabled_keys: Optional[list[str]] = Field(None, description="Enabled consolidation category keys (defaults to all 14)")
+    custom_spends: Optional[dict[str, float]] = Field(None, description="Optional per-category annual spend overrides (USD)")
+    notes: str = Field("", max_length=500, description="Scenario notes")
+    org_id: Optional[int] = Field(None, ge=1, description="Organization ID (defaults to token customer)")
+
+
+@router.get("/exec/roi", response_class=HTMLResponse)
+def exec_roi_page(
+    request: Request,
+    preset: str = "",
+    assets_count: str = "",
+    it_headcount: str = "",
+    hourly_rate: str = "",
+    mmit_annual_cost: str = "",
+    msg: str = "",
+    u=Depends(user),
+):
+    _gate_exec(u)
+    primary_oid, allowed_orgs = _web_org_scope(u, None)
+    p = ROI_PRESETS.get(preset) or ROI_PRESETS["govcon_prime"]
+    a_cnt = int(assets_count) if assets_count.isdigit() else p["assets_count"]
+    h_cnt = int(it_headcount) if it_headcount.isdigit() else p["it_headcount"]
+    try:
+        rate = float(hourly_rate) if hourly_rate else p["hourly_rate"]
+    except ValueError:
+        rate = p["hourly_rate"]
+    try:
+        m_cost = float(mmit_annual_cost) if mmit_annual_cost else p["mmit_annual_cost"]
+    except ValueError:
+        m_cost = p["mmit_annual_cost"]
+    calc = compute_roi_tco(a_cnt, h_cnt, rate, m_cost, p["enabled_keys"])
+    scenarios = list_roi_scenarios(allowed_orgs)
+    return render(
+        request,
+        "exec_roi.html",
+        u,
+        calc=calc,
+        presets=list(ROI_PRESETS.values()),
+        active_preset=p["key"],
+        active_preset_name=p["name"],
+        scenarios=scenarios,
+        primary_org=primary_oid,
+        money=_money,
+        money_exact=_money_exact,
+        pct=_pct,
+        msg=msg,
+    )
+
+
+@router.post("/exec/roi/save")
+async def exec_roi_save(request: Request, u=Depends(user)):
+    _gate_exec(u)
+    primary_oid, allowed_orgs = _web_org_scope(u, None)
+    form = await request.form()
+    name = str(form.get("name") or "Enterprise Consolidation Scenario").strip()
+    archetype = str(form.get("archetype") or "custom").strip()
+    assets_count = int(form.get("assets_count") or 500)
+    it_headcount = int(form.get("it_headcount") or 12)
+    hourly_rate = float(form.get("hourly_rate") or 115.0)
+    mmit_annual_cost = float(form.get("mmit_annual_cost") or 24000.0)
+    notes = str(form.get("notes") or "")
+    enabled_keys = [str(v) for v in form.getlist("cat_enabled")]
+    if not enabled_keys:
+        enabled_keys = [c["key"] for c in ROI_CATEGORIES]
+    custom_spends: dict[str, float] = {}
+    for c in ROI_CATEGORIES:
+        raw_v = form.get(f"spend_{c['key']}")
+        if raw_v is not None and str(raw_v).strip() != "":
+            try:
+                custom_spends[c["key"]] = float(raw_v)
+            except ValueError:
+                pass
+    if primary_oid is None:
+        _o = _raw("SELECT id FROM orgs ORDER BY id LIMIT 1")
+        primary_oid = int(_o[0]["id"]) if _o else 0
+    saved = save_roi_scenario(
+        org_id=primary_oid,
+        name=name,
+        archetype=archetype,
+        assets_count=assets_count,
+        it_headcount=it_headcount,
+        hourly_rate=hourly_rate,
+        mmit_annual_cost=mmit_annual_cost,
+        enabled_keys=enabled_keys,
+        custom_spends=custom_spends,
+        notes=notes,
+        created_by=u["username"],
+    )
+    audit(u, f"exec_roi_save:{saved['id']} {saved['name']}")
+    return go("/exec/roi", f"Saved ROI scenario: {saved['name']}")
+
+
+@router.post("/exec/roi/{sid:int}/delete")
+def exec_roi_delete(sid: int, u=Depends(user)):
+    _gate_exec(u)
+    _, allowed_orgs = _web_org_scope(u, None)
+    rows = _raw("SELECT id, org_id, name FROM exec_roi_scenarios WHERE id=?", (sid,))
+    if not rows:
+        raise HTTPException(404, "ROI scenario not found")
+    if allowed_orgs is not None and int(rows[0]["org_id"]) not in allowed_orgs:
+        raise HTTPException(404, "ROI scenario not found")
+    ex("DELETE FROM exec_roi_scenarios WHERE id=?", (sid,))
+    audit(u, f"exec_roi_delete:{sid} {rows[0]['name']}")
+    return go("/exec/roi", "ROI scenario deleted")
+
+
+@router.get("/exec/roi/{sid:int}.csv")
+def exec_roi_csv(sid: int, u=Depends(user)):
+    _gate_exec(u)
+    _, allowed_orgs = _web_org_scope(u, None)
+    rows = _raw("SELECT * FROM exec_roi_scenarios WHERE id=?", (sid,))
+    if not rows:
+        raise HTTPException(404, "ROI scenario not found")
+    r = rows[0]
+    if allowed_orgs is not None and int(r["org_id"]) not in allowed_orgs:
+        raise HTTPException(404, "ROI scenario not found")
+    flat = _flatten_roi_row(r)
+    breakdown = json.loads(r["categories_json"] or "[]")
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow([csvsafe.safe_cell(x) for x in ("Section", "Item", "Incumbent Tools", "Enabled", "Annual Spend (USD)", "Hours Saved/Yr", "Labor Value Saved (USD)")])
+    w.writerow([csvsafe.safe_cell(x) for x in ("Summary", flat["name"], flat["archetype"], f"{flat['tools_consolidated']} tools", flat["incumbent_annual_spend"], flat["annual_hours_saved"], flat["annual_labor_savings"])])
+    w.writerow([csvsafe.safe_cell(x) for x in ("Summary", "MMIT Annual Cost", "Self-Hosted Offline-First", "Yes", flat["mmit_annual_cost"], "", "")])
+    w.writerow([csvsafe.safe_cell(x) for x in ("Summary", "Year-1 Net Savings", "", "", flat["year1_net_savings"], "", f"Payback: {flat['payback_months']} mo")])
+    w.writerow([csvsafe.safe_cell(x) for x in ("Summary", "3-Year Cumulative Savings", "", "", flat["three_year_savings"], "", f"3-Yr ROI: {flat['three_year_roi_pct']}%")])
+    for b in breakdown:
+        w.writerow([csvsafe.safe_cell(x) for x in ("Category", b["label"], b["incumbents"], "Yes" if b["enabled"] else "No", b["annual_spend"], b["hours_saved"], b["labor_savings"])])
+    return Response(
+        buf.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="mmit-roi-scenario-{sid}.csv"'},
+    )
+
+
+@router.get("/api/v1/exec/roi/presets")
+def api_exec_roi_presets(request: Request):
+    ten.api_auth(request, "exec:read")
+    out = []
+    for p in ROI_PRESETS.values():
+        calc = compute_roi_tco(p["assets_count"], p["it_headcount"], p["hourly_rate"], p["mmit_annual_cost"], p["enabled_keys"])
+        out.append({**p, "computed": {k: v for k, v in calc.items() if k != "breakdown"}})
+    return JSONResponse({"presets": out, "categories": ROI_CATEGORIES})
+
+
+@router.get("/api/v1/exec/roi/scenarios")
+def api_exec_roi_scenarios(request: Request):
+    from . import apiq
+    tok = ten.api_auth(request, "exec:read")
+    allowed = _api_allowed_orgs(tok)
+    rows = list_roi_scenarios(allowed)
+    return apiq.listing_py(request, tok, "Executive ROI & TCO scenarios", rows, COLS_ROI_SCENARIOS, tuple(c[0] for c in COLS_ROI_SCENARIOS))
+
+
+@router.post("/api/v1/exec/roi/scenarios")
+async def api_create_exec_roi_scenario(request: Request, body: RoiScenarioCreateIn):
+    from . import apiq
+    tok = ten.api_auth(request, "exec:write")
+    allowed = _api_allowed_orgs(tok)
+    target_org = body.org_id if body.org_id is not None else tok.get("org_id")
+    if target_org is None or int(target_org) not in allowed:
+        raise apiq.ApiError(403, "forbidden", "Requested organization is outside token scope")
+
+    payload = body.model_dump()
+
+    def _run():
+        saved = save_roi_scenario(
+            org_id=int(target_org),
+            name=body.name,
+            archetype=body.archetype,
+            assets_count=body.assets_count,
+            it_headcount=body.it_headcount,
+            hourly_rate=body.hourly_rate,
+            mmit_annual_cost=body.mmit_annual_cost,
+            enabled_keys=body.enabled_keys,
+            custom_spends=body.custom_spends,
+            notes=body.notes,
+            created_by=f"api:{tok['client_id']}",
+        )
+        out = {k: saved[k] for k, _ in COLS_ROI_SCENARIOS}
+        out["breakdown"] = saved["breakdown"]
+        return 201, out, {}
+
+    return apiq.idempotent(request, tok, payload, _run)

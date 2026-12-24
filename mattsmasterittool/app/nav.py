@@ -40,7 +40,7 @@ BUSINESS_PAGES = ("/", "/home/start-here", "/about", "/legal", "/health", "/stat
                   # Business-role routes for E-01 / E-06 / E-07 / E-11 (pages not on main yet; each page keeps its own role checks,
                   # e.g. global-admin-only feed run / search settings, Finance-only /time/codes)
                   "/time", "/finance/budget", "/finance/rules", "/finance/requests", "/finance/attachments", "/approvals/delegations",
-                  "/proposals/capture", "/proposals/feed", "/proposals/searches", "/proposals/vehicles", "/proposals/forecasts", "/intel", "/exec", "/portfolio", "/persona",
+                  "/proposals/capture", "/proposals/feed", "/proposals/searches", "/proposals/vehicles", "/proposals/forecasts", "/intel", "/exec", "/exec/roi", "/portfolio", "/persona",
                   "/contracts/new", "/contracts/clauses", "/contracts/vehicles",
                   # Supply-chain pages for the E-00 business groups (E-08 Executive affirmation, E-09 FSO, E-11 Contracts / FSO waivers);
                   # each page keeps its own role checks, so other business groups still get 403 there
