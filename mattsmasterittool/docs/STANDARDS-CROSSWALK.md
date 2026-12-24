@@ -1,6 +1,6 @@
 # MMIT US Federal & Industry Standards Coverage Matrix
 
-**Product:** Matt's Master IT Tool (MMIT) · **Release Line:** `0.68.0-beta.1` · **Updated:** 2026-12-23
+**Product:** Matt's Master IT Tool (MMIT) · **Release Line:** `0.69.0-beta.1` · **Updated:** 2026-12-23
 **Scope Note:** MMIT ships framework identifiers, control crosswalks, and automated evidence mappings only — no proprietary licensed benchmark prose (CIS, ISO, PCI, etc.) is bundled.
 
 ---
@@ -37,9 +37,22 @@
 
 ---
 
+
+## 2b. US Federal Acquisition, Capture & Contract Governance Standards
+
+| Standard / Regulation | Scope | MMIT Modules & Automated Evidence Artifacts |
+|---|---|---|
+| **FAR Part 15 & Shipley Capture/Proposal Lifecycle** | Source Selection, Section L/M Compliance, Color Teams, Discussions/BAFO, Debriefings (`15.505`/`15.506`) | Capture Pipeline v2 (Gates 0–4, `pWin`, Black Hat, Win Themes), RFP Shredder & Section L/M Compliance Matrix, Pink/Red/Gold/White Glove Color Team Reviews, EN/BAFO/FPR & Debriefing trackers (`docs/GOVCON-CAPTURE-TO-DELIVERY.md`). |
+| **FAR Part 9.5 (OCI) & FAR 52.219-9 (Small Business)** | Organizational Conflict of Interest & Small Business Subcontracting Goals (`SB`, `SDB`, `WOSB`, `HUBZone`, `SDVOSB`) | OCI risk screening on pursuits, Teaming Agreements / NDA / CTA register, and Small Business subcontracting workshare tracking. |
+| **DCAA SF 1408 & FAR 15.408 (Cost/Pricing & Timekeeping)** | Indirect Rate Pools (Fringe, Overhead, G&A, Fee), Basis of Estimate (BOE), Daily Timekeeping | Approval-gated indirect wrap-rate pools, BOE builder with live **GSA CALC+ v3** benchmarking, Price-to-Win/IGCE models, and DCAA-style daily timekeeping with employee certification, supervisor approval, and immutable correction logs (`/time`). |
+| **DFARS 252.204-7012, ITAR/EAR & FAR 52.204-23/25** | 72-Hour Cyber Incident Clock, Export Control, Prohibited Supply-Chain Sources & TAA | DFARS 72-hour incident tracker (`/dfars/incidents`), ITAR/EAR & Consolidated Screening List (CSL) checks (`/export-control`), FAR 52.204-23/25 & TAA country-of-origin screening (`/supply-chain`), and Contracts v2 CLIN/Mod/CDRL/CPARS/eCFR clause flowdowns (`/contracts`). |
+
+---
+
 ## 3. Companion Assessor & Buyer Documents
 
 - [Executive Overview & Buyer Value Brief](EXECUTIVE-OVERVIEW.md)
+- [Federal & Enterprise Capture-to-Delivery Playbook](GOVCON-CAPTURE-TO-DELIVERY.md)
 - [Buyer & Deployment Guide](BUYER-DEPLOYMENT-GUIDE.md)
 - [Enterprise & Federal Procurement Security Questionnaire](security/MMIT-SECURITY-QUESTIONNAIRE.md)
 - [Testing & Verification Matrix](TESTING-MATRIX.md)

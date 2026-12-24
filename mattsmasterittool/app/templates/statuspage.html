@@ -21,4 +21,16 @@ Ticket # <input name="ticket_id" size="6" value="{{pre.ticket_id or ''}}"> Chang
 <form method="post" action="/statuspage/components">Add component <input name="name" required placeholder="Email"> group <input name="grp" placeholder="Core services">
 {% if orgs %}<select name="org_id" {% if not u.is_platform_admin %}required{% endif %}>{% if u.is_platform_admin %}<option value="">(optional)</option>{% endif %}{% for o in orgs %}<option value="{{o.id}}">{{o.name}}</option>{% endfor %}</select>{% endif %}
 <label><input type="checkbox" name="public" value="1"> public</label> <button class="btn sec">Add</button></form>
-{% if u.is_platform_admin %}<form method="post" action="/statuspage/settings" class="card">Page title <input name="title" value="{{sp_title}}"> <label><input type="checkbox" name="autoresolve" value="1" {% if autores %}checked{% endif %}> Auto-resolve when the linked ticket resolves</label> <button class="btn sec">Save</button></form>{% endif %}{% endblock %}
+{% if u.is_platform_admin %}<form method="post" action="/statuspage/settings" class="card">Page title <input name="title" value="{{sp_title}}"> <label><input type="checkbox" name="autoresolve" value="1" {% if autores %}checked{% endif %}> Auto-resolve when the linked ticket resolves</label> <button class="btn sec">Save</button></form>{% endif %}
+<form method="post" action="/statuspage/uptimerobot/sync" class="card">
+  <strong>External monitor sync (UptimeRobot v2)</strong> — imports external monitors as private components using <code>UPTIMEROBOT_API_KEY</code>.<br>
+  Group <input name="group_name" value="External Monitors (UptimeRobot)" size="32">
+  {% if orgs %}<select name="org_id" {% if not u.is_platform_admin %}required{% endif %}>{% if u.is_platform_admin %}<option value="">(optional)</option>{% endif %}{% for o in orgs %}<option value="{{o.id}}">{{o.name}}</option>{% endfor %}</select>{% endif %}
+  <button class="btn sec">Sync UptimeRobot</button>
+</form>
+<form method="post" action="/statuspage/upstream/sync" class="card">
+  <strong>Upstream Cloud &amp; SaaS Outage Radar</strong> — live-checks official public status feeds (GitHub, Cloudflare, Google Cloud, Atlassian, HashiCorp, Twilio, DigitalOcean; zero API keys).<br>
+  {% if orgs %}<select name="org_id" {% if not u.is_platform_admin %}required{% endif %}>{% if u.is_platform_admin %}<option value="">(optional)</option>{% endif %}{% for o in orgs %}<option value="{{o.id}}">{{o.name}}</option>{% endfor %}</select>{% endif %}
+  <button class="btn sec">Check Upstream Cloud Status</button> · <a href="/api/v1/statuspage/upstream">JSON</a>
+</form>
+{% endblock %}

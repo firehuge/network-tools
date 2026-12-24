@@ -8,6 +8,7 @@ Neutral shape per device (every key optional):
   ifaces            : [{"name", "ip", "prefix"?}]             (prefix is an int, or missing when the device did not say)
   routes            : [{"dst", "gw", "iface"}]                (next hop is always an IPv4 address)"""
 import re, json, ipaddress
+from ..safe_xml import safe_fromstring
 import xml.etree.ElementTree as ET
 
 IP4 = r"(?:\d{1,3}\.){3}\d{1,3}"
@@ -56,7 +57,7 @@ def _xml(text):
     t = text or ""
     i = t.find("<")
     if i < 0: return None
-    try: return ET.fromstring(t[i:])
+    try: return safe_fromstring(t[i:])
     except ET.ParseError: return None
 
 

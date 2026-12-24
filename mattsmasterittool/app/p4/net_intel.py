@@ -21,7 +21,7 @@ import urllib.request
 from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, Form, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 
 from ..db import conn, now
 from ..main import render, require, user
@@ -95,6 +95,29 @@ CREATE TABLE IF NOT EXISTS net_intel_peeringdb_cache (
     fac_count INTEGER NOT NULL DEFAULT 0,
     checked_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS net_intel_github_release_cache (
+    repo TEXT PRIMARY KEY,
+    tag_name TEXT NOT NULL DEFAULT '',
+    release_name TEXT NOT NULL DEFAULT '',
+    published_at TEXT NOT NULL DEFAULT '',
+    html_url TEXT NOT NULL DEFAULT '',
+    prerelease INTEGER NOT NULL DEFAULT 0,
+    checked_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS net_intel_ioc_feed (
+    source TEXT NOT NULL,
+    ioc_type TEXT NOT NULL,
+    indicator TEXT NOT NULL,
+    threat_type TEXT NOT NULL DEFAULT '',
+    malware TEXT NOT NULL DEFAULT '',
+    confidence INTEGER NOT NULL DEFAULT 75,
+    first_seen TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (source, ioc_type, indicator)
+);
+CREATE INDEX IF NOT EXISTS idx_net_intel_ioc_type ON net_intel_ioc_feed(ioc_type, confidence);
 """
 
 PROVIDERS: dict[str, dict[str, str]] = {
@@ -130,27 +153,43 @@ COLS_CLOUD_MATCH = (
 )
 
 
-def _fetch_json(url: str, timeout: int = 10) -> dict[str, Any]:
+_ALLOWED_INTEL_HOSTS = frozenset({
+    "stat.ripe.net",
+    "ip-ranges.amazonaws.com",
+    "www.gstatic.com",
+    "api.cloudflare.com",
+    "rdap.org",
+    "rdap.arin.net",
+    "rdap.db.ripe.net",
+    "rdap.apnic.net",
+    "rdap.lacnic.net",
+    "rdap.afrinic.net",
+    "ipinfo.io",
+    "api.ipinfo.io",
+    "www.peeringdb.com",
+    "api.github.com",
+    "threatfox-api.abuse.ch",
+    "urlhaus-api.abuse.ch",
+})
+
+
+def _fetch_json(
+    url: str,
+    timeout: int = 10,
+    *,
+    headers: Optional[dict[str, str]] = None,
+    post_body: Optional[bytes] = None,
+    max_bytes: int = 25 * 1024 * 1024,
+) -> dict[str, Any]:
     parsed = urllib.parse.urlparse(url)
-    if parsed.scheme != "https" or parsed.hostname not in (
-        "stat.ripe.net",
-        "ip-ranges.amazonaws.com",
-        "www.gstatic.com",
-        "api.cloudflare.com",
-        "rdap.org",
-        "rdap.arin.net",
-        "rdap.db.ripe.net",
-        "rdap.apnic.net",
-        "rdap.lacnic.net",
-        "rdap.afrinic.net",
-        "ipinfo.io",
-        "api.ipinfo.io",
-        "www.peeringdb.com",
-    ):
+    if parsed.scheme != "https" or parsed.hostname not in _ALLOWED_INTEL_HOSTS:
         raise ValueError("URL host not in static HTTPS allow-list")
-    req = urllib.request.Request(url, headers={"User-Agent": "MMIT-NetIntel/0.69", "Accept": "application/json"})
+    hdrs = {"User-Agent": "MMIT-NetIntel/0.71", "Accept": "application/json"}
+    if headers:
+        hdrs.update(headers)
+    req = urllib.request.Request(url, data=post_body, headers=hdrs, method="POST" if post_body is not None else "GET")
     with urllib.request.urlopen(req, timeout=timeout) as resp:  # strict static HTTPS host allow-list above
-        raw = resp.read(25 * 1024 * 1024)
+        raw = resp.read(max_bytes)
     return json.loads(raw.decode("utf-8"))
 
 
@@ -649,8 +688,405 @@ def api_network_intel_peeringdb(request: Request, asn: str = "", live: bool = Fa
     return JSONResponse(res)
 
 
+
+_GH_REPO_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}/[A-Za-z0-9_.-]{1,100}$")
+
+CURATED_INFRA_REPOS: dict[str, str] = {
+    "FRRouting/frr": "FRRouting (BGP/OSPF Routing Stack)",
+    "ansible/ansible": "Ansible Automation",
+    "caddyserver/caddy": "Caddy TLS Reverse Proxy",
+    "grafana/grafana": "Grafana Observability",
+    "hashicorp/terraform": "HashiCorp Terraform",
+    "netbox-community/netbox": "NetBox IPAM / DCIM",
+    "opnsense/core": "OPNsense Firewall",
+    "prometheus/prometheus": "Prometheus Monitoring",
+    "tailscale/tailscale": "Tailscale Mesh VPN",
+}
+
+COLS_GITHUB_RELEASE = (
+    ("repo", "GitHub repository in owner/repo format", "text"),
+    ("tag_name", "Latest published release tag", "text"),
+    ("release_name", "Release display title", "text"),
+    ("published_at", "Upstream release publish timestamp (UTC ISO)", "text"),
+    ("html_url", "Canonical GitHub release URL", "text"),
+    ("current_version", "Caller-supplied installed version (if provided)", "text"),
+    ("drift_status", "Version comparison (up_to_date, upgrade_available, ahead, unknown)", "text"),
+    ("cached", "Whether result came from local SQLite cache", "bool"),
+    ("checked_at", "UTC ISO timestamp of lookup", "text"),
+)
+
+
+def _version_tuple(raw: str) -> tuple[int, ...] | None:
+    s = str(raw or "").strip()
+    if not s:
+        return None
+    m = re.search(r"(\d+(?:\.\d+){1,3})", s)
+    if not m:
+        return None
+    return tuple(int(part) for part in m.group(1).split("."))
+
+
+def compare_release_versions(current_version: str, latest_tag: str) -> str:
+    cur_t = _version_tuple(current_version)
+    lat_t = _version_tuple(latest_tag)
+    if not cur_t or not lat_t:
+        return "unknown"
+    n = max(len(cur_t), len(lat_t))
+    cur_p = cur_t + (0,) * (n - len(cur_t))
+    lat_p = lat_t + (0,) * (n - len(lat_t))
+    if cur_p == lat_p:
+        return "up_to_date"
+    return "upgrade_available" if cur_p < lat_p else "ahead"
+
+
+def parse_github_repo(repo_raw: Any) -> str:
+    repo = str(repo_raw or "").strip().strip("/")
+    if not _GH_REPO_RE.match(repo) or ".." in repo:
+        raise ValueError("Invalid GitHub repository (expected owner/repo)")
+    return repo
+
+
+def lookup_github_release(
+    repo_raw: Any,
+    *,
+    current_version: str = "",
+    live: bool = False,
+    fetcher=_fetch_json,
+) -> dict[str, Any]:
+    repo = parse_github_repo(repo_raw)
+    cur = str(current_version or "").strip()[:64]
+    with conn() as c:
+        cached = c.execute(
+            "SELECT repo, tag_name, release_name, published_at, html_url, prerelease, checked_at "
+            "FROM net_intel_github_release_cache WHERE repo=?",
+            (repo,),
+        ).fetchone()
+    if cached and not live:
+        tag = cached["tag_name"]
+        return {
+            "repo": cached["repo"],
+            "tag_name": tag,
+            "release_name": cached["release_name"],
+            "published_at": cached["published_at"],
+            "html_url": cached["html_url"],
+            "prerelease": bool(cached["prerelease"]),
+            "current_version": cur,
+            "drift_status": compare_release_versions(cur, tag),
+            "cached": True,
+            "checked_at": cached["checked_at"],
+        }
+    if not live:
+        return {
+            "repo": repo,
+            "tag_name": "",
+            "release_name": "",
+            "published_at": "",
+            "html_url": "",
+            "prerelease": False,
+            "current_version": cur,
+            "drift_status": "unknown",
+            "cached": False,
+            "checked_at": "",
+        }
+    owner, name = repo.split("/", 1)
+    url = f"https://api.github.com/repos/{urllib.parse.quote(owner, safe='')}/{urllib.parse.quote(name, safe='')}/releases/latest"
+    payload = fetcher(url)
+    tag = str(payload.get("tag_name") or "")
+    rel_name = str(payload.get("name") or tag)
+    pub = str(payload.get("published_at") or "")
+    html_url = str(payload.get("html_url") or "")
+    if html_url and not html_url.startswith("https://github.com/"):
+        html_url = ""
+    prerelease = bool(payload.get("prerelease"))
+    ts = now()
+    with conn() as c:
+        c.execute(
+            "INSERT OR REPLACE INTO net_intel_github_release_cache"
+            "(repo, tag_name, release_name, published_at, html_url, prerelease, checked_at) VALUES(?,?,?,?,?,?,?)",
+            (repo, tag, rel_name, pub, html_url, 1 if prerelease else 0, ts),
+        )
+    return {
+        "repo": repo,
+        "tag_name": tag,
+        "release_name": rel_name,
+        "published_at": pub,
+        "html_url": html_url,
+        "prerelease": prerelease,
+        "current_version": cur,
+        "drift_status": compare_release_versions(cur, tag),
+        "cached": False,
+        "checked_at": ts,
+    }
+
+
+@router.get("/api/v1/network/intel/github-release")
+def api_network_intel_github_release(
+    request: Request,
+    repo: str = "",
+    current_version: str = "",
+    live: bool = False,
+):
+    tok = apiq.authenticate(request, "compliance:read")
+    if not apiq.allowed_orgs(tok):
+        raise ApiError(403, "forbidden", "Token has no organization access")
+    try:
+        res = lookup_github_release(repo, current_version=current_version, live=bool(live))
+    except ValueError as exc:
+        raise ApiError(400, "invalid_parameter", str(exc))
+    except Exception as exc:
+        raise ApiError(502, "upstream_error", f"GitHub release lookup failed: {exc}")
+    return JSONResponse(res)
+
+
+
+_DOMAIN_RE = re.compile(r"^(?=.{1,253}$)(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$")
+
+EDL_FORMATS: dict[str, str] = {
+    "fortigate": "FortiGate External Threat Feed (plain lines)",
+    "iosxe": "Cisco IOS-XE object-group network",
+    "mikrotik": "MikroTik RouterOS /ip firewall address-list",
+    "panos": "Palo Alto PAN-OS External Dynamic List (EDL)",
+    "pfsense": "pfSense pfBlockerNG Feed (plain lines)",
+    "plain": "Plain-Text IOC List (1 per line)",
+    "vyos": "VyOS firewall address-group CLI",
+}
+
+COLS_IOC_SYNC = (
+    ("feed", "Synced feed selector (all, threatfox, urlhaus)", "text"),
+    ("threatfox_synced", "Number of ThreatFox IOCs upserted", "int"),
+    ("urlhaus_synced", "Number of URLhaus IOCs upserted", "int"),
+    ("total_cached", "Total IOC records in local SQLite cache", "int"),
+    ("synced_at", "UTC ISO timestamp of sync", "text"),
+)
+
+
+def _normalize_ioc(raw_val: str, hint_type: str = "") -> tuple[str, str] | None:
+    s = str(raw_val or "").strip()
+    if not s or len(s) > 512:
+        return None
+    ht = (hint_type or "").lower()
+    if ht == "ip:port":
+        host = s.rsplit(":", 1)[0].strip("[]") if ":" in s else s
+        try:
+            return ("ip", str(ipaddress.ip_address(host)))
+        except ValueError:
+            return None
+    if ht == "ip" or (not ht and not s.startswith("http")):
+        try:
+            return ("ip", str(ipaddress.ip_address(s.strip("[]"))))
+        except ValueError:
+            pass
+    if ht == "url" or s.startswith(("http://", "https://")):
+        parsed = urllib.parse.urlparse(s)
+        if parsed.scheme in ("http", "https") and parsed.hostname:
+            return ("url", s)
+        return None
+    if _DOMAIN_RE.match(s.lower()):
+        return ("domain", s.lower())
+    return None
+
+
+def sync_abusech_iocs(
+    feed: str = "all",
+    *,
+    days: int = 1,
+    limit: int = 100,
+    auth_key: str = "",
+    fetcher=_fetch_json,
+) -> dict[str, Any]:
+    """Opt-in live sync of abuse.ch ThreatFox & URLhaus IOC feeds into local SQLite cache."""
+    f = (feed or "all").strip().lower()
+    if f not in ("all", "threatfox", "urlhaus"):
+        raise ValueError("Invalid feed (expected all, threatfox, or urlhaus)")
+    key = (auth_key or os.environ.get("ABUSECH_AUTH_KEY") or "").strip()
+    if not key:
+        raise ValueError("ABUSECH_AUTH_KEY is not configured")
+    d = max(1, min(int(days), 7))
+    lim = max(1, min(int(limit), 500))
+    ts = now()
+    tf_count = 0
+    uh_count = 0
+    rows: list[tuple[str, str, str, str, str, int, str, str]] = []
+
+    if f in ("all", "threatfox"):
+        body = json.dumps({"query": "get_iocs", "days": d}).encode("utf-8")
+        payload = fetcher(
+            "https://threatfox-api.abuse.ch/api/v1/",
+            headers={"Auth-Key": key, "Content-Type": "application/json"},
+            post_body=body,
+            max_bytes=4 * 1024 * 1024,
+        )
+        data = payload.get("data") or []
+        if isinstance(data, list):
+            for item in data[:lim]:
+                if not isinstance(item, dict):
+                    continue
+                norm = _normalize_ioc(str(item.get("ioc") or ""), str(item.get("ioc_type") or ""))
+                if not norm:
+                    continue
+                ioc_type, indicator = norm
+                conf = int(item.get("confidence_level") or 75)
+                rows.append((
+                    "threatfox",
+                    ioc_type,
+                    indicator,
+                    str(item.get("threat_type") or "")[:64],
+                    str(item.get("malware_printable") or item.get("malware") or "")[:64],
+                    max(0, min(100, conf)),
+                    str(item.get("first_seen") or "")[:32],
+                    ts,
+                ))
+                tf_count += 1
+
+    if f in ("all", "urlhaus"):
+        payload = fetcher(
+            f"https://urlhaus-api.abuse.ch/v1/urls/recent/limit/{lim}/",
+            headers={"Auth-Key": key},
+            max_bytes=4 * 1024 * 1024,
+        )
+        urls = payload.get("urls") or []
+        if isinstance(urls, list):
+            for item in urls[:lim]:
+                if not isinstance(item, dict):
+                    continue
+                u = str(item.get("url") or "").strip()
+                norm = _normalize_ioc(u, "url")
+                if norm:
+                    rows.append((
+                        "urlhaus",
+                        norm[0],
+                        norm[1],
+                        str(item.get("threat") or "malware_download")[:64],
+                        ",".join(str(t) for t in (item.get("tags") or [])[:3])[:64],
+                        85,
+                        str(item.get("date_added") or "")[:32],
+                        ts,
+                    ))
+                    uh_count += 1
+                    host = urllib.parse.urlparse(norm[1]).hostname or ""
+                    hnorm = _normalize_ioc(host)
+                    if hnorm and hnorm[0] in ("ip", "domain"):
+                        rows.append((
+                            "urlhaus",
+                            hnorm[0],
+                            hnorm[1],
+                            str(item.get("threat") or "malware_download")[:64],
+                            ",".join(str(t) for t in (item.get("tags") or [])[:3])[:64],
+                            85,
+                            str(item.get("date_added") or "")[:32],
+                            ts,
+                        ))
+
+    with conn() as c:
+        if rows:
+            c.executemany(
+                "INSERT OR REPLACE INTO net_intel_ioc_feed"
+                "(source, ioc_type, indicator, threat_type, malware, confidence, first_seen, updated_at) "
+                "VALUES(?,?,?,?,?,?,?,?)",
+                rows,
+            )
+        total = c.execute("SELECT COUNT(*) FROM net_intel_ioc_feed").fetchone()[0]
+    return {
+        "feed": f,
+        "threatfox_synced": tf_count,
+        "urlhaus_synced": uh_count,
+        "total_cached": int(total),
+        "synced_at": ts,
+    }
+
+
+def render_firewall_edl(
+    kind: str = "ip",
+    fmt: str = "plain",
+    *,
+    min_confidence: int = 50,
+    limit: int = 500,
+) -> tuple[str, int]:
+    """Render cached IOC indicators as a vendor-native Firewall External Dynamic List or blocklist CLI."""
+    k = (kind or "ip").strip().lower()
+    if k not in ("ip", "domain", "url"):
+        raise ValueError("Invalid kind (expected ip, domain, or url)")
+    f = (fmt or "plain").strip().lower()
+    if f not in EDL_FORMATS:
+        raise ValueError(f"Unsupported EDL format: {fmt}")
+    if f in ("mikrotik", "vyos", "iosxe") and k != "ip":
+        raise ValueError(f"Format '{f}' requires kind='ip'")
+    mc = max(0, min(int(min_confidence), 100))
+    lim = max(1, min(int(limit), 5000))
+
+    with conn() as c:
+        rows = c.execute(
+            "SELECT indicator, source, malware, confidence FROM net_intel_ioc_feed "
+            "WHERE ioc_type=? AND confidence>=? ORDER BY confidence DESC, indicator ASC LIMIT ?",
+            (k, mc, lim),
+        ).fetchall()
+
+    seen: set[str] = set()
+    uniq: list[tuple[str, str, str]] = []
+    for r in rows:
+        ind = str(r["indicator"])
+        if ind not in seen:
+            seen.add(ind)
+            uniq.append((ind, str(r["source"]), str(r["malware"] or "")))
+
+    if f in ("plain", "panos", "fortigate", "pfsense"):
+        body = "\n".join(ind for ind, _, _ in uniq) + ("\n" if uniq else "")
+        return body, len(uniq)
+    if f == "mikrotik":
+        lines = [
+            f'/ip firewall address-list add list=MMIT-IOC-BLOCK address={ind} comment="{src}:{re.sub(r"[^A-Za-z0-9._-]+", "-", mal)[:32]}"'
+            for ind, src, mal in uniq
+        ]
+        return ("\n".join(lines) + ("\n" if lines else "")), len(uniq)
+    if f == "vyos":
+        lines = [f"set firewall group address-group MMIT-IOC-BLOCK address {ind}" for ind, _, _ in uniq]
+        return ("\n".join(lines) + ("\n" if lines else "")), len(uniq)
+    # iosxe
+    lines = ["object-group network MMIT-IOC-BLOCK"] + [f" host {ind}" for ind, _, _ in uniq]
+    return ("\n".join(lines) + "\n"), len(uniq)
+
+
+@router.post("/api/v1/network/intel/ioc-sync")
+def api_network_intel_ioc_sync(request: Request, feed: str = "all", days: int = 1, limit: int = 100):
+    tok = apiq.authenticate(request, "compliance:read")
+    if not apiq.allowed_orgs(tok):
+        raise ApiError(403, "forbidden", "Token has no organization access")
+    try:
+        res = sync_abusech_iocs(feed=feed, days=days, limit=limit)
+    except ValueError as exc:
+        raise ApiError(400, "invalid_parameter", str(exc))
+    except Exception as exc:
+        raise ApiError(502, "upstream_error", f"abuse.ch IOC sync failed: {exc}")
+    return JSONResponse(res)
+
+
+@router.get("/api/v1/network/intel/edl")
+def api_network_intel_edl(
+    request: Request,
+    kind: str = "ip",
+    fmt: str = "plain",
+    min_confidence: int = 50,
+    limit: int = 500,
+):
+    tok = apiq.authenticate(request, "compliance:read")
+    if not apiq.allowed_orgs(tok):
+        raise ApiError(403, "forbidden", "Token has no organization access")
+    try:
+        body, count = render_firewall_edl(kind=kind, fmt=fmt, min_confidence=min_confidence, limit=limit)
+    except ValueError as exc:
+        raise ApiError(400, "invalid_parameter", str(exc))
+    return PlainTextResponse(
+        body,
+        headers={
+            "Cache-Control": "no-store",
+            "X-IOC-Count": str(count),
+            "Content-Disposition": f'inline; filename="mmit-edl-{kind}-{fmt}.txt"',
+        },
+    )
+
+
 def _cache_stats() -> dict[str, int]:
-    out = {"cloud_prefixes": 0, "rpki": 0, "rdap": 0, "asn": 0, "ipinfo": 0, "peeringdb": 0}
+    out = {"cloud_prefixes": 0, "rpki": 0, "rdap": 0, "asn": 0, "ipinfo": 0, "peeringdb": 0, "github_releases": 0, "iocs": 0}
     try:
         with conn() as c:
             out["cloud_prefixes"] = c.execute("SELECT COUNT(*) FROM net_intel_cloud_prefixes").fetchone()[0]
@@ -659,6 +1095,8 @@ def _cache_stats() -> dict[str, int]:
             out["asn"] = c.execute("SELECT COUNT(*) FROM net_intel_asn_cache").fetchone()[0]
             out["ipinfo"] = c.execute("SELECT COUNT(*) FROM net_intel_ipinfo_cache").fetchone()[0]
             out["peeringdb"] = c.execute("SELECT COUNT(*) FROM net_intel_peeringdb_cache").fetchone()[0]
+            out["github_releases"] = c.execute("SELECT COUNT(*) FROM net_intel_github_release_cache").fetchone()[0]
+            out["iocs"] = c.execute("SELECT COUNT(*) FROM net_intel_ioc_feed").fetchone()[0]
     except Exception:
         pass
     return out
@@ -673,6 +1111,7 @@ def ui_network_intel(request: Request, u=Depends(user)):
         u,
         stats=_cache_stats(),
         providers=sorted(PROVIDERS.items()),
+        infra_repos=sorted(CURATED_INFRA_REPOS.items(), key=lambda kv: kv[1].lower()),
         result=None,
         result_kind="",
         error="",
@@ -681,6 +1120,11 @@ def ui_network_intel(request: Request, u=Depends(user)):
         form_asn="",
         form_prefix="",
         form_provider="",
+        edl_formats=sorted(EDL_FORMATS.items()),
+        form_repo="",
+        form_current_version="",
+        form_edl_kind="ip",
+        form_edl_fmt="panos",
         form_live=False,
     )
 
@@ -693,6 +1137,10 @@ def ui_network_intel_post(
     asn: str = Form(""),
     prefix: str = Form(""),
     provider: str = Form(""),
+    repo: str = Form(""),
+    current_version: str = Form(""),
+    edl_kind: str = Form("ip"),
+    edl_fmt: str = Form("panos"),
     live: str = Form(""),
     u=Depends(user),
 ):
@@ -711,6 +1159,13 @@ def ui_network_intel_post(
             result = lookup_ipinfo(ip, live=is_live)
         elif action == "peeringdb":
             result = lookup_peeringdb_asn(asn, live=is_live)
+        elif action == "github_release":
+            result = lookup_github_release(repo, current_version=current_version, live=is_live)
+        elif action == "sync_iocs":
+            result = sync_abusech_iocs(feed="all", days=1, limit=100)
+        elif action == "edl":
+            edl_body, edl_count = render_firewall_edl(kind=edl_kind, fmt=edl_fmt)
+            result = {"kind": edl_kind, "format": edl_fmt, "count": edl_count, "preview": edl_body[:4000]}
         elif action == "sync_cloud":
             targets = [provider.strip().lower()] if provider.strip() else sorted(PROVIDERS.keys())
             result = {"synced": [sync_cloud_prefixes(p) for p in targets]}
@@ -724,6 +1179,7 @@ def ui_network_intel_post(
         u,
         stats=_cache_stats(),
         providers=sorted(PROVIDERS.items()),
+        infra_repos=sorted(CURATED_INFRA_REPOS.items(), key=lambda kv: kv[1].lower()),
         result=result,
         result_kind=action,
         error=error,
@@ -732,5 +1188,10 @@ def ui_network_intel_post(
         form_asn=asn,
         form_prefix=prefix,
         form_provider=provider,
+        edl_formats=sorted(EDL_FORMATS.items()),
+        form_repo=repo,
+        form_current_version=current_version,
+        form_edl_kind=edl_kind,
+        form_edl_fmt=edl_fmt,
         form_live=is_live,
     )

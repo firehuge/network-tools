@@ -18,12 +18,15 @@ changes on devices.
 """
 from __future__ import annotations
 
+import hashlib
+import io
 import json
 import re
+import zipfile
 from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, Form, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 
 from ..main import render, require, user
@@ -458,6 +461,118 @@ def _commit_footer(vendor: str, snap: str) -> list[str]:
     return ["# pfSense applies rules via filter_configure(); verify state table via 'pfctl -ss | head'"]
 
 
+
+_ROLLBACK_ETA_MINUTES: dict[str, int] = {
+    "junos": 2,
+    "panos": 3,
+    "iosxe": 3,
+    "vyos": 3,
+    "mikrotik": 4,
+    "f5": 4,
+    "fortigate": 5,
+    "pfsense": 5,
+}
+
+
+def compute_blast_radius(
+    vendor: str,
+    steps: list[dict[str, Any]],
+    findings: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Compute executive & CAB Pre-Change Blast-Radius Preview before applying firewall remediation."""
+    v = _norm_vendor(vendor)
+    affected_rules: list[str] = []
+    seen_rules: set[str] = set()
+    sev_counts = {"critical": 0, "high": 0, "medium": 0, "low": 0, "info": 0}
+    touches_any_any = False
+    touches_mgmt = False
+    touches_logging_only = bool(steps)
+
+    for s in steps:
+        sev = str(s.get("severity") or "medium").lower()
+        sev_counts[sev] = sev_counts.get(sev, 0) + 1
+        rname = str(s.get("rule_name") or "").strip()
+        if rname and rname not in seen_rules:
+            seen_rules.add(rname)
+            affected_rules.append(rname)
+        blob = " ".join([
+            str(s.get("finding_id") or ""),
+            str(s.get("summary") or ""),
+            " ".join(str(c) for c in (s.get("apply_commands") or [])),
+        ]).lower()
+        if any(k in blob for k in ("any-any", "any/any", "overly broad", "disabled yes", "set status disable", "deactivate", "drop", "deny")):
+            touches_any_any = True
+            touches_logging_only = False
+        if any(k in blob for k in ("ssh", "rdp", "https", "443", "22", "3389", "mgmt", "management", "httpd", "telnet", "winbox")):
+            touches_mgmt = True
+            touches_logging_only = False
+        if "log" not in blob:
+            touches_logging_only = False
+
+    # Extract unique zones/interfaces mentioned in findings if present
+    zones: set[str] = set()
+    for f in findings or []:
+        for key in ("zone", "src_zone", "dst_zone", "interface", "srcintf", "dstintf", "from_zone", "to_zone"):
+            val = str(f.get(key) or "").strip()
+            if val and val.lower() not in ("any", "all"):
+                zones.add(val[:40])
+
+    # Deterministic 0-100 blast score
+    score = (
+        sev_counts["critical"] * 28
+        + sev_counts["high"] * 16
+        + sev_counts["medium"] * 8
+        + sev_counts["low"] * 3
+        + (15 if touches_mgmt else 0)
+        + (12 if touches_any_any else 0)
+        + min(len(affected_rules) * 4, 20)
+    )
+    if touches_logging_only:
+        score = min(score, 20)
+    score = max(0, min(100, score))
+
+    if score >= 75:
+        tier = "critical"
+        window = "emergency_or_maintenance_window"
+        signoffs = ["Network Engineer", "ISSO / Security", "CAB Chair"]
+    elif score >= 45:
+        tier = "high"
+        window = "change_window"
+        signoffs = ["Network Engineer", "ISSO / Security", "CAB Chair"]
+    elif score >= 20:
+        tier = "moderate"
+        window = "change_window"
+        signoffs = ["Network Engineer", "ISSO / Security"]
+    else:
+        tier = "low"
+        window = "standard_business_hours"
+        signoffs = ["Network Engineer"]
+
+    if not steps:
+        session_impact = "none"
+    elif touches_mgmt:
+        session_impact = "management_plane_risk"
+    elif touches_any_any:
+        session_impact = "existing_sessions_may_drop"
+    elif touches_logging_only:
+        session_impact = "none"
+    else:
+        session_impact = "scoped_traffic_policy_shift"
+
+    return {
+        "blast_score": score,
+        "blast_tier": tier,
+        "affected_rule_count": len(affected_rules),
+        "affected_rules": affected_rules[:50],
+        "affected_zones": sorted(zones)[:25],
+        "severity_breakdown": sev_counts,
+        "session_impact": session_impact,
+        "recommended_window": window,
+        "cab_signoffs_required": signoffs,
+        "rollback_eta_minutes": _ROLLBACK_ETA_MINUTES.get(v, 5),
+    }
+
+
 def generate_remediation_plan(
     vendor: str,
     findings: list[dict[str, Any]],
@@ -479,7 +594,8 @@ def generate_remediation_plan(
     for s in steps:
         if _SEV_RANK.get(s["severity"], 0) > _SEV_RANK.get(max_sev, 0):
             max_sev = s["severity"]
-    requires_cab = max_sev in ("critical", "high") or len(steps) >= 3
+    blast_radius = compute_blast_radius(v, steps, ordered)
+    requires_cab = max_sev in ("critical", "high") or len(steps) >= 3 or blast_radius["blast_tier"] in ("high", "critical")
 
     apply_lines: list[str] = [f"# MMIT Remediation Plan — {VENDORS[v]} ({dev}) [{chg}]", "# 1. Pre-flight Backup"]
     apply_lines.extend(backup_cmds)
@@ -513,6 +629,12 @@ def generate_remediation_plan(
         f"- **Risk Level:** `{max_sev}` | **CAB Approval Recommended:** `{'yes' if requires_cab else 'no'}`",
         f"- **Steps:** `{len(steps)}`",
         "",
+        "## Pre-Change Blast-Radius Preview",
+        f"- **Blast Score:** `{blast_radius['blast_score']}/100` (`{blast_radius['blast_tier']}`)",
+        f"- **Session Impact:** `{blast_radius['session_impact']}` | **Recommended Window:** `{blast_radius['recommended_window']}`",
+        f"- **Affected Rules (`{blast_radius['affected_rule_count']}`):** {', '.join(f'`{r}`' for r in blast_radius['affected_rules'][:15]) or 'none'}",
+        f"- **Required Sign-Offs:** {', '.join(blast_radius['cab_signoffs_required'])} | **Atomic Rollback ETA:** `~{blast_radius['rollback_eta_minutes']} min`",
+        "",
         "## Pre-Checks",
         "```text",
         *pre_checks,
@@ -538,6 +660,7 @@ def generate_remediation_plan(
         "risk_level": max_sev,
         "requires_cab": requires_cab,
         "step_count": len(steps),
+        "blast_radius": blast_radius,
         "pre_checks": pre_checks,
         "backup_commands": backup_cmds,
         "remediation_steps": steps,
@@ -688,3 +811,150 @@ async def api_network_remediation_plan(request: Request):
         raise ApiError(400, "invalid_parameter", str(exc))
 
     return JSONResponse(plan)
+
+
+# ------------------------------------------------------------------ CAB Remediation Pack (.zip)
+
+def _safe_slug(value: str, fallback: str) -> str:
+    slug = re.sub(r"[^A-Za-z0-9._-]+", "-", (value or "").strip()).strip(".-")
+    return (slug[:48] or fallback)
+
+
+def build_remediation_pack_zip(plan: dict[str, Any]) -> tuple[bytes, str, str]:
+    """Build a deterministic, SHA-256-verified CAB remediation pack ZIP archive.
+
+    Contains:
+      - README-CAB.md   (Markdown CAB change request & risk summary)
+      - plan.json       (Canonical JSON plan payload)
+      - 01-precheck.txt (Pre-checks + pre-flight backup commands)
+      - 02-apply.txt    (Vendor-native apply script)
+      - 03-verify.txt   (Per-step post-change verification commands)
+      - 04-rollback.txt (Atomic rollback script)
+      - SHA256SUMS.txt  (SHA-256 digest manifest of all 6 artifacts)
+    """
+    precheck_lines = [
+        f"# Pre-Checks — {plan.get('device_name', 'device')} ({plan.get('vendor_label', plan.get('vendor', ''))})",
+        f"# Change Ref: {plan.get('change_ref', 'CHG-0001')}",
+        "",
+        *list(plan.get("pre_checks") or []),
+        "",
+        "# Pre-Flight Backup Commands",
+        *list(plan.get("backup_commands") or []),
+        "",
+    ]
+    verify_lines = [
+        f"# Verification Commands — {plan.get('device_name', 'device')} ({plan.get('vendor_label', plan.get('vendor', ''))})",
+        f"# Change Ref: {plan.get('change_ref', 'CHG-0001')}",
+        "",
+    ]
+    for step in list(plan.get("remediation_steps") or []):
+        verify_lines.append(f"# Step {step.get('step', '?')}: {step.get('title', '')}")
+        for cmd in list(step.get("verify_commands") or []):
+            verify_lines.append(str(cmd))
+        verify_lines.append("")
+
+    members: list[tuple[str, bytes]] = [
+        ("README-CAB.md", (str(plan.get("markdown_change_plan") or "").rstrip() + "\n").encode("utf-8")),
+        ("plan.json", (json.dumps(plan, indent=2, sort_keys=True) + "\n").encode("utf-8")),
+        ("01-precheck.txt", "\n".join(precheck_lines).encode("utf-8")),
+        ("02-apply.txt", (str(plan.get("full_apply_script") or "").rstrip() + "\n").encode("utf-8")),
+        ("03-verify.txt", "\n".join(verify_lines).encode("utf-8")),
+        ("04-rollback.txt", (str(plan.get("full_rollback_script") or "").rstrip() + "\n").encode("utf-8")),
+    ]
+    checksum_lines = [
+        f"{hashlib.sha256(data).hexdigest()}  {name}"
+        for name, data in members
+    ]
+    members.append(("SHA256SUMS.txt", ("\n".join(checksum_lines) + "\n").encode("utf-8")))
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for name, data in members:
+            zi = zipfile.ZipInfo(filename=name, date_time=(2026, 1, 1, 0, 0, 0))
+            zi.compress_type = zipfile.ZIP_DEFLATED
+            zi.external_attr = 0o644 << 16
+            zf.writestr(zi, data)
+    raw = buf.getvalue()
+    digest = hashlib.sha256(raw).hexdigest()
+    v_slug = _safe_slug(str(plan.get("vendor") or ""), "fw")
+    d_slug = _safe_slug(str(plan.get("device_name") or ""), "device")
+    c_slug = _safe_slug(str(plan.get("change_ref") or ""), "chg")
+    filename = f"remediation-pack-{v_slug}-{d_slug}-{c_slug}.zip"
+    return raw, filename, digest
+
+
+def _pack_response(plan: dict[str, Any]) -> Response:
+    raw, filename, digest = build_remediation_pack_zip(plan)
+    return Response(
+        content=raw,
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Cache-Control": "no-store",
+            "X-Pack-SHA256": digest,
+        },
+    )
+
+
+@router.post("/network/remediation-plan/pack")
+def ui_remediation_plan_pack(
+    request: Request,
+    vendor: str = Form("panos"),
+    device_name: str = Form("edge-fw-01"),
+    change_ref: str = Form("CHG-0001"),
+    mode: str = Form("hygiene"),
+    config_text: str = Form(""),
+    baseline_config: str = Form(""),
+    candidate_config: str = Form(""),
+    u=Depends(user),
+):
+    require(u, "Network", "ISSO", "Auditor", "Server")
+    if mode == "drift":
+        plan = plan_from_drift(vendor, baseline_config, candidate_config, device_name=device_name, change_ref=change_ref)
+    else:
+        plan = plan_from_config(vendor, config_text, device_name=device_name, change_ref=change_ref)
+    return _pack_response(plan)
+
+
+@router.post("/api/v1/network/remediation-plan/pack")
+async def api_network_remediation_plan_pack(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    allowed = apiq.allowed_orgs(tok)
+    if not allowed:
+        raise ApiError(403, "forbidden", "Token has no organization access")
+    try:
+        raw = await request.json()
+        body = RemediationPlanIn(**(raw if isinstance(raw, dict) else {}))
+    except Exception as exc:
+        raise ApiError(400, "invalid_body", f"Invalid request payload: {exc}")
+
+    try:
+        if body.findings:
+            plan = generate_remediation_plan(
+                body.vendor,
+                body.findings,
+                device_name=body.device_name,
+                change_ref=body.change_ref,
+                source=body.source or "mixed",
+            )
+        elif body.baseline_config or body.candidate_config:
+            plan = plan_from_drift(
+                body.vendor,
+                body.baseline_config,
+                body.candidate_config,
+                device_name=body.device_name,
+                change_ref=body.change_ref,
+            )
+        elif body.config_text:
+            plan = plan_from_config(
+                body.vendor,
+                body.config_text,
+                device_name=body.device_name,
+                change_ref=body.change_ref,
+            )
+        else:
+            raise ApiError(400, "invalid_parameter", "Provide findings, config_text, or baseline_config + candidate_config")
+    except ValueError as exc:
+        raise ApiError(400, "invalid_parameter", str(exc))
+
+    return _pack_response(plan)

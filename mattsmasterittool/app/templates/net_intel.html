@@ -2,7 +2,7 @@
 {% block title %}Network &amp; BGP Intelligence Workbench{% endblock %}
 {% block content %}
 <h1>Network &amp; BGP Intelligence Workbench</h1>
-<p class="muted">Offline-first SQLite-cached network intelligence with opt-in live sync across RIPEstat (RPKI ROA &amp; ASN), RDAP, PeeringDB, IPinfo, and official AWS, Google Cloud, and Cloudflare egress prefix feeds. <a href="/network/rule-hygiene">Rule hygiene</a> &middot; <a href="/network/remediation-plan">Remediation plans</a> &middot; <a href="/fwrules">Firewall rules</a></p>
+<p class="muted">Offline-first SQLite-cached network intelligence with opt-in live sync across RIPEstat (RPKI ROA &amp; ASN), RDAP, PeeringDB, IPinfo, GitHub Public Releases, abuse.ch ThreatFox &amp; URLhaus Firewall EDLs, and official AWS, Google Cloud, and Cloudflare egress prefix feeds. <a href="/network/rule-hygiene">Rule hygiene</a> &middot; <a href="/network/remediation-plan">Remediation plans</a> &middot; <a href="/fwrules">Firewall rules</a></p>
 
 <section class="card">
   <h2>Local Cache Inventory</h2>
@@ -15,6 +15,8 @@
         <th scope="col">BGP ASNs</th>
         <th scope="col">IPinfo Records</th>
         <th scope="col">PeeringDB ASNs</th>
+        <th scope="col">GitHub Releases</th>
+        <th scope="col">IOC Blocklist</th>
       </tr>
     </thead>
     <tbody>
@@ -25,6 +27,8 @@
         <td>{{ stats.asn }}</td>
         <td>{{ stats.ipinfo }}</td>
         <td>{{ stats.peeringdb }}</td>
+        <td>{{ stats.github_releases }}</td>
+        <td>{{ stats.iocs }}</td>
       </tr>
     </tbody>
   </table>
@@ -43,11 +47,14 @@
         <select name="action">
           <option value="asn" {% if form_action == 'asn' %}selected{% endif %}>BGP ASN Overview &amp; Prefixes (RIPEstat)</option>
           <option value="cloud_match" {% if form_action == 'cloud_match' %}selected{% endif %}>Cloud Egress Prefix Match (AWS / GCP / Cloudflare)</option>
+          <option value="edl" {% if form_action == 'edl' %}selected{% endif %}>Firewall EDL / IOC Blocklist Generator</option>
+          <option value="github_release" {% if form_action == 'github_release' %}selected{% endif %}>Firmware &amp; Infrastructure Release Check (GitHub)</option>
           <option value="ipinfo" {% if form_action == 'ipinfo' %}selected{% endif %}>IP Geolocation &amp; Anycast (IPinfo)</option>
           <option value="peeringdb" {% if form_action == 'peeringdb' %}selected{% endif %}>PeeringDB ASN &amp; IXP Profile</option>
           <option value="rdap" {% if form_action == 'rdap' %}selected{% endif %}>RDAP IP Ownership (RIR)</option>
           <option value="rpki" {% if form_action == 'rpki' %}selected{% endif %}>RPKI ROA Validation (RIPEstat)</option>
           <option value="sync_cloud" {% if form_action == 'sync_cloud' %}selected{% endif %}>Sync Cloud Prefix Feeds (Live)</option>
+          <option value="sync_iocs" {% if form_action == 'sync_iocs' %}selected{% endif %}>Sync ThreatFox &amp; URLhaus IOCs (Live)</option>
         </select>
       </label>
       <label>IP or CIDR (Cloud / RDAP / IPinfo)
@@ -64,6 +71,31 @@
           <option value="">All providers</option>
           {% for k, info in providers %}
           <option value="{{ k }}" {% if form_provider == k %}selected{% endif %}>{{ info.label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>GitHub Repo (owner/repo)
+        <input type="text" name="repo" list="curated-infra-repos" value="{{ form_repo }}" placeholder="e.g. netbox-community/netbox" maxlength="165">
+        <datalist id="curated-infra-repos">
+          {% for slug, label in infra_repos %}
+          <option value="{{ slug }}">{{ label }}</option>
+          {% endfor %}
+        </datalist>
+      </label>
+      <label>Installed Version (optional drift check)
+        <input type="text" name="current_version" value="{{ form_current_version }}" placeholder="e.g. v4.7.0" maxlength="64">
+      </label>
+      <label>EDL Indicator Type
+        <select name="edl_kind">
+          <option value="domain" {% if form_edl_kind == 'domain' %}selected{% endif %}>Domains</option>
+          <option value="ip" {% if form_edl_kind == 'ip' %}selected{% endif %}>IP Addresses</option>
+          <option value="url" {% if form_edl_kind == 'url' %}selected{% endif %}>Malicious URLs</option>
+        </select>
+      </label>
+      <label>EDL Vendor Format
+        <select name="edl_fmt">
+          {% for k, label in edl_formats %}
+          <option value="{{ k }}" {% if form_edl_fmt == k %}selected{% endif %}>{{ label }}</option>
           {% endfor %}
         </select>
       </label>

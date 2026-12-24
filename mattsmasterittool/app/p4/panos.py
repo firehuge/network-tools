@@ -6,6 +6,7 @@ config the firewall actually enforces, so managed firewalls use that. Panorama i
 device group in its own config; for checks about Panorama's own hardening those sections are set aside.
 All calls here are read-only operational commands."""
 import re
+from ..safe_xml import safe_fromstring
 import xml.etree.ElementTree as ET
 
 OPS = {
@@ -27,7 +28,7 @@ def mode_from(info_xml, pstatus_xml):
     Managed = `show panorama-status` lists a Panorama server (connected or not; a disconnected managed box still runs
     pushed config). Anything unreadable -> standalone (the local running config is then the only source)."""
     model = ""
-    try: model = (ET.fromstring(info_xml).findtext(".//system/model") or "").strip()
+    try: model = (safe_fromstring(info_xml).findtext(".//system/model") or "").strip()
     except Exception: pass
     if model.lower() == "panorama" or re.match(r"(?i)^m-\d", model): return "panorama"
     if _ok(pstatus_xml) and re.search(r"(?im)^\s*(Panorama Server \d+|Connected)\s*:", pstatus_xml.replace("<![CDATA[", "\n")): return "managed"
@@ -80,7 +81,7 @@ def panorama_own(cfg_text):
     i = cfg_text.find("<")
     if i < 0: return cfg_text
     head, body = cfg_text[:i], cfg_text[i:]
-    try: root = ET.fromstring(body)
+    try: root = safe_fromstring(body)
     except ET.ParseError: return cfg_text
     cfg = root if root.tag == "config" else root.find(".//config")
     if cfg is None: return cfg_text

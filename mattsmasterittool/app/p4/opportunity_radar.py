@@ -733,7 +733,8 @@ def parse_rss_payload(xml_text: str, default_jurisdiction: str = "state", provid
     # Reject DOCTYPE / entity expansion attempts for XXE safety
     if "<!DOCTYPE" in xml_text.upper() or "<!ENTITY" in xml_text.upper():
         raise ValueError("XML feeds containing DOCTYPE or ENTITY declarations are rejected")
-    root = ET.fromstring(xml_text.strip())
+    from ..safe_xml import safe_fromstring
+    root = safe_fromstring(xml_text.strip())
     out: list[dict[str, Any]] = []
 
     def _txt(el: ET.Element, *tags: str) -> str:

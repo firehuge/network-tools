@@ -24,6 +24,7 @@ preflight -> download_base -> download_target -> install -> reboot -> verify_onl
 CMDB asset's os_version is updated. API keys come from the device's saved API credential (Monitoring > device credentials,
 encrypted at rest); they are sent only in the X-PAN-KEY header and are never written to logs, audit lines, the DB or pages."""
 import json, os, re, threading, time
+from ..safe_xml import safe_fromstring
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from functools import total_ordering
@@ -213,7 +214,7 @@ class Pan:
         try: text = (TRANSPORT or _http)(self.c, params)
         except PanError: raise
         except Exception as e: raise PanError("unreachable", f"{self.c.get('label') or 'device'}: " + _scrub(e, self.c.get("key")))
-        try: root = ET.fromstring(text)
+        try: root = safe_fromstring(text)
         except ET.ParseError: raise PanError("bad_response", "response is not XML")
         if root.get("status") != "success":
             msg = " ".join(t.strip() for t in root.itertext() if t.strip())

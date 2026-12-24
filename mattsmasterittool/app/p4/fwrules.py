@@ -1,6 +1,7 @@
 """Firewall rule analyzer: parse PAN-OS (XML or set format), FortiGate (CLI) or CSV rulebases; find any-any / overly permissive, shadowed, redundant,
 unused (hit counts) and disabled rules; turn selected cleanup recommendations into a change."""
 import re, io, csv, json, ipaddress, datetime as dt, xml.etree.ElementTree as ET, httpx
+from ..safe_xml import safe_fromstring
 from fastapi import APIRouter, Request, Form, UploadFile, File, HTTPException, Depends
 from fastapi.responses import HTMLResponse
 from ..db import q, ex, now
@@ -25,7 +26,7 @@ def _members(e, tag):
     return [m.text.strip() for m in x.findall("member") if m.text] if x is not None else [ANY]
 
 def parse_pan_xml(text):
-    root = ET.fromstring(text[text.find("<"):])
+    root = safe_fromstring(text[text.find("<"):])
     addrs, groups, svcs = {}, {}, {}
     for e in root.iter("address"):
         for a in e.findall("entry"):
@@ -334,7 +335,7 @@ def parse_routeros(text):
 def parse_pfsense(text):
     """pfSense config.xml: <filter><rule> (pass = allow, block/reject = deny) and <aliases>. Interface networks (lan, wanip, ...)
     are kept as named built-ins."""
-    i = text.find("<pfsense"); root = ET.fromstring(text[i:]) if i >= 0 else ET.fromstring(text)
+    i = text.find("<pfsense"); root = safe_fromstring(text[i:]) if i >= 0 else safe_fromstring(text)
     rules, addrs, groups, svcs = [], {}, {}, {}
     for al in root.findall("./aliases/alias"):
         nm, typ, vals = (al.findtext("name") or "").strip(), (al.findtext("type") or "").strip(), (al.findtext("address") or "").split()
@@ -468,7 +469,7 @@ def apply_hits(rules, text):
     """CSV with columns name,hits[,last_hit]; also accepts PAN rule-hit-count XML"""
     by = {r["name"]: r for r in rules}; n = 0
     if text.lstrip().startswith("<"):
-        for e in ET.fromstring(text[text.find("<"):]).iter("entry"):
+        for e in safe_fromstring(text[text.find("<"):]).iter("entry"):
             if e.findtext("hit-count") is not None and e.get("name") in by:
                 r = by[e.get("name")]; r["hits"] = int(e.findtext("hit-count") or 0); ts = e.findtext("last-hit-timestamp")
                 if ts and ts != "0": r["last_hit"] = dt.datetime.fromtimestamp(int(ts)).strftime("%Y-%m-%d %H:%M:%S")

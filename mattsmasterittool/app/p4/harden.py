@@ -1,3 +1,4 @@
+import tempfile
 """Hardening push: apply (and revert) a small set of compliance fixes to firewalls, then re-check them.
 
 Palo Alto has two paths, chosen from what the firewall reports about itself (app/p4/panos.py):
@@ -17,6 +18,7 @@ Safety rules (enforced here, not in the UI):
   * fixes never touch management interface / permitted-IP / routing settings
 """
 import json, re, time, html, xml.etree.ElementTree as ET
+from ..safe_xml import safe_fromstring
 import httpx
 from fastapi import APIRouter, Request, Form, HTTPException, Depends
 from fastapi.responses import HTMLResponse
@@ -77,7 +79,7 @@ class Pan:
         with httpx.Client(verify=self.verify, timeout=60, **({"transport": _transport} if _transport else {})) as c:
             r = c.post(self.base, data=params, headers={"X-PAN-KEY": self.key})
         r.raise_for_status()
-        try: x = ET.fromstring(r.text)
+        try: x = safe_fromstring(r.text)
         except ET.ParseError: raise RuntimeError(f"not a PAN-OS XML response (HTTP {r.status_code})")
         return x
 
@@ -319,10 +321,10 @@ def detect(asset):
     info = ET.tostring(ro.op(panos.OPS["info"]), encoding="unicode")
     ps = ET.tostring(ro.op(panos.OPS["panorama_status"], check=False), encoding="unicode")
     mode = panos.mode_from(info, ps)
-    x = ET.fromstring(info)
+    x = safe_fromstring(info)
     out = dict(vendor=v, mode=mode, serial=x.findtext(".//system/serial"), version=x.findtext(".//system/sw-version"))
     if mode == "managed":
-        ip = (re.search(r"Panorama Server 1\s*:\s*(\S+)", ET.fromstring(ps).findtext(".//result") or "") or [None, None])[1]
+        ip = (re.search(r"Panorama Server 1\s*:\s*(\S+)", safe_fromstring(ps).findtext(".//result") or "") or [None, None])[1]
         pa = q("SELECT * FROM assets WHERE ip=? AND (model LIKE '%anorama%' OR name LIKE '%anorama%')", (ip,), one=True) if ip else None
         if not pa: pa = q("SELECT a.* FROM assets a JOIN device_creds d ON d.asset_id=a.id AND d.method='api_write' WHERE a.model LIKE '%anorama%'", one=True)
         out.update(panorama_ip=ip, panorama_asset=dict(pa) if pa else None)
@@ -413,7 +415,7 @@ def recheck(a, fix_ids, vendor, log):
     from .. import scanner
     from ..compliance.evaluate import evaluate_vendor_config
     class J:
-        id = 0; dir = "/tmp"
+        id = 0; dir = tempfile.gettempdir()
         def log(self, m): log(m.strip())
     rules = [r for f in fix_ids for r in FIXES[vendor][f]["rules"]]
     try:

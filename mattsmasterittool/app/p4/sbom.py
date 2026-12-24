@@ -26,6 +26,20 @@ CREATE TABLE IF NOT EXISTS vrisk_alerted(k TEXT PRIMARY KEY, ts TEXT);
 ORG_SCHEMA = """
 CREATE TABLE IF NOT EXISTS vrisk_org(org_id INTEGER, vendor_id INTEGER, criticality INTEGER DEFAULT 2, data_access TEXT DEFAULT 'none', cert TEXT,
   cert_expiry TEXT, last_assessed TEXT, next_due TEXT, notes TEXT, PRIMARY KEY(org_id, vendor_id));
+CREATE TABLE IF NOT EXISTS sbom_osv_findings(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  org_id INTEGER,
+  asset_id INTEGER NOT NULL,
+  pkg_manager TEXT NOT NULL DEFAULT '',
+  ecosystem TEXT NOT NULL DEFAULT '',
+  pkg_name TEXT NOT NULL,
+  pkg_version TEXT NOT NULL,
+  osv_ids_json TEXT NOT NULL DEFAULT '[]',
+  vuln_count INTEGER NOT NULL DEFAULT 0,
+  scanned_at TEXT NOT NULL,
+  UNIQUE(asset_id, ecosystem, pkg_name, pkg_version)
+);
+CREATE INDEX IF NOT EXISTS ix_sbom_osv_org ON sbom_osv_findings(org_id, asset_id);
 """
 ECO = {"pypi": "PyPI", "npm": "npm", "maven": "Maven", "golang": "Go", "cargo": "crates.io", "nuget": "NuGet", "gem": "RubyGems", "deb": "Debian", "apk": "Alpine", "composer": "Packagist"}
 DATA = {"none": 0, "internal": 10, "pii": 20, "cui": 25, "admin": 30}
@@ -236,3 +250,239 @@ def api(u=Depends(user), org: int = 0):
     require(u, *VIEW); v = _ten().view_orgs(u, org)
     return JSONResponse({"sboms": [{k: d[k] for k in ("id", "product", "version", "vendor", "fmt", "n", "crit", "org_id")} | {"vulns": d["vulns"]} for d in docs(v)], "vendors": vendor_risk(v)})
 JINJA = {}
+
+
+# ------------------------------------------------------------------ Agent 2.5.0 SBOM -> OSV.dev batch scanner
+
+_OSV_ALLOWED_HOSTS = frozenset({"api.osv.dev"})
+_OSV_MAX_BYTES = 4 * 1024 * 1024
+_OSV_BATCH_SIZE = 500
+
+
+def map_pkg_manager_to_osv_ecosystem(pkg_manager: str, os_hint: str = "") -> str:
+    """Map an Agent 2.5.0 package manager + OS hint to an OSV.dev ecosystem string."""
+    pm = (pkg_manager or "").strip().lower()
+    os_l = (os_hint or "").strip().lower()
+    if pm in ("dpkg", "apt", "deb", "ubuntu", "debian"):
+        if "ubuntu" in os_l:
+            if "24.04" in os_l:
+                return "Ubuntu:24.04:LTS"
+            if "22.04" in os_l:
+                return "Ubuntu:22.04:LTS"
+            if "20.04" in os_l:
+                return "Ubuntu:20.04:LTS"
+            return "Ubuntu"
+        return "Debian"
+    if pm in ("rpm", "dnf", "yum"):
+        if "rocky" in os_l:
+            return "Rocky Linux"
+        if "alma" in os_l:
+            return "AlmaLinux"
+        if "fedora" in os_l:
+            return "Fedora"
+        return "Red Hat"
+    if pm in ("apk", "alpine"):
+        return "Alpine"
+    if pm in ("pip", "pypi", "python"):
+        return "PyPI"
+    if pm in ("npm", "node"):
+        return "npm"
+    if pm in ("go", "golang"):
+        return "Go"
+    if pm in ("cargo", "rust"):
+        return "crates.io"
+    return "Debian"
+
+
+def _osv_querybatch(queries: list[dict], *, base_url: str = "https://api.osv.dev", timeout: int = 20) -> dict:
+    import urllib.parse
+    import httpx
+
+    base = (base_url or "https://api.osv.dev").rstrip("/")
+    url = base + "/v1/querybatch"
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme != "https" or (parsed.hostname or "").lower() not in _OSV_ALLOWED_HOSTS:
+        raise ValueError("OSV base URL must be https://api.osv.dev")
+
+    with httpx.Client(timeout=timeout, follow_redirects=False) as client:
+        with client.stream(
+            "POST",
+            url,
+            json={"queries": queries},
+            headers={"Accept": "application/json", "User-Agent": "MMIT-SBOM-OSV/1.0"},
+        ) as resp:
+            resp.raise_for_status()
+            buf = bytearray()
+            for chunk in resp.iter_bytes():
+                buf.extend(chunk)
+                if len(buf) > _OSV_MAX_BYTES:
+                    raise ValueError("OSV response exceeded 4 MiB safety limit")
+            return json.loads(buf.decode("utf-8", errors="replace"))
+
+
+def _extract_snapshot_packages(top_packages_json: str, asset_id: int, limit: int = 100) -> list[tuple[str, str]]:
+    pkgs: list[tuple[str, str]] = []
+    try:
+        parsed = json.loads(top_packages_json or "[]")
+    except Exception:
+        parsed = []
+    if isinstance(parsed, list):
+        for item in parsed:
+            if isinstance(item, dict):
+                n = str(item.get("name") or item.get("pkg") or "").strip()
+                v = str(item.get("version") or item.get("ver") or "").strip()
+                if n and v:
+                    pkgs.append((n, v))
+            elif isinstance(item, str) and ("==" in item or "=" in item):
+                sep = "==" if "==" in item else "="
+                n, v = item.split(sep, 1)
+                if n.strip() and v.strip():
+                    pkgs.append((n.strip(), v.strip()))
+    if not pkgs:
+        try:
+            ap_rows = _R(
+                "SELECT name, version FROM asset_packages WHERE asset_id=? AND version != '' ORDER BY name LIMIT ?",
+                (int(asset_id), int(limit)),
+            )
+            for r in ap_rows:
+                if r.get("name") and r.get("version"):
+                    pkgs.append((str(r["name"]).strip(), str(r["version"]).strip()))
+        except Exception:
+            pass
+    # Deduplicate preserving order
+    seen: set[tuple[str, str]] = set()
+    out: list[tuple[str, str]] = []
+    for pair in pkgs:
+        if pair not in seen:
+            seen.add(pair)
+            out.append(pair)
+            if len(out) >= limit:
+                break
+    return out
+
+
+def scan_agent_sboms_osv(
+    org_ids: set[int] | None = None,
+    *,
+    asset_id: int | None = None,
+    max_pkgs_per_asset: int = 100,
+    fetcher=None,
+    audit_user=None,
+) -> dict:
+    """Scan Agent 2.5.0 SBOM snapshots against OSV.dev /v1/querybatch and store org-scoped findings."""
+    migrate()
+    try:
+        snaps = _R(
+            "SELECT org_id, asset_id, pkg_manager, pkg_count, top_packages_json, collected_ts "
+            "FROM agent_sbom_snapshots ORDER BY asset_id",
+            (),
+        )
+    except Exception:
+        snaps = []
+
+    try:
+        asset_os = {
+            int(r["id"]): str(r.get("os_version") or "")
+            for r in _R("SELECT id, os_version FROM assets", ())
+        }
+    except Exception:
+        asset_os = {}
+
+    # Filter in Python (static SQL, zero dynamic IN clauses)
+    work_items: list[tuple[int | None, int, str, str, str, str]] = []
+    scanned_assets: set[int] = set()
+    for s in snaps:
+        aid = int(s["asset_id"])
+        oid = int(s["org_id"]) if s.get("org_id") is not None else None
+        if asset_id is not None and aid != int(asset_id):
+            continue
+        if org_ids is not None and oid not in org_ids:
+            continue
+        pm = str(s.get("pkg_manager") or "")
+        eco = map_pkg_manager_to_osv_ecosystem(pm, asset_os.get(aid, ""))
+        pkgs = _extract_snapshot_packages(str(s.get("top_packages_json") or "[]"), aid, limit=max_pkgs_per_asset)
+        if pkgs:
+            scanned_assets.add(aid)
+            for name, ver in pkgs:
+                work_items.append((oid, aid, pm, eco, name, ver))
+
+    ts = now()
+    if not work_items:
+        return {
+            "provider": "osv.dev",
+            "assets_scanned": 0,
+            "packages_queried": 0,
+            "vulnerable_packages": 0,
+            "total_advisories": 0,
+            "scanned_at": ts,
+        }
+
+    batch_fn = fetcher or _osv_querybatch
+    vuln_pkgs = 0
+    total_adv = 0
+
+    for start in range(0, len(work_items), _OSV_BATCH_SIZE):
+        chunk = work_items[start : start + _OSV_BATCH_SIZE]
+        queries = [
+            {"package": {"ecosystem": eco, "name": name}, "version": ver}
+            for (_oid, _aid, _pm, eco, name, ver) in chunk
+        ]
+        resp = batch_fn(queries)
+        results = resp.get("results") if isinstance(resp, dict) else []
+        if not isinstance(results, list):
+            results = []
+        for idx, (oid, aid, pm, eco, name, ver) in enumerate(chunk):
+            entry = results[idx] if idx < len(results) and isinstance(results[idx], dict) else {}
+            vulns = entry.get("vulns") or []
+            ids = sorted({str(v.get("id") or "") for v in vulns if isinstance(v, dict) and v.get("id")})
+            if ids:
+                vuln_pkgs += 1
+                total_adv += len(ids)
+            _W(
+                """
+                INSERT INTO sbom_osv_findings
+                    (org_id, asset_id, pkg_manager, ecosystem, pkg_name, pkg_version, osv_ids_json, vuln_count, scanned_at)
+                VALUES (?,?,?,?,?,?,?,?,?)
+                ON CONFLICT(asset_id, ecosystem, pkg_name, pkg_version) DO UPDATE SET
+                    org_id=excluded.org_id,
+                    pkg_manager=excluded.pkg_manager,
+                    osv_ids_json=excluded.osv_ids_json,
+                    vuln_count=excluded.vuln_count,
+                    scanned_at=excluded.scanned_at
+                """,
+                (oid, aid, pm, eco, name, ver, json.dumps(ids[:50]), len(ids), ts),
+            )
+
+    if audit_user is not None:
+        audit(
+            audit_user,
+            f"SBOM OSV.dev agent scan: assets={len(scanned_assets)} pkgs={len(work_items)} vuln_pkgs={vuln_pkgs} advisories={total_adv}",
+        )
+    return {
+        "provider": "osv.dev",
+        "assets_scanned": len(scanned_assets),
+        "packages_queried": len(work_items),
+        "vulnerable_packages": vuln_pkgs,
+        "total_advisories": total_adv,
+        "scanned_at": ts,
+    }
+
+
+@router.post("/sbom/osv-agent-scan")
+def sbom_osv_agent_scan(u=Depends(user)):
+    require(u, *EDIT)
+    if u.get("is_platform_admin"):
+        oids = None
+    else:
+        oids = {o["id"] for o in _ten().writable_orgs(u)}
+        if not oids:
+            raise HTTPException(403, "Read-only tenant role")
+    try:
+        res = scan_agent_sboms_osv(oids, audit_user=u)
+    except Exception as exc:
+        return go("/sbom", f"OSV.dev scan failed: {str(exc)[:140]}")
+    return go(
+        "/sbom",
+        f"OSV.dev scanned {res['packages_queried']} agent pkg(s) across {res['assets_scanned']} host(s): "
+        f"{res['vulnerable_packages']} vulnerable ({res['total_advisories']} advisories)",
+    )

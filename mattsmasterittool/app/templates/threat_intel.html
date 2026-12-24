@@ -1,5 +1,14 @@
 {% extends "base.html" %}
-{% block title %}Threat-Intel IP Reputation — MMIT{% endblock %}
+{% block title %}Threat-Intel IP Reputation — MMIT<section class="card">
+  <h2>Live Threat IOC Feeds (abuse.ch: URLhaus, ThreatFox &amp; MalwareBazaar)</h2>
+  <p class="muted">Syncs recent malware URLs, C2 indicators, and SHA-256 hashes using <code>ABUSECH_AUTH_KEY</code>.</p>
+  <form method="post" action="/security/threat-intel/abusech/sync" class="row">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button type="submit" class="btn">Sync abuse.ch IOC Feeds</button>
+    <a href="/api/v1/security/threat-intel/iocs">IOC JSON</a>
+  </form>
+</section>
+{% endblock %}
 {% block content %}
 <div class="page-head">
   <div>

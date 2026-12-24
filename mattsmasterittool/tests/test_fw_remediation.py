@@ -76,3 +76,64 @@ end
     assert p2["source"] == "netcfg_secdiff"
     assert p2["step_count"] >= 1
     assert "execute restore config flash" in p2["full_rollback_script"]
+
+
+def test_cab_remediation_pack_zip_and_sha256sums():
+    import hashlib
+    import io
+    import json
+    import zipfile
+    from app.p4.fw_remediation import build_remediation_pack_zip, plan_from_config
+
+    panos_cfg = (
+        "set rulebase security rules ALLOW-ALL from untrust to trust "
+        "source any destination any service any action allow\n"
+    )
+    plan = plan_from_config("panos", panos_cfg, device_name="pa-edge/01", change_ref="CHG 0700")
+    raw1, fn1, sha1 = build_remediation_pack_zip(plan)
+    raw2, fn2, sha2 = build_remediation_pack_zip(plan)
+
+    assert raw1 == raw2 and sha1 == sha2  # deterministic reproducible pack
+    assert fn1 == "remediation-pack-panos-pa-edge-01-CHG-0700.zip"
+    assert hashlib.sha256(raw1).hexdigest() == sha1
+
+    with zipfile.ZipFile(io.BytesIO(raw1), "r") as zf:
+        names = set(zf.namelist())
+        expected = {
+            "README-CAB.md",
+            "plan.json",
+            "01-precheck.txt",
+            "02-apply.txt",
+            "03-verify.txt",
+            "04-rollback.txt",
+            "SHA256SUMS.txt",
+        }
+        assert names == expected
+        manifest = zf.read("SHA256SUMS.txt").decode("utf-8").strip().splitlines()
+        assert len(manifest) == 6
+        for line in manifest:
+            digest, fname = line.split("  ", 1)
+            assert hashlib.sha256(zf.read(fname)).hexdigest() == digest
+        parsed = json.loads(zf.read("plan.json").decode("utf-8"))
+        assert parsed["vendor"] == "panos"
+        assert parsed["step_count"] >= 1
+
+
+def test_pre_change_blast_radius_preview_and_cab_md():
+    from app.p4.fw_remediation import plan_from_config
+
+    panos_cfg = (
+        "set rulebase security rules ALLOW-ALL from untrust to trust "
+        "source any destination any service any action allow\n"
+        "set rulebase security rules ALLOW-SSH from untrust to trust "
+        "source any destination 198.51.100.10/32 service tcp-22 action allow\n"
+    )
+    plan = plan_from_config("panos", panos_cfg, device_name="pa-core-01", change_ref="CHG-0701")
+    br = plan["blast_radius"]
+    assert 0 <= br["blast_score"] <= 100
+    assert br["blast_tier"] in ("high", "critical")
+    assert br["session_impact"] in ("management_plane_risk", "existing_sessions_may_drop")
+    assert br["affected_rule_count"] >= 2
+    assert br["rollback_eta_minutes"] == 3
+    assert "CAB Chair" in br["cab_signoffs_required"]
+    assert "## Pre-Change Blast-Radius Preview" in plan["markdown_change_plan"]

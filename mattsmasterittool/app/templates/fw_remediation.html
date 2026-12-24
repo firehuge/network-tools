@@ -2,7 +2,7 @@
 {% block title %}Firewall Remediation &amp; Rollback Plans{% endblock %}
 {% block content %}
 <h1>Firewall Remediation &amp; Rollback Plan Generator</h1>
-<p class="muted">Generate deterministic, change-request-ready CLI/API remediation and atomic rollback plans from N-07 rule hygiene or semantic config-drift findings across F5 BIG-IP, FortiGate, Cisco IOS-XE, Juniper Junos, Palo Alto PAN-OS, and pfSense. <a href="/network/rule-hygiene">Rule hygiene</a> &middot; <a href="/fwrules">Firewall rules</a></p>
+<p class="muted">Generate deterministic, change-request-ready CLI/API remediation, atomic rollback plans, and SHA-256 verified CAB packs across all 8 network platforms (F5 BIG-IP, FortiGate, Cisco IOS-XE, Juniper Junos, MikroTik RouterOS, Palo Alto PAN-OS, pfSense, and VyOS). <a href="/network/rule-hygiene">Rule hygiene</a> &middot; <a href="/network/intel">Network intelligence</a> &middot; <a href="/fwrules">Firewall rules</a></p>
 
 {% if error %}
 <div class="alert err">{{ error }}</div>
@@ -34,7 +34,7 @@
       </label>
     </div>
     <label>Firewall config (for Rule hygiene mode)
-      <textarea name="config_text" rows="6" placeholder="Paste PAN-OS, FortiGate, Junos, pfSense, or IOS-XE config...">{{ form_config }}</textarea>
+      <textarea name="config_text" rows="6" placeholder="Paste PAN-OS, FortiGate, Junos, pfSense, IOS-XE, MikroTik, or VyOS config...">{{ form_config }}</textarea>
     </label>
     <div class="grid">
       <label>Baseline config (for Drift mode)
@@ -44,16 +44,58 @@
         <textarea name="candidate_config" rows="4">{{ form_candidate }}</textarea>
       </label>
     </div>
-    <button class="btn" type="submit">Generate remediation &amp; rollback plan</button>
+    <div class="actions">
+      <button class="btn" type="submit">Generate remediation &amp; rollback plan</button>
+      <button class="btn secondary" type="submit" formaction="/network/remediation-plan/pack">Download CAB Remediation Pack (.zip)</button>
+    </div>
   </form>
 </section>
 
 {% if plan %}
 <section class="card">
-  <h2>Plan Summary — {{ plan.device_name }} ({{ plan.vendor_label }})</h2>
+  <h2>Plan Summary &mdash; {{ plan.device_name }} ({{ plan.vendor_label }})</h2>
   <p>Change ref: <code>{{ plan.change_ref }}</code> &middot; Risk: <strong>{{ plan.risk_level }}</strong> &middot; CAB approval: <strong>{{ 'Recommended' if plan.requires_cab else 'Standard' }}</strong> &middot; Steps: <strong>{{ plan.step_count }}</strong></p>
+  <form method="post" action="/network/remediation-plan/pack">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="vendor" value="{{ form_vendor }}">
+    <input type="hidden" name="device_name" value="{{ form_device }}">
+    <input type="hidden" name="change_ref" value="{{ form_change_ref }}">
+    <input type="hidden" name="mode" value="{{ form_mode }}">
+    <input type="hidden" name="config_text" value="{{ form_config }}">
+    <input type="hidden" name="baseline_config" value="{{ form_baseline }}">
+    <input type="hidden" name="candidate_config" value="{{ form_candidate }}">
+    <button class="btn" type="submit">Export CAB Remediation Pack (.zip + SHA256SUMS)</button>
+  </form>
+  {% if plan.blast_radius %}
+  <h3>Pre-Change Blast-Radius Preview</h3>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Blast Score</th>
+        <th scope="col">Tier</th>
+        <th scope="col">Session Impact</th>
+        <th scope="col">Recommended Window</th>
+        <th scope="col">Affected Rules</th>
+        <th scope="col">Rollback ETA</th>
+        <th scope="col">Required Sign-Offs</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>{{ plan.blast_radius.blast_score }}/100</strong></td>
+        <td><strong>{{ plan.blast_radius.blast_tier }}</strong></td>
+        <td><code>{{ plan.blast_radius.session_impact }}</code></td>
+        <td><code>{{ plan.blast_radius.recommended_window }}</code></td>
+        <td>{{ plan.blast_radius.affected_rule_count }}</td>
+        <td>~{{ plan.blast_radius.rollback_eta_minutes }} min</td>
+        <td>{{ plan.blast_radius.cab_signoffs_required | join(', ') }}</td>
+      </tr>
+    </tbody>
+  </table>
+  {% endif %}
   <h3>Pre-Checks</h3>
-  <pre>{{ plan.pre_checks | join('\n') }}</pre>
+  <pre>{{ plan.pre_checks | join('
+') }}</pre>
   <h3>Apply Script</h3>
   <pre>{{ plan.full_apply_script }}</pre>
   <h3>Atomic Rollback Script</h3>

@@ -41321,6 +41321,75 @@
         ]
       }
     },
+    "/api/v1/metrics/prometheus": {
+      "get": {
+        "description": "Returns text/plain; version=0.0.4 Prometheus exposition metrics (assets, SBOM/OSV, cert expiry, IOCs, cloud outages, open tickets).",
+        "operationId": "getPrometheusMetrics",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Binary download",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "assets:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Export org-scoped fleet metrics in Prometheus OpenMetrics text format",
+        "tags": [
+          "Observability"
+        ]
+      }
+    },
     "/api/v1/netbox/devices": {
       "get": {
         "description": "Devices synced from NetBox and linked to MMIT assets for this customer.",
@@ -42594,6 +42663,343 @@
           }
         ],
         "summary": "Match IP or CIDR against official AWS, Google Cloud, and Cloudflare prefix feeds",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/intel/edl": {
+      "get": {
+        "description": "Exports cached IOC indicators as plain-text PAN-OS EDL, FortiGate External Threat Feed, pfBlockerNG list, MikroTik address-list, VyOS address-group, or Cisco IOS-XE object-group.",
+        "operationId": "exportNetworkIntelEdl",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "default": "ip",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "fmt",
+            "required": false,
+            "schema": {
+              "default": "plain",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_confidence",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Binary download",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Export vendor-native Firewall External Dynamic List (EDL) or CLI blocklist",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/intel/github-release": {
+      "get": {
+        "description": "Offline-first SQLite-cached zero-key GitHub Public Releases API tracker (?repo=netbox-community/netbox&current_version=v4.7.0&live=true) with semver drift classification (up_to_date, upgrade_available, ahead, unknown).",
+        "operationId": "lookupNetworkGithubRelease",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "repo",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "current_version",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "live",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "cached": {
+                      "description": "Whether result came from local SQLite cache",
+                      "type": "boolean"
+                    },
+                    "checked_at": {
+                      "description": "UTC ISO timestamp of lookup",
+                      "type": "string"
+                    },
+                    "current_version": {
+                      "description": "Caller-supplied installed version (if provided)",
+                      "type": "string"
+                    },
+                    "drift_status": {
+                      "description": "Version comparison (up_to_date, upgrade_available, ahead, unknown)",
+                      "type": "string"
+                    },
+                    "html_url": {
+                      "description": "Canonical GitHub release URL",
+                      "type": "string"
+                    },
+                    "published_at": {
+                      "description": "Upstream release publish timestamp (UTC ISO)",
+                      "type": "string"
+                    },
+                    "release_name": {
+                      "description": "Release display title",
+                      "type": "string"
+                    },
+                    "repo": {
+                      "description": "GitHub repository in owner/repo format",
+                      "type": "string"
+                    },
+                    "tag_name": {
+                      "description": "Latest published release tag",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Look up latest GitHub Public Release and compare installed firmware/software version",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/intel/ioc-sync": {
+      "post": {
+        "description": "Opt-in live sync of abuse.ch ThreatFox and URLhaus IOC feeds using ABUSECH_AUTH_KEY over strict static HTTPS allow-list.",
+        "operationId": "syncNetworkIntelIocs",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "feed",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Report window in days (1 to 365, default 30)",
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "feed": {
+                      "description": "Synced feed selector (all, threatfox, urlhaus)",
+                      "type": "string"
+                    },
+                    "synced_at": {
+                      "description": "UTC ISO timestamp of sync",
+                      "type": "string"
+                    },
+                    "threatfox_synced": {
+                      "description": "Number of ThreatFox IOCs upserted",
+                      "type": "integer"
+                    },
+                    "total_cached": {
+                      "description": "Total IOC records in local SQLite cache",
+                      "type": "integer"
+                    },
+                    "urlhaus_synced": {
+                      "description": "Number of URLhaus IOCs upserted",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Sync abuse.ch ThreatFox and URLhaus IOC feeds into local SQLite cache",
         "tags": [
           "Firewall"
         ]
@@ -45164,7 +45570,7 @@
     },
     "/api/v1/network/remediation-plan": {
       "post": {
-        "description": "Turns N-07 firewall rule-hygiene or netcfg_secdiff drift findings into change-request-ready remediation, verification, and atomic rollback plans across F5 BIG-IP, FortiGate, Cisco IOS-XE, Juniper Junos, Palo Alto PAN-OS, and pfSense.",
+        "description": "Turns N-07 firewall rule-hygiene or netcfg_secdiff drift findings into change-request-ready remediation, verification, and atomic rollback plans across all 8 network platforms (F5 BIG-IP, FortiGate, Cisco IOS-XE, Juniper Junos, MikroTik RouterOS, Palo Alto PAN-OS, pfSense, and VyOS).",
         "operationId": "generateFirewallRemediationPlan",
         "parameters": [
           {
@@ -45344,6 +45750,69 @@
           }
         ],
         "summary": "Generate vendor-native firewall remediation and rollback CLI/API plan",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/remediation-plan/pack": {
+      "post": {
+        "description": "Generates a deterministic ZIP bundle containing README-CAB.md, plan.json, 01-precheck.txt, 02-apply.txt, 03-verify.txt, 04-rollback.txt, and SHA256SUMS.txt across all 8 network platforms.",
+        "operationId": "exportFirewallRemediationPack",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Binary download",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Download deterministic SHA-256 verified Firewall CAB Remediation Pack (.zip)",
         "tags": [
           "Firewall"
         ]
@@ -60961,7 +61430,7 @@
             }
           },
           {
-            "description": "Filter on Threat-intelligence provider (abuseipdb, greynoise, ipinfo, otx, rdap, shodan_internetdb, or virustotal) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "description": "Filter on Threat-intelligence provider (abuseipdb, greynoise, ipinfo, otx, rdap, shodan_internetdb, threatfox, or virustotal) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
             "in": "query",
             "name": "f_provider",
             "schema": {
@@ -61051,7 +61520,7 @@
                             "type": "string"
                           },
                           "provider": {
-                            "description": "Threat-intelligence provider (abuseipdb, greynoise, ipinfo, otx, rdap, shodan_internetdb, or virustotal)",
+                            "description": "Threat-intelligence provider (abuseipdb, greynoise, ipinfo, otx, rdap, shodan_internetdb, threatfox, or virustotal)",
                             "type": "string"
                           },
                           "reports_or_pulses": {
@@ -61157,6 +61626,288 @@
         "summary": "List cached threat-intel IP reputation lookups",
         "tags": [
           "Compliance"
+        ]
+      }
+    },
+    "/api/v1/security/threat-intel/iocs": {
+      "get": {
+        "description": "Returns org-scoped IOC records synced from abuse.ch URLhaus, ThreatFox, and MalwareBazaar.",
+        "operationId": "listThreatIntelIocs",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "feed",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Page size: 100 by default, at most 1000 (larger values are reduced to 1000).",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "1-based page.",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Keywords across every column: words are ANDed, \"quoted phrase\", -word excludes.",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Column, or -column for descending; up to 3, comma separated. Default id ascending.",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Owning organization ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_org_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Source feed (urlhaus, threatfox, malwarebazaar) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_feed",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on IOC type (url, ip:port, domain, sha256) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_ioc_type",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Normalized indicator value (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_ioc_value",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Threat category reported by feed (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_threat_type",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Associated malware family (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_malware_family",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Confidence score (0-100) (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_confidence",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on First-seen timestamp (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_first_seen",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Reference URL for analyst triage (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_reference_url",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on UTC timestamp when synced (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_synced_at",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "count": {
+                      "description": "Rows in this page",
+                      "type": "integer"
+                    },
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "confidence": {
+                            "description": "Confidence score (0-100)",
+                            "type": "integer"
+                          },
+                          "feed": {
+                            "description": "Source feed (urlhaus, threatfox, malwarebazaar)",
+                            "type": "string"
+                          },
+                          "first_seen": {
+                            "description": "First-seen timestamp",
+                            "type": "string"
+                          },
+                          "ioc_type": {
+                            "description": "IOC type (url, ip:port, domain, sha256)",
+                            "type": "string"
+                          },
+                          "ioc_value": {
+                            "description": "Normalized indicator value",
+                            "type": "string"
+                          },
+                          "malware_family": {
+                            "description": "Associated malware family",
+                            "type": "string"
+                          },
+                          "org_id": {
+                            "description": "Owning organization ID",
+                            "type": "integer"
+                          },
+                          "reference_url": {
+                            "description": "Reference URL for analyst triage",
+                            "type": "string"
+                          },
+                          "synced_at": {
+                            "description": "UTC timestamp when synced",
+                            "type": "string"
+                          },
+                          "threat_type": {
+                            "description": "Threat category reported by feed",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next_after_id": {
+                      "description": "Pass as after_id for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "next_page": {
+                      "description": "Pass as page for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "total": {
+                      "description": "Rows matching the filters, all pages",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "count"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of rows. The Link header (rel=next) carries the next page's URL.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Link": {
+                "description": "rel=next URL when more rows follow",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-Total-Count": {
+                "description": "Same as total",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matched ETag)"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List cached abuse.ch IOC feed records (URLhaus, ThreatFox, MalwareBazaar)",
+        "tags": [
+          "Threat Intel"
         ]
       }
     },
@@ -61402,6 +62153,252 @@
         "summary": "Software inventory per device",
         "tags": [
           "Software"
+        ]
+      }
+    },
+    "/api/v1/statuspage/upstream": {
+      "get": {
+        "description": "Returns org-scoped cached status snapshots across 7 zero-key upstream cloud/SaaS status APIs (GitHub, Cloudflare, Google Cloud, Atlassian, HashiCorp, Twilio, DigitalOcean).",
+        "operationId": "listStatuspageUpstream",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "org",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Page size: 100 by default, at most 1000 (larger values are reduced to 1000).",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "1-based page.",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Keywords across every column: words are ANDed, \"quoted phrase\", -word excludes.",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Column, or -column for descending; up to 3, comma separated. Default id ascending.",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Upstream cloud/SaaS provider identifier (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_provider_key",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Upstream provider display name (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_provider_name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Normalized status indicator (none, minor, major, critical, maintenance) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_indicator",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Status summary reported by provider (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_description",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Number of active upstream incidents (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_active_incidents",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Official public status page URL (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_status_url",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on UTC timestamp of last sync (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_checked_at",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "count": {
+                      "description": "Rows in this page",
+                      "type": "integer"
+                    },
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "active_incidents": {
+                            "description": "Number of active upstream incidents",
+                            "type": "integer"
+                          },
+                          "checked_at": {
+                            "description": "UTC timestamp of last sync",
+                            "type": "string"
+                          },
+                          "description": {
+                            "description": "Status summary reported by provider",
+                            "type": "string"
+                          },
+                          "indicator": {
+                            "description": "Normalized status indicator (none, minor, major, critical, maintenance)",
+                            "type": "string"
+                          },
+                          "provider_key": {
+                            "description": "Upstream cloud/SaaS provider identifier",
+                            "type": "string"
+                          },
+                          "provider_name": {
+                            "description": "Upstream provider display name",
+                            "type": "string"
+                          },
+                          "status_url": {
+                            "description": "Official public status page URL",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next_after_id": {
+                      "description": "Pass as after_id for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "next_page": {
+                      "description": "Pass as page for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "total": {
+                      "description": "Rows matching the filters, all pages",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "count"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of rows. The Link header (rel=next) carries the next page's URL.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Link": {
+                "description": "rel=next URL when more rows follow",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-Total-Count": {
+                "description": "Same as total",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matched ETag)"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "assets:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List cached Upstream Cloud & SaaS Outage Radar statuses",
+        "tags": [
+          "Status Page"
         ]
       }
     },
@@ -64648,6 +65645,9 @@
       "name": "Market Intelligence"
     },
     {
+      "name": "Observability"
+    },
+    {
       "name": "Path Tracing"
     },
     {
@@ -64670,6 +65670,12 @@
     },
     {
       "name": "Software"
+    },
+    {
+      "name": "Status Page"
+    },
+    {
+      "name": "Threat Intel"
     },
     {
       "name": "Tickets"

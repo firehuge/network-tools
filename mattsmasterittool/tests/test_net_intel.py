@@ -161,3 +161,88 @@ def test_peeringdb_offline_cache():
         assert p1["name"] == "Example Cloud" and p1["ix_count"] == 42 and p1["policy_general"] == "Open"
         p2 = N.lookup_peeringdb_asn("13335", live=False, fetcher=fake_fetch)
         assert p2["cached"] is True and p2["fac_count"] == 18
+
+
+def test_github_release_tracker_and_version_drift(tmp_path, monkeypatch):
+    import app.db as adb
+    db_file = str(tmp_path / "net_intel_gh.db")
+    monkeypatch.setenv("ITOPS_DB", db_file)
+    monkeypatch.setattr(adb, "DB_PATH", db_file)
+    from app.p4 import net_intel as N
+
+    with adb.conn() as c:
+        c.executescript(N.SCHEMA)
+
+    def fake_fetch(url: str, timeout: int = 10):
+        assert url == "https://api.github.com/repos/netbox-community/netbox/releases/latest"
+        return {
+            "tag_name": "v4.7.8",
+            "name": "NetBox v4.7.8",
+            "published_at": "2026-12-20T12:00:00Z",
+            "html_url": "https://github.com/netbox-community/netbox/releases/tag/v4.7.8",
+            "prerelease": False,
+        }
+
+    r0 = N.lookup_github_release("netbox-community/netbox", current_version="v4.7.0", live=False)
+    assert r0["cached"] is False and r0["tag_name"] == "" and r0["drift_status"] == "unknown"
+
+    r1 = N.lookup_github_release("netbox-community/netbox", current_version="v4.7.0", live=True, fetcher=fake_fetch)
+    assert r1["cached"] is False and r1["tag_name"] == "v4.7.8" and r1["drift_status"] == "upgrade_available"
+
+    r2 = N.lookup_github_release("netbox-community/netbox", current_version="4.7.8", live=False)
+    assert r2["cached"] is True and r2["drift_status"] == "up_to_date"
+
+    assert N.compare_release_versions("v4.8.0", "v4.7.8") == "ahead"
+    try:
+        N.parse_github_repo("bad/../../etc/passwd")
+        assert False, "expected ValueError"
+    except ValueError:
+        pass
+
+
+def test_abusech_ioc_sync_and_vendor_edl_exports(tmp_path, monkeypatch):
+    import app.db as adb
+    db_file = str(tmp_path / "net_intel_edl.db")
+    monkeypatch.setenv("ITOPS_DB", db_file)
+    monkeypatch.setattr(adb, "DB_PATH", db_file)
+    from app.p4 import net_intel as N
+
+    with adb.conn() as c:
+        c.executescript(N.SCHEMA)
+
+    def fake_fetch(url: str, timeout: int = 10, *, headers=None, post_body=None, max_bytes=0):
+        assert headers and headers.get("Auth-Key") == "test-key"
+        if "threatfox-api.abuse.ch" in url:
+            return {
+                "query_status": "ok",
+                "data": [
+                    {"ioc": "198.51.100.42:443", "ioc_type": "ip:port", "threat_type": "botnet_cc", "malware_printable": "CobaltStrike", "confidence_level": 90, "first_seen": "2026-12-23"},
+                    {"ioc": "bad-c2.example.org", "ioc_type": "domain", "threat_type": "botnet_cc", "malware_printable": "AsyncRAT", "confidence_level": 80, "first_seen": "2026-12-23"},
+                ],
+            }
+        return {
+            "query_status": "ok",
+            "urls": [
+                {"url": "http://203.0.113.77/payload.bin", "threat": "malware_download", "tags": ["elf"], "date_added": "2026-12-23"},
+            ],
+        }
+
+    res = N.sync_abusech_iocs("all", days=1, limit=10, auth_key="test-key", fetcher=fake_fetch)
+    assert res["threatfox_synced"] == 2
+    assert res["urlhaus_synced"] == 1
+    assert res["total_cached"] >= 4
+
+    panos_body, panos_cnt = N.render_firewall_edl("ip", "panos")
+    assert panos_cnt == 2 and "198.51.100.42" in panos_body and "203.0.113.77" in panos_body
+
+    mt_body, mt_cnt = N.render_firewall_edl("ip", "mikrotik")
+    assert mt_cnt == 2 and "/ip firewall address-list add list=MMIT-IOC-BLOCK address=198.51.100.42" in mt_body
+
+    vy_body, _ = N.render_firewall_edl("ip", "vyos")
+    assert "set firewall group address-group MMIT-IOC-BLOCK address 203.0.113.77" in vy_body
+
+    ios_body, _ = N.render_firewall_edl("ip", "iosxe")
+    assert "object-group network MMIT-IOC-BLOCK" in ios_body and " host 198.51.100.42" in ios_body
+
+    dom_body, dom_cnt = N.render_firewall_edl("domain", "fortigate")
+    assert dom_cnt == 1 and "bad-c2.example.org" in dom_body

@@ -12,6 +12,7 @@ Design (see docs/FWRULES_RETRIEVE.md):
   credential must belong to the same org as the asset. Readonly can view status/analysis, never retrieve or read raw config.
 """
 import re, json, hashlib, threading, logging, ipaddress, xml.etree.ElementTree as ET, httpx
+from ..safe_xml import safe_fromstring
 from fastapi import APIRouter, Request, Form, HTTPException, Depends
 from fastapi.responses import HTMLResponse, PlainTextResponse
 from ..db import q, ex, now
@@ -99,7 +100,7 @@ def validate(vendor, text):
         raise ValueError(f"device returned a JSON API response instead of a configuration ({str(msg)[:120] or 'no config'})")
     if vendor == "paloalto":
         if t.startswith("<"):
-            try: root = ET.fromstring(t[t.find("<"):])
+            try: root = safe_fromstring(t[t.find("<"):])
             except ET.ParseError as e: raise ValueError(f"PAN-OS XML is malformed or truncated ({e})")
             if root.tag == "response" and root.get("status") != "success":
                 m = " ".join(x.strip() for x in root.itertext() if x.strip())[:160]

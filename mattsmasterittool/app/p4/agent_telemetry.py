@@ -612,3 +612,98 @@ def page_agent_telemetry(request: Request, asset_id: int = 0, tab: str = "listen
             "fim_open": sum(int(v.get("open_events") or 0) for v in fim_map.values()),
         },
     )
+
+
+# ------------------------------------------------------------------ Prometheus / OpenMetrics Exporter
+
+def _safe_rows(sql: str) -> list[dict]:
+    try:
+        return [dict(r) for r in q(sql)]
+    except Exception:
+        return []
+
+
+def render_prometheus_metrics(allowed_org_ids: set[int] | None = None) -> str:
+    """Render org-scoped MMIT fleet, SBOM/OSV, threat-intel, cloud-radar, and ticket gauges in Prometheus text 0.0.4 format."""
+    def _in_scope(oid) -> bool:
+        if allowed_org_ids is None:
+            return True
+        if 0 in allowed_org_ids:
+            return True
+        return oid is not None and int(oid) in allowed_org_ids
+
+    def _bucket(rows: list[dict], org_col: str = "org_id", value_fn=None) -> dict[int, float]:
+        out: dict[int, float] = {}
+        for r in rows:
+            raw_oid = r.get(org_col)
+            if not _in_scope(raw_oid):
+                continue
+            oid = int(raw_oid) if raw_oid is not None else 0
+            inc = float(value_fn(r)) if value_fn else 1.0
+            out[oid] = out.get(oid, 0.0) + inc
+        return out
+
+    assets_by_org = _bucket(_safe_rows("SELECT id, org_id FROM assets"))
+    sboms_by_org = _bucket(_safe_rows("SELECT asset_id, org_id FROM agent_sbom_snapshots"))
+    osv_rows = _safe_rows("SELECT org_id, vuln_count FROM sbom_osv_findings")
+    osv_vuln_pkgs = _bucket([r for r in osv_rows if int(r.get("vuln_count") or 0) > 0])
+    osv_adv_total = _bucket(osv_rows, value_fn=lambda r: int(r.get("vuln_count") or 0))
+    certs_exp_30d = _bucket([
+        r for r in _safe_rows("SELECT org_id, days_left FROM agent_local_certs")
+        if r.get("days_left") is not None and int(r["days_left"]) <= 30
+    ])
+    iocs_by_org = _bucket(_safe_rows("SELECT org_id FROM threat_intel_iocs"))
+    cloud_degraded = _bucket([
+        r for r in _safe_rows("SELECT org_id, indicator, active_incidents FROM sp_upstream_providers")
+        if str(r.get("indicator") or "none") not in ("none", "operational") or int(r.get("active_incidents") or 0) > 0
+    ])
+    tickets_open = _bucket([
+        r for r in _safe_rows("SELECT org_id, status FROM tickets")
+        if str(r.get("status") or "").lower() not in ("closed", "resolved", "done")
+    ])
+
+    metrics = [
+        ("mmit_assets_total", "Total managed CMDB assets per organization", assets_by_org),
+        ("mmit_sbom_snapshots_total", "Agent 2.5.0 SBOM snapshots collected per organization", sboms_by_org),
+        ("mmit_sbom_osv_vulnerable_packages", "Packages with >=1 OSV.dev advisory per organization", osv_vuln_pkgs),
+        ("mmit_sbom_osv_advisories_total", "Total matched OSV.dev advisories across agent SBOMs per organization", osv_adv_total),
+        ("mmit_local_certs_expiring_30d", "Agent-discovered TLS certificates expiring within 30 days per organization", certs_exp_30d),
+        ("mmit_threat_iocs_total", "Synced threat-intelligence IOCs per organization", iocs_by_org),
+        ("mmit_upstream_cloud_degraded", "Upstream Cloud & SaaS providers currently degraded per organization", cloud_degraded),
+        ("mmit_tickets_open_total", "Open ITSM tickets per organization", tickets_open),
+    ]
+
+    lines: list[str] = []
+    for name, help_text, buckets in metrics:
+        lines.append(f"# HELP {name} {help_text}")
+        lines.append(f"# TYPE {name} gauge")
+        if not buckets:
+            lines.append(f'{name}{{org_id="0"}} 0')
+        else:
+            for oid in sorted(buckets):
+                val = buckets[oid]
+                val_str = str(int(val)) if val == int(val) else f"{val:.4f}"
+                lines.append(f'{name}{{org_id="{oid}"}} {val_str}')
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/metrics/prometheus")
+def api_metrics_prometheus(request: Request):
+    from fastapi.responses import PlainTextResponse
+    from . import apiq
+    from .apiq import ApiError
+
+    # Support either Bearer API token (assets:read) or authenticated web session
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        tok = apiq.authenticate(request, "assets:read")
+        allowed = set(apiq.allowed_orgs(tok))
+        if not allowed:
+            raise ApiError(403, "forbidden", "Token has no organization access")
+        body = render_prometheus_metrics(allowed)
+    else:
+        u = user(request)
+        require(u, *VIEW)
+        allowed = None if u.get("is_platform_admin") else set(ten.view_orgs(u))
+        body = render_prometheus_metrics(allowed)
+    return PlainTextResponse(body, media_type="text/plain; version=0.0.4; charset=utf-8")

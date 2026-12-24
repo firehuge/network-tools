@@ -1,6 +1,6 @@
 # Matt's Master IT Tool (MMIT) — Public Beta
 
-**Version 0.68.0-beta.1 · Public Beta · Apache-2.0 · free and open source**
+**Version 0.69.0-beta.1 · Public Beta · Apache-2.0 · free and open source**
 
 MMIT is a self-hosted, offline-first IT operations, service management, and compliance platform: one web app that gives every part of an IT shop (network, servers, security/ISSO, service desk, finance, and leadership) a single pane of glass fed by live data. It replaces a pile of separate tools with one install you control.
 
@@ -10,7 +10,7 @@ MMIT is a self-hosted, offline-first IT operations, service management, and comp
 
 | You are… | MMIT helps you… |
 |---|---|
-| Business Dev / Capture / GovCon | Track federal & SLED opportunities (Opportunity Radar, USAspending.gov, BYO MCP), shred RFPs into compliance matrices, and build BOEs with live GSA CALC+ v3 labor benchmarks |
+| Business Dev / Capture / GovCon | Run a full Tier-1 federal Capture-to-Delivery lifecycle: Opportunity Radar (SAM.gov, USAspending, Grants.gov, Federal Register), Gate 0–4 / `pWin` / Black Hat / OCI / Teaming, Section L/M RFP Shred & Color Teams (Pink/Red/Gold/White Glove), DCAA indirect-rate BOEs + live GSA CALC+ v3, Contracts/CLINs/CPARS, and DCAA timekeeping |
 | Finance / TBM | See cost by customer and service, licenses, renewals, cloud spend, and end-of-life spending |
 | Homelabber | Inventory, monitor, and back up everything in your lab from one place |
 | IT manager | Track tickets, ITIL 4 changes, change calendars, projects, risk, and spend, with scheduled reports for leadership |
@@ -143,7 +143,8 @@ Every section links to its chapter in the [User Guide](docs/USER_GUIDE.md).
 - **[Executive Overview & Buyer Value Brief](docs/EXECUTIVE-OVERVIEW.md):** problem solved, SMB-to-Enterprise/Federal fit, and 15-minute evaluation path
 - **[US Federal & Industry Standards Crosswalk](docs/STANDARDS-CROSSWALK.md):** module-by-module coverage across NIST 800-53 Rev 5, CMMC 2.0, FedRAMP, DISA STIG, FIPS, IRS Pub 1075, SOC 2, ISO 27001, HIPAA, PCI-DSS 4.0, and ITIL 4
 - **[Buyer & Deployment Guide](docs/BUYER-DEPLOYMENT-GUIDE.md):** deployment tiers (small business/MSP through large enterprise & federal/defense), US federal/industry standards alignment, and 30-day pilot path
-- **[Testing & Verification Matrix](docs/TESTING-MATRIX.md):** exact live-tested vs. sandbox vs. simulated vs. inferred status for every integration and feature
+- **[Federal & Enterprise Capture-to-Delivery Playbook](docs/GOVCON-CAPTURE-TO-DELIVERY.md):** end-to-end Shipley-aligned BD, Capture, RFP Shred/Color Teams, DCAA BOE Pricing, and Contracts/CLIN/CPARS governance
+- **[Testing & Verification Matrix](docs/TESTING-MATRIX.md): exact live-tested vs. sandbox vs. simulated vs. inferred status for every integration and feature
 - [Firewall & Network Port Requirements](docs/FIREWALL-PORTS.md): ports, protocols (TCP/UDP), and directions for connecting MMIT to internal and external devices, agents, and integrations
 - [User Guide](docs/USER_GUIDE.md): every page, step by step
 - [REST API v1 Reference](docs/api/README.md): endpoints, scopes, webhooks, and OpenAPI spec

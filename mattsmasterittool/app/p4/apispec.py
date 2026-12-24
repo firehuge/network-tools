@@ -77,6 +77,29 @@ def _P(id_, summary, scope, tag, cols, desc=""): return dict(id=id_, kind="list_
 def _I(id_, summary, scope, tag, cols, desc=""): return dict(id=id_, kind="item", summary=summary, scope=scope, tag=tag, cols=cols, desc=desc)
 def _O(id_, summary, scope, tag, desc=""): return dict(id=id_, kind="object", summary=summary, scope=scope, tag=tag, desc=desc)
 
+COLS_UPSTREAM_RADAR = [
+    ("provider_key", "Upstream cloud/SaaS provider identifier", "text"),
+    ("provider_name", "Upstream provider display name", "text"),
+    ("indicator", "Normalized status indicator (none, minor, major, critical, maintenance)", "text"),
+    ("description", "Status summary reported by provider", "text"),
+    ("active_incidents", "Number of active upstream incidents", "int"),
+    ("status_url", "Official public status page URL", "text"),
+    ("checked_at", "UTC timestamp of last sync", "text"),
+]
+
+COLS_THREAT_IOCS = [
+    ("org_id", "Owning organization ID", "int"),
+    ("feed", "Source feed (urlhaus, threatfox, malwarebazaar)", "text"),
+    ("ioc_type", "IOC type (url, ip:port, domain, sha256)", "text"),
+    ("ioc_value", "Normalized indicator value", "text"),
+    ("threat_type", "Threat category reported by feed", "text"),
+    ("malware_family", "Associated malware family", "text"),
+    ("confidence", "Confidence score (0-100)", "int"),
+    ("first_seen", "First-seen timestamp", "text"),
+    ("reference_url", "Reference URL for analyst triage", "text"),
+    ("synced_at", "UTC timestamp when synced", "text"),
+]
+
 PUBLIC = {
     ("GET", "/api/v1/assets"): _L("listAssets", "List assets (CMDB sync)", "assets:read", "Assets", apiq.COLS_ASSETS, extra=("changed_since",),
                                   desc="CMDB sync: hostname, serial, MAC, owner team, criticality and last_changed (moves only when a CMDB field changes, never on polling). "
@@ -329,6 +352,11 @@ PUBLIC = {
                                                 desc="Deterministic, tenant-scoped firewall rule hygiene findings across PAN-OS, FortiGate, Juniper Junos, pfSense, and Cisco FTD "
                                                      "(shadowed, redundant, disabled/stale, overly permissive any-any, exposed admin ports 22/23/80/3389, missing logging, missing descriptions). "
                                                      "Filter with vendor, finding_type, severity, org_id, and q."),
+    ("GET", "/api/v1/security/threat-intel/iocs"): _P("listThreatIntelIocs", "List cached abuse.ch IOC feed records (URLhaus, ThreatFox, MalwareBazaar)", "compliance:read", "Threat Intel", COLS_THREAT_IOCS,
+                                                     "Returns org-scoped IOC records synced from abuse.ch URLhaus, ThreatFox, and MalwareBazaar."),
+    ("GET", "/api/v1/metrics/prometheus"): dict(id="getPrometheusMetrics", kind="doc", media_type="text/plain", summary="Export org-scoped fleet metrics in Prometheus OpenMetrics text format", scope="assets:read", tag="Observability", desc="Returns text/plain; version=0.0.4 Prometheus exposition metrics (assets, SBOM/OSV, cert expiry, IOCs, cloud outages, open tickets)."),
+    ("GET", "/api/v1/statuspage/upstream"): _P("listStatuspageUpstream", "List cached Upstream Cloud & SaaS Outage Radar statuses", "assets:read", "Status Page", COLS_UPSTREAM_RADAR,
+                                               "Returns org-scoped cached status snapshots across 7 zero-key upstream cloud/SaaS status APIs (GitHub, Cloudflare, Google Cloud, Atlassian, HashiCorp, Twilio, DigitalOcean)."),
     ("GET", "/api/v1/security/cert-radar"): _P("listSecurityCertRadar", "List correlated certificate and TLS lifecycle / weak-cipher findings", "compliance:read", "Certificates", CRADAR.COLS_CERT_RADAR,
                                                "Correlates local X.509/PEM certs and network-device PKI/TLS profiles (PAN-OS, FortiGate, Juniper Junos, F5 BIG-IP) to flag expired, expiring (<=14d/30d/90d), weak key/sig, weak TLS/ciphers, and self-signed certs with renewal milestone hooks."),
     ("POST", "/api/v1/security/cert-radar/ct-sync"): _P("syncSecurityCertRadarCt", "Sync public Certificate Transparency logs (Cert Spotter / crt.sh) for shadow certificate discovery", "compliance:write", "Certificates", CRADAR.COLS_CERT_RADAR,
@@ -407,12 +435,16 @@ PUBLIC = {
     ("POST", "/api/v1/compliance/vendor-risk"): dict(id="createComplianceVendorRisk", kind="create", summary="Create a third-party vendor risk profile with optional initial attestation", scope="compliance:write", tag="Compliance",
                                                      model="VendorRiskCreateIn", cols=VRISK.COLS_VENDOR_RISK,
                                                      desc="Creates an org-scoped third-party vendor risk profile (criticality tier, data sensitivity, owner, contract reference, cadence) and optional initial security attestation. Supports Idempotency-Key for safe retries."),
-    ("POST", "/api/v1/network/remediation-plan"): dict(id="generateFirewallRemediationPlan", kind="create", summary="Generate vendor-native firewall remediation and rollback CLI/API plan", scope="compliance:read", tag="Firewall", model="RemediationPlanIn", cols=FWREM.COLS_REMEDIATION_PLAN, desc="Turns N-07 firewall rule-hygiene or netcfg_secdiff drift findings into change-request-ready remediation, verification, and atomic rollback plans across F5 BIG-IP, FortiGate, Cisco IOS-XE, Juniper Junos, Palo Alto PAN-OS, and pfSense."),
+    ("POST", "/api/v1/network/remediation-plan"): dict(id="generateFirewallRemediationPlan", kind="create", summary="Generate vendor-native firewall remediation and rollback CLI/API plan", scope="compliance:read", tag="Firewall", model="RemediationPlanIn", cols=FWREM.COLS_REMEDIATION_PLAN, desc="Turns N-07 firewall rule-hygiene or netcfg_secdiff drift findings into change-request-ready remediation, verification, and atomic rollback plans across all 8 network platforms (F5 BIG-IP, FortiGate, Cisco IOS-XE, Juniper Junos, MikroTik RouterOS, Palo Alto PAN-OS, pfSense, and VyOS)."),
+    ("POST", "/api/v1/network/remediation-plan/pack"): dict(id="exportFirewallRemediationPack", kind="doc", media_type="application/zip", summary="Download deterministic SHA-256 verified Firewall CAB Remediation Pack (.zip)", scope="compliance:read", tag="Firewall", model="RemediationPlanIn", desc="Generates a deterministic ZIP bundle containing README-CAB.md, plan.json, 01-precheck.txt, 02-apply.txt, 03-verify.txt, 04-rollback.txt, and SHA256SUMS.txt across all 8 network platforms."),
     ("GET", "/api/v1/network/intel/rpki"): _I("checkNetworkRpki", "Validate BGP ASN and prefix against RPKI ROAs (RIPEstat)", "compliance:read", "Firewall", NINT.COLS_RPKI, desc="Offline-first SQLite-cached RPKI ROA validation with opt-in live lookup against RIPEstat (stat.ripe.net)."),
     ("GET", "/api/v1/network/intel/cloud-match"): _I("matchCloudEgressPrefix", "Match IP or CIDR against official AWS, Google Cloud, and Cloudflare prefix feeds", "compliance:read", "Firewall", NINT.COLS_CLOUD_MATCH, desc="Offline-first SQLite-cached cloud egress prefix matcher with opt-in live sync against official AWS, Google Cloud, and Cloudflare JSON feeds."),
     ("GET", "/api/v1/network/intel/rdap"): _I("lookupNetworkRdapIp", "Look up authoritative RIR IP ownership via RDAP", "compliance:read", "Firewall", NINT.COLS_RDAP, desc="Offline-first SQLite-cached RDAP IP ownership lookup with opt-in live query against rdap.org."),
     ("GET", "/api/v1/network/intel/asn"): _I("lookupNetworkAsn", "Look up BGP ASN holder and announced prefixes via RIPEstat", "compliance:read", "Firewall", NINT.COLS_ASN, desc="Offline-first SQLite-cached BGP ASN overview and announced prefix count via RIPEstat (stat.ripe.net)."),
     ("GET", "/api/v1/network/intel/peeringdb"): _I("lookupNetworkPeeringDb", "Look up PeeringDB ASN, IXP presence, and peering policy", "compliance:read", "Firewall", NINT.COLS_PEERINGDB, desc="Offline-first SQLite-cached PeeringDB ASN/IXP profile with opt-in live query against www.peeringdb.com."),
+    ("GET", "/api/v1/network/intel/github-release"): _I("lookupNetworkGithubRelease", "Look up latest GitHub Public Release and compare installed firmware/software version", "compliance:read", "Firewall", NINT.COLS_GITHUB_RELEASE, desc="Offline-first SQLite-cached zero-key GitHub Public Releases API tracker (?repo=netbox-community/netbox&current_version=v4.7.0&live=true) with semver drift classification (up_to_date, upgrade_available, ahead, unknown)."),
+    ("POST", "/api/v1/network/intel/ioc-sync"): _I("syncNetworkIntelIocs", "Sync abuse.ch ThreatFox and URLhaus IOC feeds into local SQLite cache", "compliance:read", "Firewall", NINT.COLS_IOC_SYNC, desc="Opt-in live sync of abuse.ch ThreatFox and URLhaus IOC feeds using ABUSECH_AUTH_KEY over strict static HTTPS allow-list."),
+    ("GET", "/api/v1/network/intel/edl"): dict(id="exportNetworkIntelEdl", kind="doc", media_type="text/plain", summary="Export vendor-native Firewall External Dynamic List (EDL) or CLI blocklist", scope="compliance:read", tag="Firewall", desc="Exports cached IOC indicators as plain-text PAN-OS EDL, FortiGate External Threat Feed, pfBlockerNG list, MikroTik address-list, VyOS address-group, or Cisco IOS-XE object-group."),
     ("GET", "/api/v1/network/intel/ipinfo"): _I("lookupNetworkIpinfo", "Look up IP geolocation, ASN, and anycast status via IPinfo", "compliance:read", "Firewall", NINT.COLS_IPINFO, desc="Offline-first SQLite-cached IP geolocation, ASN, and anycast enrichment via IPinfo (uses IPINFO_API_TOKEN env var when set)."),
     ("POST", "/api/v1/network/policy-diff"): dict(id="runNetworkPolicyDiff", kind="create", summary="Run a firewall policy diff and pre-flight change impact simulation", scope="compliance:write", tag="Firewall",
                                                   model="PolicyDiffIn", cols=PDIFF.COLS_POLICY_DIFF,
@@ -620,6 +652,8 @@ _EXTRA_TREES = {
     ("GET", "/api/v1/netcfg/{aid}/security-diff"): {"asset_id": True, "version_a": True, "version_b": True, "findings": True, "summary": True, "risk": True, "vendor": True},
     ("GET", "/api/v1/security/threat-intel"): {"items": {c[0]: True for c in TI.COLS_THREAT_INTEL}, "providers": True, **_ENV},
     ("GET", "/api/v1/security/kev-priority"): {"items": {c[0]: True for c in KEVPRIO.COLS_KEV_PRIORITY}, "summary": True, **_ENV},
+    ("GET", "/api/v1/security/threat-intel/iocs"): {"items": {c[0]: True for c in COLS_THREAT_IOCS}, **_ENV},
+    ("GET", "/api/v1/statuspage/upstream"): {"items": {c[0]: True for c in COLS_UPSTREAM_RADAR}, **_ENV},
     ("GET", "/api/v1/security/cert-radar"): {"items": {c[0]: True for c in CRADAR.COLS_CERT_RADAR}, "summary": True, **_ENV},
     ("POST", "/api/v1/security/cert-radar/ct-sync"): {"ok": True, "domain": True, "source": True, "discovered": True, "shadow": True, "error": True, **_ENV},
     ("GET", "/api/v1/network/routing-audit"): {"items": {c[0]: True for c in RTAUD.COLS_ROUTING_AUDIT}, "summary": True, **_ENV},
@@ -654,12 +688,14 @@ _EXTRA_TREES = {
     ("POST", "/api/v1/compliance/config-baselines"): {"baseline": True, "initial_check": True, "idempotent_replay": True},
     ("GET", "/api/v1/compliance/vendor-risk"): {"items": {c[0]: True for c in VRISK.COLS_VENDOR_RISK}, "summary": True, **_ENV},
     ("POST", "/api/v1/compliance/vendor-risk"): {"vendor": True, "attestations": True, "idempotent_replay": True},
-    ("POST", "/api/v1/network/remediation-plan"): {**{c[0]: True for c in FWREM.COLS_REMEDIATION_PLAN}, "pre_checks": True, "backup_commands": True, "remediation_steps": True, "full_apply_script": True, "full_rollback_script": True, "markdown_change_plan": True},
+    ("POST", "/api/v1/network/remediation-plan"): {**{c[0]: True for c in FWREM.COLS_REMEDIATION_PLAN}, "pre_checks": True, "backup_commands": True, "remediation_steps": True, "full_apply_script": True, "full_rollback_script": True, "markdown_change_plan": True, "blast_radius": True},
     ("GET", "/api/v1/network/intel/rpki"): {**{c[0]: True for c in NINT.COLS_RPKI}, "validating_roas": True},
     ("GET", "/api/v1/network/intel/cloud-match"): {**{c[0]: True for c in NINT.COLS_CLOUD_MATCH}, "matches": True, "synced": True},
     ("GET", "/api/v1/network/intel/rdap"): {**{c[0]: True for c in NINT.COLS_RDAP}, "cidrs": True},
     ("GET", "/api/v1/network/intel/asn"): {**{c[0]: True for c in NINT.COLS_ASN}, "sample_prefixes": True},
     ("GET", "/api/v1/network/intel/peeringdb"): {**{c[0]: True for c in NINT.COLS_PEERINGDB}, "aka": True, "website": True},
+    ("GET", "/api/v1/network/intel/github-release"): {**{c[0]: True for c in NINT.COLS_GITHUB_RELEASE}, "prerelease": True},
+    ("POST", "/api/v1/network/intel/ioc-sync"): {c[0]: True for c in NINT.COLS_IOC_SYNC},
     ("GET", "/api/v1/network/intel/ipinfo"): {**{c[0]: True for c in NINT.COLS_IPINFO}},
     ("POST", "/api/v1/network/policy-diff"): {
         **{c[0]: True for c in PDIFF.COLS_POLICY_DIFF},

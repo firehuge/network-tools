@@ -299,7 +299,7 @@ def _recent_logs(limit_bytes=200_000) -> str:
     except Exception:
         pass
     # App server log if present under data
-    for cand in (Path(DATA_DIR) / "server.log", Path("/tmp/p3/server.log")):
+    for cand in (Path(DATA_DIR) / "server.log", Path(os.environ.get("MMIT_SERVER_LOG") or "")):
         if cand.exists():
             try:
                 data = cand.read_bytes()[-limit_bytes:].decode("utf-8", "replace")

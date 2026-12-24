@@ -25,7 +25,7 @@ from .apiq import ApiError
 
 router = APIRouter()
 ALLOWED_ROLES = ("ISSO", "Network", "Server", "Auditor")
-PROVIDERS = ("abuseipdb", "greynoise", "ipinfo", "otx", "rdap", "shodan_internetdb", "virustotal")
+PROVIDERS = ("abuseipdb", "greynoise", "ipinfo", "otx", "rdap", "shodan_internetdb", "threatfox", "virustotal")
 KEY_OPTIONAL_PROVIDERS = ("greynoise", "rdap", "shodan_internetdb")
 RDAP_URL_TMPL = "https://rdap.arin.net/registry/ip/{ip}"
 CACHE_TTL_HOURS = 24
@@ -35,10 +35,11 @@ GREYNOISE_URL_TMPL = "https://api.greynoise.io/v3/community/{ip}"
 IPINFO_URL_TMPL = "https://ipinfo.io/{ip}/json"
 SHODAN_INTERNETDB_URL_TMPL = "https://internetdb.shodan.io/{ip}"
 VIRUSTOTAL_URL_TMPL = "https://www.virustotal.com/api/v3/ip_addresses/{ip}"
+THREATFOX_URL = "https://threatfox-api.abuse.ch/api/v1/"
 
 COLS_THREAT_INTEL = [
     ("ip", "Queried public IPv4 or IPv6 address", "text"),
-    ("provider", "Threat-intelligence provider (abuseipdb, greynoise, ipinfo, otx, rdap, shodan_internetdb, or virustotal)", "text"),
+    ("provider", "Threat-intelligence provider (abuseipdb, greynoise, ipinfo, otx, rdap, shodan_internetdb, threatfox, or virustotal)", "text"),
     ("risk_level", "Normalized risk verdict (clean, low, medium, high, critical)", "text"),
     ("confidence_score", "0-100 normalized reputation risk score", "int"),
     ("reports_or_pulses", "Total abuse reports (AbuseIPDB) or OTX pulse count", "int"),
@@ -361,6 +362,32 @@ def check_ip(
             })
             return {"ok": True, "item": saved, "http_status": 200, "cached": False}
 
+        if prov == "threatfox":
+            r = cli.post(
+                THREATFOX_URL,
+                headers={"Auth-Key": api_key, "Accept": "application/json"},
+                json={"query": "search_ioc", "search_term": ip},
+            )
+            if r.status_code != 200:
+                return {"ok": False, "error": f"ThreatFox HTTP {r.status_code}", "http_status": r.status_code}
+            d = r.json() or {}
+            qs = str(d.get("query_status") or "")
+            rows = d.get("data") if isinstance(d.get("data"), list) else []
+            hits = len(rows)
+            max_conf = max((int(x.get("confidence_level") or 0) for x in rows if isinstance(x, dict)), default=0)
+            malwares = sorted({str(x.get("malware_printable") or x.get("malware") or "") for x in rows if isinstance(x, dict) and (x.get("malware_printable") or x.get("malware"))})
+            score = min(100, max(max_conf, hits * 25)) if hits else 0
+            risk = _risk_from_score(score)
+            summary = f"ThreatFox: {hits} IOC hit(s)" + (f" ({', '.join(malwares[:3])})" if malwares else f" (status={qs or 'no_result'})")
+            saved = _store_cache(org_id, {
+                "ip": ip, "provider": prov, "risk_level": risk,
+                "confidence_score": score, "reports_or_pulses": hits,
+                "country_code": "", "isp_or_asn": ", ".join(malwares[:2]),
+                "usage_type": qs, "summary": summary,
+                "raw_json": json.dumps({"query_status": qs, "hits": hits, "malwares": malwares[:5]})[:4000],
+            })
+            return {"ok": True, "item": saved, "http_status": 200, "cached": False}
+
         if prov == "virustotal":
             r = cli.get(
                 VIRUSTOTAL_URL_TMPL.format(ip=ip),
@@ -537,3 +564,209 @@ def api_security_threat_intel(
     payload["providers"] = list_providers(oid)
     hdrs = {k: v for k, v in resp.headers.items() if k.lower() not in ("content-length", "content-type")}
     return Response(json.dumps(payload), media_type="application/json", headers=hdrs)
+
+
+# ------------------------------------------------------------------ abuse.ch Live IOC Feeds (URLhaus, ThreatFox, MalwareBazaar)
+
+_ABUSECH_ALLOWED_HOSTS = frozenset({
+    "urlhaus-api.abuse.ch",
+    "threatfox-api.abuse.ch",
+    "mb-api.abuse.ch",
+})
+_ABUSECH_MAX_BYTES = 4 * 1024 * 1024
+
+ABUSECH_IOC_SCHEMA = """
+CREATE TABLE IF NOT EXISTS threat_intel_iocs(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL DEFAULT 0,
+    feed TEXT NOT NULL,
+    ioc_type TEXT NOT NULL,
+    ioc_value TEXT NOT NULL,
+    threat_type TEXT NOT NULL DEFAULT '',
+    malware_family TEXT NOT NULL DEFAULT '',
+    confidence INTEGER NOT NULL DEFAULT 75,
+    first_seen TEXT NOT NULL DEFAULT '',
+    reference_url TEXT NOT NULL DEFAULT '',
+    synced_at TEXT NOT NULL,
+    UNIQUE(org_id, feed, ioc_value)
+);
+CREATE INDEX IF NOT EXISTS ix_ti_iocs_org_feed ON threat_intel_iocs(org_id, feed, synced_at DESC);
+"""
+
+
+def _ensure_ioc_table() -> None:
+    from .. import db as _db
+    with _db.conn() as c:
+        c.executescript(ABUSECH_IOC_SCHEMA)
+
+
+def _abusech_request(
+    method: str,
+    url: str,
+    auth_key: str,
+    *,
+    json_body: dict | None = None,
+    form_body: dict | None = None,
+    timeout: int = 15,
+) -> dict:
+    import urllib.parse
+
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme != "https" or (parsed.hostname or "").lower() not in _ABUSECH_ALLOWED_HOSTS:
+        raise ValueError("abuse.ch URL is not on the approved HTTPS allow-list")
+    if not (auth_key or "").strip():
+        raise ValueError("ABUSECH_AUTH_KEY is not configured")
+
+    headers = {
+        "Auth-Key": auth_key.strip(),
+        "Accept": "application/json",
+        "User-Agent": "MMIT-ThreatIntel/1.0",
+    }
+    with httpx.Client(timeout=timeout, follow_redirects=False) as client:
+        with client.stream(method, url, headers=headers, json=json_body, data=form_body) as resp:
+            resp.raise_for_status()
+            buf = bytearray()
+            for chunk in resp.iter_bytes():
+                buf.extend(chunk)
+                if len(buf) > _ABUSECH_MAX_BYTES:
+                    raise ValueError("abuse.ch response exceeded 4 MiB safety limit")
+            return json.loads(buf.decode("utf-8", errors="replace"))
+
+
+def sync_abusech_iocs(
+    org_id: int = 0,
+    *,
+    auth_key: str | None = None,
+    feeds: list[str] | None = None,
+    limit_per_feed: int = 25,
+    fetcher=None,
+    audit_user=None,
+) -> dict:
+    """Sync recent IOCs from abuse.ch URLhaus, ThreatFox, and MalwareBazaar into org-scoped threat_intel_iocs."""
+    import os
+    _ensure_ioc_table()
+    key = (auth_key if auth_key is not None else os.environ.get("ABUSECH_AUTH_KEY", "")).strip()
+    if fetcher is None and not key:
+        raise ValueError("Set ABUSECH_AUTH_KEY in environment before syncing abuse.ch IOC feeds")
+
+    wanted = [f for f in (feeds or ["urlhaus", "threatfox", "malwarebazaar"]) if f in ("urlhaus", "threatfox", "malwarebazaar")]
+    req_fn = fetcher or _abusech_request
+    ts = now()
+    lim = max(1, min(100, int(limit_per_feed)))
+    counts: dict[str, int] = {}
+    errors: dict[str, str] = {}
+    total = 0
+
+    for feed in wanted:
+        rows_to_save: list[tuple[str, str, str, str, int, str, str]] = []
+        try:
+            if feed == "urlhaus":
+                data = req_fn("GET", f"https://urlhaus-api.abuse.ch/v1/urls/recent/limit/{lim}/", key)
+                for u in (data.get("urls") or [])[:lim]:
+                    if not isinstance(u, dict) or not u.get("url"):
+                        continue
+                    rows_to_save.append((
+                        "url",
+                        str(u["url"])[:500],
+                        str(u.get("threat") or "malware_download")[:80],
+                        ",".join(str(x) for x in (u.get("tags") or [])[:4])[:120],
+                        90,
+                        str(u.get("date_added") or "")[:40],
+                        str(u.get("urlhaus_reference") or "")[:300],
+                    ))
+            elif feed == "threatfox":
+                data = req_fn("POST", "https://threatfox-api.abuse.ch/api/v1/", key, json_body={"query": "get_iocs", "days": 1})
+                for item in (data.get("data") or [])[:lim]:
+                    if not isinstance(item, dict) or not item.get("ioc"):
+                        continue
+                    rows_to_save.append((
+                        str(item.get("ioc_type") or "ioc")[:40],
+                        str(item["ioc"])[:500],
+                        str(item.get("threat_type") or "")[:80],
+                        str(item.get("malware_printable") or item.get("malware") or "")[:120],
+                        int(item.get("confidence_level") or 75),
+                        str(item.get("first_seen") or "")[:40],
+                        str(item.get("reference") or "")[:300],
+                    ))
+            elif feed == "malwarebazaar":
+                data = req_fn("POST", "https://mb-api.abuse.ch/api/v1/", key, form_body={"query": "get_recent", "selector": "time"})
+                for sample in (data.get("data") or [])[:lim]:
+                    if not isinstance(sample, dict) or not sample.get("sha256_hash"):
+                        continue
+                    rows_to_save.append((
+                        "sha256",
+                        str(sample["sha256_hash"])[:128],
+                        str(sample.get("file_type") or "malware_sample")[:80],
+                        str(sample.get("signature") or "unknown")[:120],
+                        95,
+                        str(sample.get("first_seen") or "")[:40],
+                        f"https://bazaar.abuse.ch/sample/{sample['sha256_hash']}/"[:300],
+                    ))
+        except Exception as exc:
+            errors[feed] = str(exc)[:140]
+            counts[feed] = 0
+            continue
+
+        for ioc_type, ioc_value, threat_type, malware_family, conf, first_seen, ref_url in rows_to_save:
+            ex(
+                """
+                INSERT INTO threat_intel_iocs
+                    (org_id, feed, ioc_type, ioc_value, threat_type, malware_family, confidence, first_seen, reference_url, synced_at)
+                VALUES (?,?,?,?,?,?,?,?,?,?)
+                ON CONFLICT(org_id, feed, ioc_value) DO UPDATE SET
+                    ioc_type=excluded.ioc_type,
+                    threat_type=excluded.threat_type,
+                    malware_family=excluded.malware_family,
+                    confidence=excluded.confidence,
+                    first_seen=excluded.first_seen,
+                    reference_url=excluded.reference_url,
+                    synced_at=excluded.synced_at
+                """,
+                (int(org_id), feed, ioc_type, ioc_value, threat_type, malware_family, int(conf), first_seen, ref_url, ts),
+            )
+        counts[feed] = len(rows_to_save)
+        total += len(rows_to_save)
+
+    if audit_user is not None:
+        audit(audit_user, "threat_intel_abusech_sync", f"org={org_id} total={total} counts={counts} errors={len(errors)}")
+    return {
+        "provider": "abuse.ch",
+        "org_id": int(org_id),
+        "total_synced": total,
+        "counts": counts,
+        "errors": errors,
+        "synced_at": ts,
+    }
+
+
+@router.post("/security/threat-intel/abusech/sync")
+def threat_intel_abusech_sync_web(u=Depends(user)):
+    require(u, *ALLOWED_ROLES)
+    oid = _scope_org(u)
+    try:
+        res = sync_abusech_iocs(oid, audit_user=u)
+    except Exception as exc:
+        return go(f"/security/threat-intel?err={str(exc)[:140]}")
+    return go(f"/security/threat-intel?msg=abuse.ch+synced+{res['total_synced']}+IOCs")
+
+
+@router.get("/api/v1/security/threat-intel/iocs")
+def api_security_threat_intel_iocs(request: Request, feed: str = "", limit: int = 100):
+    tok = apiq.authenticate(request, "compliance:read")
+    allowed = apiq.allowed_orgs(tok)
+    if not allowed:
+        raise ApiError(403, "forbidden", "Token has no organization access")
+    _ensure_ioc_table()
+    lim = max(1, min(500, int(limit)))
+    rows = q(
+        "SELECT org_id, feed, ioc_type, ioc_value, threat_type, malware_family, confidence, first_seen, reference_url, synced_at "
+        "FROM threat_intel_iocs ORDER BY id DESC LIMIT ?",
+        (lim,),
+    )
+    out = [
+        dict(r) for r in rows
+        if (int(r["org_id"]) in allowed or 0 in allowed) and (not feed or r["feed"] == feed)
+    ]
+    col_names = ["org_id", "feed", "ioc_type", "ioc_value", "threat_type", "malware_family", "confidence", "first_seen", "reference_url", "synced_at"]
+    col_specs = [(c, c, "int" if c in ("org_id", "confidence") else "text") for c in col_names]
+    return apiq.listing_py(request, tok, "threat_intel_iocs", out, col_specs, set(col_names))

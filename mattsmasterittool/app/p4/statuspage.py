@@ -18,6 +18,18 @@ CREATE TABLE IF NOT EXISTS sp_components(id INTEGER PRIMARY KEY, name TEXT, grp 
 CREATE TABLE IF NOT EXISTS sp_incidents(id INTEGER PRIMARY KEY, title TEXT, kind TEXT DEFAULT 'incident', impact TEXT, status TEXT, components TEXT, ticket_id INTEGER, change_id INTEGER,
   start TEXT, end TEXT, created TEXT, resolved TEXT, who TEXT, org_id INTEGER, public INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS sp_updates(id INTEGER PRIMARY KEY, incident_id INTEGER, ts TEXT, status TEXT, body TEXT, who TEXT);
+CREATE TABLE IF NOT EXISTS sp_upstream_providers(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  org_id INTEGER,
+  provider_key TEXT NOT NULL,
+  provider_name TEXT NOT NULL,
+  indicator TEXT NOT NULL DEFAULT 'unknown',
+  description TEXT NOT NULL DEFAULT '',
+  active_incidents INTEGER NOT NULL DEFAULT 0,
+  status_url TEXT NOT NULL DEFAULT '',
+  checked_at TEXT NOT NULL,
+  UNIQUE(org_id, provider_key)
+);
 """
 router = APIRouter()
 CSTAT = ["Operational", "Degraded Performance", "Partial Outage", "Major Outage", "Under Maintenance"]
@@ -245,3 +257,396 @@ def sp_upd(iid: int, u=Depends(user), status: str = Form(...), body: str = Form(
     if public in ("0", "1"):
         ex("UPDATE sp_incidents SET public=? WHERE id=?", (int(public), iid))
     add_update(iid, status, body.strip(), u["username"]); audit(u, f"Status page: incident #{iid} → {status}"); return go("/statuspage", "Update posted")
+
+
+# ------------------------------------------------------------------ UptimeRobot v2 external monitor sync
+
+_UR_ALLOWED_HOSTS = frozenset({"api.uptimerobot.com"})
+_UR_MAX_BYTES = 2 * 1024 * 1024
+_UR_STATUS_MAP = {
+    0: "Under Maintenance",
+    1: "Operational",
+    2: "Operational",
+    8: "Degraded Performance",
+    9: "Major Outage",
+}
+
+
+def map_uptimerobot_status(code: int) -> str:
+    """Map UptimeRobot v2 monitor status code to MMIT Status Page component status."""
+    return _UR_STATUS_MAP.get(int(code), "Degraded Performance")
+
+
+def _uptimerobot_fetch_monitors(api_key: str, *, base_url: str = "https://api.uptimerobot.com/v2", timeout: int = 15) -> dict:
+    import json
+    import urllib.parse
+    import httpx
+
+    base = (base_url or "https://api.uptimerobot.com/v2").rstrip("/")
+    url = base + "/getMonitors"
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme != "https" or (parsed.hostname or "").lower() not in _UR_ALLOWED_HOSTS:
+        raise ValueError("UptimeRobot base URL must be https://api.uptimerobot.com")
+    if not (api_key or "").strip():
+        raise ValueError("UPTIMEROBOT_API_KEY is not configured")
+
+    with httpx.Client(timeout=timeout, follow_redirects=False) as client:
+        with client.stream(
+            "POST",
+            url,
+            data={"api_key": api_key.strip(), "format": "json"},
+            headers={"Accept": "application/json", "User-Agent": "MMIT-StatusPage/1.0"},
+        ) as resp:
+            resp.raise_for_status()
+            buf = bytearray()
+            for chunk in resp.iter_bytes():
+                buf.extend(chunk)
+                if len(buf) > _UR_MAX_BYTES:
+                    raise ValueError("UptimeRobot response exceeded 2 MiB safety limit")
+            return json.loads(buf.decode("utf-8", errors="replace"))
+
+
+def sync_uptimerobot_monitors(
+    org_id: int | None,
+    *,
+    api_key: str | None = None,
+    group_name: str = "External Monitors (UptimeRobot)",
+    make_public: bool = False,
+    fetcher=None,
+    audit_user=None,
+) -> dict:
+    """Sync UptimeRobot v2 monitors into org-scoped sp_components (default private: public=0)."""
+    import os
+    _migrate_cols()
+    key = (api_key if api_key is not None else os.environ.get("UPTIMEROBOT_API_KEY", "")).strip()
+    base = os.environ.get("UPTIMEROBOT_API_BASE", "https://api.uptimerobot.com/v2").strip()
+    if fetcher is None and not key:
+        raise ValueError("Set UPTIMEROBOT_API_KEY in environment before running UptimeRobot sync")
+
+    payload = fetcher(key) if fetcher is not None else _uptimerobot_fetch_monitors(key, base_url=base)
+    if not isinstance(payload, dict) or payload.get("stat") != "ok":
+        err_msg = ""
+        if isinstance(payload, dict) and isinstance(payload.get("error"), dict):
+            err_msg = str(payload["error"].get("message") or payload["error"].get("type") or "")
+        raise RuntimeError(f"UptimeRobot API returned non-ok status{': ' + err_msg if err_msg else ''}")
+
+    monitors = payload.get("monitors") or []
+    grp = (group_name or "External Monitors (UptimeRobot)").strip()[:80]
+    pub = 1 if make_public else 0
+    created = 0
+    updated = 0
+    synced = []
+
+    for m in monitors:
+        if not isinstance(m, dict):
+            continue
+        mid = str(m.get("id") or "").strip()
+        fname = str(m.get("friendly_name") or m.get("url") or f"monitor-{mid}").strip()[:120]
+        murl = str(m.get("url") or "").strip()[:240]
+        st_code = int(m.get("status") if m.get("status") is not None else 1)
+        comp_status = map_uptimerobot_status(st_code)
+        desc = f"UptimeRobot #{mid}" + (f" ({murl})" if murl else "")
+
+        existing_rows = ten.q_raw(
+            "SELECT id FROM sp_components WHERE name=? AND grp=? AND COALESCE(org_id, 0)=COALESCE(?, 0) LIMIT 1",
+            (fname, grp, org_id),
+        )
+        existing = existing_rows[0] if existing_rows else None
+        if existing:
+            ex(
+                "UPDATE sp_components SET status=?, description=? WHERE id=?",
+                (comp_status, desc[:255], int(existing["id"])),
+            )
+            updated += 1
+        else:
+            ex(
+                "INSERT INTO sp_components(name, grp, description, status, org_id, public) VALUES(?,?,?,?,?,?)",
+                (fname, grp, desc[:255], comp_status, org_id, pub),
+            )
+            created += 1
+        synced.append({"id": mid, "name": fname, "status": comp_status, "code": st_code})
+
+    if audit_user is not None:
+        audit(
+            audit_user,
+            f"Status page: UptimeRobot sync org={org_id} created={created} updated={updated} total={len(synced)}",
+        )
+    return {
+        "provider": "uptimerobot",
+        "org_id": org_id,
+        "group": grp,
+        "created": created,
+        "updated": updated,
+        "total": len(synced),
+        "monitors": synced,
+        "synced_at": now(),
+    }
+
+
+@router.post("/statuspage/uptimerobot/sync")
+def sp_uptimerobot_sync(
+    u=Depends(user),
+    org_id: str = Form(""),
+    group_name: str = Form("External Monitors (UptimeRobot)"),
+):
+    require(u, *ROLES)
+    oid = (
+        (ten.require_org_access(u, int(org_id), write=True) if not u.get("is_platform_admin") else int(org_id))
+        if org_id.strip().isdigit()
+        else (ten.require_create_org(u, org_id) if not u.get("is_platform_admin") else None)
+    )
+    if not u.get("is_platform_admin") and oid is None:
+        raise HTTPException(400, "org_id is required")
+    try:
+        res = sync_uptimerobot_monitors(oid, group_name=group_name, audit_user=u)
+    except ValueError as exc:
+        return go("/statuspage", f"UptimeRobot not configured: {exc}")
+    except Exception as exc:
+        return go("/statuspage", f"UptimeRobot sync failed: {str(exc)[:140]}")
+    return go(
+        "/statuspage",
+        f"UptimeRobot synced {res['total']} monitor(s) ({res['created']} added, {res['updated']} updated)",
+    )
+
+
+# ------------------------------------------------------------------ Upstream Cloud & SaaS Outage Radar
+
+UPSTREAM_CLOUD_PROVIDERS = {
+    "github": {
+        "name": "GitHub",
+        "kind": "statuspage_v2",
+        "url": "https://www.githubstatus.com/api/v2/summary.json",
+        "page": "https://www.githubstatus.com/",
+    },
+    "cloudflare": {
+        "name": "Cloudflare",
+        "kind": "statuspage_v2",
+        "url": "https://www.cloudflarestatus.com/api/v2/summary.json",
+        "page": "https://www.cloudflarestatus.com/",
+    },
+    "gcp": {
+        "name": "Google Cloud",
+        "kind": "gcp_incidents",
+        "url": "https://status.cloud.google.com/incidents.json",
+        "page": "https://status.cloud.google.com/",
+    },
+    "atlassian": {
+        "name": "Atlassian",
+        "kind": "statuspage_v2",
+        "url": "https://status.atlassian.com/api/v2/summary.json",
+        "page": "https://status.atlassian.com/",
+    },
+    "hashicorp": {
+        "name": "HashiCorp",
+        "kind": "statuspage_v2",
+        "url": "https://status.hashicorp.com/api/v2/summary.json",
+        "page": "https://status.hashicorp.com/",
+    },
+    "twilio": {
+        "name": "Twilio",
+        "kind": "statuspage_v2",
+        "url": "https://status.twilio.com/api/v2/summary.json",
+        "page": "https://status.twilio.com/",
+    },
+    "digitalocean": {
+        "name": "DigitalOcean",
+        "kind": "statuspage_v2",
+        "url": "https://status.digitalocean.com/api/v2/summary.json",
+        "page": "https://status.digitalocean.com/",
+    },
+}
+
+_UPSTREAM_ALLOWED_HOSTS = frozenset({
+    "www.githubstatus.com",
+    "www.cloudflarestatus.com",
+    "status.cloud.google.com",
+    "status.atlassian.com",
+    "status.hashicorp.com",
+    "status.twilio.com",
+    "status.digitalocean.com",
+})
+_UPSTREAM_MAX_BYTES = 2 * 1024 * 1024
+
+
+def _fetch_upstream_json(url: str, *, timeout: int = 12):
+    import json
+    import urllib.parse
+    import httpx
+
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme != "https" or (parsed.hostname or "").lower() not in _UPSTREAM_ALLOWED_HOSTS:
+        raise ValueError("Upstream status URL is not on the approved HTTPS allow-list")
+    with httpx.Client(timeout=timeout, follow_redirects=False) as client:
+        with client.stream(
+            "GET",
+            url,
+            headers={"Accept": "application/json", "User-Agent": "MMIT-CloudOutageRadar/1.0"},
+        ) as resp:
+            resp.raise_for_status()
+            buf = bytearray()
+            for chunk in resp.iter_bytes():
+                buf.extend(chunk)
+                if len(buf) > _UPSTREAM_MAX_BYTES:
+                    raise ValueError("Upstream status response exceeded 2 MiB safety limit")
+            return json.loads(buf.decode("utf-8", errors="replace"))
+
+
+def _parse_upstream_status(kind: str, payload) -> tuple[str, str, int]:
+    """Return (indicator, description, active_incident_count)."""
+    if kind == "statuspage_v2" and isinstance(payload, dict):
+        st = payload.get("status") or {}
+        indicator = str(st.get("indicator") or "none").strip().lower()
+        desc = str(st.get("description") or "All Systems Operational").strip()[:240]
+        incs = payload.get("incidents") or []
+        active = sum(
+            1 for i in incs
+            if isinstance(i, dict) and str(i.get("status") or "").lower() not in ("resolved", "postmortem")
+        )
+        return indicator, desc, active
+    if kind == "gcp_incidents" and isinstance(payload, list):
+        active_list = [i for i in payload if isinstance(i, dict) and not i.get("end")]
+        if not active_list:
+            return "none", "All Google Cloud services operational", 0
+        sev = str(active_list[0].get("severity") or "medium").lower()
+        indicator = "critical" if sev in ("high", "critical") else "minor"
+        desc = str(active_list[0].get("external_desc") or f"{len(active_list)} active incident(s)").strip()[:240]
+        return indicator, desc, len(active_list)
+    return "unknown", "Unrecognized status payload", 0
+
+
+def sync_upstream_cloud_status(
+    org_id: int | None,
+    *,
+    providers: list[str] | None = None,
+    fetcher=None,
+    audit_user=None,
+) -> dict:
+    """Poll official public Cloud & SaaS status feeds and persist org-scoped outage radar rows."""
+    from .. import db as _db
+    _migrate_cols()
+    with _db.conn() as c:
+        c.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS sp_upstream_providers(
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              org_id INTEGER,
+              provider_key TEXT NOT NULL,
+              provider_name TEXT NOT NULL,
+              indicator TEXT NOT NULL DEFAULT 'unknown',
+              description TEXT NOT NULL DEFAULT '',
+              active_incidents INTEGER NOT NULL DEFAULT 0,
+              status_url TEXT NOT NULL DEFAULT '',
+              checked_at TEXT NOT NULL,
+              UNIQUE(org_id, provider_key)
+            );
+            """
+        )
+    keys = [k for k in (providers or list(UPSTREAM_CLOUD_PROVIDERS.keys())) if k in UPSTREAM_CLOUD_PROVIDERS]
+    fetch_fn = fetcher or _fetch_upstream_json
+    ts = now()
+    checked = 0
+    degraded = 0
+    errors = 0
+    results = []
+
+    for key in keys:
+        meta = UPSTREAM_CLOUD_PROVIDERS[key]
+        try:
+            payload = fetch_fn(meta["url"])
+            indicator, desc, active = _parse_upstream_status(meta["kind"], payload)
+            checked += 1
+            if indicator not in ("none", "operational") or active > 0:
+                degraded += 1
+        except Exception as exc:
+            indicator, desc, active = "error", f"Fetch error: {str(exc)[:120]}", 0
+            errors += 1
+
+        with _db.conn() as c:
+            if org_id is None:
+                c.execute(
+                    "DELETE FROM sp_upstream_providers WHERE org_id IS NULL AND provider_key=?",
+                    (key,),
+                )
+                c.execute(
+                    """
+                    INSERT INTO sp_upstream_providers
+                        (org_id, provider_key, provider_name, indicator, description, active_incidents, status_url, checked_at)
+                    VALUES (NULL,?,?,?,?,?,?,?)
+                    """,
+                    (key, meta["name"], indicator, desc, int(active), meta["page"], ts),
+                )
+            else:
+                c.execute(
+                    """
+                    INSERT INTO sp_upstream_providers
+                        (org_id, provider_key, provider_name, indicator, description, active_incidents, status_url, checked_at)
+                    VALUES (?,?,?,?,?,?,?,?)
+                    ON CONFLICT(org_id, provider_key) DO UPDATE SET
+                        provider_name=excluded.provider_name,
+                        indicator=excluded.indicator,
+                        description=excluded.description,
+                        active_incidents=excluded.active_incidents,
+                        status_url=excluded.status_url,
+                        checked_at=excluded.checked_at
+                    """,
+                    (int(org_id), key, meta["name"], indicator, desc, int(active), meta["page"], ts),
+                )
+        results.append({
+            "provider_key": key,
+            "provider_name": meta["name"],
+            "indicator": indicator,
+            "description": desc,
+            "active_incidents": active,
+            "status_url": meta["page"],
+            "checked_at": ts,
+        })
+
+    if audit_user is not None:
+        audit(
+            audit_user,
+            f"Upstream cloud outage radar sync: org={org_id} checked={checked} degraded={degraded} errors={errors}",
+        )
+    return {
+        "org_id": org_id,
+        "checked": checked,
+        "degraded": degraded,
+        "errors": errors,
+        "providers": results,
+        "checked_at": ts,
+    }
+
+
+@router.post("/statuspage/upstream/sync")
+def statuspage_upstream_sync(org_id: str = Form(""), u=Depends(user)):
+    require(u, *ROLES)
+    oid = (
+        (ten.require_org_access(u, int(org_id), write=True) if not u.get("is_platform_admin") else int(org_id))
+        if org_id.strip().isdigit()
+        else (ten.require_create_org(u, org_id) if not u.get("is_platform_admin") else None)
+    )
+    if not u.get("is_platform_admin") and oid is None:
+        raise HTTPException(400, "org_id is required")
+    res = sync_upstream_cloud_status(oid, audit_user=u)
+    return go(
+        "/statuspage",
+        f"Cloud Outage Radar synced {res['checked']} provider(s): {res['degraded']} degraded/active incident(s), {res['errors']} error(s)",
+    )
+
+
+@router.get("/api/v1/statuspage/upstream")
+def api_statuspage_upstream(request: Request, org: int = 0):
+    from app.p4 import apiq
+    tok = apiq.authenticate(request, "assets:read")
+    allowed = set(int(x) for x in apiq.allowed_orgs(tok))
+    try:
+        rows = q("SELECT * FROM sp_upstream_providers ORDER BY provider_name")
+    except Exception:
+        rows = []
+    if org:
+        rows = [r for r in rows if int(r.get("org_id") or 0) == int(org) and int(org) in allowed]
+    else:
+        rows = [r for r in rows if int(r.get("org_id") or 0) in allowed]
+    cols = ("provider_key", "provider_name", "indicator", "description", "active_incidents", "status_url", "checked_at")
+    items = [{k: r.get(k) for k in cols} for r in rows]
+    col_specs = [(c, c, "int" if c == "active_incidents" else "text") for c in cols]
+    return apiq.listing_py(request, tok, "sp_upstream_providers", items, col_specs, set(cols))

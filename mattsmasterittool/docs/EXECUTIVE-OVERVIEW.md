@@ -1,6 +1,6 @@
 # MMIT Executive Overview & Buyer Value Brief
 
-**Product:** Matt's Master IT Tool (MMIT) · **License:** Apache-2.0 (Open Source, Self-Hosted) · **Release Line:** `0.68.0-beta.1`
+**Product:** Matt's Master IT Tool (MMIT) · **License:** Apache-2.0 (Open Source, Self-Hosted) · **Release Line:** `0.69.0-beta.1`
 
 ---
 
@@ -29,7 +29,7 @@ Every extra tool adds per-seat or per-node licensing fees, duplicate databases, 
 | **Small Businesses & MSPs** | Tool fatigue and per-agent SaaS bills eating margin | 5-minute container/Linux/Windows install, multi-tenant customer isolation, zero per-node licensing, built-in Service Desk + CMDB + Patching + Top-20 Agent Scripts + Cert Renewal. |
 | **Mid-Market Enterprises** | Disconnected NOC, SysAdmin, and Audit teams | Single-search CMDB linking assets, live telemetry, CVEs, configs, certificates, changes, and Vendor Ticket 1-Click Diagnostics; OIDC/SAML SSO (Okta, Auth0), Jira/PagerDuty/Slack integrations, universal CSV export & custom reports. |
 | **Large Enterprises & Hyperscalers** | Multi-vendor network complexity, rapid change risk, and API-first automation | Live-tested multi-vendor firewall hygiene & pre-flight policy diff (`N-07`–`N-13`), 1-click cert rotation & atomic rollback (F5 VIPs, FortiGate, PAN-OS, pfSense, Nginx/Apache), DCIM Redfish/SSH rack power & thermal polling, S3/Azure Blob/SFTP off-box backups, versioned `/api/v1/*` REST API + BYO MCP hub. |
-| **Federal Agencies & Defense Contractors** | High-cost GRC/ATO overhead, FIPS/air-gap rules, and GovCon capture | 100% offline-first (zero CDNs), `MMIT_FIPS=1`, mTLS/PIV proxy auth, IRS Pub 1075 FTI mode, NIST 800-53 Rev 5 / OSCAL 1.2.3 / CMMC / STIG / POA&M + Auditor Evidence packs, plus Opportunity Radar (USAspending.gov, SAM.gov MCP), RFP Shred, and live GSA CALC+ v3 BOE pricing. |
+| **Federal Agencies & Defense Contractors** | High-cost GRC/ATO overhead, FIPS/air-gap rules, and GovCon capture | 100% offline-first (zero CDNs), `MMIT_FIPS=1`, mTLS/PIV proxy auth, IRS Pub 1075 FTI mode, NIST 800-53 Rev 5 / OSCAL 1.2.3 / CMMC / STIG / POA&M + Auditor Evidence packs, plus a full Tier-1 GovCon Capture-to-Delivery suite: Opportunity Radar (SAM.gov, USAspending, Grants.gov, Federal Register), Gate 0–4 & Black Hat capture, Section L/M RFP Shred & Color Teams (Pink/Red/Gold/White Glove), DCAA indirect-rate BOEs + live GSA CALC+ v3, Contracts/CLINs/CPARS, DCAA timekeeping, DFARS 252.204-7012, and ITAR/EAR screening ([Capture-to-Delivery Playbook](GOVCON-CAPTURE-TO-DELIVERY.md)). |
 
 ---
 

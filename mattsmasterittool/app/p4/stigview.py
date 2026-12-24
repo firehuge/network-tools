@@ -1,3 +1,4 @@
+import tempfile
 """Device checklist (STIG Viewer style): every STIG/CIS control assigned to one device in a two-pane view, editable status /
 finding details / artifacts with reviewer + timestamp, manual-check attestation + evidence upload, point-in-time snapshots with
 side-by-side compare, 'Pull current artifacts' via the agentless collector, and .ckl/.cklb (per benchmark) + CSV export."""
@@ -360,7 +361,7 @@ def pull(aid: int, u=Depends(user), fwk: str = Form(""), fw: str = Form(""), lvl
     a = dict(q("SELECT * FROM assets WHERE id=?", (aid,), one=True)); vendor = scanner.device_vendor(a); cfg = None; nr = 0
     if vendor:
         class _J:
-            id = 0; dir = "/tmp"; row = {"cred_ids": ""}
+            id = 0; dir = tempfile.gettempdir(); row = {"cred_ids": ""}
             def log(self, m): pass
         try: cfg = scanner.fetch_config(_J(), a, vendor)
         except Exception as e: errs.append(f"config pull: {type(e).__name__}: {str(e)[:120]}")

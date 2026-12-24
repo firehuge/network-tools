@@ -69,9 +69,10 @@ def safe_parse(data):
     if b"<!doctype" in low or b"<!entity" in low:
         raise UnsafeXML("refused XML with a DOCTYPE or ENTITY declaration")
     try:
-        parser = ET.XMLParser()
-        parser.feed(raw)
-        return parser.close()
+        from ..safe_xml import safe_fromstring
+        return safe_fromstring(raw, max_bytes=MAX_MSG)
+    except ValueError as e:
+        raise UnsafeXML(str(e))
     except ET.ParseError as e:
         raise NetconfError(f"invalid XML from device: {e}")
 

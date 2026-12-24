@@ -1,0 +1,48 @@
+# MMIT Federal & Enterprise Go-to-Market: Capture-to-Delivery Playbook
+
+**Product:** Matt's Master IT Tool (MMIT) · **Release Line:** `0.69.0-beta.1` · **Audience:** Capture Managers, Proposal Directors, Pricing/BOE Leads, Contracts Administrators, Program Managers, and Executives
+
+---
+
+## 1. Purpose
+
+Tier-1 federal systems integrators, defense primes, and mid-tier government contractors run business development as a disciplined, phase-gated engineering lifecycle — from early market shaping and recompete intelligence through formal Bid/No-Bid gates, Section L/M compliance shredding, Color Team reviews, DCAA-ready cost volumes, contract award, and post-award execution.
+
+MMIT embeds this entire **Capture-to-Delivery** lifecycle in the same self-hosted, offline-first platform that runs IT operations, security compliance, and service delivery — eliminating disconnected spreadsheets, untracked SharePoint folders, and multi-tool licensing sprawl.
+
+---
+
+## 2. End-to-End Lifecycle Mapping (Shipley-Aligned Phases 0–7)
+
+| Phase | Tier-1 Prime Discipline | MMIT Module & Route | Key Artifacts & Controls |
+|---|---|---|---|
+| **0–1. Market & Opportunity ID** | Pipeline shaping, recompete tracking, federal/grant/regulatory monitoring | **Opportunity Radar** (`/business/opportunity-radar`), **Market Intel** (`/intel`, `/intel/recompetes`), **Contract Vehicles** (`/proposals/vehicles`) | Live opt-in sync with **SAM.gov**, **USAspending.gov** (incumbents & recompetes), **Grants.gov `search2`**, **Federal Register API** (FAR/DFARS/CMMC rule alerts), and BYO MCP connectors; watchlists, NAICS/set-aside filters, agency & UEI profiles. |
+| **2–3. Qualification & Capture (Gates 0–2)** | Bid/No-Bid governance, `pWin`, competitive analysis, teaming, OCI screening | **Capture Pipeline v2** (`/proposals/capture`), **Opportunities** (`/proposals/{id}`) | Configurable **Gate 0–4 Reviews** (`Identify`, `Qualify`, `Bid/No-Bid`, `Proposal Readiness`, `Final Sign-Off`), weighted **`pWin` factor scoring**, **Capture Plan**, **Black Hat / Competitor Ghosting**, **Win Themes (Features-Benefits-Proof)**, **FAR 9.5 Organizational Conflict of Interest (OCI)** checks, and **Teaming Agreements / NDAs / CTAs / Small Business Workshare (FAR 52.219-9)** tracking. |
+| **4–5. Proposal Development (Gates 3–4)** | Compliance-first authoring, independent evaluator scoring, reusable evidence | **RFP Shredder & Reviews** (`/proposals/{id}/shred`, `/proposals/{id}/matrix`, `/proposals/{id}/outline`, `/proposals/{id}/reviews`), **Content Library** (`/library`, `/library/past-performance`, `/library/resumes`) | Automated **Section L / Section M RFP shred**, living **Compliance Matrix** (Excel/CSV/JSON export), volume outlines with page-budget tracking, **Color Team Reviews** (**Pink Team** strategy/storyline, **Red Team** simulated customer scoring, **Gold Team** executive sign-off, **White Glove** production check), formal Q&A log, and versioned Past Performance (CPARS/PPQ), Key Personnel resumes, LCATs, and boilerplate. |
+| **Pricing & Cost Volume** | Defensible pricing, indirect rate governance, Price-to-Win | **Pricing & BOE Workbench** (`/pricing/rates`, `/pricing/lcats`, `/proposals/{id}/price`) | Approval-gated **Indirect Rate Pools** (**Fringe, Overhead, G&A, Fee/Profit**), **Wrap-Rate Modeling**, **Basis of Estimate (BOE)** by WBS/LCAT/hour/ODC, **Price-to-Win (PTW) & IGCE** comparison, Teaming subcontractor workshare pricing, and live **GSA CALC+ v3** labor ceiling-rate benchmarking. |
+| **6. Post-Submittal & Award** | Discussions, BAFO/FPR, debriefings, contract handoff | **Proposals** (`/proposals/{id}`), **Submissions** (`/proposals/{id}/shred`) | **Evaluation Notices (EN) / Discussions / BAFO / Final Proposal Revision (FPR)** tracking, **FAR 15.505 / 15.506 Debriefing & Lessons Learned**, and structured Won -> Contract handoff. |
+| **7. Contract Execution & Compliance** | CLIN burn control, clause flowdowns, DCAA timekeeping, cyber/export compliance | **Contracts v2** (`/contracts`), **Timekeeping** (`/time`), **DFARS** (`/dfars/incidents`), **Export Control** (`/export-control`), **Supply Chain** (`/supply-chain`) | Vehicles -> Task Orders -> **CLINs**, **Contract Mods**, **Funding & Burn Rate alerts**, **Option Periods**, **CDRLs**, **FAR/DFARS Clause Library** (with live eCFR Title 48 fetch & class-deviation tracking), **Subcontractors**, **CPARS** ratings, **DCAA-style Timekeeping** (daily entry, employee certification, supervisor approval, immutable correction trail), **DFARS 252.204-7012 72-hour cyber-incident clock**, **ITAR/EAR & CSL partner screening**, and **FAR 52.204-23/25 prohibited-source & TAA** compliance. |
+
+---
+
+## 3. Built-In Role Separation & Governance
+
+Large federal contractors enforce strict separation between **Business Development**, **Pricing**, **Contracts**, **Finance**, **Facility Security (FSO)**, and **Program Delivery**. MMIT enforces this natively through dedicated enterprise roles (`app/p4/entroles.py`) and role-scoped navigation:
+
+- **BD & Capture:** Owns Opportunity Radar, Market Intel, Capture Plans, Gate 0–2 packages, Black Hat assessments, and Teaming strategy.
+- **Proposal:** Owns RFP Shredding, Section L/M Compliance Matrix, Volume Outlines, Color Team Reviews (Pink/Red/Gold/White Glove), Content Library, and Submission tracking.
+- **Pricing:** Owns Indirect Rate Pools (Fringe/Overhead/G&A/Fee), LCAT rate cards, GSA CALC+ benchmarks, BOEs, and Price-to-Win models (isolated from non-pricing roles).
+- **Contracts:** Owns Vehicles, Task Orders, CLINs, Mods, FAR/DFARS clause flowdowns, Subcontractors, CDRLs, and CPARS records.
+- **Finance & TimeApprover:** Owns CapEx/OpEx budgets, Procure-to-Pay approvals, Charge Codes, and DCAA-style timesheet approval.
+- **FSO / Security / ISSO:** Owns DFARS 252.204-7012 72-hour incident clocks, ITAR/EAR export screening, FAR 52.204-23/25 supply-chain waivers, CMMC/NIST 800-53 compliance, and FedRAMP/DoD IL4-5 evidence.
+- **Executive:** Views consolidated pipeline, weighted `pWin` forecast, contract burn, compliance posture, and Quarterly Board Packs (`/exec`).
+
+---
+
+## 4. Verification & Active `0.70` Business Roadmap
+
+All core Capture, Proposal, Pricing/BOE, Contracts, Timekeeping, DFARS, Export Control, and Supply Chain workflows are backed by automated test suites (`tests/test_opportunity_radar.py`, `test_e02_award_intel.py`, `test_e03_e04_proposals.py`, `test_e05_pricing_boe.py`, `test_kcontracts.py`, `test_timekeep.py`, `test_dfars.py`, `test_exportctl.py`, `test_supplychain.py`) and live-verified public APIs (**USAspending.gov**, **GSA CALC+ v3**, **Grants.gov `search2`**, **Federal Register API**, and **eCFR Title 48**).
+
+**Next Enterprise Business Enhancements (`0.70` wave):**
+1. **Earned Value Management (EVM — ANSI/EIA-748 / FAR 52.234-4):** Period-by-period `BCWS (PV)`, `BCWP (EV)`, `ACWP (AC)`, `BAC`, `CPI`, `SPI`, `EAC`, `ETC`, `VAC`, and `TCPI` tracking directly on Contracts v2 (`/contracts/{id}?tab=evm` & `/api/v1/contracts/{id}/evm`).
+2. **Post-Award Transition-In / 30-60-90 Day Readiness Tracker:** Structured mobilization checklist per contract covering incumbent capture, key personnel onboarding, security clearances/CAC/PIV badging, GFP/asset transfer, SOP/runbook handover, and IOC/FOC sign-off (`/contracts/{id}?tab=transition` & `/api/v1/contracts/{id}/transition`).
