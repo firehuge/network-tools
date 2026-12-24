@@ -2209,3 +2209,174 @@ def api_exec_govcon_scorecard(request: Request):
             headers={"Content-Disposition": 'attachment; filename="mmit-govcon-exec-scorecard.md"'},
         )
     return JSONResponse(sc)
+
+
+# ── v0.83: Subcontractor FAR/DFARS/CMMC Flowdown & FAR 52.219-9 Small-Business Subcontracting Audit ──
+
+MANDATORY_CYBER_FLOWDOWNS = (
+    "FAR 52.204-21",
+    "FAR 52.204-25",
+    "DFARS 252.204-7012",
+    "DFARS 252.204-7021",
+)
+
+# Statutory federal small-business subcontracting plan benchmark percentages (FAR 52.219-9 / SBA)
+SB_STATUTORY_GOALS_PCT = {
+    "SB": 23.0,
+    "SDB": 5.0,
+    "WOSB": 5.0,
+    "HUBZone": 3.0,
+    "SDVOSB": 5.0,
+}
+
+
+def _norm_sb_cats(sb_type: str) -> set[str]:
+    t = (sb_type or "").upper()
+    cats: set[str] = set()
+    if any(k in t for k in ("SMALL", "SB", "8(A)", "SDB", "WOSB", "EDWOSB", "HUBZONE", "SDVOSB", "VOSB")):
+        if "LARGE" not in t and "OTHER THAN" not in t:
+            cats.add("SB")
+    if "SDB" in t or "8(A)" in t:
+        cats.add("SDB")
+    if "WOSB" in t or "EDWOSB" in t or "WOMEN" in t:
+        cats.add("WOSB")
+    if "HUBZONE" in t:
+        cats.add("HUBZone")
+    if "SDVOSB" in t or "SERVICE-DISABLED" in t:
+        cats.add("SDVOSB")
+    return cats
+
+
+def build_subcontractor_flowdown_audit(contract_id: int | None = None) -> dict:
+    """DCMA CPSR / SBA FAR 52.219-9 subcontractor flowdown & small-business goal audit."""
+    now = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    if contract_id is not None:
+        subs = _safe_rows(
+            "SELECT id, contract_id, sub_uei, sub_name, value, sb_type, flowdowns, status FROM k_subs WHERE contract_id=? ORDER BY value DESC",
+            (int(contract_id),),
+        )
+    else:
+        subs = _safe_rows(
+            "SELECT id, contract_id, sub_uei, sub_name, value, sb_type, flowdowns, status FROM k_subs ORDER BY value DESC"
+        )
+
+    total_sub_value = 0.0
+    sb_totals = {k: 0.0 for k in SB_STATUTORY_GOALS_PCT}
+    audited_subs = []
+    findings = []
+    compliant_count = 0
+
+    for s in subs:
+        if str(s.get("status") or "Active").lower() in ("closed", "terminated", "inactive"):
+            continue
+        val = float(s.get("value") or 0.0)
+        total_sub_value += val
+        cats = _norm_sb_cats(str(s.get("sb_type") or ""))
+        for cat in cats:
+            if cat in sb_totals:
+                sb_totals[cat] += val
+        try:
+            raw_fd = json.loads(s.get("flowdowns") or "[]")
+            fd_list = [str(x).strip() for x in raw_fd] if isinstance(raw_fd, list) else []
+        except Exception:
+            fd_list = []
+        fd_upper = {x.upper() for x in fd_list}
+        missing = [cl for cl in MANDATORY_CYBER_FLOWDOWNS if cl.upper() not in fd_upper]
+        uei = str(s.get("sub_uei") or "").strip()
+        uei_valid = len(uei) == 12 and uei.isalnum()
+        sub_ok = (len(missing) == 0) and uei_valid
+        if sub_ok:
+            compliant_count += 1
+        else:
+            if not uei_valid:
+                findings.append({"severity": "high", "sub_name": s.get("sub_name") or f"Sub #{s['id']}", "issue": "Missing or invalid 12-character SAM.gov UEI"})
+            if missing:
+                findings.append({"severity": "high" if "DFARS 252.204-7012" in missing or "DFARS 252.204-7021" in missing else "medium", "sub_name": s.get("sub_name") or f"Sub #{s['id']}", "issue": f"Missing mandatory flowdowns: {', '.join(missing)}"})
+        audited_subs.append({
+            "id": s["id"],
+            "contract_id": s["contract_id"],
+            "sub_name": s.get("sub_name") or f"Sub #{s['id']}",
+            "sub_uei": uei,
+            "uei_valid": uei_valid,
+            "value": round(val, 2),
+            "sb_type": s.get("sb_type") or "Other Than Small",
+            "sb_categories": sorted(cats),
+            "flowdowns_present": fd_list,
+            "flowdowns_missing": missing,
+            "compliant": sub_ok,
+        })
+
+    sb_goals = []
+    goals_met = 0
+    for cat, target_pct in SB_STATUTORY_GOALS_PCT.items():
+        actual_val = round(sb_totals[cat], 2)
+        actual_pct = round((actual_val / total_sub_value) * 100.0, 1) if total_sub_value > 0 else 0.0
+        met = actual_pct >= target_pct
+        if met:
+            goals_met += 1
+        sb_goals.append({
+            "category": cat,
+            "target_pct": target_pct,
+            "actual_pct": actual_pct,
+            "actual_value": actual_val,
+            "met": met,
+            "delta_pct": round(actual_pct - target_pct, 1),
+        })
+
+    active_n = len(audited_subs)
+    flowdown_pct = round((compliant_count / active_n) * 100.0, 1) if active_n > 0 else 0.0
+    sb_goal_pct = round((goals_met / len(SB_STATUTORY_GOALS_PCT)) * 100.0, 1)
+    cpsr_score = round((flowdown_pct * 0.65) + (sb_goal_pct * 0.35), 1)
+
+    return {
+        "generated_at": now,
+        "contract_id": contract_id,
+        "active_subcontractors": active_n,
+        "compliant_subcontractors": compliant_count,
+        "total_subcontract_value": round(total_sub_value, 2),
+        "flowdown_compliance_pct": flowdown_pct,
+        "sb_goals_met": goals_met,
+        "sb_goals_total": len(SB_STATUTORY_GOALS_PCT),
+        "cpsr_readiness_score": cpsr_score,
+        "cpsr_grade": _letter_grade(cpsr_score),
+        "mandatory_flowdowns": list(MANDATORY_CYBER_FLOWDOWNS),
+        "sb_goals": sb_goals,
+        "findings": findings[:50],
+        "subcontractors": audited_subs[:100],
+    }
+
+
+def render_subcontractor_audit_markdown(rep: dict) -> str:
+    lines = [
+        f"# Subcontractor Flowdown & FAR 52.219-9 Small-Business Audit — Grade {rep['cpsr_grade']} ({rep['cpsr_readiness_score']}%)",
+        f"- Generated: {rep['generated_at']}",
+        f"- Active Subcontractors: {rep['active_subcontractors']} ({rep['compliant_subcontractors']} fully compliant, ${rep['total_subcontract_value']:,.2f} total value)",
+        "",
+        "## FAR 52.219-9 Small-Business Subcontracting Goals",
+    ]
+    for g in rep["sb_goals"]:
+        mark = "MET" if g["met"] else "SHORTFALL"
+        lines.append(f"- [{mark}] **{g['category']}**: {g['actual_pct']}% vs {g['target_pct']}% target (${g['actual_value']:,.2f})")
+    if rep["findings"]:
+        lines.extend(["", "## CPSR Flowdown & UEI Findings"])
+        for f in rep["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] **{f['sub_name']}**: {f['issue']}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/subcontractor-audit")
+def api_contracts_subcontractor_audit(request: Request):
+    apiq.authenticate(request, "proposals:read")
+    p = request.query_params
+    cid_raw = str(p.get("contract_id") or "").strip()
+    cid = int(cid_raw) if cid_raw.isdigit() else None
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_subcontractor_flowdown_audit(contract_id=cid)
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_subcontractor_audit_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-subcontractor-cpsr-audit.md"'},
+        )
+    return JSONResponse(rep)

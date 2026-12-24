@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 0.83.0-beta.1 (2026-12-24)
+- Added automated NIST SP 800-53 CP-9/CP-10 Backup Restore-Test Compliance & RTO Verifier (`POST/GET /api/v1/compliance/backup-restore-tests`).
+
 ## 0.82.0-beta.1 (2026-12-24)
 - Added Contract-Cliff & Renewal Risk Radar (`GET /api/v1/contracts/renewal-cliff`) and Unified CISO / CFO / Capture Executive Scorecard (`GET /api/v1/exec/govcon-scorecard`, JSON & Markdown board brief).
 - Added Zero-Trust Network Segmentation Audit & Markdown report (`GET /network/segmentation/audit.md`).

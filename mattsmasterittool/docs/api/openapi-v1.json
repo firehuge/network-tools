@@ -12701,6 +12701,249 @@
         ]
       }
     },
+    "/api/v1/compliance/backup-restore-tests": {
+      "get": {
+        "description": "Returns backup restore-test history, CP-9 compliance status, pass rate, and latest verified snapshot SHA-256.",
+        "operationId": "listBackupRestoreTests",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List NIST CP-9/CP-10 automated backup restore-test compliance evidence",
+        "tags": [
+          "Compliance"
+        ]
+      },
+      "post": {
+        "description": "Executes a non-destructive snapshot restore test with PRAGMA integrity_check, SHA-256 verification, and RTO timing for NIST SP 800-53 CP-9/CP-10 evidence. Requires Idempotency-Key.",
+        "operationId": "runBackupRestoreTest",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "target_label",
+            "required": false,
+            "schema": {
+              "default": "primary-sqlite",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "rpo_target_hours",
+            "required": false,
+            "schema": {
+              "default": 24,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "rto_target_ms",
+            "required": false,
+            "schema": {
+              "default": 60000,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Unique per create. Repeating the same request with the same key returns the first answer (Idempotent-Replayed: true) and creates nothing; keys last 24 hours.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "rpo_target_hours": {
+                    "default": 24,
+                    "type": "integer"
+                  },
+                  "rto_target_ms": {
+                    "default": 60000,
+                    "type": "integer"
+                  },
+                  "target_label": {
+                    "default": "primary-sqlite",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "integrity_ok": {
+                      "description": "boolean",
+                      "type": "string"
+                    },
+                    "rto_ms": {
+                      "description": "integer",
+                      "type": "string"
+                    },
+                    "snapshot_sha256": {
+                      "description": "string",
+                      "type": "string"
+                    },
+                    "status": {
+                      "description": "string",
+                      "type": "string"
+                    },
+                    "tables_verified": {
+                      "description": "integer",
+                      "type": "string"
+                    },
+                    "target_label": {
+                      "description": "string",
+                      "type": "string"
+                    },
+                    "tested_at": {
+                      "description": "string",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Created. Location points at the new record.",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true when this is a stored answer for a repeated key",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:write"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Run automated NIST CP-9/CP-10 SQLite backup restore-verification test",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/checklists/import": {
       "post": {
         "description": "Import-only checklist ingestion (zero bundled licensed text). Accepts JSON payload or multipart/form-data file upload up to 5 MiB and 5,000 items, rejects XXE/DOCTYPE XML, and returns created metadata with SHA-256 provenance. Requires Idempotency-Key.",
@@ -26580,6 +26823,74 @@
           }
         ],
         "summary": "Contract-cliff revenue at risk, option deadlines, and recompete lead-time alerts",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
+    "/api/v1/contracts/subcontractor-audit": {
+      "get": {
+        "description": "Audits active subcontractors in k_subs for valid 12-char SAM.gov UEI, mandatory FAR 52.204-21/25 & DFARS 252.204-7012/7021 flowdowns, and SBA FAR 52.219-9 small-business subcontracting goals (?contract_id=&format=markdown).",
+        "operationId": "getSubcontractorFlowdownAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "proposals:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "DCMA CPSR subcontractor cyber flowdown & FAR 52.219-9 small-business goal audit (JSON or Markdown)",
         "tags": [
           "Contracts"
         ]
@@ -53080,6 +53391,105 @@
           }
         ],
         "summary": "List cross-vendor VPN, IPsec, and remote-access posture audit findings (NIST SC-8 / AC-17)",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/vpn-fips/audit": {
+      "post": {
+        "description": "Audits PAN-OS, FortiGate, IOS-XE, Junos, pfSense, VyOS, and MikroTik IPsec/IKE VPN profiles for IKEv1 deprecation, weak ciphers (DES/3DES/RC4), MD5/SHA-1 hashes, weak DH groups (1/2/5), and missing PFS.",
+        "operationId": "auditVpnFipsCryptography",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "findings": {
+                      "description": "Weak protocol, cipher, hash, DH group, or PFS findings",
+                      "type": "array"
+                    },
+                    "fips_140_3_ready": {
+                      "description": "Whether VPN cryptography meets FIPS 140-3 / NIST SP 800-77 baseline",
+                      "type": "boolean"
+                    },
+                    "fips_grade": {
+                      "description": "VPN cryptography letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "fips_score": {
+                      "description": "NIST SP 800-77 Rev 1 / FIPS 140-3 VPN score (0-100)",
+                      "type": "integer"
+                    },
+                    "generated_at": {
+                      "description": "UTC ISO timestamp of audit",
+                      "type": "string"
+                    },
+                    "profiles_checked": {
+                      "description": "Number of crypto/VPN blocks or config parsed",
+                      "type": "integer"
+                    },
+                    "recommendations": {
+                      "description": "Prioritized FIPS 140-3 / IKEv2 upgrade actions",
+                      "type": "array"
+                    },
+                    "vendor": {
+                      "description": "Detected or specified firewall/router vendor",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit multi-vendor IPsec/IKEv2 VPN configs against NIST SP 800-77 Rev 1 & FIPS 140-3",
         "tags": [
           "Firewall"
         ]

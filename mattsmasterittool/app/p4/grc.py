@@ -847,3 +847,164 @@ def api_compliance_evidence_pack(request: Request, framework: str = "CMMC-L2", o
         return JSONResponse(build_compliance_evidence_pack(framework=framework, org_id=org_id))
     except ValueError as exc:
         raise ApiError(400, "invalid_request", str(exc))
+
+
+# ------------------------------------------------------------------ NIST SP 800-53 CP-9 / CP-10 Automated Backup Restore-Test Compliance
+
+class BackupRestoreTestIn(_BaseModel):
+    target_label: str = "primary-sqlite"
+    rpo_target_hours: int = 24
+    rto_target_ms: int = 60000
+
+
+_BACKUP_RESTORE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS cp9_backup_restore_verifications (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    target_label TEXT NOT NULL DEFAULT 'primary-sqlite',
+    status TEXT NOT NULL DEFAULT 'pass',
+    integrity_ok INTEGER NOT NULL DEFAULT 1,
+    tables_verified INTEGER NOT NULL DEFAULT 0,
+    rto_ms INTEGER NOT NULL DEFAULT 0,
+    rpo_target_hours INTEGER NOT NULL DEFAULT 24,
+    rto_target_ms INTEGER NOT NULL DEFAULT 60000,
+    snapshot_bytes INTEGER NOT NULL DEFAULT 0,
+    snapshot_sha256 TEXT NOT NULL DEFAULT '',
+    nist_controls TEXT NOT NULL DEFAULT 'CP-9,CP-10',
+    tested_by TEXT NOT NULL DEFAULT 'system',
+    tested_at TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_br_tests_ts ON cp9_backup_restore_verifications(tested_at DESC);
+"""
+
+
+def ensure_backup_restore_schema() -> None:
+    from .. import db as _db
+    with _db.conn() as c:
+        c.executescript(_BACKUP_RESTORE_SCHEMA)
+
+
+def run_backup_restore_test(
+    target_label: str = "primary-sqlite",
+    *,
+    rpo_target_hours: int = 24,
+    rto_target_ms: int = 60000,
+    tested_by: str = "system",
+    audit_user=None,
+) -> dict:
+    """Execute a live non-destructive SQLite snapshot restore test (PRAGMA integrity_check + schema count + SHA-256 + RTO ms)."""
+    import hashlib
+    import os
+    import sqlite3
+    import tempfile
+    import time
+    from .. import db as _db
+
+    ensure_backup_restore_schema()
+    label = (target_label or "primary-sqlite").strip()[:80]
+    rpo_h = max(1, min(int(rpo_target_hours or 24), 720))
+    rto_lim = max(100, min(int(rto_target_ms or 60000), 3600000))
+
+    t0 = time.monotonic()
+    tables_verified = 0
+    integrity_ok = 0
+    snap_bytes = 0
+    snap_sha = ""
+    with tempfile.TemporaryDirectory(prefix="mmit-restore-test-") as td:
+        snap_path = os.path.join(td, "restore-verify.db")
+        with _db.conn() as src_conn:
+            dst_conn = sqlite3.connect(snap_path)
+            try:
+                src_conn.backup(dst_conn)
+            finally:
+                dst_conn.close()
+        snap_bytes = os.path.getsize(snap_path)
+        h = hashlib.sha256()
+        with open(snap_path, "rb") as fh:
+            for chunk in iter(lambda: fh.read(65536), b""):
+                h.update(chunk)
+        snap_sha = h.hexdigest()
+
+        vconn = sqlite3.connect(f"file:{snap_path}?mode=ro", uri=True)
+        try:
+            chk = vconn.execute("PRAGMA integrity_check").fetchone()
+            integrity_ok = 1 if chk and str(chk[0]).lower() == "ok" else 0
+            row = vconn.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='table'").fetchone()
+            tables_verified = int(row[0]) if row else 0
+        finally:
+            vconn.close()
+
+    rto_ms = int(round((time.monotonic() - t0) * 1000))
+    status = "pass" if (integrity_ok == 1 and tables_verified > 0 and rto_ms <= rto_lim) else "fail"
+    ts = now()
+    ex(
+        "INSERT INTO cp9_backup_restore_verifications"
+        "(target_label, status, integrity_ok, tables_verified, rto_ms, rpo_target_hours, rto_target_ms, snapshot_bytes, snapshot_sha256, nist_controls, tested_by, tested_at) "
+        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+        (label, status, integrity_ok, tables_verified, rto_ms, rpo_h, rto_lim, snap_bytes, snap_sha, "CP-9,CP-10", str(tested_by)[:80], ts),
+    )
+    if audit_user is not None:
+        audit(audit_user, f"CP-9 backup restore test ({label}): status={status} tables={tables_verified} rto_ms={rto_ms}")
+    return {
+        "target_label": label,
+        "status": status,
+        "integrity_ok": bool(integrity_ok),
+        "tables_verified": tables_verified,
+        "rto_ms": rto_ms,
+        "rpo_target_hours": rpo_h,
+        "rto_target_ms": rto_lim,
+        "snapshot_bytes": snap_bytes,
+        "snapshot_sha256": snap_sha,
+        "nist_controls": ["CP-9", "CP-10"],
+        "tested_at": ts,
+    }
+
+
+@router.post("/api/v1/compliance/backup-restore-tests")
+def api_run_backup_restore_test(request: Request, target_label: str = "primary-sqlite", rpo_target_hours: int = 24, rto_target_ms: int = 60000):
+    from . import apiq
+
+    auth_hdr = request.headers.get("authorization") or ""
+    u = None
+    who = "api"
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:write")
+    else:
+        u = user(request)
+        require(u, "Admin", "ISSO")
+        who = u.get("username") or "admin"
+    return JSONResponse(
+        run_backup_restore_test(
+            target_label=target_label,
+            rpo_target_hours=rpo_target_hours,
+            rto_target_ms=rto_target_ms,
+            tested_by=who,
+            audit_user=u,
+        )
+    )
+
+
+@router.get("/api/v1/compliance/backup-restore-tests")
+def api_list_cp9_backup_restore_verifications(request: Request, limit: int = 25):
+    from . import apiq
+
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        u = user(request)
+        require(u, *VIEW)
+
+    ensure_backup_restore_schema()
+    lim = max(1, min(int(limit or 25), 200))
+    rows = [dict(r) for r in q("SELECT * FROM cp9_backup_restore_verifications ORDER BY id DESC LIMIT ?", (lim,))]
+    total = len(rows)
+    passed = sum(1 for r in rows if r.get("status") == "pass")
+    pass_rate = int(round((passed / total) * 100)) if total else 0
+    return JSONResponse({
+        "nist_controls": ["CP-9", "CP-10"],
+        "cp9_compliant": bool(total > 0 and rows[0].get("status") == "pass"),
+        "pass_rate_pct": pass_rate,
+        "last_verified_at": rows[0]["tested_at"] if rows else "",
+        "tests": rows,
+        "count": total,
+    })
