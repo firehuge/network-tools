@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 0.86.0-beta.1 (2026-12-24)
+- Added Multi-Vendor Unused, Duplicate & Broad Firewall Object Hygiene Auditor (`POST /api/v1/network/object-hygiene/audit`, `POST /network/object-hygiene/audit.md`).
+
 ## 0.85.0-beta.1 (2026-12-24)
 - Added Multi-Vendor NAT/VIP & CISA BOD 23-02 Exposure Auditor (`POST /api/v1/network/nat-exposure/audit`, `POST /network/nat-exposure/audit.md`).
 

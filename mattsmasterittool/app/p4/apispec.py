@@ -51,6 +51,7 @@ from . import fw_evidence as FWEV
 from . import fw_segmentation as FWSEG
 from . import fw_vpn_fips as FWVPN
 from . import fw_nat_exposure as FWNAT
+from . import fw_object_hygiene as FWOBJ
 from . import kev_priority as KEVPRIO
 from . import threat_intel as TI
 from . import policy_diff as PDIFF
@@ -385,6 +386,7 @@ PUBLIC = {
     ("GET", "/api/v1/security/kev-priority"): _P("listSecurityKevPriority", "List CISA KEV risk-based prioritized vulnerabilities", "vulns:read", "Vulnerabilities", KEVPRIO.COLS_KEV_PRIORITY,
                                                  desc="Deterministic, tenant-scoped CISA Known Exploited Vulnerabilities (KEV) prioritization correlating vs_findings, asset_cves, and SBOM components against BOD 22-01 due dates, ransomware campaign use, and asset criticality. Supports optional priority, due_state, ransomware, org_id, and q query parameters."),
     ("POST", "/api/v1/network/nat-exposure/audit"): _I("auditNatExposureBod2302", "Audit multi-vendor NAT/VIP port-forwarding configs against CISA BOD 23-02", "compliance:read", "Firewall", FWNAT.COLS_NAT_EXPOSURE, desc="Audits PAN-OS, FortiGate, pfSense, Junos, IOS-XE, VyOS, and MikroTik NAT/VIP rules for internet-exposed management/DB ports (SSH, RDP, SMB, WinRM, SQL, Redis) and unrestricted 1:1 static NATs."),
+    ("POST", "/api/v1/network/object-hygiene/audit"): _I("auditFirewallObjectHygiene", "Audit unused, duplicate, and overly broad firewall address/service objects across vendors", "compliance:read", "Firewall", FWOBJ.COLS_OBJECT_HYGIENE, desc="Detects orphaned/unreferenced objects, duplicate IP/CIDR definitions, and overly broad prefixes (0.0.0.0/0) across PAN-OS, FortiGate, Junos, pfSense, IOS-XE, VyOS, and MikroTik with TCAM reclamation estimates and cleanup CLI hints."),
     ("POST", "/api/v1/network/vpn-fips/audit"): _I("auditVpnFipsCryptography", "Audit multi-vendor IPsec/IKEv2 VPN configs against NIST SP 800-77 Rev 1 & FIPS 140-3", "compliance:read", "Firewall", FWVPN.COLS_VPN_FIPS, desc="Audits PAN-OS, FortiGate, IOS-XE, Junos, pfSense, VyOS, and MikroTik IPsec/IKE VPN profiles for IKEv1 deprecation, weak ciphers (DES/3DES/RC4), MD5/SHA-1 hashes, weak DH groups (1/2/5), and missing PFS."),
     ("POST", "/api/v1/network/segmentation/audit"): _I("auditZeroTrustSegmentation", "Run NIST SP 800-207 zero-trust micro-segmentation & zone-matrix audit across 8 firewall vendors", "compliance:read", "Firewall", FWSEG.COLS_FW_SEGMENTATION, desc="Evaluates pasted multi-vendor firewall policy (PAN-OS, FortiGate, Junos, pfSense, FTD, IOS-XE, VyOS, MikroTik) for zone-to-zone exposure, lateral-movement ports (SMB/RDP/SSH/WinRM/DB), and CISA ZTMM Network Pillar maturity."),
     ("GET", "/api/v1/network/compliance/evidence-bundle"): _I("getNetworkComplianceEvidenceBundle", "Generate unified CMMC L2 & FedRAMP network/firewall compliance evidence bundle with POA&M items", "compliance:read", "Firewall", FWEV.COLS_FW_EVIDENCE_BUNDLE, desc="Aggregates live NIST SP 800-41 firewall policy scores, external perimeter BOD 18-01/NIST 800-52/OWASP scorecards, BGP/MANRS audits, and threat EDLs into a CMMC Level 2 & FedRAMP evidence bundle with auto-generated POA&M items."),
@@ -813,6 +815,7 @@ _EXTRA_TREES = {
     ("POST", "/api/v1/network/segmentation/audit"): {c[0]: True for c in FWSEG.COLS_FW_SEGMENTATION},
     ("POST", "/api/v1/network/vpn-fips/audit"): {c[0]: True for c in FWVPN.COLS_VPN_FIPS},
     ("POST", "/api/v1/network/nat-exposure/audit"): {c[0]: True for c in FWNAT.COLS_NAT_EXPOSURE},
+    ("POST", "/api/v1/network/object-hygiene/audit"): {c[0]: True for c in FWOBJ.COLS_OBJECT_HYGIENE},
     ("GET", "/api/v1/assets/eol-radar"): {"items": {c[0]: True for c in EOLR.COLS_EOL_RADAR}, "summary": True, **_ENV},
     ("GET", "/api/v1/netcfg/{aid}/security-diff"): {"asset_id": True, "version_a": True, "version_b": True, "findings": True, "summary": True, "risk": True, "vendor": True},
     ("GET", "/api/v1/security/threat-intel"): {"items": {c[0]: True for c in TI.COLS_THREAT_INTEL}, "providers": True, **_ENV},
