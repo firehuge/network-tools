@@ -40,6 +40,7 @@ from . import execdash as EXD
 from . import rfpshred as RFP
 from . import propcontent as PCL
 from . import pricing as PRC
+from . import kcontracts as KCON
 from . import aieval as AIE
 from . import enterprise_connectors as EC
 from . import itil_iso20k as ITIL20K, cloud_posture as CLDPOST, backup_verify as BKVER, auto_evidence as AUTOEV, integrations_hub as IHUB, conmon as CONMON, audit_bundle as AUDBND, portfolio as PORTF
@@ -98,6 +99,19 @@ COLS_THREAT_IOCS = [
     ("first_seen", "First-seen timestamp", "text"),
     ("reference_url", "Reference URL for analyst triage", "text"),
     ("synced_at", "UTC timestamp when synced", "text"),
+]
+
+COLS_GSA_CALC = [
+    ("org_id", "Owning organization ID", "int"),
+    ("keyword", "Search keyword used to fetch ceiling rates", "text"),
+    ("labor_category", "GSA MAS labor category title", "text"),
+    ("vendor_name", "GSA Schedule vendor name", "text"),
+    ("current_price", "Ceiling hourly labor rate (USD)", "text"),
+    ("education_level", "Minimum education requirement", "text"),
+    ("min_years_experience", "Minimum years of experience", "int"),
+    ("sin", "GSA Special Item Number (SIN)", "text"),
+    ("contract_number", "GSA IDV / PIID contract number", "text"),
+    ("fetched_at", "UTC timestamp when synced", "text"),
 ]
 
 PUBLIC = {
@@ -354,6 +368,7 @@ PUBLIC = {
                                                      "Filter with vendor, finding_type, severity, org_id, and q."),
     ("GET", "/api/v1/security/threat-intel/iocs"): _P("listThreatIntelIocs", "List cached abuse.ch IOC feed records (URLhaus, ThreatFox, MalwareBazaar)", "compliance:read", "Threat Intel", COLS_THREAT_IOCS,
                                                      "Returns org-scoped IOC records synced from abuse.ch URLhaus, ThreatFox, and MalwareBazaar."),
+    ("GET", "/api/v1/executive/posture"): dict(id="getExecutiveReadinessPosture", kind="doc", media_type="application/json", summary="Executive Readiness Posture scorecard (0-100) across fleet health, SBOM/OSV vulns, certs, IOCs, cloud outages, and open tickets", scope="assets:read", tag="Observability", desc="Returns org-scoped executive readiness grade, score (0-100), and live operational KPIs for leadership dashboards."),
     ("GET", "/api/v1/metrics/prometheus"): dict(id="getPrometheusMetrics", kind="doc", media_type="text/plain", summary="Export org-scoped fleet metrics in Prometheus OpenMetrics text format", scope="assets:read", tag="Observability", desc="Returns text/plain; version=0.0.4 Prometheus exposition metrics (assets, SBOM/OSV, cert expiry, IOCs, cloud outages, open tickets)."),
     ("GET", "/api/v1/statuspage/upstream"): _P("listStatuspageUpstream", "List cached Upstream Cloud & SaaS Outage Radar statuses", "assets:read", "Status Page", COLS_UPSTREAM_RADAR,
                                                "Returns org-scoped cached status snapshots across 7 zero-key upstream cloud/SaaS status APIs (GitHub, Cloudflare, Google Cloud, Atlassian, HashiCorp, Twilio, DigitalOcean)."),
@@ -415,6 +430,10 @@ PUBLIC = {
                                                            model="OpportunityWatchlistIn", cols=OPPRAD.COLS_OPPORTUNITY_WATCHLISTS,
                                                            desc="Creates an org-scoped opportunity watchlist (NAICS, PSC, keywords, states, agencies, set-asides, value bounds) and automatically rescores existing radar opportunities."),
     ("GET", "/api/v1/cmdb/search"): _I("cmdbDeepSearch", "Unified CMDB 360-degree deep search across 10 tenant-scoped categories with secret-redacted config snippets", "assets:read", "Assets", [("query", "str"), ("category", "str"), ("total", "int"), ("counts", "dict"), ("results", "dict")]),
+    ("POST", "/api/v1/opportunity-radar/sync-usaspending"): dict(id="syncOpportunityRadarUsaSpending", kind="create", summary="Sync federal contract awards and incumbent recompete intelligence from USAspending.gov v2", scope="proposals:write", tag="Proposals", model="UsaSpendingSyncIn", cols=OPPRAD.COLS_OPPORTUNITY_RADAR),
+    ("POST", "/api/v1/opportunity-radar/sync-gsa-calc"): dict(id="syncOpportunityRadarGsaCalc", kind="create", summary="Sync GSA CALC+ v3 MAS ceiling labor rates for Price-to-Win (PTW) and BOE benchmarking", scope="proposals:write", tag="Proposals", model="GsaCalcSyncIn", cols=COLS_GSA_CALC),
+    ("GET", "/api/v1/opportunity-radar/gsa-calc"): _P("listGsaCalcRates", "List cached GSA CALC+ v3 federal ceiling labor rates", "proposals:read", "Business", COLS_GSA_CALC,
+                                                      "Returns org-scoped cached GSA MAS labor category ceiling rates for proposal pricing and Price-to-Win analysis."),
     ("POST", "/api/v1/opportunity-radar/sync-federal-register"): dict(id="syncFederalRegisterRules", kind="create", summary="Opt-in live sync of FAR/DFARS/CMMC/NIST regulatory rule alerts from Federal Register API", scope="proposals:write", tag="Proposals", model="FederalRegisterSyncIn", cols=OPPRAD.COLS_OPPORTUNITY_RADAR),
     ("POST", "/api/v1/opportunity-radar/sync-grants-gov"): dict(id="syncGrantsGovOpportunities", kind="create", summary="Opt-in live sync of federal grant opportunities from Grants.gov search2 API", scope="proposals:write", tag="Proposals", model="GrantsGovSyncIn", cols=OPPRAD.COLS_OPPORTUNITY_RADAR),
     ("POST", "/api/v1/opportunity-radar/{item_id}/promote"): dict(id="promoteOpportunityToCapture", kind="create", summary="Promote a radar opportunity in 1 click into BD Capture, RFP Shred, Proposal Library, and Pricing/BOE", scope="proposals:write", tag="Proposals",
@@ -437,6 +456,7 @@ PUBLIC = {
                                                      desc="Creates an org-scoped third-party vendor risk profile (criticality tier, data sensitivity, owner, contract reference, cadence) and optional initial security attestation. Supports Idempotency-Key for safe retries."),
     ("POST", "/api/v1/network/remediation-plan"): dict(id="generateFirewallRemediationPlan", kind="create", summary="Generate vendor-native firewall remediation and rollback CLI/API plan", scope="compliance:read", tag="Firewall", model="RemediationPlanIn", cols=FWREM.COLS_REMEDIATION_PLAN, desc="Turns N-07 firewall rule-hygiene or netcfg_secdiff drift findings into change-request-ready remediation, verification, and atomic rollback plans across all 8 network platforms (F5 BIG-IP, FortiGate, Cisco IOS-XE, Juniper Junos, MikroTik RouterOS, Palo Alto PAN-OS, pfSense, and VyOS)."),
     ("POST", "/api/v1/network/remediation-plan/pack"): dict(id="exportFirewallRemediationPack", kind="doc", media_type="application/zip", summary="Download deterministic SHA-256 verified Firewall CAB Remediation Pack (.zip)", scope="compliance:read", tag="Firewall", model="RemediationPlanIn", desc="Generates a deterministic ZIP bundle containing README-CAB.md, plan.json, 01-precheck.txt, 02-apply.txt, 03-verify.txt, 04-rollback.txt, and SHA256SUMS.txt across all 8 network platforms."),
+    ("GET", "/api/v1/network/remediation-plan/samples"): _O("listFirewallRemediationSamples", "Return RFC 5737 sample firewall configurations for all 8 supported platforms", "compliance:read", "Firewall", desc="Returns deterministic RFC 5737 sample configurations across F5 BIG-IP, FortiGate, Cisco IOS-XE, Juniper Junos, MikroTik RouterOS, Palo Alto PAN-OS, pfSense, and VyOS for 1-click demos and testing."),
     ("GET", "/api/v1/network/intel/rpki"): _I("checkNetworkRpki", "Validate BGP ASN and prefix against RPKI ROAs (RIPEstat)", "compliance:read", "Firewall", NINT.COLS_RPKI, desc="Offline-first SQLite-cached RPKI ROA validation with opt-in live lookup against RIPEstat (stat.ripe.net)."),
     ("GET", "/api/v1/network/intel/cloud-match"): _I("matchCloudEgressPrefix", "Match IP or CIDR against official AWS, Google Cloud, and Cloudflare prefix feeds", "compliance:read", "Firewall", NINT.COLS_CLOUD_MATCH, desc="Offline-first SQLite-cached cloud egress prefix matcher with opt-in live sync against official AWS, Google Cloud, and Cloudflare JSON feeds."),
     ("GET", "/api/v1/network/intel/rdap"): _I("lookupNetworkRdapIp", "Look up authoritative RIR IP ownership via RDAP", "compliance:read", "Firewall", NINT.COLS_RDAP, desc="Offline-first SQLite-cached RDAP IP ownership lookup with opt-in live query against rdap.org."),
@@ -568,6 +588,16 @@ PUBLIC = {
     ("POST", "/api/v1/teaming"): dict(id="createTeaming", kind="create", summary="Create a teaming agreement or NDA", scope="pricing:write", tag="Pricing & Teaming",
                                       model="TeamingIn", cols=PRC.COLS_TEAMING,
                                       desc="Creates a tenant-scoped teaming agreement, NDA, or subcontract plan. Requires Idempotency-Key."),
+    ("GET", "/api/v1/contracts/{kid}/evm"): _P("listContractEvm", "List ANSI/EIA-748 Earned Value Management periods for a contract", "compliance:read", "Contracts & EVM", KCON.COLS_EVM,
+                                               desc="Returns paginated period-by-period Earned Value Management metrics (BAC, PV/BCWS, EV/BCWP, AC/ACWP, CV, SV, CPI, SPI, EAC, ETC, VAC, TCPI) for a contract."),
+    ("POST", "/api/v1/contracts/{kid}/evm"): dict(id="recordContractEvm", kind="create", summary="Record or update an ANSI/EIA-748 EVM reporting period on a contract", scope="compliance:write", tag="Contracts & EVM",
+                                                  model="ContractEvmIn", cols=KCON.COLS_EVM,
+                                                  desc="Records or updates a monthly Earned Value Management reporting period (BAC, PV/BCWS, EV/BCWP, AC/ACWP) and returns computed CV, SV, CPI, SPI, EAC, ETC, VAC, and TCPI."),
+    ("GET", "/api/v1/contracts/{kid}/transition"): _P("listContractTransition", "List Post-Award 30/60/90-day Transition-In milestones for a contract", "compliance:read", "Contracts & EVM", KCON.COLS_TRANSITION,
+                                                      desc="Returns paginated post-award transition-in milestones (Day 1-30, Day 31-60, Day 61-90) for a contract."),
+    ("POST", "/api/v1/contracts/{kid}/transition"): dict(id="createContractTransition", kind="create", summary="Add a transition-in milestone or seed the 10-step 30/60/90-day federal mobilization checklist", scope="compliance:write", tag="Contracts & EVM",
+                                                         model="ContractTransitionIn", cols=KCON.COLS_TRANSITION,
+                                                         desc="Creates a transition-in milestone on a contract, or pass seed_template=true to seed the standard 10-step Tier-1 federal 30/60/90-day mobilization checklist."),
     ("GET", "/api/v1/ai/status"): dict(id="getAiStatus", kind="object", summary="Get optional AI compliance evaluator status, egress policy, kill switch, and golden-set gate", scope="ai:read", tag="AI Evaluator",
                                        desc="Returns whether optional AI review is enabled or halted by kill switch, effective egress policy, daily usage, tenant opt-in status, and golden-set gate per family. Always available even when AI is off."),
     ("GET", "/api/v1/ai/runs"): _P("listAiRuns", "List tenant-scoped advisory AI compliance evaluation runs", "ai:read", "AI Evaluator", AIE.COLS_AI_RUNS,
@@ -653,6 +683,7 @@ _EXTRA_TREES = {
     ("GET", "/api/v1/security/threat-intel"): {"items": {c[0]: True for c in TI.COLS_THREAT_INTEL}, "providers": True, **_ENV},
     ("GET", "/api/v1/security/kev-priority"): {"items": {c[0]: True for c in KEVPRIO.COLS_KEV_PRIORITY}, "summary": True, **_ENV},
     ("GET", "/api/v1/security/threat-intel/iocs"): {"items": {c[0]: True for c in COLS_THREAT_IOCS}, **_ENV},
+    ("GET", "/api/v1/opportunity-radar/gsa-calc"): {"items": {c[0]: True for c in COLS_GSA_CALC}, **_ENV},
     ("GET", "/api/v1/statuspage/upstream"): {"items": {c[0]: True for c in COLS_UPSTREAM_RADAR}, **_ENV},
     ("GET", "/api/v1/security/cert-radar"): {"items": {c[0]: True for c in CRADAR.COLS_CERT_RADAR}, "summary": True, **_ENV},
     ("POST", "/api/v1/security/cert-radar/ct-sync"): {"ok": True, "domain": True, "source": True, "discovered": True, "shadow": True, "error": True, **_ENV},
@@ -670,6 +701,8 @@ _EXTRA_TREES = {
     ("POST", "/api/v1/opportunity-radar/watchlists"): {"item": True},
     ("GET", "/api/v1/cmdb/search"): {"query": True, "category": True, "total": True, "counts": True, "results": True},
     ("POST", "/api/v1/opportunity-radar/sync-federal-register"): {"term": True, "total_count": True, "fetched": True, "ingested": True, "deduped": True},
+    ("POST", "/api/v1/opportunity-radar/sync-usaspending"): {"keyword": True, "fetched": True, "ingested": True, "deduped": True},
+    ("POST", "/api/v1/opportunity-radar/sync-gsa-calc"): {"ok": True, "keyword": True, "fetched": True, "saved": True, "summary": True},
     ("POST", "/api/v1/opportunity-radar/sync-grants-gov"): {"keyword": True, "opp_statuses": True, "hit_count": True, "fetched": True, "ingested": True, "deduped": True},
     ("POST", "/api/v1/opportunity-radar/{item_id}/promote"): {"already_promoted": True, "item": True, "opp_id": True, "opp_number": True, "doc_id": True, "price_model_id": True, "library_matches": True, "links": True},
     ("GET", "/api/v1/compliance/pia-register"): {"items": {c[0]: True for c in PIAREG.COLS_PIA_REGISTER}, "summary": True, **_ENV},
@@ -688,7 +721,8 @@ _EXTRA_TREES = {
     ("POST", "/api/v1/compliance/config-baselines"): {"baseline": True, "initial_check": True, "idempotent_replay": True},
     ("GET", "/api/v1/compliance/vendor-risk"): {"items": {c[0]: True for c in VRISK.COLS_VENDOR_RISK}, "summary": True, **_ENV},
     ("POST", "/api/v1/compliance/vendor-risk"): {"vendor": True, "attestations": True, "idempotent_replay": True},
-    ("POST", "/api/v1/network/remediation-plan"): {**{c[0]: True for c in FWREM.COLS_REMEDIATION_PLAN}, "pre_checks": True, "backup_commands": True, "remediation_steps": True, "full_apply_script": True, "full_rollback_script": True, "markdown_change_plan": True, "blast_radius": True},
+    ("POST", "/api/v1/network/remediation-plan"): {**{c[0]: True for c in FWREM.COLS_REMEDIATION_PLAN}, "pre_checks": True, "backup_commands": True, "remediation_steps": True, "full_apply_script": True, "full_rollback_script": True, "markdown_change_plan": True, "blast_radius": True, "compliance_scorecard": True},
+    ("GET", "/api/v1/network/remediation-plan/samples"): {"vendor": True, "vendor_label": True, "sample_config": True, "vendors": True},
     ("GET", "/api/v1/network/intel/rpki"): {**{c[0]: True for c in NINT.COLS_RPKI}, "validating_roas": True},
     ("GET", "/api/v1/network/intel/cloud-match"): {**{c[0]: True for c in NINT.COLS_CLOUD_MATCH}, "matches": True, "synced": True},
     ("GET", "/api/v1/network/intel/rdap"): {**{c[0]: True for c in NINT.COLS_RDAP}, "cidrs": True},
@@ -894,7 +928,7 @@ def _props(cols):
 
 PAGED = ("keyset", "list", "list_py", "paged_object")   # every collection kind: limit default DEFAULT_PAGE, at most MAX_PAGE
 SINGLE = ("create", "doc", "item", "oauth", "object", "update", "whoami")   # one record or one document, nothing to page
-SINGLE_OBJECTS = {("DELETE", "/api/v1/dependencies/{dep_id}"), ("DELETE", "/api/v1/report-builder/saved/{rid}"), ("GET", "/api/v1/ai/runs/{run_id}"), ("GET", "/api/v1/ai/status"), ("GET", "/api/v1/changes/{cid}/blast-radius"), ("GET", "/api/v1/connectors/status"), ("GET", "/api/v1/dependencies/blast-radius"), ("GET", "/api/v1/esign/verify"), ("GET", "/api/v1/evidence/artifacts/{aid}"), ("GET", "/api/v1/exec/board-packs/{pack_id}"), ("GET", "/api/v1/exec/personas/{persona}"), ("GET", "/api/v1/exec/summary"), ("GET", "/api/v1/oscal/diffs/{did}"), ("GET", "/api/v1/pathtrace/{tid}"), ("GET", "/api/v1/proposals/{oid}/price"), ("GET", "/api/v1/report-builder/saved/{rid}"), ("GET", "/api/v1/report-builder/schema"), ("GET", "/api/v1/systems/{sid}/poam"), ("GET", "/api/v1/compliance/conmon/sla")}   # 'object' kinds allowed: each is one document
+SINGLE_OBJECTS = {("GET", "/api/v1/network/remediation-plan/samples"), ("DELETE", "/api/v1/dependencies/{dep_id}"), ("DELETE", "/api/v1/report-builder/saved/{rid}"), ("GET", "/api/v1/ai/runs/{run_id}"), ("GET", "/api/v1/ai/status"), ("GET", "/api/v1/changes/{cid}/blast-radius"), ("GET", "/api/v1/connectors/status"), ("GET", "/api/v1/dependencies/blast-radius"), ("GET", "/api/v1/esign/verify"), ("GET", "/api/v1/evidence/artifacts/{aid}"), ("GET", "/api/v1/exec/board-packs/{pack_id}"), ("GET", "/api/v1/exec/personas/{persona}"), ("GET", "/api/v1/exec/summary"), ("GET", "/api/v1/oscal/diffs/{did}"), ("GET", "/api/v1/pathtrace/{tid}"), ("GET", "/api/v1/proposals/{oid}/price"), ("GET", "/api/v1/report-builder/saved/{rid}"), ("GET", "/api/v1/report-builder/schema"), ("GET", "/api/v1/systems/{sid}/poam"), ("GET", "/api/v1/compliance/conmon/sla")}   # 'object' kinds allowed: each is one document
 
 def _limit_param():
     return {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": apiq.MAX_PAGE, "default": apiq.DEFAULT_PAGE},
@@ -954,8 +988,8 @@ def _op(method, path, m, op):
          "TilePrefIn": EXD.TilePrefIn, "BoardPackCreateIn": EXD.BoardPackCreateIn, "AssetIn": apiq.AssetIn, "InboundEventIn": inbound_webhooks.InboundEventIn, "ItentialTriggerIn": IT.ItentialTriggerIn, "ItentialCallbackIn": IT.ItentialCallbackIn,
                  "TicketPatchIn": apiwrite.TicketPatchIn, "TicketNoteIn": apiwrite.TicketNoteIn,
                  "ChangeIn": apiwrite.ChangeIn, "ChangePatchIn": apiwrite.ChangePatchIn, "ChangeEvidenceIn": apiwrite.ChangeEvidenceIn,
-                 "AssetPatchIn": apiwrite.AssetPatchIn, "FindingsBulkIn": apiwrite.FindingsBulkIn, "FindingPatchIn": apiwrite.FindingPatchIn, "CatalogOrderIn": catfulfill.CatalogOrderIn, "CatalogExecuteIn": catfulfill.CatalogExecuteIn, "PbcCreateIn": auditview.PbcCreateIn, "DependencyIn": SD.DependencyIn, "PathTraceRunIn": PT.PathTraceRunIn, "PathTraceLinkIn": PT.PathTraceLinkIn, "ArtifactVerifyIn": EA.ArtifactVerifyIn, "ClassCCreateIn": EA.ClassCCreateIn, "OscalDiffIn": EA.OscalDiffIn, "ReportPreviewIn": RB.ReportPreviewIn, "SavedReportIn": RB.SavedReportIn, "ShredRequestIn": RFP.ShredRequestIn, "RequirementCreateIn": RFP.RequirementCreateIn, "OutlineCreateIn": RFP.OutlineCreateIn, "ReviewCreateIn": RFP.ReviewCreateIn, "LibItemIn": PCL.LibItemIn, "PastPerfIn": PCL.PastPerfIn, "KeyPersonnelIn": PCL.KeyPersonnelIn, "RateSetIn": PRC.RateSetIn, "LcatIn": PRC.LcatIn, "LcatBenchmarkIn": PRC.LcatBenchmarkIn, "LaborLineIn": PRC.LaborLineIn, "OdcLineIn": PRC.OdcLineIn, "TeamingIn": PRC.TeamingIn, "AuditBundleIn": AUDBND.AuditBundleIn, "AgencyChecklistImportIn": AGCHK.AgencyChecklistImportIn, "ConmonPromotePoamIn": CONMON.ConmonPromotePoamIn, "PolicyDiffIn": PDIFF.PolicyDiffIn, "RemediationPlanIn": FWREM.RemediationPlanIn, "IrRunbookActionIn": IRRB.IrRunbookActionIn, "VendorRiskCreateIn": VRISK.VendorRiskCreateIn,
-    "DrExerciseCreateIn": DREX.DrExerciseCreateIn, "TrainingCompletionCreateIn": SECTRN.TrainingCompletionCreateIn, "SegMatrixWriteIn": SEGMAT.SegMatrixWriteIn, "AccessReviewActionIn": ACCREV.AccessReviewActionIn, "RiskWaiverCreateIn": RWAIV.RiskWaiverCreateIn, "SspNarrativeUpsertIn": SSPWB.SspNarrativeUpsertIn, "ConfigBaselineCreateIn": CFGBL.ConfigBaselineCreateIn, "PiaRecordCreateIn": PIAREG.PiaRecordCreateIn, "McpServerCreateIn": MCPH.McpServerCreateIn, "OpportunityRadarIngestIn": OPPRAD.OpportunityRadarIngestIn, "OpportunityWatchlistIn": OPPRAD.OpportunityWatchlistIn, "OpportunityPromoteIn": OPPRAD.OpportunityPromoteIn, "GrantsGovSyncIn": OPPRAD.GrantsGovSyncIn, "FederalRegisterSyncIn": OPPRAD.FederalRegisterSyncIn}
+                 "AssetPatchIn": apiwrite.AssetPatchIn, "FindingsBulkIn": apiwrite.FindingsBulkIn, "FindingPatchIn": apiwrite.FindingPatchIn, "CatalogOrderIn": catfulfill.CatalogOrderIn, "CatalogExecuteIn": catfulfill.CatalogExecuteIn, "PbcCreateIn": auditview.PbcCreateIn, "DependencyIn": SD.DependencyIn, "PathTraceRunIn": PT.PathTraceRunIn, "PathTraceLinkIn": PT.PathTraceLinkIn, "ArtifactVerifyIn": EA.ArtifactVerifyIn, "ClassCCreateIn": EA.ClassCCreateIn, "OscalDiffIn": EA.OscalDiffIn, "ReportPreviewIn": RB.ReportPreviewIn, "SavedReportIn": RB.SavedReportIn, "ShredRequestIn": RFP.ShredRequestIn, "RequirementCreateIn": RFP.RequirementCreateIn, "OutlineCreateIn": RFP.OutlineCreateIn, "ReviewCreateIn": RFP.ReviewCreateIn, "LibItemIn": PCL.LibItemIn, "PastPerfIn": PCL.PastPerfIn, "KeyPersonnelIn": PCL.KeyPersonnelIn, "RateSetIn": PRC.RateSetIn, "LcatIn": PRC.LcatIn, "LcatBenchmarkIn": PRC.LcatBenchmarkIn, "LaborLineIn": PRC.LaborLineIn, "OdcLineIn": PRC.OdcLineIn, "TeamingIn": PRC.TeamingIn, "ContractEvmIn": KCON.ContractEvmIn, "ContractTransitionIn": KCON.ContractTransitionIn, "AuditBundleIn": AUDBND.AuditBundleIn, "AgencyChecklistImportIn": AGCHK.AgencyChecklistImportIn, "ConmonPromotePoamIn": CONMON.ConmonPromotePoamIn, "PolicyDiffIn": PDIFF.PolicyDiffIn, "RemediationPlanIn": FWREM.RemediationPlanIn, "IrRunbookActionIn": IRRB.IrRunbookActionIn, "VendorRiskCreateIn": VRISK.VendorRiskCreateIn,
+    "DrExerciseCreateIn": DREX.DrExerciseCreateIn, "TrainingCompletionCreateIn": SECTRN.TrainingCompletionCreateIn, "SegMatrixWriteIn": SEGMAT.SegMatrixWriteIn, "AccessReviewActionIn": ACCREV.AccessReviewActionIn, "RiskWaiverCreateIn": RWAIV.RiskWaiverCreateIn, "SspNarrativeUpsertIn": SSPWB.SspNarrativeUpsertIn, "ConfigBaselineCreateIn": CFGBL.ConfigBaselineCreateIn, "PiaRecordCreateIn": PIAREG.PiaRecordCreateIn, "McpServerCreateIn": MCPH.McpServerCreateIn, "OpportunityRadarIngestIn": OPPRAD.OpportunityRadarIngestIn, "OpportunityWatchlistIn": OPPRAD.OpportunityWatchlistIn, "OpportunityPromoteIn": OPPRAD.OpportunityPromoteIn, "GrantsGovSyncIn": OPPRAD.GrantsGovSyncIn, "UsaSpendingSyncIn": OPPRAD.UsaSpendingSyncIn, "GsaCalcSyncIn": OPPRAD.GsaCalcSyncIn, "FederalRegisterSyncIn": OPPRAD.FederalRegisterSyncIn}
         mod = _MODS[m["model"]].model_json_schema()
         if m.get("hmac"):
             ps.append({"name": "X-MMIT-Signature", "in": "header", "required": True, "schema": {"type": "string"},

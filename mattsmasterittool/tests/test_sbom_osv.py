@@ -14,7 +14,8 @@ def test_ecosystem_mapping_and_ssrf_guard():
     from app.p4 import sbom
 
     assert sbom.map_pkg_manager_to_osv_ecosystem("dpkg", "Ubuntu 24.04.5 LTS") == "Ubuntu:24.04:LTS"
-    assert sbom.map_pkg_manager_to_osv_ecosystem("rpm", "Fedora Linux 45") == "Fedora"
+    assert sbom.map_pkg_manager_to_osv_ecosystem("rpm", "Fedora Linux 45") == ""
+    assert sbom.map_pkg_manager_to_osv_ecosystem("windows-registry", "Windows Server 2025") == ""
     assert sbom.map_pkg_manager_to_osv_ecosystem("rpm", "Rocky Linux 9.4") == "Rocky Linux"
     assert sbom.map_pkg_manager_to_osv_ecosystem("pip", "") == "PyPI"
 

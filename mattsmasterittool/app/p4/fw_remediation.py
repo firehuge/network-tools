@@ -573,6 +573,162 @@ def compute_blast_radius(
     }
 
 
+
+SAMPLE_CONFIGS: dict[str, str] = {
+    "panos": (
+        "set rulebase security rules ALLOW-ANY-LEGACY from untrust to trust source any destination any service any action allow\n"
+        "set rulebase security rules ALLOW-SSH-MGMT from untrust to trust source any destination 198.51.100.10/32 service tcp-22 action allow\n"
+        "set rulebase security rules ALLOW-WEB-APP from untrust to dmz source any destination 203.0.113.20/32 service tcp-443 action allow\n"
+    ),
+    "fortigate": (
+        "config firewall policy\n"
+        "    edit 10\n"
+        "        set name \"LEGACY-ANY-ALLOW\"\n"
+        "        set srcintf \"wan1\"\n"
+        "        set dstintf \"lan\"\n"
+        "        set srcaddr \"all\"\n"
+        "        set dstaddr \"all\"\n"
+        "        set service \"ALL\"\n"
+        "        set action accept\n"
+        "        set logtraffic disable\n"
+        "    next\n"
+        "    edit 20\n"
+        "        set name \"MGMT-SSH\"\n"
+        "        set srcintf \"wan1\"\n"
+        "        set dstintf \"mgmt\"\n"
+        "        set srcaddr \"all\"\n"
+        "        set dstaddr \"198.51.100.10\"\n"
+        "        set service \"SSH\"\n"
+        "        set action accept\n"
+        "        set logtraffic all\n"
+        "    next\n"
+        "end\n"
+    ),
+    "iosxe": (
+        "ip access-list extended EDGE-IN\n"
+        " permit ip any any\n"
+        " permit tcp any host 198.51.100.10 eq 22\n"
+        " permit tcp any host 203.0.113.20 eq 443\n"
+    ),
+    "junos": (
+        "set security policies from-zone untrust to-zone trust policy ALLOW-ALL match source-address any destination-address any application any\n"
+        "set security policies from-zone untrust to-zone trust policy ALLOW-ALL then permit\n"
+        "set security policies from-zone untrust to-zone dmz policy ALLOW-SSH match source-address any destination-address 198.51.100.10/32 application junos-ssh\n"
+        "set security policies from-zone untrust to-zone dmz policy ALLOW-SSH then permit\n"
+    ),
+    "pfsense": (
+        "<pfsense><filter>"
+        "<rule><type>pass</type><interface>wan</interface><protocol>any</protocol><source><any/></source><destination><any/></destination><descr>Legacy Any-Any</descr></rule>"
+        "<rule><type>pass</type><interface>wan</interface><protocol>tcp</protocol><source><any/></source><destination><address>198.51.100.10</address><port>22</port></destination><descr>WAN SSH</descr></rule>"
+        "</filter></pfsense>\n"
+    ),
+    "f5": (
+        "security firewall rule-list EDGE-POLICY {\n"
+        "    rules {\n"
+        "        allow-any { action accept ip-protocol any source { addresses { any } } destination { addresses { any } } }\n"
+        "        allow-ssh { action accept ip-protocol tcp source { addresses { any } } destination { addresses { 198.51.100.10/32 } ports { 22 } } }\n"
+        "    }\n"
+        "}\n"
+    ),
+    "mikrotik": (
+        "/ip firewall filter\n"
+        "add chain=forward action=accept comment=\"LEGACY-ANY-ALLOW\"\n"
+        "add chain=input protocol=tcp dst-port=22 action=accept comment=\"WAN-SSH\"\n"
+    ),
+    "vyos": (
+        "set firewall ipv4 forward filter rule 10 action accept\n"
+        "set firewall ipv4 forward filter rule 10 description 'LEGACY-ANY-ALLOW'\n"
+        "set firewall ipv4 input filter rule 20 action accept\n"
+        "set firewall ipv4 input filter rule 20 protocol tcp\n"
+        "set firewall ipv4 input filter rule 20 destination port 22\n"
+    ),
+}
+
+
+def compute_compliance_scorecard(
+    vendor: str,
+    steps: list[dict[str, Any]],
+    blast_radius: dict[str, Any],
+) -> dict[str, Any]:
+    """Map firewall remediation findings to NIST 800-53 Rev 5, PCI-DSS v4.0, DISA STIG, and CIS controls."""
+    blobs = [
+        " ".join([
+            str(s.get("finding_id") or ""),
+            str(s.get("summary") or ""),
+            " ".join(str(c) for c in (s.get("apply_commands") or [])),
+        ]).lower()
+        for s in (steps or [])
+    ]
+    joined = "\n".join(blobs)
+
+    has_any_any = any(k in joined for k in ("any-any", "any/any", "overly broad", "disabled yes", "set status disable"))
+    has_mgmt_exposed = any(k in joined for k in ("ssh", "rdp", "telnet", "winbox", "22", "3389", "mgmt", "management", "httpd"))
+    has_logging_gap = any(k in joined for k in ("logtraffic", "log-end", "no-log", "logging", "log disabled"))
+    has_cleartext = any(k in joined for k in ("telnet", "http ", "port 80", "ftp", "snmpv2", "cleartext"))
+
+    controls = [
+        {
+            "id": "SC-7 / AC-4",
+            "framework": "NIST SP 800-53 Rev 5",
+            "title": "Boundary Protection & Deny-by-Default (No Any-Any)",
+            "status": "fail" if has_any_any else "pass",
+            "crosswalk": "PCI-DSS 4.0 Req 1.2.1 | DISA NET-FW-000100 | CIS-FW-4.1",
+        },
+        {
+            "id": "CM-7 / AC-17",
+            "framework": "NIST SP 800-53 Rev 5",
+            "title": "Management Plane Least-Privilege Isolation (SSH/RDP/Admin)",
+            "status": "fail" if has_mgmt_exposed else "pass",
+            "crosswalk": "PCI-DSS 4.0 Req 1.3.1 | DISA NET-FW-000220 | CIS-FW-4.4",
+        },
+        {
+            "id": "AU-2 / AU-12",
+            "framework": "NIST SP 800-53 Rev 5",
+            "title": "Security Policy Audit Logging Enabled",
+            "status": "fail" if has_logging_gap else "pass",
+            "crosswalk": "PCI-DSS 4.0 Req 10.2.1 | DISA NET-FW-000310 | CIS-FW-8.2",
+        },
+        {
+            "id": "SC-8",
+            "framework": "NIST SP 800-53 Rev 5",
+            "title": "Transmission Confidentiality (No Cleartext Protocols)",
+            "status": "fail" if has_cleartext else "pass",
+            "crosswalk": "PCI-DSS 4.0 Req 4.2.1 | DISA NET-FW-000410 | CIS-FW-3.10",
+        },
+    ]
+
+    passed = sum(1 for c in controls if c["status"] == "pass")
+    failed = len(controls) - passed
+    sev = blast_radius.get("severity_breakdown") or {}
+    penalty = (
+        int(sev.get("critical", 0)) * 22
+        + int(sev.get("high", 0)) * 14
+        + int(sev.get("medium", 0)) * 7
+        + int(sev.get("low", 0)) * 3
+    )
+    score = max(0, min(100, 100 - penalty))
+    if score >= 90:
+        grade = "A"
+    elif score >= 80:
+        grade = "B"
+    elif score >= 70:
+        grade = "C"
+    elif score >= 60:
+        grade = "D"
+    else:
+        grade = "F"
+
+    return {
+        "vendor": _norm_vendor(vendor),
+        "score": score,
+        "grade": grade,
+        "passed_controls": passed,
+        "failed_controls": failed,
+        "total_controls": len(controls),
+        "controls": controls,
+    }
+
+
 def generate_remediation_plan(
     vendor: str,
     findings: list[dict[str, Any]],
@@ -595,6 +751,7 @@ def generate_remediation_plan(
         if _SEV_RANK.get(s["severity"], 0) > _SEV_RANK.get(max_sev, 0):
             max_sev = s["severity"]
     blast_radius = compute_blast_radius(v, steps, ordered)
+    compliance_scorecard = compute_compliance_scorecard(v, steps, blast_radius)
     requires_cab = max_sev in ("critical", "high") or len(steps) >= 3 or blast_radius["blast_tier"] in ("high", "critical")
 
     apply_lines: list[str] = [f"# MMIT Remediation Plan — {VENDORS[v]} ({dev}) [{chg}]", "# 1. Pre-flight Backup"]
@@ -635,6 +792,13 @@ def generate_remediation_plan(
         f"- **Affected Rules (`{blast_radius['affected_rule_count']}`):** {', '.join(f'`{r}`' for r in blast_radius['affected_rules'][:15]) or 'none'}",
         f"- **Required Sign-Offs:** {', '.join(blast_radius['cab_signoffs_required'])} | **Atomic Rollback ETA:** `~{blast_radius['rollback_eta_minutes']} min`",
         "",
+        "## Zero-Trust Compliance Scorecard (NIST 800-53 / PCI-DSS 4.0 / DISA STIG)",
+        f"- **Posture Score:** `{compliance_scorecard['score']}/100` (Grade **`{compliance_scorecard['grade']}`**) — `{compliance_scorecard['passed_controls']}/{compliance_scorecard['total_controls']}` baseline controls passing",
+        *[
+            f"- `[{c['status'].upper()}]` **{c['id']}** ({c['title']}) — {c['crosswalk']}"
+            for c in compliance_scorecard["controls"]
+        ],
+        "",
         "## Pre-Checks",
         "```text",
         *pre_checks,
@@ -661,6 +825,7 @@ def generate_remediation_plan(
         "requires_cab": requires_cab,
         "step_count": len(steps),
         "blast_radius": blast_radius,
+        "compliance_scorecard": compliance_scorecard,
         "pre_checks": pre_checks,
         "backup_commands": backup_cmds,
         "remediation_steps": steps,
@@ -738,9 +903,14 @@ def ui_remediation_plan_post(
     config_text: str = Form(""),
     baseline_config: str = Form(""),
     candidate_config: str = Form(""),
+    use_sample: str = Form(""),
     u=Depends(user),
 ):
     require(u, "Network", "ISSO", "Auditor", "Server")
+    if use_sample.strip().lower() in ("1", "true", "yes") or (mode != "drift" and not config_text.strip() and use_sample):
+        v_key = _norm_vendor(vendor) if vendor in VENDORS else "panos"
+        config_text = SAMPLE_CONFIGS.get(v_key, SAMPLE_CONFIGS["panos"])
+        mode = "hygiene"
     plan = None
     error = ""
     try:
@@ -958,3 +1128,19 @@ async def api_network_remediation_plan_pack(request: Request):
         raise ApiError(400, "invalid_parameter", str(exc))
 
     return _pack_response(plan)
+
+
+@router.get("/api/v1/network/remediation-plan/samples")
+def api_network_remediation_samples(request: Request, vendor: str = ""):
+    tok = apiq.authenticate(request, "compliance:read")
+    if not apiq.allowed_orgs(tok):
+        raise ApiError(403, "forbidden", "Token has no organization access")
+    if vendor:
+        v = _norm_vendor(vendor)
+        return JSONResponse({"vendor": v, "vendor_label": VENDORS[v], "sample_config": SAMPLE_CONFIGS[v]})
+    return JSONResponse({
+        "vendors": [
+            {"vendor": k, "vendor_label": VENDORS[k], "sample_config": SAMPLE_CONFIGS[k]}
+            for k in sorted(SAMPLE_CONFIGS.keys())
+        ]
+    })

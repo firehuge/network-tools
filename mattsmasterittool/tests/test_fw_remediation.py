@@ -137,3 +137,17 @@ def test_pre_change_blast_radius_preview_and_cab_md():
     assert br["rollback_eta_minutes"] == 3
     assert "CAB Chair" in br["cab_signoffs_required"]
     assert "## Pre-Change Blast-Radius Preview" in plan["markdown_change_plan"]
+
+
+def test_zero_trust_compliance_scorecard_and_8_vendor_samples():
+    from app.p4.fw_remediation import SAMPLE_CONFIGS, VENDORS, plan_from_config
+
+    assert set(SAMPLE_CONFIGS.keys()) == set(VENDORS.keys())
+    for v, cfg in SAMPLE_CONFIGS.items():
+        plan = plan_from_config(v, cfg, device_name=f"demo-{v}-01", change_ref="CHG-0710")
+        sc = plan["compliance_scorecard"]
+        assert sc["vendor"] == v
+        assert 0 <= sc["score"] <= 100
+        assert sc["grade"] in ("A", "B", "C", "D", "F")
+        assert sc["total_controls"] == 4
+        assert "## Zero-Trust Compliance Scorecard" in plan["markdown_change_plan"]

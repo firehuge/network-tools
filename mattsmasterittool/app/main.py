@@ -11,7 +11,14 @@ from . import monitor, cve, alerts, exports
 from . import security as sec
 from . import csvsafe; csvsafe.install(); csvsafe.install_xlsx()   # every CSV and XLSX export neutralises spreadsheet formulas
 
-app = FastAPI(title="Matt's Master IT Tool (MVP)")
+from contextlib import asynccontextmanager
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    _start()
+    yield
+
+app = FastAPI(title="Matt's Master IT Tool (MVP)", lifespan=_lifespan)
 secret_file = os.path.join(DATA_DIR, "session_secret")
 os.makedirs(DATA_DIR, exist_ok=True)
 if not os.path.exists(secret_file):
@@ -57,7 +64,6 @@ class _CachedStatic(StaticFiles):
 app.mount("/static", _CachedStatic(directory=os.path.join(os.path.dirname(__file__), "static")), name="static")
 SLA_HOURS = {"P1": 4, "P2": 8, "P3": 24, "P4": 72}
 
-@app.on_event("startup")
 def _start():
     init()
     import threading as _t, logging as _lg

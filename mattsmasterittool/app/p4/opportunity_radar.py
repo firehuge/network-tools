@@ -2487,3 +2487,348 @@ def api_sync_federal_register(
         raise ApiError(502, "upstream_error", f"Federal Register sync failed: {str(exc)[:160]}")
     apiq.log_read(tok, "opportunity-radar/sync-federal-register", res["fetched"])
     return JSONResponse(res, status_code=200)
+
+
+USASPENDING_AWARD_URL = "https://api.usaspending.gov/api/v2/search/spending_by_award/"
+GSA_CALC_URL = "https://api.gsa.gov/acquisition/calc/v3/api/ceilingrates/"
+
+
+class UsaSpendingSyncIn(BaseModel):
+    keyword: str = "cybersecurity"
+    limit: int = 10
+    org_id: Optional[int] = None
+
+
+class GsaCalcSyncIn(BaseModel):
+    keyword: str = "cybersecurity"
+    limit: int = 25
+    org_id: Optional[int] = None
+
+
+def _ensure_calc_table() -> None:
+    from .. import db as _db
+    with _db.conn() as _c:
+        _c.execute(
+        """CREATE TABLE IF NOT EXISTS govcon_calc_rates (
+          id                   INTEGER PRIMARY KEY AUTOINCREMENT,
+          org_id               INTEGER NOT NULL DEFAULT 1,
+          keyword              TEXT NOT NULL DEFAULT '',
+          labor_category       TEXT NOT NULL DEFAULT '',
+          vendor_name          TEXT NOT NULL DEFAULT '',
+          current_price        REAL NOT NULL DEFAULT 0,
+          education_level      TEXT NOT NULL DEFAULT '',
+          min_years_experience INTEGER NOT NULL DEFAULT 0,
+          sin                  TEXT NOT NULL DEFAULT '',
+          contract_number      TEXT NOT NULL DEFAULT '',
+          fetched_at           TEXT NOT NULL DEFAULT '',
+          UNIQUE(org_id, contract_number, labor_category)
+        )"""
+    )
+
+
+def sync_usaspending_live(
+    org_id: int,
+    *,
+    keyword: str = "cybersecurity",
+    limit: int = 10,
+    actor: str = "system",
+    fetcher=None,
+) -> dict[str, Any]:
+    """Opt-in live sync from official USAspending.gov v2 Award Search API (zero API key)."""
+    import httpx
+
+    kw = (keyword or "cybersecurity").strip()[:120]
+    lim = max(1, min(25, int(limit or 10)))
+    from datetime import datetime as _dt, timezone as _tz
+    year = _dt.now(_tz.utc).year
+    payload_req = {
+        "fields": [
+            "Award ID",
+            "Recipient Name",
+            "Award Amount",
+            "Awarding Agency",
+            "Start Date",
+            "End Date",
+            "Description",
+        ],
+        "filters": {
+            "award_type_codes": ["A", "B", "C", "D"],
+            "keywords": [kw],
+            "time_period": [{"start_date": f"{year - 1}-01-01", "end_date": f"{year}-12-31"}],
+        },
+        "limit": lim,
+        "page": 1,
+    }
+    if fetcher is not None:
+        data = fetcher(USASPENDING_AWARD_URL, payload_req)
+    else:
+        with httpx.Client(timeout=20.0, follow_redirects=False) as cli:
+            r = cli.post(
+                USASPENDING_AWARD_URL,
+                json=payload_req,
+                headers={"Accept": "application/json", "User-Agent": "MMIT-GovCon-Radar/0.71"},
+            )
+            r.raise_for_status()
+            data = r.json()
+    rows = data.get("results") if isinstance(data, dict) else []
+    if not isinstance(rows, list):
+        rows = []
+
+    norm: list[dict[str, Any]] = []
+    for row in rows[:lim]:
+        if not isinstance(row, dict):
+            continue
+        awd_id = str(row.get("Award ID") or row.get("generated_internal_id") or "").strip()
+        if not awd_id:
+            continue
+        recip = str(row.get("Recipient Name") or "").strip()
+        agency = str(row.get("Awarding Agency") or "").strip()
+        desc = str(row.get("Description") or "").strip()
+        end_dt = str(row.get("End Date") or "").strip()
+        amt = row.get("Award Amount")
+        try:
+            amt_val = float(amt) if amt is not None else 0.0
+        except (TypeError, ValueError):
+            amt_val = 0.0
+        gen_id = str(row.get("generated_internal_id") or "").strip()
+        awd_url = f"https://www.usaspending.gov/award/{urllib.parse.quote(gen_id)}" if gen_id else "https://www.usaspending.gov/search"
+        norm.append(
+            {
+                "external_id": f"usaspending:{awd_id}",
+                "title": f"[{awd_id}] {desc[:120] if desc else agency or 'Federal Contract Award'}",
+                "agency": agency,
+                "solicitation_number": awd_id,
+                "naics_code": "",
+                "set_aside": "",
+                "vehicle": "USAspending Award / Recompete Intel",
+                "estimated_value_usd": amt_val,
+                "due_date": end_dt[:10] if end_dt else "",
+                "source_url": awd_url,
+                "incumbent_name": recip,
+                "summary": f"Incumbent: {recip or 'Unknown'} | Obligated: ${amt_val:,.0f} | PoP End: {end_dt[:10] or 'N/A'} | {desc[:280]}",
+            }
+        )
+
+    for it in norm:
+        it["source_kind"] = "usaspending"
+        it["source_name"] = f"USAspending.gov ({kw})"
+    res = ingest_opportunity_batch(int(org_id), norm, actor=actor) if norm else {"ingested": 0, "deduped": 0, "items": []}
+    res["keyword"] = kw
+    res["fetched"] = len(norm)
+    return res
+
+
+def sync_gsa_calc_live(
+    org_id: int,
+    *,
+    keyword: str = "cybersecurity",
+    limit: int = 25,
+    actor: str = "system",
+    fetcher=None,
+) -> dict[str, Any]:
+    """Opt-in live sync from official GSA CALC+ v3 Ceiling Labor Rates API (zero API key)."""
+    import httpx
+
+    _ensure_calc_table()
+    kw = (keyword or "cybersecurity").strip()[:120]
+    lim = max(1, min(50, int(limit or 25)))
+    if fetcher is not None:
+        data = fetcher(GSA_CALC_URL, {"keyword": kw, "page_size": lim})
+    else:
+        with httpx.Client(timeout=20.0, follow_redirects=False) as cli:
+            r = cli.get(
+                GSA_CALC_URL,
+                params={"keyword": kw, "page_size": lim},
+                headers={"Accept": "application/json", "User-Agent": "MMIT-GovCon-Radar/0.71"},
+            )
+            r.raise_for_status()
+            data = r.json()
+
+    hits_raw = (data.get("hits") or {}).get("hits", []) if isinstance(data, dict) else []
+    from datetime import datetime as _dt, timezone as _tz
+    ts = _dt.now(_tz.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    saved = 0
+    for h in hits_raw[:lim]:
+        src = h.get("_source", h) if isinstance(h, dict) else {}
+        if not isinstance(src, dict):
+            continue
+        lcat = str(src.get("labor_category") or "").strip()[:160]
+        if not lcat:
+            continue
+        vendor = str(src.get("vendor_name") or "").strip()[:160]
+        try:
+            price = float(src.get("current_price") or 0.0)
+        except (TypeError, ValueError):
+            price = 0.0
+        if price <= 0:
+            continue
+        edu = str(src.get("education_level") or "").strip()[:60]
+        try:
+            yrs = int(src.get("min_years_experience") or 0)
+        except (TypeError, ValueError):
+            yrs = 0
+        sin = str(src.get("sin") or "").strip()[:40]
+        piid = str(src.get("idv_piid") or f"CALC-{saved}").strip()[:60]
+        from .. import db as _db
+        with _db.conn() as _c:
+            _c.execute(
+                """INSERT INTO govcon_calc_rates
+               (org_id, keyword, labor_category, vendor_name, current_price, education_level, min_years_experience, sin, contract_number, fetched_at)
+               VALUES (?,?,?,?,?,?,?,?,?,?)
+               ON CONFLICT(org_id, contract_number, labor_category) DO UPDATE SET
+                 keyword=excluded.keyword, vendor_name=excluded.vendor_name,
+                 current_price=excluded.current_price, education_level=excluded.education_level,
+                 min_years_experience=excluded.min_years_experience, sin=excluded.sin,
+                 fetched_at=excluded.fetched_at""",
+            (org_id, kw.lower(), lcat, vendor, round(price, 2), edu, yrs, sin, piid, ts),
+        )
+        saved += 1
+
+    summary = summarize_calc_rates(org_id, kw)
+    return {"ok": True, "keyword": kw, "fetched": len(hits_raw[:lim]), "saved": saved, "summary": summary}
+
+
+def summarize_calc_rates(org_id: int, keyword: str = "") -> dict[str, Any]:
+    _ensure_calc_table()
+    if keyword:
+        rows = db.q(
+            "SELECT current_price FROM govcon_calc_rates WHERE org_id=? AND LOWER(keyword) LIKE ? AND current_price > 0 ORDER BY current_price",
+            (org_id, f"%{keyword.strip().lower()}%"),
+        )
+    else:
+        rows = db.q(
+            "SELECT current_price FROM govcon_calc_rates WHERE org_id=? AND current_price > 0 ORDER BY current_price",
+            (org_id,),
+        )
+    prices = [float(r["current_price"]) for r in rows]
+    if not prices:
+        return {"count": 0, "min_rate": 0.0, "median_rate": 0.0, "p75_rate": 0.0, "max_rate": 0.0}
+    n = len(prices)
+    med = prices[n // 2] if n % 2 else (prices[n // 2 - 1] + prices[n // 2]) / 2.0
+    p75 = prices[min(n - 1, int(n * 0.75))]
+    return {
+        "count": n,
+        "min_rate": round(prices[0], 2),
+        "median_rate": round(med, 2),
+        "p75_rate": round(p75, 2),
+        "max_rate": round(prices[-1], 2),
+    }
+
+
+@router.post("/business/opportunity-radar/sync-usaspending")
+def ui_sync_usaspending(
+    org_id: Optional[int] = Form(None),
+    keyword: str = Form("cybersecurity"),
+    limit: int = Form(10),
+    u=Depends(user),
+):
+    require(u, *WRITE_ROLES)
+    active_org, _ = _resolve_web_org(u, org_id)
+    actor = str(u.get("username") or "admin")
+    try:
+        res = sync_usaspending_live(active_org, keyword=keyword, limit=limit, actor=actor)
+        audit(actor, "opp_radar_usaspending_sync", f"org={active_org} kw={res['keyword'][:60]} fetched={res['fetched']} new={res['ingested']}")
+        return RedirectResponse(
+            f"/business/opportunity-radar?org_id={active_org}&msg="
+            + urllib.parse.quote_plus(f"USAspending.gov sync: {res['ingested']} new, {res['deduped']} deduped ({res['fetched']} awards)"),
+            status_code=303,
+        )
+    except Exception as exc:
+        return RedirectResponse(
+            f"/business/opportunity-radar?org_id={active_org}&err="
+            + urllib.parse.quote_plus(f"USAspending.gov sync failed: {str(exc)[:140]}"),
+            status_code=303,
+        )
+
+
+@router.post("/api/v1/opportunity-radar/sync-usaspending")
+def api_sync_usaspending(
+    request: Request,
+    body: Optional[UsaSpendingSyncIn] = None,
+    org_id: Optional[int] = None,
+):
+    tok = apiq.authenticate(request, "proposals:write")
+    allowed = {int(o) for o in apiq.allowed_orgs(tok)}
+    if not allowed:
+        raise ApiError(403, "forbidden", "No organizations allowed for this token")
+    b = body or UsaSpendingSyncIn()
+    target_org = _api_target_org(tok, allowed, b.org_id if b.org_id is not None else org_id)
+    try:
+        res = sync_usaspending_live(target_org, keyword=b.keyword, limit=b.limit, actor=_api_actor(tok))
+    except Exception as exc:
+        raise ApiError(502, "upstream_error", f"USAspending.gov sync failed: {str(exc)[:160]}")
+    apiq.log_read(tok, "opportunity-radar/sync-usaspending", res["fetched"])
+    return JSONResponse(res, status_code=200)
+
+
+@router.post("/business/opportunity-radar/sync-gsa-calc")
+def ui_sync_gsa_calc(
+    org_id: Optional[int] = Form(None),
+    keyword: str = Form("cybersecurity"),
+    limit: int = Form(25),
+    u=Depends(user),
+):
+    require(u, *WRITE_ROLES)
+    active_org, _ = _resolve_web_org(u, org_id)
+    actor = str(u.get("username") or "admin")
+    try:
+        res = sync_gsa_calc_live(active_org, keyword=keyword, limit=limit, actor=actor)
+        sm = res["summary"]
+        audit(actor, "opp_radar_gsa_calc_sync", f"org={active_org} kw={res['keyword'][:60]} saved={res['saved']} median={sm['median_rate']}")
+        return RedirectResponse(
+            f"/business/opportunity-radar?org_id={active_org}&msg="
+            + urllib.parse.quote_plus(f"GSA CALC+ synced {res['saved']} ceiling rates (median ${sm['median_rate']:.2f}/hr, range ${sm['min_rate']:.2f}-${sm['max_rate']:.2f}/hr)"),
+            status_code=303,
+        )
+    except Exception as exc:
+        return RedirectResponse(
+            f"/business/opportunity-radar?org_id={active_org}&err="
+            + urllib.parse.quote_plus(f"GSA CALC+ sync failed: {str(exc)[:140]}"),
+            status_code=303,
+        )
+
+
+@router.post("/api/v1/opportunity-radar/sync-gsa-calc")
+def api_sync_gsa_calc(
+    request: Request,
+    body: Optional[GsaCalcSyncIn] = None,
+    org_id: Optional[int] = None,
+):
+    tok = apiq.authenticate(request, "proposals:write")
+    allowed = {int(o) for o in apiq.allowed_orgs(tok)}
+    if not allowed:
+        raise ApiError(403, "forbidden", "No organizations allowed for this token")
+    b = body or GsaCalcSyncIn()
+    target_org = _api_target_org(tok, allowed, b.org_id if b.org_id is not None else org_id)
+    try:
+        res = sync_gsa_calc_live(target_org, keyword=b.keyword, limit=b.limit, actor=_api_actor(tok))
+    except Exception as exc:
+        raise ApiError(502, "upstream_error", f"GSA CALC+ sync failed: {str(exc)[:160]}")
+    apiq.log_read(tok, "opportunity-radar/sync-gsa-calc", res["saved"])
+    return JSONResponse(res, status_code=200)
+
+
+@router.get("/api/v1/opportunity-radar/gsa-calc")
+def api_list_gsa_calc(request: Request, keyword: str = "", org_id: Optional[int] = None):
+    tok = apiq.authenticate(request, "proposals:read")
+    allowed = {int(o) for o in apiq.allowed_orgs(tok)}
+    if not allowed:
+        raise ApiError(403, "forbidden", "No organizations allowed for this token")
+    _ensure_calc_table()
+    rows = db.q("SELECT * FROM govcon_calc_rates ORDER BY current_price ASC")
+    kw = (keyword or "").strip().lower()
+    out = []
+    for r in rows:
+        oid = int(r.get("org_id") or 0)
+        if org_id is not None:
+            if oid != int(org_id) or oid not in allowed:
+                continue
+        elif oid not in allowed:
+            continue
+        if kw and kw not in str(r.get("keyword") or "").lower() and kw not in str(r.get("labor_category") or "").lower():
+            continue
+        out.append(dict(r))
+    col_names = ["org_id", "keyword", "labor_category", "vendor_name", "current_price", "education_level", "min_years_experience", "sin", "contract_number", "fetched_at"]
+    col_specs = [(c, c, "int" if c in ("org_id", "min_years_experience") else "text") for c in col_names]
+    items = [{k: r.get(k) for k in col_names} for r in out]
+    return apiq.listing_py(request, tok, "govcon_calc_rates", items, col_specs, set(col_names))

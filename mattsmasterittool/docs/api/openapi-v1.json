@@ -25109,6 +25109,1033 @@
         ]
       }
     },
+    "/api/v1/contracts/{kid}/evm": {
+      "get": {
+        "description": "Returns paginated period-by-period Earned Value Management metrics (BAC, PV/BCWS, EV/BCWP, AC/ACWP, CV, SV, CPI, SPI, EAC, ETC, VAC, TCPI) for a contract.",
+        "operationId": "listContractEvm",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kid",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Page size: 100 by default, at most 1000 (larger values are reduced to 1000).",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "1-based page.",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Keywords across every column: words are ANDed, \"quoted phrase\", -word excludes.",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Column, or -column for descending; up to 3, comma separated. Default id ascending.",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on EVM period record ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Contract ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_contract_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Reporting period (YYYY-MM) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_period",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Budget at Completion (BAC) (num). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_bac",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Planned Value (PV / BCWS) (num). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_pv",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Earned Value (EV / BCWP) (num). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_ev",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Actual Cost (AC / ACWP) (num). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_ac",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Cost Variance (EV - AC) (num). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_cv",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Schedule Variance (EV - PV) (num). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_sv",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Cost Performance Index (EV / AC) (num). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_cpi",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Schedule Performance Index (EV / PV) (num). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_spi",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Estimate at Completion (BAC / CPI) (num). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_eac",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Estimate to Complete (EAC - AC) (num). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_etc",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Variance at Completion (BAC - EAC) (num). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_vac",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on To-Complete Performance Index (num). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_tcpi",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on RAG health status (green, yellow, red) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_status",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Period narrative note (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_note",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "count": {
+                      "description": "Rows in this page",
+                      "type": "integer"
+                    },
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "ac": {
+                            "description": "Actual Cost (AC / ACWP)",
+                            "type": "number"
+                          },
+                          "bac": {
+                            "description": "Budget at Completion (BAC)",
+                            "type": "number"
+                          },
+                          "contract_id": {
+                            "description": "Contract ID",
+                            "type": "integer"
+                          },
+                          "cpi": {
+                            "description": "Cost Performance Index (EV / AC)",
+                            "type": "number"
+                          },
+                          "cv": {
+                            "description": "Cost Variance (EV - AC)",
+                            "type": "number"
+                          },
+                          "eac": {
+                            "description": "Estimate at Completion (BAC / CPI)",
+                            "type": "number"
+                          },
+                          "etc": {
+                            "description": "Estimate to Complete (EAC - AC)",
+                            "type": "number"
+                          },
+                          "ev": {
+                            "description": "Earned Value (EV / BCWP)",
+                            "type": "number"
+                          },
+                          "id": {
+                            "description": "EVM period record ID",
+                            "type": "integer"
+                          },
+                          "note": {
+                            "description": "Period narrative note",
+                            "type": "string"
+                          },
+                          "period": {
+                            "description": "Reporting period (YYYY-MM)",
+                            "type": "string"
+                          },
+                          "pv": {
+                            "description": "Planned Value (PV / BCWS)",
+                            "type": "number"
+                          },
+                          "spi": {
+                            "description": "Schedule Performance Index (EV / PV)",
+                            "type": "number"
+                          },
+                          "status": {
+                            "description": "RAG health status (green, yellow, red)",
+                            "type": "string"
+                          },
+                          "sv": {
+                            "description": "Schedule Variance (EV - PV)",
+                            "type": "number"
+                          },
+                          "tcpi": {
+                            "description": "To-Complete Performance Index",
+                            "type": "number"
+                          },
+                          "vac": {
+                            "description": "Variance at Completion (BAC - EAC)",
+                            "type": "number"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next_after_id": {
+                      "description": "Pass as after_id for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "next_page": {
+                      "description": "Pass as page for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "total": {
+                      "description": "Rows matching the filters, all pages",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "count"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of rows. The Link header (rel=next) carries the next page's URL.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Link": {
+                "description": "rel=next URL when more rows follow",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-Total-Count": {
+                "description": "Same as total",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matched ETag)"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List ANSI/EIA-748 Earned Value Management periods for a contract",
+        "tags": [
+          "Contracts & EVM"
+        ]
+      },
+      "post": {
+        "description": "Records or updates a monthly Earned Value Management reporting period (BAC, PV/BCWS, EV/BCWP, AC/ACWP) and returns computed CV, SV, CPI, SPI, EAC, ETC, VAC, and TCPI.",
+        "operationId": "recordContractEvm",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kid",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Unique per create. Repeating the same request with the same key returns the first answer (Idempotent-Replayed: true) and creates nothing; keys last 24 hours.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "ac": {
+                    "default": 0.0,
+                    "type": "number"
+                  },
+                  "bac": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  },
+                  "ev": {
+                    "default": 0.0,
+                    "type": "number"
+                  },
+                  "note": {
+                    "default": "",
+                    "type": "string"
+                  },
+                  "period": {
+                    "type": "string"
+                  },
+                  "pv": {
+                    "default": 0.0,
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "period"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "ac": {
+                      "description": "Actual Cost (AC / ACWP)",
+                      "type": "number"
+                    },
+                    "bac": {
+                      "description": "Budget at Completion (BAC)",
+                      "type": "number"
+                    },
+                    "contract_id": {
+                      "description": "Contract ID",
+                      "type": "integer"
+                    },
+                    "cpi": {
+                      "description": "Cost Performance Index (EV / AC)",
+                      "type": "number"
+                    },
+                    "cv": {
+                      "description": "Cost Variance (EV - AC)",
+                      "type": "number"
+                    },
+                    "eac": {
+                      "description": "Estimate at Completion (BAC / CPI)",
+                      "type": "number"
+                    },
+                    "etc": {
+                      "description": "Estimate to Complete (EAC - AC)",
+                      "type": "number"
+                    },
+                    "ev": {
+                      "description": "Earned Value (EV / BCWP)",
+                      "type": "number"
+                    },
+                    "id": {
+                      "description": "EVM period record ID",
+                      "type": "integer"
+                    },
+                    "note": {
+                      "description": "Period narrative note",
+                      "type": "string"
+                    },
+                    "period": {
+                      "description": "Reporting period (YYYY-MM)",
+                      "type": "string"
+                    },
+                    "pv": {
+                      "description": "Planned Value (PV / BCWS)",
+                      "type": "number"
+                    },
+                    "spi": {
+                      "description": "Schedule Performance Index (EV / PV)",
+                      "type": "number"
+                    },
+                    "status": {
+                      "description": "RAG health status (green, yellow, red)",
+                      "type": "string"
+                    },
+                    "sv": {
+                      "description": "Schedule Variance (EV - PV)",
+                      "type": "number"
+                    },
+                    "tcpi": {
+                      "description": "To-Complete Performance Index",
+                      "type": "number"
+                    },
+                    "vac": {
+                      "description": "Variance at Completion (BAC - EAC)",
+                      "type": "number"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Created. Location points at the new record.",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true when this is a stored answer for a repeated key",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:write"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Record or update an ANSI/EIA-748 EVM reporting period on a contract",
+        "tags": [
+          "Contracts & EVM"
+        ]
+      }
+    },
+    "/api/v1/contracts/{kid}/transition": {
+      "get": {
+        "description": "Returns paginated post-award transition-in milestones (Day 1-30, Day 31-60, Day 61-90) for a contract.",
+        "operationId": "listContractTransition",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kid",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Page size: 100 by default, at most 1000 (larger values are reduced to 1000).",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "1-based page.",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Keywords across every column: words are ANDed, \"quoted phrase\", -word excludes.",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Column, or -column for descending; up to 3, comma separated. Default id ascending.",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Transition milestone ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Contract ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_contract_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Mobilization phase (Day 1-30, Day 31-60, Day 61-90) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_phase",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Transition-in milestone title (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_milestone",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Assigned owner (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_owner",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Target due date (YYYY-MM-DD) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_due",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Milestone status (Open, In Progress, Blocked, Complete) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_status",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Verification evidence or artifact reference (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_evidence",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "count": {
+                      "description": "Rows in this page",
+                      "type": "integer"
+                    },
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "contract_id": {
+                            "description": "Contract ID",
+                            "type": "integer"
+                          },
+                          "due": {
+                            "description": "Target due date (YYYY-MM-DD)",
+                            "type": "string"
+                          },
+                          "evidence": {
+                            "description": "Verification evidence or artifact reference",
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "Transition milestone ID",
+                            "type": "integer"
+                          },
+                          "milestone": {
+                            "description": "Transition-in milestone title",
+                            "type": "string"
+                          },
+                          "owner": {
+                            "description": "Assigned owner",
+                            "type": "string"
+                          },
+                          "phase": {
+                            "description": "Mobilization phase (Day 1-30, Day 31-60, Day 61-90)",
+                            "type": "string"
+                          },
+                          "status": {
+                            "description": "Milestone status (Open, In Progress, Blocked, Complete)",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next_after_id": {
+                      "description": "Pass as after_id for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "next_page": {
+                      "description": "Pass as page for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "total": {
+                      "description": "Rows matching the filters, all pages",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "count"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of rows. The Link header (rel=next) carries the next page's URL.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Link": {
+                "description": "rel=next URL when more rows follow",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-Total-Count": {
+                "description": "Same as total",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matched ETag)"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List Post-Award 30/60/90-day Transition-In milestones for a contract",
+        "tags": [
+          "Contracts & EVM"
+        ]
+      },
+      "post": {
+        "description": "Creates a transition-in milestone on a contract, or pass seed_template=true to seed the standard 10-step Tier-1 federal 30/60/90-day mobilization checklist.",
+        "operationId": "createContractTransition",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kid",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Unique per create. Repeating the same request with the same key returns the first answer (Idempotent-Replayed: true) and creates nothing; keys last 24 hours.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "due": {
+                    "default": "",
+                    "type": "string"
+                  },
+                  "evidence": {
+                    "default": "",
+                    "type": "string"
+                  },
+                  "milestone": {
+                    "default": "",
+                    "type": "string"
+                  },
+                  "owner": {
+                    "default": "",
+                    "type": "string"
+                  },
+                  "phase": {
+                    "default": "Day 1-30",
+                    "type": "string"
+                  },
+                  "seed_template": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "status": {
+                    "default": "Open",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "contract_id": {
+                      "description": "Contract ID",
+                      "type": "integer"
+                    },
+                    "due": {
+                      "description": "Target due date (YYYY-MM-DD)",
+                      "type": "string"
+                    },
+                    "evidence": {
+                      "description": "Verification evidence or artifact reference",
+                      "type": "string"
+                    },
+                    "id": {
+                      "description": "Transition milestone ID",
+                      "type": "integer"
+                    },
+                    "milestone": {
+                      "description": "Transition-in milestone title",
+                      "type": "string"
+                    },
+                    "owner": {
+                      "description": "Assigned owner",
+                      "type": "string"
+                    },
+                    "phase": {
+                      "description": "Mobilization phase (Day 1-30, Day 31-60, Day 61-90)",
+                      "type": "string"
+                    },
+                    "status": {
+                      "description": "Milestone status (Open, In Progress, Blocked, Complete)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Created. Location points at the new record.",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true when this is a stored answer for a repeated key",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:write"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Add a transition-in milestone or seed the 10-step 30/60/90-day federal mobilization checklist",
+        "tags": [
+          "Contracts & EVM"
+        ]
+      }
+    },
     "/api/v1/dependencies": {
       "get": {
         "description": "Tenant-scoped dependency edges between devices (assets) and business services.",
@@ -29264,6 +30291,75 @@
         "summary": "Save a persona tile pin/hide preference",
         "tags": [
           "Executive"
+        ]
+      }
+    },
+    "/api/v1/executive/posture": {
+      "get": {
+        "description": "Returns org-scoped executive readiness grade, score (0-100), and live operational KPIs for leadership dashboards.",
+        "operationId": "getExecutiveReadinessPosture",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Binary download",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "assets:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Executive Readiness Posture scorecard (0-100) across fleet health, SBOM/OSV vulns, certs, IOCs, cloud outages, and open tickets",
+        "tags": [
+          "Observability"
         ]
       }
     },
@@ -45818,6 +46914,84 @@
         ]
       }
     },
+    "/api/v1/network/remediation-plan/samples": {
+      "get": {
+        "description": "Returns deterministic RFC 5737 sample configurations across F5 BIG-IP, FortiGate, Cisco IOS-XE, Juniper Junos, MikroTik RouterOS, Palo Alto PAN-OS, pfSense, and VyOS for 1-click demos and testing.",
+        "operationId": "listFirewallRemediationSamples",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "vendor",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Return RFC 5737 sample firewall configurations for all 8 supported platforms",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/routing-audit": {
       "get": {
         "description": "Audits Cisco IOS-XE, Juniper Junos, PAN-OS, FortiGate, VyOS, and MikroTik configs for BGP TTL security (GTSM), maximum-prefix limits, prefix-list/RPKI filtering, BGP peer auth, OSPF passive-interface default & area auth, Control Plane Policing (CoPP), and edge uRPF.",
@@ -48590,6 +49764,303 @@
         ]
       }
     },
+    "/api/v1/opportunity-radar/gsa-calc": {
+      "get": {
+        "description": "Returns org-scoped cached GSA MAS labor category ceiling rates for proposal pricing and Price-to-Win analysis.",
+        "operationId": "listGsaCalcRates",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "keyword",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "org_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Page size: 100 by default, at most 1000 (larger values are reduced to 1000).",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "1-based page.",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Keywords across every column: words are ANDed, \"quoted phrase\", -word excludes.",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Column, or -column for descending; up to 3, comma separated. Default id ascending.",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Owning organization ID (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_org_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Search keyword used to fetch ceiling rates (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_keyword",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on GSA MAS labor category title (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_labor_category",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on GSA Schedule vendor name (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_vendor_name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Ceiling hourly labor rate (USD) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_current_price",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Minimum education requirement (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_education_level",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Minimum years of experience (int). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_min_years_experience",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on GSA Special Item Number (SIN) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_sin",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on GSA IDV / PIID contract number (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_contract_number",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on UTC timestamp when synced (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_fetched_at",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "count": {
+                      "description": "Rows in this page",
+                      "type": "integer"
+                    },
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "contract_number": {
+                            "description": "GSA IDV / PIID contract number",
+                            "type": "string"
+                          },
+                          "current_price": {
+                            "description": "Ceiling hourly labor rate (USD)",
+                            "type": "string"
+                          },
+                          "education_level": {
+                            "description": "Minimum education requirement",
+                            "type": "string"
+                          },
+                          "fetched_at": {
+                            "description": "UTC timestamp when synced",
+                            "type": "string"
+                          },
+                          "keyword": {
+                            "description": "Search keyword used to fetch ceiling rates",
+                            "type": "string"
+                          },
+                          "labor_category": {
+                            "description": "GSA MAS labor category title",
+                            "type": "string"
+                          },
+                          "min_years_experience": {
+                            "description": "Minimum years of experience",
+                            "type": "integer"
+                          },
+                          "org_id": {
+                            "description": "Owning organization ID",
+                            "type": "integer"
+                          },
+                          "sin": {
+                            "description": "GSA Special Item Number (SIN)",
+                            "type": "string"
+                          },
+                          "vendor_name": {
+                            "description": "GSA Schedule vendor name",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next_after_id": {
+                      "description": "Pass as after_id for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "next_page": {
+                      "description": "Pass as page for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "total": {
+                      "description": "Rows matching the filters, all pages",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "count"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of rows. The Link header (rel=next) carries the next page's URL.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Link": {
+                "description": "rel=next URL when more rows follow",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-Total-Count": {
+                "description": "Same as total",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matched ETag)"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "proposals:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List cached GSA CALC+ v3 federal ceiling labor rates",
+        "tags": [
+          "Business"
+        ]
+      }
+    },
     "/api/v1/opportunity-radar/sync-federal-register": {
       "post": {
         "operationId": "syncFederalRegisterRules",
@@ -49154,6 +50625,468 @@
           }
         ],
         "summary": "Opt-in live sync of federal grant opportunities from Grants.gov search2 API",
+        "tags": [
+          "Proposals"
+        ]
+      }
+    },
+    "/api/v1/opportunity-radar/sync-gsa-calc": {
+      "post": {
+        "operationId": "syncOpportunityRadarGsaCalc",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "org_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Unique per create. Repeating the same request with the same key returns the first answer (Idempotent-Replayed: true) and creates nothing; keys last 24 hours.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "keyword": {
+                    "default": "cybersecurity",
+                    "type": "string"
+                  },
+                  "limit": {
+                    "default": 25,
+                    "type": "integer"
+                  },
+                  "org_id": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "contract_number": {
+                      "description": "GSA IDV / PIID contract number",
+                      "type": "string"
+                    },
+                    "current_price": {
+                      "description": "Ceiling hourly labor rate (USD)",
+                      "type": "string"
+                    },
+                    "education_level": {
+                      "description": "Minimum education requirement",
+                      "type": "string"
+                    },
+                    "fetched_at": {
+                      "description": "UTC timestamp when synced",
+                      "type": "string"
+                    },
+                    "keyword": {
+                      "description": "Search keyword used to fetch ceiling rates",
+                      "type": "string"
+                    },
+                    "labor_category": {
+                      "description": "GSA MAS labor category title",
+                      "type": "string"
+                    },
+                    "min_years_experience": {
+                      "description": "Minimum years of experience",
+                      "type": "integer"
+                    },
+                    "org_id": {
+                      "description": "Owning organization ID",
+                      "type": "integer"
+                    },
+                    "sin": {
+                      "description": "GSA Special Item Number (SIN)",
+                      "type": "string"
+                    },
+                    "vendor_name": {
+                      "description": "GSA Schedule vendor name",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Created. Location points at the new record.",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true when this is a stored answer for a repeated key",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "proposals:write"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Sync GSA CALC+ v3 MAS ceiling labor rates for Price-to-Win (PTW) and BOE benchmarking",
+        "tags": [
+          "Proposals"
+        ]
+      }
+    },
+    "/api/v1/opportunity-radar/sync-usaspending": {
+      "post": {
+        "operationId": "syncOpportunityRadarUsaSpending",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "org_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Unique per create. Repeating the same request with the same key returns the first answer (Idempotent-Replayed: true) and creates nothing; keys last 24 hours.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "keyword": {
+                    "default": "cybersecurity",
+                    "type": "string"
+                  },
+                  "limit": {
+                    "default": 10,
+                    "type": "integer"
+                  },
+                  "org_id": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "agency": {
+                      "description": "Issuing agency or municipality",
+                      "type": "string"
+                    },
+                    "bid_decision": {
+                      "description": "Human bid/no-bid decision (pending, go, no_go, watch)",
+                      "type": "string"
+                    },
+                    "days_until_due": {
+                      "description": "Days until response due date",
+                      "type": "integer"
+                    },
+                    "deadline_bucket": {
+                      "description": "Deadline alert bucket (overdue, due_7d, due_30d, future, unscheduled)",
+                      "type": "string"
+                    },
+                    "dedup_key": {
+                      "description": "Deterministic deduplication key",
+                      "type": "string"
+                    },
+                    "est_value": {
+                      "description": "Estimated contract value in USD",
+                      "type": "number"
+                    },
+                    "external_id": {
+                      "description": "Source external notice identifier",
+                      "type": "string"
+                    },
+                    "first_seen": {
+                      "description": "First seen UTC timestamp",
+                      "type": "string"
+                    },
+                    "fit_score": {
+                      "description": "Automated deterministic fit score (0-100)",
+                      "type": "integer"
+                    },
+                    "fit_tier": {
+                      "description": "Fit tier (Strong Fit, Review, Low Fit)",
+                      "type": "string"
+                    },
+                    "id": {
+                      "description": "Opportunity radar item identifier",
+                      "type": "integer"
+                    },
+                    "incumbent_award_id": {
+                      "description": "USAspending incumbent award ID",
+                      "type": "string"
+                    },
+                    "incumbent_vendor": {
+                      "description": "USAspending incumbent vendor if linked",
+                      "type": "string"
+                    },
+                    "jurisdiction": {
+                      "description": "Jurisdiction (federal, state, local)",
+                      "type": "string"
+                    },
+                    "last_seen": {
+                      "description": "Last seen UTC timestamp",
+                      "type": "string"
+                    },
+                    "matched_watchlists": {
+                      "description": "Names of matched watchlists",
+                      "type": "string"
+                    },
+                    "naics": {
+                      "description": "NAICS code",
+                      "type": "string"
+                    },
+                    "notice_type": {
+                      "description": "Notice type (RFI, RFP, RFQ, Sources Sought, Grant, Other)",
+                      "type": "string"
+                    },
+                    "org_id": {
+                      "description": "Organization identifier",
+                      "type": "integer"
+                    },
+                    "posted_date": {
+                      "description": "Posted date (YYYY-MM-DD)",
+                      "type": "string"
+                    },
+                    "promoted_doc_id": {
+                      "description": "Seeded RFP Shred document ID",
+                      "type": "integer"
+                    },
+                    "promoted_opp_id": {
+                      "description": "Promoted BD opportunity ID in bd_opps",
+                      "type": "integer"
+                    },
+                    "promoted_price_model_id": {
+                      "description": "Seeded Pricing/BOE model ID",
+                      "type": "integer"
+                    },
+                    "provider": {
+                      "description": "Source provider name",
+                      "type": "string"
+                    },
+                    "psc": {
+                      "description": "PSC code",
+                      "type": "string"
+                    },
+                    "recompete_flag": {
+                      "description": "Whether opportunity is flagged as an active recompete",
+                      "type": "boolean"
+                    },
+                    "response_due": {
+                      "description": "Response due date (YYYY-MM-DD)",
+                      "type": "string"
+                    },
+                    "set_aside": {
+                      "description": "Set-aside designation",
+                      "type": "string"
+                    },
+                    "solicitation_no": {
+                      "description": "Solicitation or RFP/RFI number",
+                      "type": "string"
+                    },
+                    "source_kind": {
+                      "description": "Ingestion source kind",
+                      "type": "string"
+                    },
+                    "state": {
+                      "description": "Two-letter state code",
+                      "type": "string"
+                    },
+                    "status": {
+                      "description": "Workflow status (new, watching, go, no_go, promoted, archived)",
+                      "type": "string"
+                    },
+                    "title": {
+                      "description": "Opportunity title",
+                      "type": "string"
+                    },
+                    "url": {
+                      "description": "Source opportunity URL",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Created. Location points at the new record.",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true when this is a stored answer for a repeated key",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "proposals:write"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Sync federal contract awards and incumbent recompete intelligence from USAspending.gov v2",
         "tags": [
           "Proposals"
         ]
@@ -65582,6 +67515,9 @@
       "name": "Auth"
     },
     {
+      "name": "Business"
+    },
+    {
       "name": "Catalog"
     },
     {
@@ -65598,6 +67534,9 @@
     },
     {
       "name": "Containers"
+    },
+    {
+      "name": "Contracts & EVM"
     },
     {
       "name": "Dependencies"

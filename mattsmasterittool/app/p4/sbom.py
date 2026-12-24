@@ -279,7 +279,7 @@ def map_pkg_manager_to_osv_ecosystem(pkg_manager: str, os_hint: str = "") -> str
         if "alma" in os_l:
             return "AlmaLinux"
         if "fedora" in os_l:
-            return "Fedora"
+            return ""
         return "Red Hat"
     if pm in ("apk", "alpine"):
         return "Alpine"
@@ -291,7 +291,7 @@ def map_pkg_manager_to_osv_ecosystem(pkg_manager: str, os_hint: str = "") -> str
         return "Go"
     if pm in ("cargo", "rust"):
         return "crates.io"
-    return "Debian"
+    return ""
 
 
 def _osv_querybatch(queries: list[dict], *, base_url: str = "https://api.osv.dev", timeout: int = 20) -> dict:
@@ -400,6 +400,8 @@ def scan_agent_sboms_osv(
             continue
         pm = str(s.get("pkg_manager") or "")
         eco = map_pkg_manager_to_osv_ecosystem(pm, asset_os.get(aid, ""))
+        if not eco:
+            continue
         pkgs = _extract_snapshot_packages(str(s.get("top_packages_json") or "[]"), aid, limit=max_pkgs_per_asset)
         if pkgs:
             scanned_assets.add(aid)

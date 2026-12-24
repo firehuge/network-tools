@@ -46,6 +46,7 @@
     </div>
     <div class="actions">
       <button class="btn" type="submit">Generate remediation &amp; rollback plan</button>
+      <button class="btn secondary" type="submit" name="use_sample" value="1">Load Sample Vendor Config &amp; Run</button>
       <button class="btn secondary" type="submit" formaction="/network/remediation-plan/pack">Download CAB Remediation Pack (.zip)</button>
     </div>
   </form>
@@ -90,6 +91,29 @@
         <td>~{{ plan.blast_radius.rollback_eta_minutes }} min</td>
         <td>{{ plan.blast_radius.cab_signoffs_required | join(', ') }}</td>
       </tr>
+    </tbody>
+  </table>
+  {% endif %}
+  {% if plan.compliance_scorecard %}
+  <h3>Zero-Trust Compliance Scorecard &mdash; {{ plan.compliance_scorecard.score }}/100 (Grade {{ plan.compliance_scorecard.grade }})</h3>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Control</th>
+        <th scope="col">Requirement</th>
+        <th scope="col">Crosswalk (PCI-DSS / DISA STIG / CIS)</th>
+        <th scope="col">Status</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for c in plan.compliance_scorecard.controls %}
+      <tr>
+        <td><code>{{ c.id }}</code></td>
+        <td>{{ c.title }}</td>
+        <td>{{ c.crosswalk }}</td>
+        <td><strong>{{ c.status | upper }}</strong></td>
+      </tr>
+      {% endfor %}
     </tbody>
   </table>
   {% endif %}

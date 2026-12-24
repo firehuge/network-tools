@@ -707,3 +707,119 @@ def api_metrics_prometheus(request: Request):
         allowed = None if u.get("is_platform_admin") else set(ten.view_orgs(u))
         body = render_prometheus_metrics(allowed)
     return PlainTextResponse(body, media_type="text/plain; version=0.0.4; charset=utf-8")
+
+
+# ------------------------------------------------------------------ Executive / CTO Enterprise Readiness Posture
+
+def compute_executive_posture(allowed_org_ids: set[int] | None = None) -> dict:
+    """Compute org-scoped 0-100 Enterprise Readiness Score (A-F) across fleet, supply-chain, certs/threat, and cloud/ops."""
+    def _in_scope(r: dict) -> bool:
+        if allowed_org_ids is None or 0 in allowed_org_ids:
+            return True
+        oid = r.get("org_id")
+        return oid is not None and int(oid) in allowed_org_ids
+
+    assets = [r for r in _safe_rows("SELECT id, org_id, status FROM assets") if _in_scope(r)]
+    sboms = [r for r in _safe_rows("SELECT asset_id, org_id, pkg_count FROM agent_sbom_snapshots") if _in_scope(r)]
+    osv = [r for r in _safe_rows("SELECT org_id, asset_id, pkg_name, vuln_count FROM sbom_osv_findings") if _in_scope(r)]
+    certs = [r for r in _safe_rows("SELECT org_id, days_left FROM agent_local_certs") if _in_scope(r)]
+    shadow_certs = [
+        r for r in _safe_rows("SELECT org_id, shadow_cert FROM cert_ct_discoveries")
+        if _in_scope(r) and int(r.get("shadow_cert") or 0) == 1
+    ]
+    iocs = [r for r in _safe_rows("SELECT org_id, feed FROM threat_intel_iocs") if _in_scope(r)]
+    upstream = [r for r in _safe_rows("SELECT org_id, provider_name, indicator, active_incidents FROM sp_upstream_providers") if _in_scope(r)]
+    tickets = [
+        r for r in _safe_rows("SELECT org_id, status, priority FROM tickets")
+        if _in_scope(r) and str(r.get("status") or "").lower() not in ("closed", "resolved", "done")
+    ]
+
+    vuln_pkgs = sum(1 for r in osv if int(r.get("vuln_count") or 0) > 0)
+    total_advisories = sum(int(r.get("vuln_count") or 0) for r in osv)
+    expiring_30d = sum(1 for r in certs if r.get("days_left") is not None and int(r["days_left"]) <= 30)
+    degraded_cloud = [
+        r.get("provider_name") or "unknown"
+        for r in upstream
+        if str(r.get("indicator") or "none") not in ("none", "operational") or int(r.get("active_incidents") or 0) > 0
+    ]
+
+    score = 100
+    actions: list[str] = []
+    if vuln_pkgs > 0:
+        ded = min(25, vuln_pkgs * 2)
+        score -= ded
+        actions.append(f"Patch {vuln_pkgs} vulnerable OS/agent package(s) ({total_advisories} OSV.dev advisories)")
+    if expiring_30d > 0:
+        ded = min(20, expiring_30d * 5)
+        score -= ded
+        actions.append(f"Renew {expiring_30d} local TLS certificate(s) expiring within 30 days")
+    if len(shadow_certs) > 0:
+        ded = min(15, len(shadow_certs) * 3)
+        score -= ded
+        actions.append(f"Review {len(shadow_certs)} shadow certificate(s) discovered in public CT logs")
+    if degraded_cloud:
+        ded = min(15, len(degraded_cloud) * 5)
+        score -= ded
+        actions.append(f"Monitor {len(degraded_cloud)} degraded upstream cloud/SaaS provider(s): {', '.join(degraded_cloud[:4])}")
+    if len(tickets) > 10:
+        ded = min(10, (len(tickets) - 10) // 2 + 2)
+        score -= ded
+        actions.append(f"Burn down {len(tickets)} open ITSM tickets")
+    if assets and not sboms:
+        score -= 10
+        actions.append("Enroll Agent 2.5.0 SBOM snapshots across managed servers")
+
+    score = max(0, min(100, int(score)))
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    if not actions:
+        actions.append("All monitored fleet, SBOM, certificate, and upstream cloud controls are green")
+
+    return {
+        "score": score,
+        "grade": grade,
+        "generated_at": now(),
+        "pillars": {
+            "fleet": {
+                "assets_total": len(assets),
+                "sbom_snapshots": len(sboms),
+            },
+            "supply_chain": {
+                "osv_packages_scanned": len(osv),
+                "vulnerable_packages": vuln_pkgs,
+                "total_advisories": total_advisories,
+            },
+            "certs_and_threat": {
+                "local_certs_expiring_30d": expiring_30d,
+                "shadow_certs_ct": len(shadow_certs),
+                "threat_iocs_synced": len(iocs),
+            },
+            "cloud_and_ops": {
+                "upstream_providers_tracked": len(upstream),
+                "upstream_degraded_count": len(degraded_cloud),
+                "upstream_degraded": degraded_cloud,
+                "open_tickets": len(tickets),
+            },
+        },
+        "top_actions": actions[:5],
+    }
+
+
+@router.get("/api/v1/executive/posture")
+def api_executive_posture(request: Request):
+    from fastapi.responses import JSONResponse
+    from . import apiq
+    from .apiq import ApiError
+
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        tok = apiq.authenticate(request, "assets:read")
+        allowed = set(apiq.allowed_orgs(tok))
+        if not allowed:
+            raise ApiError(403, "forbidden", "Token has no organization access")
+        data = compute_executive_posture(allowed)
+    else:
+        u = user(request)
+        require(u, *VIEW)
+        allowed = None if u.get("is_platform_admin") else set(ten.view_orgs(u))
+        data = compute_executive_posture(allowed)
+    return JSONResponse(data)

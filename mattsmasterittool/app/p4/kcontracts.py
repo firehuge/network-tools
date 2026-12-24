@@ -14,11 +14,12 @@ with flowdown checks, a FAR / DFARS clause library (eCFR text cached by date, pl
 Customer-side accounts get 403 (they keep seeing only their CDRLs in the portal)."""
 import datetime as dt, hashlib, json, re, urllib.error, urllib.parse, urllib.request
 from fastapi import APIRouter, Request, Depends, HTTPException, Form
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from ..db import q, ex, now, conn
 from ..main import user, render, audit
 from ..main_p2 import go, setting
-from . import entroles as R
+from . import entroles as R, apiq, tenancy as ten
+from .apiq import ApiError
 
 router = APIRouter()
 ECFR = "https://www.ecfr.gov"
@@ -27,8 +28,71 @@ CLIN_TYPES = ["FFP", "T&M", "LH", "cost", "ODC"]
 MOD_KINDS = ["Administrative", "Funding", "Scope", "Option exercise", "Bilateral"]
 OPTION_STATUS = ["Pending", "Exercised", "Not exercised"]
 CLAUSE_SOURCES = ["FAR", "DFARS", "Agency", "Deviation"]
+TRANSITION_PHASES = ["Day 1-30", "Day 31-60", "Day 61-90"]
+TRANSITION_STATUS = ["Open", "In Progress", "Blocked", "Complete"]
+TRANSITION_TEMPLATE = [
+    ("Day 1-30", "Post-Award Kickoff & COR Governance Charter"),
+    ("Day 1-30", "Key Personnel Onboarding & Letters of Commitment"),
+    ("Day 1-30", "Security Clearances, CAC / PIV Badging & Facility Access"),
+    ("Day 1-30", "Incumbent Staff Capture & Badge-Flip Offers"),
+    ("Day 31-60", "Government-Furnished Property (GFP) & Asset Handover Inventory"),
+    ("Day 31-60", "SOP, Runbook & Architecture Knowledge Transfer"),
+    ("Day 31-60", "Access Provisioning, Monitoring & Service-Desk Cutover Dry Run"),
+    ("Day 61-90", "Initial Operating Capability (IOC) Operational Readiness Review"),
+    ("Day 61-90", "Full Operating Capability (FOC) & Day-1 Cutover Sign-Off"),
+    ("Day 61-90", "First Monthly Status Report (MSR) & CDRL Baseline Delivery"),
+]
 TABS = [("overview", "Overview"), ("clins", "CLINs and funding"), ("mods", "Mods"), ("options", "Options"), ("deliverables", "Deliverables"),
-        ("subs", "Subcontracts"), ("clauses", "Clauses"), ("cpars", "CPARS")]
+        ("subs", "Subcontracts"), ("clauses", "Clauses"), ("cpars", "CPARS"), ("evm", "EVM (EIA-748)"), ("transition", "Transition-In")]
+
+from pydantic import BaseModel
+
+class ContractEvmIn(BaseModel):
+    period: str
+    bac: float | None = None
+    pv: float = 0.0
+    ev: float = 0.0
+    ac: float = 0.0
+    note: str = ""
+
+class ContractTransitionIn(BaseModel):
+    seed_template: bool = False
+    phase: str = "Day 1-30"
+    milestone: str = ""
+    owner: str = ""
+    due: str = ""
+    status: str = "Open"
+    evidence: str = ""
+
+COLS_EVM = [
+    ("id", "EVM period record ID", "int"),
+    ("contract_id", "Contract ID", "int"),
+    ("period", "Reporting period (YYYY-MM)", "text"),
+    ("bac", "Budget at Completion (BAC)", "num"),
+    ("pv", "Planned Value (PV / BCWS)", "num"),
+    ("ev", "Earned Value (EV / BCWP)", "num"),
+    ("ac", "Actual Cost (AC / ACWP)", "num"),
+    ("cv", "Cost Variance (EV - AC)", "num"),
+    ("sv", "Schedule Variance (EV - PV)", "num"),
+    ("cpi", "Cost Performance Index (EV / AC)", "num"),
+    ("spi", "Schedule Performance Index (EV / PV)", "num"),
+    ("eac", "Estimate at Completion (BAC / CPI)", "num"),
+    ("etc", "Estimate to Complete (EAC - AC)", "num"),
+    ("vac", "Variance at Completion (BAC - EAC)", "num"),
+    ("tcpi", "To-Complete Performance Index", "num"),
+    ("status", "RAG health status (green, yellow, red)", "text"),
+    ("note", "Period narrative note", "text"),
+]
+COLS_TRANSITION = [
+    ("id", "Transition milestone ID", "int"),
+    ("contract_id", "Contract ID", "int"),
+    ("phase", "Mobilization phase (Day 1-30, Day 31-60, Day 61-90)", "text"),
+    ("milestone", "Transition-in milestone title", "text"),
+    ("owner", "Assigned owner", "text"),
+    ("due", "Target due date (YYYY-MM-DD)", "text"),
+    ("status", "Milestone status (Open, In Progress, Blocked, Complete)", "text"),
+    ("evidence", "Verification evidence or artifact reference", "text"),
+]
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS k_clins(id INTEGER PRIMARY KEY, contract_id INTEGER NOT NULL, clin TEXT NOT NULL, slin TEXT, description TEXT, type TEXT, period TEXT DEFAULT 'Base',
   ceiling REAL DEFAULT 0, funded REAL DEFAULT 0, unit TEXT, rate REAL, charge_code_id INTEGER, UNIQUE(contract_id, clin));
@@ -44,11 +108,13 @@ CREATE TABLE IF NOT EXISTS k_cpars(id INTEGER PRIMARY KEY, contract_id INTEGER N
   narrative_ref TEXT, rebuttal_deadline TEXT, status TEXT DEFAULT 'Open');
 CREATE TABLE IF NOT EXISTS k_burn(id INTEGER PRIMARY KEY, contract_id INTEGER NOT NULL, clin_id INTEGER NOT NULL, month TEXT NOT NULL, source TEXT DEFAULT 'ODC', amount REAL, note TEXT, who TEXT, ts TEXT);
 CREATE TABLE IF NOT EXISTS k_alerts(id INTEGER PRIMARY KEY, key TEXT UNIQUE NOT NULL, contract_id INTEGER, clin_id INTEGER, kind TEXT, text TEXT, ts TEXT, ack_by TEXT);
+CREATE TABLE IF NOT EXISTS k_evm(id INTEGER PRIMARY KEY, contract_id INTEGER NOT NULL, period TEXT NOT NULL, bac REAL DEFAULT 0, pv REAL DEFAULT 0, ev REAL DEFAULT 0, ac REAL DEFAULT 0, note TEXT, who TEXT, ts TEXT, UNIQUE(contract_id, period));
+CREATE TABLE IF NOT EXISTS k_transition(id INTEGER PRIMARY KEY, contract_id INTEGER NOT NULL, phase TEXT NOT NULL, milestone TEXT NOT NULL, owner TEXT, due TEXT, status TEXT DEFAULT 'Open', evidence TEXT, updated_by TEXT, updated_ts TEXT);
 """
 K_COLS = [("vehicle_id", "INTEGER"), ("parent_id", "INTEGER"), ("contract_no", "TEXT"), ("agency_path", "TEXT"), ("contract_type", "TEXT"), ("ceiling", "REAL"),
           ("pop_start", "TEXT"), ("pop_end", "TEXT"), ("co_name", "TEXT"), ("cor_name", "TEXT"), ("sb_plan_required", "INTEGER DEFAULT 0"), ("prime_or_sub", "TEXT DEFAULT 'prime'"),
           ("export_flag", "INTEGER DEFAULT 0"), ("cui_flag", "INTEGER DEFAULT 0"), ("pm_owner", "TEXT")]
-INTERNAL = ("k_clins", "k_mods", "k_options", "k_subs", "k_clauses", "k_contract_clauses", "k_clause_text", "k_cpars", "k_burn", "k_alerts")
+INTERNAL = ("k_clins", "k_mods", "k_options", "k_subs", "k_clauses", "k_contract_clauses", "k_clause_text", "k_cpars", "k_burn", "k_alerts", "k_evm", "k_transition")
 try:
     from . import tenancy as _ten
     for _t in INTERNAL: _ten.EXTRA_TABLE_RULES[_t] = "in_scope(-1)"   # contract structure, funding and burn: provider staff only
@@ -296,6 +362,39 @@ def effective_text(clause_id, as_of=None):
     return {"text": (t or {}).get("text") or "", "source": f"eCFR 48 CFR {k['number']} as of {(t or {}).get('as_of', '-')}" if t else "Not fetched yet"}
 
 
+
+def compute_evm(bac: float, pv: float, ev: float, ac: float) -> dict:
+    """Pure ANSI/EIA-748 Earned Value Management metrics."""
+    bac = float(bac or 0.0)
+    pv = float(pv or 0.0)
+    ev = float(ev or 0.0)
+    ac = float(ac or 0.0)
+    cv = round(ev - ac, 2)
+    sv = round(ev - pv, 2)
+    cpi = round(ev / ac, 3) if ac > 0 else (1.0 if ev == 0 else 0.0)
+    spi = round(ev / pv, 3) if pv > 0 else (1.0 if ev == 0 else 0.0)
+    eac = round(bac / cpi, 2) if (bac > 0 and cpi > 0) else round(ac, 2)
+    etc = round(max(eac - ac, 0.0), 2)
+    vac = round(bac - eac, 2) if bac > 0 else 0.0
+    denom = bac - ac
+    tcpi = round((bac - ev) / denom, 3) if denom > 0 else 0.0
+    worst = min(cpi, spi)
+    status = "green" if worst >= 1.0 else ("yellow" if worst >= 0.90 else "red")
+    return {"bac": round(bac, 2), "pv": round(pv, 2), "ev": round(ev, 2), "ac": round(ac, 2),
+            "cv": cv, "sv": sv, "cpi": cpi, "spi": spi, "eac": eac, "etc": etc, "vac": vac, "tcpi": tcpi, "status": status}
+
+
+def list_evm_periods(kid: int) -> list[dict]:
+    out = []
+    for r in ten.q_raw("SELECT * FROM k_evm WHERE contract_id=? ORDER BY period DESC, id DESC", (kid,)):
+        m = compute_evm(r["bac"], r["pv"], r["ev"], r["ac"])
+        out.append({"id": r["id"], "contract_id": r["contract_id"], "period": r["period"], **m, "note": r.get("note") or "", "who": r.get("who") or "", "ts": r.get("ts") or ""})
+    return out
+
+
+def list_transition_items(kid: int) -> list[dict]:
+    return [dict(r) for r in ten.q_raw("SELECT * FROM k_transition WHERE contract_id=? ORDER BY phase, id", (kid,))]
+
 # ---------------- pages ----------------
 def _render(request, u, title, sections, msg="", tabs=None, cards=None, subtitle=""):
     return render(request, "ent_page.html", u, title=title, sections=sections, msg=msg, tabs=tabs or [], cards=cards or [], subtitle=subtitle, beta=True)
@@ -413,6 +512,47 @@ def contract_view(request: Request, kid: int, tab: str = "overview", msg: str = 
                      "forms": [{"action": f"/contracts/{kid}/cpars", "title": "Record a CPARS notice", "button": "Record", "fields": [
                          {"name": "period", "label": "Period", "size": 10}, {"name": "interim_or_final", "label": "Kind", "type": "select", "options": ["Interim", "Final"], "value": "Interim"},
                          {"name": "notice_date", "label": "Notice date", "type": "date"}]}] if cw else []})
+    elif tab == "evm":
+        periods = list_evm_periods(kid)
+        rows = [[p["period"], _money(p["bac"]), _money(p["pv"]), _money(p["ev"]), _money(p["ac"]),
+                 _money(p["cv"]), _money(p["sv"]),
+                 {"text": f"{p['cpi']:.2f}", "pill": "green" if p["cpi"] >= 1.0 else ("yellow" if p["cpi"] >= 0.90 else "red")},
+                 {"text": f"{p['spi']:.2f}", "pill": "green" if p["spi"] >= 1.0 else ("yellow" if p["spi"] >= 0.90 else "red")},
+                 _money(p["eac"]), _money(p["etc"]), _money(p["vac"]), f"{p['tcpi']:.2f}", p["note"]] for p in periods]
+        secs.append({"h": "Earned Value Management (ANSI/EIA-748 / FAR 52.234-4)",
+                     "note": "Track cumulative Planned Value (BCWS/PV), Earned Value (BCWP/EV), and Actual Cost (ACWP/AC) against Budget at Completion (BAC). CPI/SPI >= 1.00 green, 0.90-0.99 yellow, < 0.90 red.",
+                     "table": {"cols": ["Period", "BAC", "PV (BCWS)", "EV (BCWP)", "AC (ACWP)", "CV", "SV", "CPI", "SPI", "EAC", "ETC", "VAC", "TCPI", "Note"], "rows": rows,
+                               "empty": "No EVM periods recorded yet. Add a monthly reporting period below (e.g. 2026-12)."},
+                     "forms": [{"action": f"/contracts/{kid}/evm", "title": "Record or update an EVM period", "button": "Save period", "fields": [
+                         {"name": "period", "label": "Period (YYYY-MM)", "size": 10, "required": True},
+                         {"name": "bac", "label": "BAC ($)", "size": 10, "value": str(int(k.get("ceiling") or k.get("value") or 0))},
+                         {"name": "pv", "label": "PV / BCWS ($)", "size": 10, "required": True},
+                         {"name": "ev", "label": "EV / BCWP ($)", "size": 10, "required": True},
+                         {"name": "ac", "label": "AC / ACWP ($)", "size": 10, "required": True},
+                         {"name": "note", "label": "Variance narrative", "size": 28}]}] if cw else []})
+    elif tab == "transition":
+        items = list_transition_items(kid)
+        done = sum(1 for i in items if i.get("status") == "Complete")
+        pct = int(round((done / len(items)) * 100)) if items else 0
+        rows = [[i["id"], i["phase"], i["milestone"], i.get("owner") or "", i.get("due") or "",
+                 {"text": i["status"], "pill": "green" if i["status"] == "Complete" else ("red" if i["status"] == "Blocked" else ("yellow" if i["status"] == "In Progress" else ""))},
+                 i.get("evidence") or ""] for i in items]
+        t_forms = []
+        if cw:
+            t_forms.append({"action": f"/contracts/{kid}/transition", "title": "Add a transition-in milestone", "button": "Add milestone", "fields": [
+                {"name": "phase", "label": "Phase", "type": "select", "options": TRANSITION_PHASES, "value": "Day 1-30"},
+                {"name": "milestone", "label": "Milestone", "size": 28, "required": True},
+                {"name": "owner", "label": "Owner", "size": 14},
+                {"name": "due", "label": "Due date", "type": "date"},
+                {"name": "status", "label": "Status", "type": "select", "options": TRANSITION_STATUS, "value": "Open"},
+                {"name": "evidence", "label": "Evidence / notes", "size": 24}]})
+            if not items:
+                t_forms.append({"action": f"/contracts/{kid}/transition/seed", "title": "Load Tier-1 Federal 30/60/90-Day Mobilization Checklist", "button": "Seed 10-step checklist", "secondary": True, "fields": []})
+        secs.append({"h": f"Post-Award Transition-In & Day-1 Readiness ({done}/{len(items)} complete — {pct}%)",
+                     "note": "Structured 30/60/90-day mobilization checklist covering kickoff, key personnel, clearances/CAC/PIV, incumbent badge-flip, GFP transfer, SOP handover, and IOC/FOC sign-off.",
+                     "table": {"cols": ["Id", "Phase", "Milestone", "Owner", "Due", "Status", "Evidence"], "rows": rows,
+                               "empty": "No transition-in milestones yet. Click 'Seed 10-step checklist' below to load the standard 30/60/90-day federal mobilization plan."},
+                     "forms": t_forms})
     return _render(request, u, f"{k.get('contract_no') or '#' + str(kid)} {k['name']}", secs, msg, [(f"/contracts/{kid}?tab={t}", l, t == tab) for t, l in TABS],
                    [{"label": "Funded", "value": _money(sum(c["funded"] or 0 for c in cs))}, {"label": "Burned", "value": _money(sum(c["used"] for c in cs))},
                     {"label": "Earliest run-out", "value": min([c["runout"] for c in cs if c["runout"]] or ["-"]), "tone": "yellow"}])
@@ -570,3 +710,138 @@ def vehicles(request: Request, u=Depends(user)):
     return _render(request, u, "Contract vehicles", [{"h": "Vehicles and their task orders", "note": "The vehicle register is kept under Business > Opportunities > Contract vehicles; this read-only view lists each vehicle's task orders.",
                    "table": {"cols": ["Vehicle", "Kind", "Our role", "Contract no.", "Ceiling", "Ordering ends", "Task orders"], "rows": rows, "empty": "No contract vehicles yet. Ask a business development user to add one under Opportunities > Contract vehicles."}}],
                    tabs=[(h, l, h == "/contracts/vehicles") for h, l in TOP])
+
+
+@router.post("/contracts/{kid:int}/evm")
+def evm_save(kid: int, u=Depends(user), period: str = Form(...), bac: str = Form("0"), pv: str = Form("0"), ev: str = Form("0"), ac: str = Form("0"), note: str = Form("")):
+    _gate(u); _contract(u, kid, "contracts")
+    per = period.strip()[:20]
+    if not re.match(r"^[0-9]{4}-[0-9]{2}(?:-[0-9]{2})?$", per):
+        return go(f"/contracts/{kid}?tab=evm", "Period must be YYYY-MM (or YYYY-MM-DD)")
+    ex("""INSERT INTO k_evm(contract_id, period, bac, pv, ev, ac, note, who, ts) VALUES(?,?,?,?,?,?,?,?,?)
+          ON CONFLICT(contract_id, period) DO UPDATE SET bac=excluded.bac, pv=excluded.pv, ev=excluded.ev, ac=excluded.ac, note=excluded.note, who=excluded.who, ts=excluded.ts""",
+       (kid, per, _num(bac, 0.0), _num(pv, 0.0), _num(ev, 0.0), _num(ac, 0.0), note[:500], u["username"], now()))
+    audit(u, f"contract #{kid} EVM period {per} saved")
+    return go(f"/contracts/{kid}?tab=evm", f"EVM period {per} saved")
+
+
+@router.post("/contracts/{kid:int}/transition")
+def transition_add(kid: int, u=Depends(user), phase: str = Form("Day 1-30"), milestone: str = Form(...), owner: str = Form(""), due: str = Form(""), status: str = Form("Open"), evidence: str = Form("")):
+    _gate(u); _contract(u, kid, "contracts")
+    ph = phase if phase in TRANSITION_PHASES else "Day 1-30"
+    st = status if status in TRANSITION_STATUS else "Open"
+    ms = milestone.strip()[:240]
+    if not ms:
+        return go(f"/contracts/{kid}?tab=transition", "Milestone text is required")
+    ex("INSERT INTO k_transition(contract_id, phase, milestone, owner, due, status, evidence, updated_by, updated_ts) VALUES(?,?,?,?,?,?,?,?,?)",
+       (kid, ph, ms, owner.strip()[:80], _date(due), st, evidence.strip()[:400], u["username"], now()))
+    audit(u, f"contract #{kid} transition milestone added ({ph})")
+    return go(f"/contracts/{kid}?tab=transition", "Transition milestone added")
+
+
+@router.post("/contracts/{kid:int}/transition/seed")
+def transition_seed(kid: int, u=Depends(user)):
+    _gate(u); _contract(u, kid, "contracts")
+    existing = ten.q_raw("SELECT COUNT(*) AS n FROM k_transition WHERE contract_id=?", (kid,))[0]["n"]
+    if existing:
+        return go(f"/contracts/{kid}?tab=transition", "Checklist already populated")
+    for ph, ms in TRANSITION_TEMPLATE:
+        ex("INSERT INTO k_transition(contract_id, phase, milestone, owner, due, status, evidence, updated_by, updated_ts) VALUES(?,?,?,?,?,?,?,?,?)",
+           (kid, ph, ms, "", None, "Open", "", u["username"], now()))
+    audit(u, f"contract #{kid} transition-in 30/60/90 checklist seeded")
+    return go(f"/contracts/{kid}?tab=transition", "Seeded 10-step 30/60/90-day transition-in checklist")
+
+
+@router.post("/contracts/{kid:int}/transition/{tid:int}/status")
+def transition_status(kid: int, tid: int, u=Depends(user), status: str = Form(...), evidence: str = Form("")):
+    _gate(u); _contract(u, kid, "contracts")
+    st = status if status in TRANSITION_STATUS else "Open"
+    row = q("SELECT id FROM k_transition WHERE id=? AND contract_id=?", (tid, kid), one=True)
+    if not row:
+        raise HTTPException(404, "Transition milestone not found")
+    ex("UPDATE k_transition SET status=?, evidence=COALESCE(NULLIF(?, ''), evidence), updated_by=?, updated_ts=? WHERE id=?",
+       (st, evidence.strip()[:400], u["username"], now(), tid))
+    audit(u, f"contract #{kid} transition milestone #{tid} -> {st}")
+    return go(f"/contracts/{kid}?tab=transition", f"Milestone marked {st}")
+
+
+def _api_contract_lookup(tok, kid: int):
+    orgs = apiq.allowed_orgs(tok)
+    if not orgs:
+        raise ApiError(403, "forbidden", "Token has no organization access")
+    k = q("SELECT * FROM fin_customer_contracts WHERE id=?", (kid,), one=True)
+    if not k:
+        raise ApiError(404, "not_found", f"Contract #{kid} not found")
+    if k.get("org_id") is not None and orgs != "all" and k["org_id"] not in orgs:
+        raise ApiError(403, "forbidden", "Contract outside token organization scope")
+    return k
+
+
+@router.get("/api/v1/contracts/{kid}/evm")
+def api_contract_evm_list(request: Request, kid: int):
+    tok = apiq.authenticate(request, "compliance:read")
+    _api_contract_lookup(tok, kid)
+    items = list_evm_periods(kid)
+    return apiq.listing_py(request, tok, "contract_evm", items, COLS_EVM, tuple(c[0] for c in COLS_EVM))
+
+
+@router.post("/api/v1/contracts/{kid}/evm")
+async def api_contract_evm_save(request: Request, kid: int):
+    tok = apiq.authenticate(request, "compliance:write")
+    k = _api_contract_lookup(tok, kid)
+    try:
+        body = await request.json()
+    except Exception:
+        raise ApiError(400, "invalid_json", "Expected JSON body")
+    per = str(body.get("period") or "").strip()[:20]
+    if not re.match(r"^[0-9]{4}-[0-9]{2}(?:-[0-9]{2})?$", per):
+        raise ApiError(400, "invalid_parameter", "period must be YYYY-MM or YYYY-MM-DD")
+    bac = float(body.get("bac") if body.get("bac") is not None else (k.get("ceiling") or k.get("value") or 0.0))
+    pv = float(body.get("pv") or 0.0)
+    ev = float(body.get("ev") or 0.0)
+    ac = float(body.get("ac") or 0.0)
+    note = str(body.get("note") or "")[:500]
+    who = tok.get("name") or tok.get("username") or "api"
+    ex("""INSERT INTO k_evm(contract_id, period, bac, pv, ev, ac, note, who, ts) VALUES(?,?,?,?,?,?,?,?,?)
+          ON CONFLICT(contract_id, period) DO UPDATE SET bac=excluded.bac, pv=excluded.pv, ev=excluded.ev, ac=excluded.ac, note=excluded.note, who=excluded.who, ts=excluded.ts""",
+       (kid, per, bac, pv, ev, ac, note, who, now()))
+    rows = ten.q_raw("SELECT * FROM k_evm WHERE contract_id=? AND period=?", (kid, per)); row = rows[0] if rows else None
+    m = compute_evm(row["bac"], row["pv"], row["ev"], row["ac"])
+    return JSONResponse({"id": row["id"], "contract_id": kid, "period": per, **m, "note": note}, status_code=201)
+
+
+@router.get("/api/v1/contracts/{kid}/transition")
+def api_contract_transition_list(request: Request, kid: int):
+    tok = apiq.authenticate(request, "compliance:read")
+    _api_contract_lookup(tok, kid)
+    items = list_transition_items(kid)
+    return apiq.listing_py(request, tok, "contract_transition", items, COLS_TRANSITION, tuple(c[0] for c in COLS_TRANSITION))
+
+
+@router.post("/api/v1/contracts/{kid}/transition")
+async def api_contract_transition_create(request: Request, kid: int):
+    tok = apiq.authenticate(request, "compliance:write")
+    _api_contract_lookup(tok, kid)
+    try:
+        body = await request.json()
+    except Exception:
+        raise ApiError(400, "invalid_json", "Expected JSON body")
+    who = tok.get("name") or tok.get("username") or "api"
+    if body.get("seed_template"):
+        existing = q("SELECT COUNT(*) AS n FROM k_transition WHERE contract_id=?", (kid,), one=True)["n"]
+        if not existing:
+            for ph, ms in TRANSITION_TEMPLATE:
+                ex("INSERT INTO k_transition(contract_id, phase, milestone, owner, due, status, evidence, updated_by, updated_ts) VALUES(?,?,?,?,?,?,?,?,?)",
+                   (kid, ph, ms, "", None, "Open", "", who, now()))
+        items = list_transition_items(kid)
+        return JSONResponse({"contract_id": kid, "seeded": existing == 0, "total": len(items), "items": items}, status_code=201)
+    ms = str(body.get("milestone") or "").strip()[:240]
+    if not ms:
+        raise ApiError(400, "invalid_parameter", "milestone is required (or pass seed_template: true)")
+    ph = body.get("phase") if body.get("phase") in TRANSITION_PHASES else "Day 1-30"
+    st = body.get("status") if body.get("status") in TRANSITION_STATUS else "Open"
+    due = _date(body.get("due") or "") if body.get("due") else None
+    ex("INSERT INTO k_transition(contract_id, phase, milestone, owner, due, status, evidence, updated_by, updated_ts) VALUES(?,?,?,?,?,?,?,?,?)",
+       (kid, ph, ms, str(body.get("owner") or "")[:80], due, st, str(body.get("evidence") or "")[:400], who, now()))
+    row = ten.q_raw("SELECT * FROM k_transition WHERE contract_id=? ORDER BY id DESC LIMIT 1", (kid,))[0]
+    return JSONResponse(dict(row), status_code=201)
