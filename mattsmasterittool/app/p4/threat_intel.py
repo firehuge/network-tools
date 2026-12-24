@@ -25,17 +25,20 @@ from .apiq import ApiError
 
 router = APIRouter()
 ALLOWED_ROLES = ("ISSO", "Network", "Server", "Auditor")
-PROVIDERS = ("abuseipdb", "greynoise", "otx", "shodan_internetdb")
-KEY_OPTIONAL_PROVIDERS = ("greynoise", "shodan_internetdb")
+PROVIDERS = ("abuseipdb", "greynoise", "ipinfo", "otx", "rdap", "shodan_internetdb", "virustotal")
+KEY_OPTIONAL_PROVIDERS = ("greynoise", "rdap", "shodan_internetdb")
+RDAP_URL_TMPL = "https://rdap.arin.net/registry/ip/{ip}"
 CACHE_TTL_HOURS = 24
 ABUSEIPDB_URL = "https://api.abuseipdb.com/api/v2/check"
 OTX_URL_TMPL = "https://otx.alienvault.com/api/v1/indicators/{kind}/{ip}/general"
 GREYNOISE_URL_TMPL = "https://api.greynoise.io/v3/community/{ip}"
+IPINFO_URL_TMPL = "https://ipinfo.io/{ip}/json"
 SHODAN_INTERNETDB_URL_TMPL = "https://internetdb.shodan.io/{ip}"
+VIRUSTOTAL_URL_TMPL = "https://www.virustotal.com/api/v3/ip_addresses/{ip}"
 
 COLS_THREAT_INTEL = [
     ("ip", "Queried public IPv4 or IPv6 address", "text"),
-    ("provider", "Threat-intelligence provider (abuseipdb, greynoise, otx, or shodan_internetdb)", "text"),
+    ("provider", "Threat-intelligence provider (abuseipdb, greynoise, ipinfo, otx, rdap, shodan_internetdb, or virustotal)", "text"),
     ("risk_level", "Normalized risk verdict (clean, low, medium, high, critical)", "text"),
     ("confidence_score", "0-100 normalized reputation risk score", "int"),
     ("reports_or_pulses", "Total abuse reports (AbuseIPDB) or OTX pulse count", "int"),
@@ -159,7 +162,7 @@ def list_providers(org_id: int) -> list[dict[str, Any]]:
         r = rows.get(prov)
         out.append({
             "provider": prov,
-            "label": "AbuseIPDB v2" if prov == "abuseipdb" else "AlienVault OTX",
+            "label": {"abuseipdb": "AbuseIPDB v2", "greynoise": "GreyNoise Community v3", "otx": "AlienVault OTX", "rdap": "ARIN RDAP (IP/Org/CIDR)", "shodan_internetdb": "Shodan InternetDB"}.get(prov, prov),
             "enabled": bool(r["enabled"]) if r else False,
             "has_key": bool(r["api_key_enc"]) if r else False,
             "max_age_days": int(r["max_age_days"]) if r else 90,
@@ -267,6 +270,46 @@ def check_ip(
             })
             return {"ok": True, "item": saved, "http_status": 200, "cached": False}
 
+        if prov == "rdap":
+            r = cli.get(RDAP_URL_TMPL.format(ip=ip), headers={"Accept": "application/rdap+json, application/json"})
+            if r.status_code == 302 and r.headers.get("location"):
+                loc = r.headers["location"]
+                if loc.startswith("https://"):
+                    r = cli.get(loc, headers={"Accept": "application/rdap+json, application/json"})
+            if r.status_code != 200:
+                return {"ok": False, "error": f"RDAP HTTP {r.status_code}", "http_status": r.status_code}
+            d = r.json() if r.content else {}
+            handle = str(d.get("handle") or "")
+            name = str(d.get("name") or "")
+            cc = str(d.get("country") or "")
+            cidrs = []
+            for c in d.get("cidr0_cidrs") or []:
+                if isinstance(c, dict):
+                    pfx = c.get("v4prefix") or c.get("v6prefix") or ""
+                    ln = c.get("length")
+                    if pfx and ln is not None:
+                        cidrs.append(f"{pfx}/{ln}")
+            org_name = ""
+            for ent in d.get("entities") or []:
+                va = ent.get("vcardArray") or []
+                if isinstance(va, list) and len(va) >= 2 and isinstance(va[1], list):
+                    for prop in va[1]:
+                        if isinstance(prop, list) and len(prop) >= 4 and prop[0] == "fn":
+                            org_name = str(prop[3] or "")
+                            break
+                if org_name:
+                    break
+            isp = org_name or name or handle
+            usage = ", ".join(cidrs[:3]) or str(d.get("type") or "")
+            summary = f"RDAP: {isp or 'n/a'} ({handle or 'no-handle'}); CIDR: {usage or 'n/a'}; Country: {cc or 'n/a'}"
+            saved = _store_cache(org_id, {
+                "ip": ip, "provider": prov, "risk_level": "clean",
+                "confidence_score": 0, "reports_or_pulses": len(cidrs),
+                "country_code": cc, "isp_or_asn": isp, "usage_type": usage,
+                "summary": summary, "raw_json": json.dumps({"handle": handle, "name": name, "country": cc, "cidrs": cidrs, "org": org_name})[:4000],
+            })
+            return {"ok": True, "item": saved, "http_status": 200, "cached": False}
+
         if prov == "greynoise":
             hdrs = {"Accept": "application/json"}
             if api_key:
@@ -293,6 +336,59 @@ def check_ip(
                 "summary": summary, "raw_json": json.dumps(d)[:4000],
             })
             return {"ok": True, "item": saved, "http_status": r.status_code, "cached": False}
+
+        if prov == "ipinfo":
+            r = cli.get(
+                IPINFO_URL_TMPL.format(ip=ip),
+                headers={"Authorization": f"Bearer {api_key}", "Accept": "application/json"},
+            )
+            if r.status_code != 200:
+                return {"ok": False, "error": f"IPinfo HTTP {r.status_code}", "http_status": r.status_code}
+            d = r.json() or {}
+            cc = str(d.get("country") or "")
+            org = str(d.get("org") or d.get("as_name") or "")
+            city = str(d.get("city") or "")
+            region = str(d.get("region") or "")
+            loc_str = ", ".join(x for x in (city, region, cc) if x)
+            anycast = bool(d.get("anycast"))
+            usage = "anycast" if anycast else str(d.get("hostname") or "")
+            summary = f"IPinfo: {org or 'n/a'}; Location: {loc_str or 'n/a'}" + (" (anycast)" if anycast else "")
+            saved = _store_cache(org_id, {
+                "ip": ip, "provider": prov, "risk_level": "clean",
+                "confidence_score": 0, "reports_or_pulses": 0,
+                "country_code": cc, "isp_or_asn": org, "usage_type": usage,
+                "summary": summary, "raw_json": json.dumps(d)[:4000],
+            })
+            return {"ok": True, "item": saved, "http_status": 200, "cached": False}
+
+        if prov == "virustotal":
+            r = cli.get(
+                VIRUSTOTAL_URL_TMPL.format(ip=ip),
+                headers={"x-apikey": api_key, "Accept": "application/json"},
+            )
+            if r.status_code != 200:
+                return {"ok": False, "error": f"VirusTotal HTTP {r.status_code}", "http_status": r.status_code}
+            attrs = ((r.json() or {}).get("data") or {}).get("attributes") or {}
+            stats = attrs.get("last_analysis_stats") or {}
+            mal = int(stats.get("malicious") or 0)
+            susp = int(stats.get("suspicious") or 0)
+            harmless = int(stats.get("harmless") or 0)
+            score = min(100, mal * 20 + susp * 10)
+            risk = _risk_from_score(score)
+            cc = str(attrs.get("country") or "")
+            asn = attrs.get("asn")
+            owner = str(attrs.get("as_owner") or "")
+            isp = (f"AS{asn} {owner}".strip() if asn else owner)
+            summary = f"VirusTotal: malicious={mal}, suspicious={susp}, harmless={harmless}; ASN: {isp or 'n/a'}"
+            saved = _store_cache(org_id, {
+                "ip": ip, "provider": prov, "risk_level": risk,
+                "confidence_score": score, "reports_or_pulses": mal + susp,
+                "country_code": cc, "isp_or_asn": isp,
+                "usage_type": str(attrs.get("network") or ""),
+                "summary": summary,
+                "raw_json": json.dumps({"asn": asn, "as_owner": owner, "country": cc, "network": attrs.get("network"), "last_analysis_stats": stats})[:4000],
+            })
+            return {"ok": True, "item": saved, "http_status": 200, "cached": False}
 
         if prov == "shodan_internetdb":
             r = cli.get(SHODAN_INTERNETDB_URL_TMPL.format(ip=ip), headers={"Accept": "application/json"})

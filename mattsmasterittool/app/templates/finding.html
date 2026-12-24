@@ -3,7 +3,7 @@
 {% include "_lifecycle.html" %}<div class="grid2"><div class="card"><table>
 <tr><th scope="col">Asset</th><td><a href="/assets/{{f.asset_id}}">{{f.aname}}</a> {{f.aip}} ({{f.atype}}{% if f.os_version %}, {{f.os_version}}{% endif %})</td></tr>
 <tr><th scope="col">Kind / source</th><td>{{f.kind}} · {{f.source}} · ref <code>{{f.ref}}</code>{% if f.port %} · port {{f.port}}{% endif %}</td></tr>
-{% if f.cve %}<tr><th scope="col">CVE</th><td><a href="https://nvd.nist.gov/vuln/detail/{{f.cve}}" target="_blank">{{f.cve}} on NVD</a> · <a href="/vulns?q={{f.cve}}">CVE page</a></td></tr>{% endif %}
+{% if f.cve %}<tr><th scope="col">CVE</th><td><a href="https://nvd.nist.gov/vuln/detail/{{f.cve}}" target="_blank" rel="noopener noreferrer">{{f.cve}} on NVD</a> · <a href="/vulns?q={{f.cve}}">CVE page</a></td></tr>{% endif %}
 <tr><th scope="col">Status</th><td><b>{{f.status}}</b>{% if f.status_note %}<br><small>{{f.status_note}}</small>{% endif %}</td></tr>
 <tr><th scope="col">First / last seen</th><td>{{f.first_seen or f.ts}} → {{f.last_seen or f.ts}} (job #{{f.last_job or '-'}}){% if f.fixed_ts %}<br>Fixed {{f.fixed_ts}}{% endif %}</td></tr>
 <tr><th scope="col">Evidence</th><td><small>{{f.evidence or '—'}}</small></td></tr>{% if scan_art %}<tr><th scope="col">OpenSCAP artifacts</th><td><small>{% for x in scan_art %}<a href="/linux-scans/artifact/{{x.id}}">{{x.profile_title or x.profile_id}} {{'results (XCCDF)' if x.kind == 'xccdf' else 'HTML report'}}</a> <span class="muted">job #{{x.job_id}}, sha256 {{x.sha256[:12]}}</span><br>{% endfor %}</small></td></tr>{% endif %}

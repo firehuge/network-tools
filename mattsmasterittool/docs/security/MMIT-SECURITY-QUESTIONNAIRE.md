@@ -1,6 +1,6 @@
 # MMIT Enterprise & Federal Security Questionnaire (Pre-Filled)
 
-**Product:** Matt's Master IT Tool (MMIT) · **Release Line:** `0.66.0-beta.1` · **Updated:** 2026-12-23
+**Product:** Matt's Master IT Tool (MMIT) · **Release Line:** `0.68.0-beta.1` · **Updated:** 2026-12-23
 **Purpose:** Pre-filled SIG-Lite / CAIQ / Federal InfoSec procurement Q&A so security reviewers can evaluate MMIT on Day 1. Every answer maps to verifiable controls in this repository.
 
 ---

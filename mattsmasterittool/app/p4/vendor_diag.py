@@ -209,9 +209,9 @@ def _collect_ssh(vendor_kind: str, host: str, port: int, creds: dict, timeout: f
     }
     cmds = cmds_map.get(vendor_kind) or {"device_info.txt": "uname -a"}
     artifacts: dict[str, str] = {}
+    from .. import sshpin
     cli = paramiko.SSHClient()
-    cli.load_system_host_keys()
-    cli.set_missing_host_key_policy(paramiko.WarningPolicy())
+    sshpin.apply(cli, host, port or 22)
     try:
         cli.connect(host, port=port or 22, username=user_name, password=password, timeout=timeout, allow_agent=False, look_for_keys=False)
         for fname, cmd in cmds.items():

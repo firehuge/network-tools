@@ -1,6 +1,6 @@
 # MMIT US Federal & Industry Standards Coverage Matrix
 
-**Product:** Matt's Master IT Tool (MMIT) · **Release Line:** `0.67.0-beta.1` · **Updated:** 2026-12-23
+**Product:** Matt's Master IT Tool (MMIT) · **Release Line:** `0.68.0-beta.1` · **Updated:** 2026-12-23
 **Scope Note:** MMIT ships framework identifiers, control crosswalks, and automated evidence mappings only — no proprietary licensed benchmark prose (CIS, ISO, PCI, etc.) is bundled.
 
 ---

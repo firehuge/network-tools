@@ -285,7 +285,7 @@
   <h2>Partner Handoff Sheet</h2>
   <p>Agreed parameters, peer IPs, subnets / selectors, DPD, tunnel IPs and contacts. <b>The PSK is left out</b>; share it out-of-band.</p>
   <a class="btn" href="/ipsec/{{tun.id}}/handoff.md">Download Markdown</a>
-  <a class="btn sec" href="/ipsec/{{tun.id}}/handoff" target="_blank">Printable view</a>
+  <a class="btn sec" href="/ipsec/{{tun.id}}/handoff" target="_blank" rel="noopener noreferrer">Printable view</a>
   {% if u.is_platform_admin and tun.psk_enc %}
   <p class="small"><label><input type="checkbox" id="incpsk" data-onchange="showIfChecked" data-args='["pskdl"]'> I need to include the PSK in this sheet (it will be in the file in clear text)</label>
   <span class="u-6b99de8b" id="pskdl"><a class="btn sm sec" href="/ipsec/{{tun.id}}/handoff.md?include_psk=1&amp;confirm=1">Download Markdown with PSK</a></span></p>

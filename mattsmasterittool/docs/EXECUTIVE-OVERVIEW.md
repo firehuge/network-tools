@@ -1,6 +1,6 @@
 # MMIT Executive Overview & Buyer Value Brief
 
-**Product:** Matt's Master IT Tool (MMIT) · **License:** Apache-2.0 (Open Source, Self-Hosted) · **Release Line:** `0.65.0-beta.1`
+**Product:** Matt's Master IT Tool (MMIT) · **License:** Apache-2.0 (Open Source, Self-Hosted) · **Release Line:** `0.68.0-beta.1`
 
 ---
 

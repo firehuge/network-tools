@@ -42376,6 +42376,714 @@
         ]
       }
     },
+    "/api/v1/network/intel/asn": {
+      "get": {
+        "description": "Offline-first SQLite-cached BGP ASN overview and announced prefix count via RIPEstat (stat.ripe.net).",
+        "operationId": "lookupNetworkAsn",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "asn",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "live",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "announced": {
+                      "description": "Whether the AS is currently announced in global BGP",
+                      "type": "boolean"
+                    },
+                    "asn": {
+                      "description": "Autonomous System Number",
+                      "type": "integer"
+                    },
+                    "cached": {
+                      "description": "Whether result came from local SQLite cache",
+                      "type": "boolean"
+                    },
+                    "checked_at": {
+                      "description": "UTC ISO timestamp of lookup",
+                      "type": "string"
+                    },
+                    "holder": {
+                      "description": "Registered AS holder / organization",
+                      "type": "string"
+                    },
+                    "prefix_count": {
+                      "description": "Total announced BGP prefixes",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Look up BGP ASN holder and announced prefixes via RIPEstat",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/intel/cloud-match": {
+      "get": {
+        "description": "Offline-first SQLite-cached cloud egress prefix matcher with opt-in live sync against official AWS, Google Cloud, and Cloudflare JSON feeds.",
+        "operationId": "matchCloudEgressPrefix",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "ip",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "provider",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sync",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "match_count": {
+                      "description": "Number of matching cloud prefix records",
+                      "type": "integer"
+                    },
+                    "matched": {
+                      "description": "Whether input falls inside at least one cached cloud prefix",
+                      "type": "boolean"
+                    },
+                    "query": {
+                      "description": "Input IP address or CIDR prefix",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Match IP or CIDR against official AWS, Google Cloud, and Cloudflare prefix feeds",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/intel/ipinfo": {
+      "get": {
+        "description": "Offline-first SQLite-cached IP geolocation, ASN, and anycast enrichment via IPinfo (uses IPINFO_API_TOKEN env var when set).",
+        "operationId": "lookupNetworkIpinfo",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "ip",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "live",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "anycast": {
+                      "description": "Whether IP is anycast",
+                      "type": "boolean"
+                    },
+                    "cached": {
+                      "description": "Whether result came from local SQLite cache",
+                      "type": "boolean"
+                    },
+                    "checked_at": {
+                      "description": "UTC ISO timestamp of lookup",
+                      "type": "string"
+                    },
+                    "city": {
+                      "description": "City name",
+                      "type": "string"
+                    },
+                    "country": {
+                      "description": "ISO country code",
+                      "type": "string"
+                    },
+                    "ip": {
+                      "description": "Queried IP address",
+                      "type": "string"
+                    },
+                    "org": {
+                      "description": "ASN and organization string",
+                      "type": "string"
+                    },
+                    "region": {
+                      "description": "State or region",
+                      "type": "string"
+                    },
+                    "timezone": {
+                      "description": "IANA timezone",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Look up IP geolocation, ASN, and anycast status via IPinfo",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/intel/peeringdb": {
+      "get": {
+        "description": "Offline-first SQLite-cached PeeringDB ASN/IXP profile with opt-in live query against www.peeringdb.com.",
+        "operationId": "lookupNetworkPeeringDb",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "asn",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "live",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "asn": {
+                      "description": "Autonomous System Number",
+                      "type": "integer"
+                    },
+                    "cached": {
+                      "description": "Whether result came from local SQLite cache",
+                      "type": "boolean"
+                    },
+                    "checked_at": {
+                      "description": "UTC ISO timestamp of lookup",
+                      "type": "string"
+                    },
+                    "fac_count": {
+                      "description": "Number of colocation facilities present",
+                      "type": "integer"
+                    },
+                    "info_traffic": {
+                      "description": "Self-reported traffic volume tier",
+                      "type": "string"
+                    },
+                    "info_type": {
+                      "description": "Network type (Content, NSP, Enterprise, etc.)",
+                      "type": "string"
+                    },
+                    "ix_count": {
+                      "description": "Number of Internet Exchange Points present",
+                      "type": "integer"
+                    },
+                    "name": {
+                      "description": "Network organization name in PeeringDB",
+                      "type": "string"
+                    },
+                    "policy_general": {
+                      "description": "Peering policy (Open, Selective, Restrictive)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Look up PeeringDB ASN, IXP presence, and peering policy",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/intel/rdap": {
+      "get": {
+        "description": "Offline-first SQLite-cached RDAP IP ownership lookup with opt-in live query against rdap.org.",
+        "operationId": "lookupNetworkRdapIp",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "ip",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "live",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "cached": {
+                      "description": "Whether result came from local SQLite cache",
+                      "type": "boolean"
+                    },
+                    "checked_at": {
+                      "description": "UTC ISO timestamp of lookup",
+                      "type": "string"
+                    },
+                    "country": {
+                      "description": "Registered ISO country code",
+                      "type": "string"
+                    },
+                    "handle": {
+                      "description": "RIR network handle",
+                      "type": "string"
+                    },
+                    "ip": {
+                      "description": "Queried IP address",
+                      "type": "string"
+                    },
+                    "name": {
+                      "description": "Registered network name",
+                      "type": "string"
+                    },
+                    "org_name": {
+                      "description": "Registered organization or entity name",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Look up authoritative RIR IP ownership via RDAP",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/intel/rpki": {
+      "get": {
+        "description": "Offline-first SQLite-cached RPKI ROA validation with opt-in live lookup against RIPEstat (stat.ripe.net).",
+        "operationId": "checkNetworkRpki",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "asn",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "prefix",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "live",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "asn": {
+                      "description": "Autonomous System Number",
+                      "type": "integer"
+                    },
+                    "cached": {
+                      "description": "Whether result came from local SQLite cache",
+                      "type": "boolean"
+                    },
+                    "checked_at": {
+                      "description": "UTC ISO timestamp of validation",
+                      "type": "string"
+                    },
+                    "prefix": {
+                      "description": "CIDR prefix checked",
+                      "type": "string"
+                    },
+                    "status": {
+                      "description": "RPKI ROA validation status (valid, invalid, unknown)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Validate BGP ASN and prefix against RPKI ROAs (RIPEstat)",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/junos/certs": {
       "get": {
         "description": "Local and CA X.509 certificates collected from Junos devices over NETCONF with expiry status (valid, expiring_soon, expired, unknown). Optional asset_id filters to one device.",
@@ -44449,6 +45157,193 @@
           }
         ],
         "summary": "Run a firewall policy diff and pre-flight change impact simulation",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/remediation-plan": {
+      "post": {
+        "description": "Turns N-07 firewall rule-hygiene or netcfg_secdiff drift findings into change-request-ready remediation, verification, and atomic rollback plans across F5 BIG-IP, FortiGate, Cisco IOS-XE, Juniper Junos, Palo Alto PAN-OS, and pfSense.",
+        "operationId": "generateFirewallRemediationPlan",
+        "parameters": [
+          {
+            "description": "Unique per create. Repeating the same request with the same key returns the first answer (Idempotent-Replayed: true) and creates nothing; keys last 24 hours.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "baseline_config": {
+                    "default": "",
+                    "description": "Optional baseline config for netcfg_secdiff drift analysis",
+                    "type": "string"
+                  },
+                  "candidate_config": {
+                    "default": "",
+                    "description": "Optional candidate config for netcfg_secdiff drift analysis",
+                    "type": "string"
+                  },
+                  "change_ref": {
+                    "default": "",
+                    "description": "Optional change request / CAB reference (e.g. CHG-0042)",
+                    "type": "string"
+                  },
+                  "config_text": {
+                    "default": "",
+                    "description": "Optional raw firewall config to analyze via N-07 rule hygiene",
+                    "type": "string"
+                  },
+                  "device_name": {
+                    "default": "firewall-01",
+                    "description": "Target device hostname or label",
+                    "type": "string"
+                  },
+                  "findings": {
+                    "description": "Explicit list of hygiene or drift findings",
+                    "items": {
+                      "additionalProperties": true,
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "source": {
+                    "default": "rule_hygiene",
+                    "description": "Finding source: rule_hygiene, netcfg_secdiff, or mixed",
+                    "type": "string"
+                  },
+                  "vendor": {
+                    "description": "Target platform: f5, fortigate, iosxe, junos, panos, or pfsense",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "vendor"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "change_ref": {
+                      "description": "Change request or CAB ticket reference",
+                      "type": "string"
+                    },
+                    "device_name": {
+                      "description": "Target firewall or network device name",
+                      "type": "string"
+                    },
+                    "requires_cab": {
+                      "description": "Whether CAB approval is recommended before execution",
+                      "type": "boolean"
+                    },
+                    "risk_level": {
+                      "description": "Highest finding severity across the plan",
+                      "type": "string"
+                    },
+                    "source": {
+                      "description": "Input source (rule_hygiene, netcfg_secdiff, or mixed)",
+                      "type": "string"
+                    },
+                    "step_count": {
+                      "description": "Total number of remediation steps generated",
+                      "type": "integer"
+                    },
+                    "vendor": {
+                      "description": "Normalized vendor key",
+                      "type": "string"
+                    },
+                    "vendor_label": {
+                      "description": "Display name of vendor platform",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Created. Location points at the new record.",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true when this is a stored answer for a repeated key",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Generate vendor-native firewall remediation and rollback CLI/API plan",
         "tags": [
           "Firewall"
         ]
@@ -47221,6 +48116,288 @@
           }
         ],
         "summary": "Ingest or deduplicate a Federal or SLED RFI/RFP opportunity into Opportunity Radar",
+        "tags": [
+          "Proposals"
+        ]
+      }
+    },
+    "/api/v1/opportunity-radar/sync-federal-register": {
+      "post": {
+        "operationId": "syncFederalRegisterRules",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "org_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Unique per create. Repeating the same request with the same key returns the first answer (Idempotent-Replayed: true) and creates nothing; keys last 24 hours.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "org_id": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  },
+                  "per_page": {
+                    "default": 10,
+                    "maximum": 50,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "term": {
+                    "default": "CMMC OR DFARS cybersecurity",
+                    "maxLength": 160,
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "agency": {
+                      "description": "Issuing agency or municipality",
+                      "type": "string"
+                    },
+                    "bid_decision": {
+                      "description": "Human bid/no-bid decision (pending, go, no_go, watch)",
+                      "type": "string"
+                    },
+                    "days_until_due": {
+                      "description": "Days until response due date",
+                      "type": "integer"
+                    },
+                    "deadline_bucket": {
+                      "description": "Deadline alert bucket (overdue, due_7d, due_30d, future, unscheduled)",
+                      "type": "string"
+                    },
+                    "dedup_key": {
+                      "description": "Deterministic deduplication key",
+                      "type": "string"
+                    },
+                    "est_value": {
+                      "description": "Estimated contract value in USD",
+                      "type": "number"
+                    },
+                    "external_id": {
+                      "description": "Source external notice identifier",
+                      "type": "string"
+                    },
+                    "first_seen": {
+                      "description": "First seen UTC timestamp",
+                      "type": "string"
+                    },
+                    "fit_score": {
+                      "description": "Automated deterministic fit score (0-100)",
+                      "type": "integer"
+                    },
+                    "fit_tier": {
+                      "description": "Fit tier (Strong Fit, Review, Low Fit)",
+                      "type": "string"
+                    },
+                    "id": {
+                      "description": "Opportunity radar item identifier",
+                      "type": "integer"
+                    },
+                    "incumbent_award_id": {
+                      "description": "USAspending incumbent award ID",
+                      "type": "string"
+                    },
+                    "incumbent_vendor": {
+                      "description": "USAspending incumbent vendor if linked",
+                      "type": "string"
+                    },
+                    "jurisdiction": {
+                      "description": "Jurisdiction (federal, state, local)",
+                      "type": "string"
+                    },
+                    "last_seen": {
+                      "description": "Last seen UTC timestamp",
+                      "type": "string"
+                    },
+                    "matched_watchlists": {
+                      "description": "Names of matched watchlists",
+                      "type": "string"
+                    },
+                    "naics": {
+                      "description": "NAICS code",
+                      "type": "string"
+                    },
+                    "notice_type": {
+                      "description": "Notice type (RFI, RFP, RFQ, Sources Sought, Grant, Other)",
+                      "type": "string"
+                    },
+                    "org_id": {
+                      "description": "Organization identifier",
+                      "type": "integer"
+                    },
+                    "posted_date": {
+                      "description": "Posted date (YYYY-MM-DD)",
+                      "type": "string"
+                    },
+                    "promoted_doc_id": {
+                      "description": "Seeded RFP Shred document ID",
+                      "type": "integer"
+                    },
+                    "promoted_opp_id": {
+                      "description": "Promoted BD opportunity ID in bd_opps",
+                      "type": "integer"
+                    },
+                    "promoted_price_model_id": {
+                      "description": "Seeded Pricing/BOE model ID",
+                      "type": "integer"
+                    },
+                    "provider": {
+                      "description": "Source provider name",
+                      "type": "string"
+                    },
+                    "psc": {
+                      "description": "PSC code",
+                      "type": "string"
+                    },
+                    "recompete_flag": {
+                      "description": "Whether opportunity is flagged as an active recompete",
+                      "type": "boolean"
+                    },
+                    "response_due": {
+                      "description": "Response due date (YYYY-MM-DD)",
+                      "type": "string"
+                    },
+                    "set_aside": {
+                      "description": "Set-aside designation",
+                      "type": "string"
+                    },
+                    "solicitation_no": {
+                      "description": "Solicitation or RFP/RFI number",
+                      "type": "string"
+                    },
+                    "source_kind": {
+                      "description": "Ingestion source kind",
+                      "type": "string"
+                    },
+                    "state": {
+                      "description": "Two-letter state code",
+                      "type": "string"
+                    },
+                    "status": {
+                      "description": "Workflow status (new, watching, go, no_go, promoted, archived)",
+                      "type": "string"
+                    },
+                    "title": {
+                      "description": "Opportunity title",
+                      "type": "string"
+                    },
+                    "url": {
+                      "description": "Source opportunity URL",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Created. Location points at the new record.",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true when this is a stored answer for a repeated key",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "proposals:write"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Opt-in live sync of FAR/DFARS/CMMC/NIST regulatory rule alerts from Federal Register API",
         "tags": [
           "Proposals"
         ]
@@ -57703,6 +58880,432 @@
         ]
       }
     },
+    "/api/v1/security/cert-radar/ct-sync": {
+      "post": {
+        "description": "Opt-in HTTPS query against Cert Spotter (primary) or crt.sh (fallback) for a domain, storing org-scoped CT discoveries and flagging shadow certificates not matched in CMDB.",
+        "operationId": "syncSecurityCertRadarCt",
+        "parameters": [
+          {
+            "description": "Page size: 100 by default, at most 1000 (larger values are reduced to 1000).",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "1-based page.",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Keywords across every column: words are ANDed, \"quoted phrase\", -word excludes.",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Column, or -column for descending; up to 3, comma separated. Default id ascending.",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Deterministic certificate or TLS profile identifier (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_cert_key",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Organization ID (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_org_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Associated asset ID (0 if standalone) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_asset_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Host or network device name (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_device_name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Certificate source: local, panos, fortigate, junos, f5 (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_source",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Human-readable source label (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_source_label",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Certificate common name, record name, or TLS profile name (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_cert_name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Item kind: certificate or tls_profile (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_item_kind",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on X.509 certificate subject (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_subject",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on X.509 certificate issuer (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_issuer",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Public key algorithm (RSA, EC, Ed25519, DSA) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_key_type",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Public key size in bits (0 if unknown or TLS profile) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_key_size",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Signature algorithm or TLS protocol/cipher summary (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_sig_alg",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Certificate expiration timestamp (UTC ISO-8601) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_not_after",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Days until expiration (negative if expired, null if N/A) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_days_remaining",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Lifecycle bucket: expired, expiring_14d, expiring_30d, expiring_90d, healthy, unknown (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_expiry_bucket",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Comma-separated risk flags (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_flags",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Highest risk severity: critical, high, medium, low, info (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_severity",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Renewal milestone status if scheduled (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_milestone_status",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Planned renewal target date (YYYY-MM-DD) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_milestone_target_date",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Renewal milestone owner (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_milestone_owner",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Linked change ticket or reference (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_milestone_ticket",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on Human-readable risk summary (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "in": "query",
+            "name": "f_detail",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "count": {
+                      "description": "Rows in this page",
+                      "type": "integer"
+                    },
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "asset_id": {
+                            "description": "Associated asset ID (0 if standalone)",
+                            "type": "string"
+                          },
+                          "cert_key": {
+                            "description": "Deterministic certificate or TLS profile identifier",
+                            "type": "string"
+                          },
+                          "cert_name": {
+                            "description": "Certificate common name, record name, or TLS profile name",
+                            "type": "string"
+                          },
+                          "days_remaining": {
+                            "description": "Days until expiration (negative if expired, null if N/A)",
+                            "type": "string"
+                          },
+                          "detail": {
+                            "description": "Human-readable risk summary",
+                            "type": "string"
+                          },
+                          "device_name": {
+                            "description": "Host or network device name",
+                            "type": "string"
+                          },
+                          "expiry_bucket": {
+                            "description": "Lifecycle bucket: expired, expiring_14d, expiring_30d, expiring_90d, healthy, unknown",
+                            "type": "string"
+                          },
+                          "flags": {
+                            "description": "Comma-separated risk flags",
+                            "type": "string"
+                          },
+                          "issuer": {
+                            "description": "X.509 certificate issuer",
+                            "type": "string"
+                          },
+                          "item_kind": {
+                            "description": "Item kind: certificate or tls_profile",
+                            "type": "string"
+                          },
+                          "key_size": {
+                            "description": "Public key size in bits (0 if unknown or TLS profile)",
+                            "type": "string"
+                          },
+                          "key_type": {
+                            "description": "Public key algorithm (RSA, EC, Ed25519, DSA)",
+                            "type": "string"
+                          },
+                          "milestone_owner": {
+                            "description": "Renewal milestone owner",
+                            "type": "string"
+                          },
+                          "milestone_status": {
+                            "description": "Renewal milestone status if scheduled",
+                            "type": "string"
+                          },
+                          "milestone_target_date": {
+                            "description": "Planned renewal target date (YYYY-MM-DD)",
+                            "type": "string"
+                          },
+                          "milestone_ticket": {
+                            "description": "Linked change ticket or reference",
+                            "type": "string"
+                          },
+                          "not_after": {
+                            "description": "Certificate expiration timestamp (UTC ISO-8601)",
+                            "type": "string"
+                          },
+                          "org_id": {
+                            "description": "Organization ID",
+                            "type": "string"
+                          },
+                          "severity": {
+                            "description": "Highest risk severity: critical, high, medium, low, info",
+                            "type": "string"
+                          },
+                          "sig_alg": {
+                            "description": "Signature algorithm or TLS protocol/cipher summary",
+                            "type": "string"
+                          },
+                          "source": {
+                            "description": "Certificate source: local, panos, fortigate, junos, f5",
+                            "type": "string"
+                          },
+                          "source_label": {
+                            "description": "Human-readable source label",
+                            "type": "string"
+                          },
+                          "subject": {
+                            "description": "X.509 certificate subject",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next_after_id": {
+                      "description": "Pass as after_id for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "next_page": {
+                      "description": "Pass as page for the next page; null on the last page",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "total": {
+                      "description": "Rows matching the filters, all pages",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "count"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of rows. The Link header (rel=next) carries the next page's URL.",
+            "headers": {
+              "Link": {
+                "description": "rel=next URL when more rows follow",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-Total-Count": {
+                "description": "Same as total",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matched ETag)"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:write"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Sync public Certificate Transparency logs (Cert Spotter / crt.sh) for shadow certificate discovery",
+        "tags": [
+          "Certificates"
+        ]
+      }
+    },
     "/api/v1/security/encryption-at-rest": {
       "get": {
         "description": "Read-only encryption-at-rest posture for the SQLite database and host storage layer. Returns posture metadata only; never exposes host paths or secrets.",
@@ -59358,7 +60961,7 @@
             }
           },
           {
-            "description": "Filter on Threat-intelligence provider (abuseipdb, greynoise, otx, or shodan_internetdb) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
+            "description": "Filter on Threat-intelligence provider (abuseipdb, greynoise, ipinfo, otx, rdap, shodan_internetdb, or virustotal) (text). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
             "in": "query",
             "name": "f_provider",
             "schema": {
@@ -59448,7 +61051,7 @@
                             "type": "string"
                           },
                           "provider": {
-                            "description": "Threat-intelligence provider (abuseipdb, greynoise, otx, or shodan_internetdb)",
+                            "description": "Threat-intelligence provider (abuseipdb, greynoise, ipinfo, otx, rdap, shodan_internetdb, or virustotal)",
                             "type": "string"
                           },
                           "reports_or_pulses": {

@@ -57,6 +57,7 @@ SOURCES: dict[str, str] = {
     "junos": "Juniper Junos",
     "local": "Local / PEM",
     "panos": "Palo Alto PAN-OS",
+    "ct_log": "Certificate Transparency (CT)",
 }
 VALID_SOURCES = frozenset(SOURCES.keys())
 
@@ -66,6 +67,7 @@ FLAG_LABELS: dict[str, str] = {
     "expiring_30d": "Expiring <= 30d",
     "expiring_90d": "Expiring <= 90d",
     "self_signed": "Self-signed",
+    "shadow_cert": "Shadow cert (untracked in CMDB)",
     "weak_key": "Weak key (<2048 RSA / <256 EC)",
     "weak_sig": "Weak signature (SHA-1 / MD5)",
     "weak_tls": "Weak TLS / cipher",
@@ -117,6 +119,8 @@ KEEP_CERT_RADAR = frozenset(c[0] for c in COLS_CERT_RADAR)
 def migrate() -> None:
     if "cert_renewal_milestones" not in ten.ORG_TABLES:
         ten.ORG_TABLES.append("cert_renewal_milestones")
+    if "cert_ct_discoveries" not in ten.ORG_TABLES:
+        ten.ORG_TABLES.append("cert_ct_discoveries")
     with db() as c:
         c.execute("""
             CREATE TABLE IF NOT EXISTS cert_renewal_milestones (
@@ -136,6 +140,26 @@ def migrate() -> None:
             )
         """)
         c.execute("CREATE INDEX IF NOT EXISTS idx_cert_ms_org ON cert_renewal_milestones(org_id, status)")
+        c.execute("""
+            CREATE TABLE IF NOT EXISTS cert_ct_discoveries (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                org_id INTEGER NOT NULL,
+                domain TEXT NOT NULL,
+                cert_sha256 TEXT NOT NULL,
+                common_name TEXT NOT NULL DEFAULT '',
+                dns_names_json TEXT NOT NULL DEFAULT '[]',
+                issuer TEXT NOT NULL DEFAULT '',
+                not_before TEXT NOT NULL DEFAULT '',
+                not_after TEXT NOT NULL DEFAULT '',
+                provider TEXT NOT NULL DEFAULT 'certspotter',
+                tracked_in_cmdb INTEGER NOT NULL DEFAULT 0,
+                discovered_at TEXT NOT NULL,
+                UNIQUE(org_id, cert_sha256)
+            )
+        """)
+        c.execute(
+            "CREATE INDEX IF NOT EXISTS idx_cert_ct_org_domain ON cert_ct_discoveries(org_id, domain)"
+        )
 
 
 # ------------------------------------------------------------------ time & x509 helpers
@@ -977,6 +1001,232 @@ def upsert_renewal_milestone(
     }
 
 
+
+# ------------------------------------------------------------------ Certificate Transparency (CT) discovery
+
+_CT_DOMAIN_RE = re.compile(
+    r"^(?=.{3,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$"
+)
+_CT_ALLOWED_HOSTS = frozenset({"api.certspotter.com", "crt.sh"})
+_CT_MAX_BYTES = 4 * 1024 * 1024
+
+
+def validate_ct_domain(domain: str) -> str:
+    d = (domain or "").strip().lower().rstrip(".")
+    if not d or not _CT_DOMAIN_RE.match(d):
+        raise ValueError("Enter a valid public DNS domain (for example, example.org)")
+    return d
+
+
+def _ct_http_get_json(url: str, timeout: int = 15) -> Any:
+    import urllib.parse
+    import httpx
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme != "https" or (parsed.hostname or "").lower() not in _CT_ALLOWED_HOSTS:
+        raise ValueError(f"CT provider URL not allowlisted: {url}")
+    headers = {
+        "Accept": "application/json",
+        "User-Agent": "MMIT-CertRadar/1.0",
+    }
+    with httpx.Client(timeout=timeout, follow_redirects=False) as client:
+        with client.stream("GET", url, headers=headers) as resp:
+            resp.raise_for_status()
+            buf = bytearray()
+            for chunk in resp.iter_bytes():
+                buf.extend(chunk)
+                if len(buf) > _CT_MAX_BYTES:
+                    raise ValueError("CT response exceeded 4 MiB safety limit")
+            return json.loads(buf.decode("utf-8", errors="replace"))
+
+
+def _parse_certspotter_payload(payload: Any, domain: str) -> list[dict[str, Any]]:
+    if not isinstance(payload, list):
+        return []
+    out: list[dict[str, Any]] = []
+    for row in payload:
+        if not isinstance(row, dict):
+            continue
+        sha = str(row.get("cert_sha256") or row.get("tbs_sha256") or row.get("id") or "").strip().lower()
+        if not sha:
+            continue
+        dns_names = [str(n).strip().lower() for n in (row.get("dns_names") or []) if str(n).strip()]
+        cn = dns_names[0] if dns_names else domain
+        iss_obj = row.get("issuer")
+        if isinstance(iss_obj, dict):
+            issuer = str(iss_obj.get("friendly_name") or iss_obj.get("name") or "").strip()
+        else:
+            issuer = str(iss_obj or "").strip()
+        out.append({
+            "cert_sha256": sha[:64],
+            "common_name": cn[:255],
+            "dns_names": sorted(set(dns_names))[:50],
+            "issuer": issuer[:255],
+            "not_before": str(row.get("not_before") or "").strip()[:64],
+            "not_after": str(row.get("not_after") or "").strip()[:64],
+            "provider": "certspotter",
+        })
+    return out
+
+
+def _parse_crtsh_payload(payload: Any, domain: str) -> list[dict[str, Any]]:
+    if not isinstance(payload, list):
+        return []
+    out: list[dict[str, Any]] = []
+    for row in payload:
+        if not isinstance(row, dict):
+            continue
+        names_raw = str(row.get("name_value") or row.get("common_name") or "").splitlines()
+        dns_names = [n.strip().lower() for n in names_raw if n.strip()]
+        cn = str(row.get("common_name") or (dns_names[0] if dns_names else domain)).strip().lower()
+        serial = str(row.get("serial_number") or row.get("id") or "").strip().lower()
+        key_src = f"crtsh:{serial}:{cn}:{row.get('not_after') or ''}"
+        sha = hashlib.sha256(key_src.encode("utf-8")).hexdigest()
+        out.append({
+            "cert_sha256": sha,
+            "common_name": cn[:255],
+            "dns_names": sorted(set(dns_names or [cn]))[:50],
+            "issuer": str(row.get("issuer_name") or "").strip()[:255],
+            "not_before": str(row.get("not_before") or "").strip()[:64],
+            "not_after": str(row.get("not_after") or "").strip()[:64],
+            "provider": "crtsh",
+        })
+    return out
+
+
+def _known_org_cert_hosts(org_id: int) -> set[str]:
+    hosts: set[str] = set()
+    try:
+        rows = ten.q_raw(
+            "SELECT host, name, subject, sans FROM certs WHERE org_id=? OR org_id IS NULL LIMIT 2000",
+            (int(org_id),),
+        )
+        for r in rows:
+            for k in ("host", "name", "subject", "sans"):
+                val = str(r.get(k) or "").lower()
+                for tok in re.findall(r"[a-z0-9*._-]+\.[a-z]{2,63}", val):
+                    hosts.add(tok.lstrip("*."))
+    except Exception:
+        pass
+    try:
+        lrows = ten.q_raw(
+            "SELECT subject, sans_json FROM agent_local_certs WHERE org_id=? OR org_id IS NULL LIMIT 2000",
+            (int(org_id),),
+        )
+        for r in lrows:
+            for val in (str(r.get("subject") or "").lower(), str(r.get("sans_json") or "").lower()):
+                for tok in re.findall(r"[a-z0-9*._-]+\.[a-z]{2,63}", val):
+                    hosts.add(tok.lstrip("*."))
+    except Exception:
+        pass
+    return hosts
+
+
+def sync_ct_domain(
+    org_id: int,
+    domain: str,
+    *,
+    provider: str = "auto",
+    actor: str = "system",
+    audit_user: Any = None,
+    fetcher: Any = None,
+) -> dict[str, Any]:
+    """Query public Certificate Transparency logs (Cert Spotter primary, crt.sh fallback) and persist findings."""
+    import urllib.parse
+    dom = validate_ct_domain(domain)
+    prov = (provider or "auto").strip().lower()
+    if prov not in ("auto", "certspotter", "crtsh"):
+        raise ValueError("provider must be auto, certspotter, or crtsh")
+
+    get_json = fetcher or _ct_http_get_json
+    cs_url = (
+        "https://api.certspotter.com/v1/issuances?"
+        + urllib.parse.urlencode({
+            "domain": dom,
+            "include_subdomains": "true",
+            "expand": "dns_names",
+        })
+        + "&expand=issuer"
+    )
+    crt_url = "https://crt.sh/?" + urllib.parse.urlencode({"q": f"%.{dom}", "output": "json"})
+
+    parsed: list[dict[str, Any]] = []
+    used_provider = ""
+    errors: list[str] = []
+
+    order = ["certspotter", "crtsh"] if prov == "auto" else [prov]
+    for p_name in order:
+        try:
+            if p_name == "certspotter":
+                raw = get_json(cs_url)
+                parsed = _parse_certspotter_payload(raw, dom)
+            else:
+                raw = get_json(crt_url)
+                parsed = _parse_crtsh_payload(raw, dom)
+            used_provider = p_name
+            break
+        except Exception as exc:
+            errors.append(f"{p_name}: {exc}")
+
+    if not used_provider:
+        raise RuntimeError("CT lookup failed: " + "; ".join(errors))
+
+    known_hosts = _known_org_cert_hosts(int(org_id))
+    ts = now()
+    upserted = 0
+    shadow_count = 0
+
+    dedup: dict[str, dict[str, Any]] = {}
+    for rec in parsed:
+        dedup[rec["cert_sha256"]] = rec
+
+    with db() as c:
+        for sha, rec in dedup.items():
+            cand_hosts = {h.lstrip("*.") for h in ([rec["common_name"]] + list(rec["dns_names"])) if h}
+            tracked = 1 if (cand_hosts & known_hosts) else 0
+            if not tracked:
+                shadow_count += 1
+            c.execute(
+                """
+                INSERT INTO cert_ct_discoveries
+                    (org_id, domain, cert_sha256, common_name, dns_names_json, issuer,
+                     not_before, not_after, provider, tracked_in_cmdb, discovered_at)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?)
+                ON CONFLICT(org_id, cert_sha256) DO UPDATE SET
+                    domain=excluded.domain,
+                    common_name=excluded.common_name,
+                    dns_names_json=excluded.dns_names_json,
+                    issuer=excluded.issuer,
+                    not_before=excluded.not_before,
+                    not_after=excluded.not_after,
+                    provider=excluded.provider,
+                    tracked_in_cmdb=excluded.tracked_in_cmdb,
+                    discovered_at=excluded.discovered_at
+                """,
+                (
+                    int(org_id), dom, sha, rec["common_name"],
+                    json.dumps(rec["dns_names"]), rec["issuer"],
+                    rec["not_before"], rec["not_after"],
+                    used_provider, tracked, ts,
+                ),
+            )
+            upserted += 1
+
+    if audit_user is not None:
+        audit(
+            audit_user,
+            "security.cert_radar.ct_sync",
+            target=f"domain={dom} provider={used_provider} discovered={upserted} shadow={shadow_count}",
+        )
+    return {
+        "domain": dom,
+        "provider": used_provider,
+        "discovered": upserted,
+        "shadow_certs": shadow_count,
+        "tracked_certs": upserted - shadow_count,
+        "synced_at": ts,
+    }
+
+
 def load_org_cert_radar(
     allowed_orgs: set[int],
     *,
@@ -1003,16 +1253,19 @@ def load_org_cert_radar(
             "by_severity": {s: 0 for s in SEVERITIES},
         }
 
-    placeholders = ",".join("?" for _ in org_list)
+    org_set = set(org_list)
     items: list[dict[str, Any]] = []
     seen_keys: set[tuple[int, str]] = set()
 
-    # 1. Load org-scoped certs table rows
-    cert_rows = ten.q_raw(
-        "SELECT id, org_id, asset_id, name, host, subject, issuer, key_type, key_size, sig_alg, not_after, pem, source "
-        "FROM certs WHERE org_id IN (" + placeholders + ") ORDER BY id DESC",
-        tuple(org_list),
-    )
+    # 1. Load org-scoped certs table rows (static SQL, org-filtered in Python)
+    cert_rows = [
+        r for r in ten.q_raw(
+            "SELECT id, org_id, asset_id, name, host, subject, issuer, key_type, key_size, sig_alg, not_after, pem, source "
+            "FROM certs ORDER BY id DESC",
+            (),
+        )
+        if r.get("org_id") is not None and int(r["org_id"]) in org_set
+    ]
     for r in cert_rows:
         oid = int(r["org_id"])
         aid = int(r.get("asset_id") or 0)
@@ -1061,11 +1314,14 @@ def load_org_cert_radar(
             seen_keys.add((oid, it["cert_key"]))
             items.append(it)
 
-    # 2. Load latest cfg_versions for org-scoped assets
-    asset_rows = ten.q_raw(
-        "SELECT id, org_id, name, vendor FROM assets WHERE org_id IN (" + placeholders + ") ORDER BY id",
-        tuple(org_list),
-    )
+    # 2. Load latest cfg_versions for org-scoped assets (static SQL, org-filtered in Python)
+    asset_rows = [
+        r for r in ten.q_raw(
+            "SELECT id, org_id, name, vendor FROM assets ORDER BY id",
+            (),
+        )
+        if r.get("org_id") is not None and int(r["org_id"]) in org_set
+    ]
     for a in asset_rows:
         aid = int(a["id"])
         oid = int(a["org_id"])
@@ -1085,12 +1341,64 @@ def load_org_cert_radar(
                 seen_keys.add((oid, it["cert_key"]))
                 items.append(it)
 
+    # 2b. Load Certificate Transparency (CT) discovered certs (static SQL, org-filtered in Python)
+    try:
+        ct_rows = ten.q_raw(
+            """SELECT id, org_id, domain, cert_sha256, common_name, dns_names_json,
+                      issuer, not_before, not_after, provider, tracked_in_cmdb, discovered_at
+               FROM cert_ct_discoveries
+               ORDER BY id DESC
+               LIMIT 2000""",
+            (),
+        )
+    except Exception:
+        ct_rows = []
+    for r in ct_rows:
+        oid = int(r["org_id"])
+        if oid not in org_set:
+            continue
+        cn = str(r.get("common_name") or r.get("domain") or "ct-cert")
+        sha_short = str(r.get("cert_sha256") or "")[:12]
+        cert_name = f"{cn} [{sha_short}]" if sha_short else cn
+        extra_flags = [] if int(r.get("tracked_in_cmdb") or 0) == 1 else ["shadow_cert"]
+        extra_notes = [f"CT provider={r.get('provider') or 'ct'} domain={r.get('domain') or ''}"]
+        if extra_flags:
+            extra_notes.append("Not tracked in CMDB certificate inventory")
+        it = _classify_item(
+            org_id=oid,
+            asset_id=0,
+            device_name=f"CT:{r.get('domain') or cn}",
+            source="ct_log",
+            cert_name=cert_name,
+            item_kind="certificate",
+            subject=f"CN={cn}",
+            issuer=str(r.get("issuer") or ""),
+            not_after=_parse_dt(r.get("not_after")),
+            as_of=as_of,
+        )
+        for fl in extra_flags:
+            if fl not in it["flags_list"]:
+                it["flags_list"].append(fl)
+        if "reasons" in it and isinstance(it["reasons"], list):
+            it["reasons"].extend(extra_notes)
+        if "reason_summary" in it:
+            parts = [it["reason_summary"]] if it["reason_summary"] else []
+            parts.extend(extra_notes)
+            it["reason_summary"] = "; ".join(parts)
+        if "shadow_cert" in it["flags_list"] and SEV_RANK.get(it["severity"], 9) > SEV_RANK["medium"]:
+            it["severity"] = "medium"
+        if (oid, it["cert_key"]) not in seen_keys:
+            seen_keys.add((oid, it["cert_key"]))
+            items.append(it)
+
     # 3. Join renewal milestones
-    ms_rows = ten.q_raw(
-        "SELECT org_id, cert_key, status, target_date, owner, ticket_ref FROM cert_renewal_milestones "
-        "WHERE org_id IN (" + placeholders + ")",
-        tuple(org_list),
-    )
+    ms_rows = [
+        r for r in ten.q_raw(
+            "SELECT org_id, cert_key, status, target_date, owner, ticket_ref FROM cert_renewal_milestones",
+            (),
+        )
+        if r.get("org_id") is not None and int(r["org_id"]) in org_set
+    ]
     ms_map = {(int(m["org_id"]), str(m["cert_key"])): m for m in ms_rows}
     for it in items:
         ms = ms_map.get((int(it["org_id"]), str(it["cert_key"])))
@@ -1146,6 +1454,7 @@ def load_org_cert_radar(
         "expiring_90d": sum(1 for x in filtered if "expiring_90d" in x["flags_list"]),
         "weak_crypto": sum(1 for x in filtered if any(k in x["flags_list"] for k in ("weak_key", "weak_sig", "weak_tls"))),
         "self_signed": sum(1 for x in filtered if "self_signed" in x["flags_list"]),
+        "shadow_certs": sum(1 for x in filtered if "shadow_cert" in x["flags_list"]),
         "active_milestones": sum(1 for x in filtered if x["milestone_status"] and x["milestone_status"] != "verified"),
         "by_source": dict(sorted(by_source.items())),
         "by_severity": by_sev,
@@ -1396,3 +1705,61 @@ def api_security_cert_radar(
 
 
 migrate()
+
+
+@router.post("/security/cert-radar/ct-sync")
+def ui_cert_radar_ct_sync(
+    request: Request,
+    domain: str = Form(...),
+    provider: str = Form(default="auto"),
+    u=Depends(user),
+):
+    require(u, *WRITE_ROLES)
+    org_id = _active_org(u)
+    try:
+        res = sync_ct_domain(
+            org_id,
+            domain=domain,
+            provider=provider,
+            actor=str(u.get("username") or "user"),
+            audit_user=u,
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    except RuntimeError as exc:
+        import urllib.parse
+        return RedirectResponse(
+            "/security/cert-radar?msg=" + urllib.parse.quote(str(exc)[:140]),
+            status_code=303,
+        )
+    import urllib.parse
+    msg = f"CT sync ({res['provider']}): {res['discovered']} cert(s), {res['shadow_certs']} shadow"
+    return RedirectResponse(
+        "/security/cert-radar?source=ct_log&msg=" + urllib.parse.quote(msg),
+        status_code=303,
+    )
+
+
+@router.post("/api/v1/security/cert-radar/ct-sync")
+async def api_security_cert_radar_ct_sync(request: Request):
+    tok = apiq.authenticate(request, "compliance:write")
+    allowed = set(int(x) for x in apiq.allowed_orgs(tok))
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    if not isinstance(body, dict):
+        raise ApiError(400, "invalid_parameter", "JSON object body required")
+    dom = str(body.get("domain") or "").strip()
+    prov = str(body.get("provider") or "auto").strip().lower()
+    req_org = body.get("org_id")
+    target_org = int(req_org) if req_org is not None else (int(tok.get("org_id")) if tok.get("org_id") is not None else sorted(allowed)[0])
+    if target_org not in allowed:
+        raise ApiError(403, "forbidden", "Organization not allowed for this token")
+    try:
+        res = sync_ct_domain(target_org, domain=dom, provider=prov, actor=f"api:{tok['client_id']}")
+    except ValueError as exc:
+        raise ApiError(400, "invalid_parameter", str(exc))
+    except RuntimeError as exc:
+        raise ApiError(502, "upstream_error", str(exc))
+    return JSONResponse(res)

@@ -57,6 +57,7 @@ VALID_BID_DECISIONS = ("go", "no_go", "pending", "watch")
 VALID_DEADLINE_BUCKETS = ("due_30d", "due_7d", "future", "overdue", "unscheduled")
 VALID_SOURCE_KINDS = (
     "byok_aggregator",
+    "federal_register",
     "grants_gov",
     "mcp_connector",
     "sam_gov",
@@ -68,6 +69,7 @@ VALID_SOURCE_KINDS = (
 VALID_PROVIDERS = (
     "ContractAtlas",
     "Custom",
+    "Federal Register",
     "GovBidWire",
     "GovTribe",
     "Grants.gov",
@@ -1341,6 +1343,89 @@ def sync_grants_gov_live(
     }
 
 
+
+FEDERAL_REGISTER_URL = "https://www.federalregister.gov/api/v1/documents.json"
+
+
+def parse_federal_register_payload(payload: Any) -> list[dict[str, Any]]:
+    """Parse a Federal Register API documents.json response into normalized regulatory alert items."""
+    obj = json.loads(payload) if isinstance(payload, str) else payload
+    if not isinstance(obj, dict):
+        return []
+    results = obj.get("results") or []
+    if not isinstance(results, list):
+        return []
+    out: list[dict[str, Any]] = []
+    for d in results:
+        if not isinstance(d, dict):
+            continue
+        title = str(d.get("title") or "").strip()
+        if not title:
+            continue
+        doc_no = str(d.get("document_number") or "").strip()
+        agencies = [str(a.get("name") or a.get("raw_name") or "") for a in (d.get("agencies") or []) if isinstance(a, dict)]
+        agency = ", ".join(x for x in agencies if x)[:160]
+        doc_type = str(d.get("type") or "Rule").strip()
+        abstract = str(d.get("abstract") or "").strip()
+        summary = f"[{doc_type}] {abstract}" if abstract else f"Federal Register {doc_type} ({doc_no})"
+        out.append({
+            "source_kind": "federal_register",
+            "provider": "Federal Register",
+            "external_id": doc_no,
+            "solicitation_no": doc_no,
+            "title": title,
+            "jurisdiction": "federal",
+            "notice_type": "Other",
+            "agency": agency,
+            "state": "",
+            "naics": "",
+            "psc": "",
+            "set_aside": "",
+            "est_value": 0.0,
+            "posted_date": _norm_date(str(d.get("publication_date") or "")),
+            "response_due": _norm_date(str(d.get("comments_close_on") or "")),
+            "url": str(d.get("html_url") or ""),
+            "summary": summary[:600],
+        })
+    return out
+
+
+def sync_federal_register_live(
+    org_id: int,
+    *,
+    term: str = "CMMC OR DFARS cybersecurity",
+    per_page: int = 10,
+    timeout: float = 15.0,
+    actor: str = "system",
+    fetch=None,
+) -> dict[str, Any]:
+    """Opt-in live query against the keyless Federal Register API for FAR/DFARS/CMMC/NIST rule alerts."""
+    _ensure_schema()
+    q_term = (term or "CMMC OR DFARS cybersecurity").strip()[:160]
+    lim = max(1, min(int(per_page or 10), 50))
+    params = urllib.parse.urlencode({"conditions[term]": q_term, "per_page": str(lim)})
+    if fetch is not None:
+        raw_payload = fetch({"term": q_term, "per_page": lim})
+    else:
+        req = urllib.request.Request(
+            f"{FEDERAL_REGISTER_URL}?{params}",
+            headers={"Accept": "application/json", "User-Agent": "MMIT-Opportunity-Radar/0.69"},
+            method="GET",
+        )
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw_payload = json.loads(resp.read().decode("utf-8", errors="replace"))
+    parsed = parse_federal_register_payload(raw_payload)
+    res = ingest_opportunity_batch(int(org_id), parsed, actor=actor) if parsed else {"ingested": 0, "deduped": 0, "items": []}
+    total_count = int(raw_payload.get("count") or len(parsed)) if isinstance(raw_payload, dict) else len(parsed)
+    return {
+        "term": q_term,
+        "total_count": total_count,
+        "fetched": len(parsed),
+        "ingested": res["ingested"],
+        "deduped": res["deduped"],
+    }
+
+
 def lookup_usaspending_live(keyword: str, naics: str = "", timeout: float = 8.0) -> list[dict[str, Any]]:
     """Opt-in live query against the keyless public USAspending.gov spending_by_award API."""
     filters: dict[str, Any] = {"award_type_codes": ["A", "B", "C", "D"]}
@@ -2348,4 +2433,56 @@ def api_sync_grants_gov(
     except Exception as exc:
         raise ApiError(502, "upstream_error", f"Grants.gov sync failed: {str(exc)[:160]}")
     apiq.log_read(tok, "opportunity-radar/sync-grants-gov", res["fetched"])
+    return JSONResponse(res, status_code=200)
+
+
+class FederalRegisterSyncIn(BaseModel):
+    org_id: Optional[int] = None
+    term: str = Field(default="CMMC OR DFARS cybersecurity", max_length=160)
+    per_page: int = Field(default=10, ge=1, le=50)
+
+
+@router.post("/business/opportunity-radar/sync-federal-register")
+def ui_sync_federal_register(
+    org_id: Optional[int] = Form(None),
+    term: str = Form("CMMC OR DFARS cybersecurity"),
+    per_page: int = Form(10),
+    u=Depends(user),
+):
+    require(u, *WRITE_ROLES)
+    active_org, _ = _resolve_web_org(u, org_id)
+    actor = str(u.get("username") or "admin")
+    try:
+        res = sync_federal_register_live(active_org, term=term, per_page=per_page, actor=actor)
+        audit(actor, "opp_radar_fedreg_sync", f"org={active_org} term={res['term'][:60]} fetched={res['fetched']} new={res['ingested']}")
+        return RedirectResponse(
+            f"/business/opportunity-radar?org_id={active_org}&msg="
+            + urllib.parse.quote_plus(f"Federal Register sync: {res['ingested']} new, {res['deduped']} deduped ({res['total_count']} total rules)"),
+            status_code=303,
+        )
+    except Exception as exc:
+        return RedirectResponse(
+            f"/business/opportunity-radar?org_id={active_org}&err="
+            + urllib.parse.quote_plus(f"Federal Register sync failed: {str(exc)[:140]}"),
+            status_code=303,
+        )
+
+
+@router.post("/api/v1/opportunity-radar/sync-federal-register")
+def api_sync_federal_register(
+    request: Request,
+    body: Optional[FederalRegisterSyncIn] = None,
+    org_id: Optional[int] = None,
+):
+    tok = apiq.authenticate(request, "proposals:write")
+    allowed = {int(o) for o in apiq.allowed_orgs(tok)}
+    if not allowed:
+        raise ApiError(403, "forbidden", "No organizations allowed for this token")
+    b = body or FederalRegisterSyncIn()
+    target_org = _api_target_org(tok, allowed, b.org_id if b.org_id is not None else org_id)
+    try:
+        res = sync_federal_register_live(target_org, term=b.term, per_page=b.per_page, actor=_api_actor(tok))
+    except Exception as exc:
+        raise ApiError(502, "upstream_error", f"Federal Register sync failed: {str(exc)[:160]}")
+    apiq.log_read(tok, "opportunity-radar/sync-federal-register", res["fetched"])
     return JSONResponse(res, status_code=200)

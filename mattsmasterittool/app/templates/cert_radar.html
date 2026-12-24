@@ -17,6 +17,7 @@
   <a class="tile {{ 'yellow' if summary.expiring_90d else 'green' }}" href="/security/cert-radar?flag=expiring_90d"><div class="n">{{ summary.expiring_90d }}</div><div class="l">Expiring &le; 90d</div></a>
   <div class="tile {{ 'red' if summary.weak_crypto else 'green' }}"><div class="n">{{ summary.weak_crypto }}</div><div class="l">Weak key / sig / TLS</div></div>
   <a class="tile {{ 'yellow' if summary.self_signed else 'green' }}" href="/security/cert-radar?flag=self_signed"><div class="n">{{ summary.self_signed }}</div><div class="l">Self-signed</div></a>
+  <a class="tile {{ 'yellow' if summary.shadow_certs else 'green' }}" href="/security/cert-radar?flag=shadow_cert"><div class="n">{{ summary.shadow_certs }}</div><div class="l">Shadow CT certs</div></a>
   <div class="tile"><div class="n">{{ summary.active_milestones }}</div><div class="l">Active renewal milestones</div></div>
 </div>
 
@@ -31,6 +32,7 @@
         <option value="junos" {% if f_source == 'junos' %}selected{% endif %}>Juniper Junos</option>
         <option value="local" {% if f_source == 'local' %}selected{% endif %}>Local / PEM</option>
         <option value="panos" {% if f_source == 'panos' %}selected{% endif %}>Palo Alto PAN-OS</option>
+        <option value="ct_log" {% if f_source == 'ct_log' %}selected{% endif %}>Certificate Transparency (CT)</option>
       </select>
     </label>
     <label for="cr-flag">Risk flag
@@ -42,6 +44,7 @@
         <option value="expiring_90d" {% if f_flag == 'expiring_90d' %}selected{% endif %}>Expiring &le; 90d</option>
         <option value="healthy" {% if f_flag == 'healthy' %}selected{% endif %}>Healthy (&gt; 90d)</option>
         <option value="self_signed" {% if f_flag == 'self_signed' %}selected{% endif %}>Self-signed</option>
+        <option value="shadow_cert" {% if f_flag == 'shadow_cert' %}selected{% endif %}>Shadow cert (CT untracked)</option>
         <option value="weak_key" {% if f_flag == 'weak_key' %}selected{% endif %}>Weak key</option>
         <option value="weak_sig" {% if f_flag == 'weak_sig' %}selected{% endif %}>Weak signature</option>
         <option value="weak_tls" {% if f_flag == 'weak_tls' %}selected{% endif %}>Weak TLS / cipher</option>
@@ -135,6 +138,25 @@
       <input id="ms-ticket" type="text" name="ticket_ref" placeholder="CHG-1042">
     </label>
     <button type="submit" class="btn sm">Save Milestone</button>
+  </form>
+</section>
+
+<section class="card">
+  <h2>Discover Public Certificates (Certificate Transparency)</h2>
+  <p class="muted">Opt-in lookup against public CT logs (Cert Spotter primary, crt.sh fallback) to surface shadow or expiring external certificates not yet tracked in MMIT.</p>
+  <form method="post" action="/security/cert-radar/ct-sync" class="row">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label for="ct-domain">Public Domain
+      <input id="ct-domain" type="text" name="domain" required placeholder="example.org">
+    </label>
+    <label for="ct-provider">Provider
+      <select id="ct-provider" name="provider">
+        <option value="auto" selected>Auto (Cert Spotter &rarr; crt.sh)</option>
+        <option value="certspotter">Cert Spotter</option>
+        <option value="crtsh">crt.sh</option>
+      </select>
+    </label>
+    <button type="submit" class="btn sm">Run CT Discovery</button>
   </form>
 </section>
 {% endblock %}

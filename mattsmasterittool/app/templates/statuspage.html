@@ -1,5 +1,5 @@
 {% extends "base.html" %}{% block body %}<h1>Status page</h1>{% if msg %}<div class="msg">{{msg}}</div>{% endif %}
-<p><a href="/status" target="_blank">Open public page ↗</a> · <a href="/status.json">JSON</a> · <a href="/status/rss">RSS</a>
+<p><a href="/status" target="_blank" rel="noopener noreferrer">Open public page ↗</a> · <a href="/status.json">JSON</a> · <a href="/status/rss">RSS</a>
 <small> — public page shows <b>only</b> components/incidents marked public (default private; no other-tenant leak)</small></p>
 {% if u.is_platform_admin and orgs %}<form method="get" action="/statuspage">Filter org <select name="org" data-autosubmit><option value="0">All tenants</option>{% for o in orgs %}<option value="{{o.id}}" {% if filter_org == o.id %}selected{% endif %}>{{o.name}}</option>{% endfor %}</select></form>{% endif %}
 <h2>{% if pre.ticket_id %}Publish incident for ticket #{{pre.ticket_id}}{% elif pre.change_id %}Publish maintenance for change #{{pre.change_id}}{% else %}New incident / maintenance{% endif %}</h2>

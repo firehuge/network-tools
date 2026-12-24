@@ -48,6 +48,8 @@ from . import rule_hygiene as RHYG
 from . import kev_priority as KEVPRIO
 from . import threat_intel as TI
 from . import policy_diff as PDIFF
+from . import fw_remediation as FWREM
+from . import net_intel as NINT
 from . import segmentation_matrix as SEGMAT
 from . import mcp_hub as MCPH
 from . import nat_route_audit as NRAUD
@@ -329,6 +331,8 @@ PUBLIC = {
                                                      "Filter with vendor, finding_type, severity, org_id, and q."),
     ("GET", "/api/v1/security/cert-radar"): _P("listSecurityCertRadar", "List correlated certificate and TLS lifecycle / weak-cipher findings", "compliance:read", "Certificates", CRADAR.COLS_CERT_RADAR,
                                                "Correlates local X.509/PEM certs and network-device PKI/TLS profiles (PAN-OS, FortiGate, Juniper Junos, F5 BIG-IP) to flag expired, expiring (<=14d/30d/90d), weak key/sig, weak TLS/ciphers, and self-signed certs with renewal milestone hooks."),
+    ("POST", "/api/v1/security/cert-radar/ct-sync"): _P("syncSecurityCertRadarCt", "Sync public Certificate Transparency logs (Cert Spotter / crt.sh) for shadow certificate discovery", "compliance:write", "Certificates", CRADAR.COLS_CERT_RADAR,
+                                                        "Opt-in HTTPS query against Cert Spotter (primary) or crt.sh (fallback) for a domain, storing org-scoped CT discoveries and flagging shadow certificates not matched in CMDB."),
     ("GET", "/api/v1/network/routing-audit"): _P("listNetworkRoutingAudit", "List routing-protocol and control-plane hardening audit findings (NIST SC-5 / SC-7)", "compliance:read", "Firewall", RTAUD.COLS_ROUTING_AUDIT,
                                                  "Audits Cisco IOS-XE, Juniper Junos, PAN-OS, FortiGate, VyOS, and MikroTik configs for BGP TTL security (GTSM), maximum-prefix limits, prefix-list/RPKI filtering, BGP peer auth, OSPF passive-interface default & area auth, Control Plane Policing (CoPP), and edge uRPF."),
     ("GET", "/api/v1/network/vpn-audit"): _P("listNetworkVpnAudit", "List cross-vendor VPN, IPsec, and remote-access posture audit findings (NIST SC-8 / AC-17)", "compliance:read", "Firewall", VPNAUD.COLS_VPN_AUDIT,
@@ -383,6 +387,7 @@ PUBLIC = {
                                                            model="OpportunityWatchlistIn", cols=OPPRAD.COLS_OPPORTUNITY_WATCHLISTS,
                                                            desc="Creates an org-scoped opportunity watchlist (NAICS, PSC, keywords, states, agencies, set-asides, value bounds) and automatically rescores existing radar opportunities."),
     ("GET", "/api/v1/cmdb/search"): _I("cmdbDeepSearch", "Unified CMDB 360-degree deep search across 10 tenant-scoped categories with secret-redacted config snippets", "assets:read", "Assets", [("query", "str"), ("category", "str"), ("total", "int"), ("counts", "dict"), ("results", "dict")]),
+    ("POST", "/api/v1/opportunity-radar/sync-federal-register"): dict(id="syncFederalRegisterRules", kind="create", summary="Opt-in live sync of FAR/DFARS/CMMC/NIST regulatory rule alerts from Federal Register API", scope="proposals:write", tag="Proposals", model="FederalRegisterSyncIn", cols=OPPRAD.COLS_OPPORTUNITY_RADAR),
     ("POST", "/api/v1/opportunity-radar/sync-grants-gov"): dict(id="syncGrantsGovOpportunities", kind="create", summary="Opt-in live sync of federal grant opportunities from Grants.gov search2 API", scope="proposals:write", tag="Proposals", model="GrantsGovSyncIn", cols=OPPRAD.COLS_OPPORTUNITY_RADAR),
     ("POST", "/api/v1/opportunity-radar/{item_id}/promote"): dict(id="promoteOpportunityToCapture", kind="create", summary="Promote a radar opportunity in 1 click into BD Capture, RFP Shred, Proposal Library, and Pricing/BOE", scope="proposals:write", tag="Proposals",
                                                                   model="OpportunityPromoteIn", cols=OPPRAD.COLS_OPPORTUNITY_RADAR,
@@ -402,6 +407,13 @@ PUBLIC = {
     ("POST", "/api/v1/compliance/vendor-risk"): dict(id="createComplianceVendorRisk", kind="create", summary="Create a third-party vendor risk profile with optional initial attestation", scope="compliance:write", tag="Compliance",
                                                      model="VendorRiskCreateIn", cols=VRISK.COLS_VENDOR_RISK,
                                                      desc="Creates an org-scoped third-party vendor risk profile (criticality tier, data sensitivity, owner, contract reference, cadence) and optional initial security attestation. Supports Idempotency-Key for safe retries."),
+    ("POST", "/api/v1/network/remediation-plan"): dict(id="generateFirewallRemediationPlan", kind="create", summary="Generate vendor-native firewall remediation and rollback CLI/API plan", scope="compliance:read", tag="Firewall", model="RemediationPlanIn", cols=FWREM.COLS_REMEDIATION_PLAN, desc="Turns N-07 firewall rule-hygiene or netcfg_secdiff drift findings into change-request-ready remediation, verification, and atomic rollback plans across F5 BIG-IP, FortiGate, Cisco IOS-XE, Juniper Junos, Palo Alto PAN-OS, and pfSense."),
+    ("GET", "/api/v1/network/intel/rpki"): _I("checkNetworkRpki", "Validate BGP ASN and prefix against RPKI ROAs (RIPEstat)", "compliance:read", "Firewall", NINT.COLS_RPKI, desc="Offline-first SQLite-cached RPKI ROA validation with opt-in live lookup against RIPEstat (stat.ripe.net)."),
+    ("GET", "/api/v1/network/intel/cloud-match"): _I("matchCloudEgressPrefix", "Match IP or CIDR against official AWS, Google Cloud, and Cloudflare prefix feeds", "compliance:read", "Firewall", NINT.COLS_CLOUD_MATCH, desc="Offline-first SQLite-cached cloud egress prefix matcher with opt-in live sync against official AWS, Google Cloud, and Cloudflare JSON feeds."),
+    ("GET", "/api/v1/network/intel/rdap"): _I("lookupNetworkRdapIp", "Look up authoritative RIR IP ownership via RDAP", "compliance:read", "Firewall", NINT.COLS_RDAP, desc="Offline-first SQLite-cached RDAP IP ownership lookup with opt-in live query against rdap.org."),
+    ("GET", "/api/v1/network/intel/asn"): _I("lookupNetworkAsn", "Look up BGP ASN holder and announced prefixes via RIPEstat", "compliance:read", "Firewall", NINT.COLS_ASN, desc="Offline-first SQLite-cached BGP ASN overview and announced prefix count via RIPEstat (stat.ripe.net)."),
+    ("GET", "/api/v1/network/intel/peeringdb"): _I("lookupNetworkPeeringDb", "Look up PeeringDB ASN, IXP presence, and peering policy", "compliance:read", "Firewall", NINT.COLS_PEERINGDB, desc="Offline-first SQLite-cached PeeringDB ASN/IXP profile with opt-in live query against www.peeringdb.com."),
+    ("GET", "/api/v1/network/intel/ipinfo"): _I("lookupNetworkIpinfo", "Look up IP geolocation, ASN, and anycast status via IPinfo", "compliance:read", "Firewall", NINT.COLS_IPINFO, desc="Offline-first SQLite-cached IP geolocation, ASN, and anycast enrichment via IPinfo (uses IPINFO_API_TOKEN env var when set)."),
     ("POST", "/api/v1/network/policy-diff"): dict(id="runNetworkPolicyDiff", kind="create", summary="Run a firewall policy diff and pre-flight change impact simulation", scope="compliance:write", tag="Firewall",
                                                   model="PolicyDiffIn", cols=PDIFF.COLS_POLICY_DIFF,
                                                   desc="Compares a baseline and candidate firewall configuration (pasted PAN-OS, FortiGate, Juniper Junos, pfSense, or Cisco FTD configs, or two stored cfg_versions of an org-scoped firewall asset) and reports added/removed/modified rules, newly exposed internet/admin ports, newly introduced and resolved N-07 rule-hygiene regressions, deterministic risk delta, and pre-flight verdict (pass|warn|block). Supports Idempotency-Key."),
@@ -609,6 +621,7 @@ _EXTRA_TREES = {
     ("GET", "/api/v1/security/threat-intel"): {"items": {c[0]: True for c in TI.COLS_THREAT_INTEL}, "providers": True, **_ENV},
     ("GET", "/api/v1/security/kev-priority"): {"items": {c[0]: True for c in KEVPRIO.COLS_KEV_PRIORITY}, "summary": True, **_ENV},
     ("GET", "/api/v1/security/cert-radar"): {"items": {c[0]: True for c in CRADAR.COLS_CERT_RADAR}, "summary": True, **_ENV},
+    ("POST", "/api/v1/security/cert-radar/ct-sync"): {"ok": True, "domain": True, "source": True, "discovered": True, "shadow": True, "error": True, **_ENV},
     ("GET", "/api/v1/network/routing-audit"): {"items": {c[0]: True for c in RTAUD.COLS_ROUTING_AUDIT}, "summary": True, **_ENV},
     ("GET", "/api/v1/network/vpn-audit"): {"items": {c[0]: True for c in VPNAUD.COLS_VPN_AUDIT}, "summary": True, **_ENV},
     ("GET", "/api/v1/network/nat-route-audit"): {"items": {c[0]: True for c in NRAUD.COLS_NAT_ROUTE}, "summary": True, **_ENV},
@@ -622,6 +635,7 @@ _EXTRA_TREES = {
     ("GET", "/api/v1/opportunity-radar/watchlists"): {"items": {c[0]: True for c in OPPRAD.COLS_OPPORTUNITY_WATCHLISTS}, **_ENV},
     ("POST", "/api/v1/opportunity-radar/watchlists"): {"item": True},
     ("GET", "/api/v1/cmdb/search"): {"query": True, "category": True, "total": True, "counts": True, "results": True},
+    ("POST", "/api/v1/opportunity-radar/sync-federal-register"): {"term": True, "total_count": True, "fetched": True, "ingested": True, "deduped": True},
     ("POST", "/api/v1/opportunity-radar/sync-grants-gov"): {"keyword": True, "opp_statuses": True, "hit_count": True, "fetched": True, "ingested": True, "deduped": True},
     ("POST", "/api/v1/opportunity-radar/{item_id}/promote"): {"already_promoted": True, "item": True, "opp_id": True, "opp_number": True, "doc_id": True, "price_model_id": True, "library_matches": True, "links": True},
     ("GET", "/api/v1/compliance/pia-register"): {"items": {c[0]: True for c in PIAREG.COLS_PIA_REGISTER}, "summary": True, **_ENV},
@@ -640,6 +654,13 @@ _EXTRA_TREES = {
     ("POST", "/api/v1/compliance/config-baselines"): {"baseline": True, "initial_check": True, "idempotent_replay": True},
     ("GET", "/api/v1/compliance/vendor-risk"): {"items": {c[0]: True for c in VRISK.COLS_VENDOR_RISK}, "summary": True, **_ENV},
     ("POST", "/api/v1/compliance/vendor-risk"): {"vendor": True, "attestations": True, "idempotent_replay": True},
+    ("POST", "/api/v1/network/remediation-plan"): {**{c[0]: True for c in FWREM.COLS_REMEDIATION_PLAN}, "pre_checks": True, "backup_commands": True, "remediation_steps": True, "full_apply_script": True, "full_rollback_script": True, "markdown_change_plan": True},
+    ("GET", "/api/v1/network/intel/rpki"): {**{c[0]: True for c in NINT.COLS_RPKI}, "validating_roas": True},
+    ("GET", "/api/v1/network/intel/cloud-match"): {**{c[0]: True for c in NINT.COLS_CLOUD_MATCH}, "matches": True, "synced": True},
+    ("GET", "/api/v1/network/intel/rdap"): {**{c[0]: True for c in NINT.COLS_RDAP}, "cidrs": True},
+    ("GET", "/api/v1/network/intel/asn"): {**{c[0]: True for c in NINT.COLS_ASN}, "sample_prefixes": True},
+    ("GET", "/api/v1/network/intel/peeringdb"): {**{c[0]: True for c in NINT.COLS_PEERINGDB}, "aka": True, "website": True},
+    ("GET", "/api/v1/network/intel/ipinfo"): {**{c[0]: True for c in NINT.COLS_IPINFO}},
     ("POST", "/api/v1/network/policy-diff"): {
         **{c[0]: True for c in PDIFF.COLS_POLICY_DIFF},
         "summary": True, "rule_diff": True, "newly_exposed_ports": True,
@@ -897,8 +918,8 @@ def _op(method, path, m, op):
          "TilePrefIn": EXD.TilePrefIn, "BoardPackCreateIn": EXD.BoardPackCreateIn, "AssetIn": apiq.AssetIn, "InboundEventIn": inbound_webhooks.InboundEventIn, "ItentialTriggerIn": IT.ItentialTriggerIn, "ItentialCallbackIn": IT.ItentialCallbackIn,
                  "TicketPatchIn": apiwrite.TicketPatchIn, "TicketNoteIn": apiwrite.TicketNoteIn,
                  "ChangeIn": apiwrite.ChangeIn, "ChangePatchIn": apiwrite.ChangePatchIn, "ChangeEvidenceIn": apiwrite.ChangeEvidenceIn,
-                 "AssetPatchIn": apiwrite.AssetPatchIn, "FindingsBulkIn": apiwrite.FindingsBulkIn, "FindingPatchIn": apiwrite.FindingPatchIn, "CatalogOrderIn": catfulfill.CatalogOrderIn, "CatalogExecuteIn": catfulfill.CatalogExecuteIn, "PbcCreateIn": auditview.PbcCreateIn, "DependencyIn": SD.DependencyIn, "PathTraceRunIn": PT.PathTraceRunIn, "PathTraceLinkIn": PT.PathTraceLinkIn, "ArtifactVerifyIn": EA.ArtifactVerifyIn, "ClassCCreateIn": EA.ClassCCreateIn, "OscalDiffIn": EA.OscalDiffIn, "ReportPreviewIn": RB.ReportPreviewIn, "SavedReportIn": RB.SavedReportIn, "ShredRequestIn": RFP.ShredRequestIn, "RequirementCreateIn": RFP.RequirementCreateIn, "OutlineCreateIn": RFP.OutlineCreateIn, "ReviewCreateIn": RFP.ReviewCreateIn, "LibItemIn": PCL.LibItemIn, "PastPerfIn": PCL.PastPerfIn, "KeyPersonnelIn": PCL.KeyPersonnelIn, "RateSetIn": PRC.RateSetIn, "LcatIn": PRC.LcatIn, "LcatBenchmarkIn": PRC.LcatBenchmarkIn, "LaborLineIn": PRC.LaborLineIn, "OdcLineIn": PRC.OdcLineIn, "TeamingIn": PRC.TeamingIn, "AuditBundleIn": AUDBND.AuditBundleIn, "AgencyChecklistImportIn": AGCHK.AgencyChecklistImportIn, "ConmonPromotePoamIn": CONMON.ConmonPromotePoamIn, "PolicyDiffIn": PDIFF.PolicyDiffIn, "IrRunbookActionIn": IRRB.IrRunbookActionIn, "VendorRiskCreateIn": VRISK.VendorRiskCreateIn,
-    "DrExerciseCreateIn": DREX.DrExerciseCreateIn, "TrainingCompletionCreateIn": SECTRN.TrainingCompletionCreateIn, "SegMatrixWriteIn": SEGMAT.SegMatrixWriteIn, "AccessReviewActionIn": ACCREV.AccessReviewActionIn, "RiskWaiverCreateIn": RWAIV.RiskWaiverCreateIn, "SspNarrativeUpsertIn": SSPWB.SspNarrativeUpsertIn, "ConfigBaselineCreateIn": CFGBL.ConfigBaselineCreateIn, "PiaRecordCreateIn": PIAREG.PiaRecordCreateIn, "McpServerCreateIn": MCPH.McpServerCreateIn, "OpportunityRadarIngestIn": OPPRAD.OpportunityRadarIngestIn, "OpportunityWatchlistIn": OPPRAD.OpportunityWatchlistIn, "OpportunityPromoteIn": OPPRAD.OpportunityPromoteIn, "GrantsGovSyncIn": OPPRAD.GrantsGovSyncIn}
+                 "AssetPatchIn": apiwrite.AssetPatchIn, "FindingsBulkIn": apiwrite.FindingsBulkIn, "FindingPatchIn": apiwrite.FindingPatchIn, "CatalogOrderIn": catfulfill.CatalogOrderIn, "CatalogExecuteIn": catfulfill.CatalogExecuteIn, "PbcCreateIn": auditview.PbcCreateIn, "DependencyIn": SD.DependencyIn, "PathTraceRunIn": PT.PathTraceRunIn, "PathTraceLinkIn": PT.PathTraceLinkIn, "ArtifactVerifyIn": EA.ArtifactVerifyIn, "ClassCCreateIn": EA.ClassCCreateIn, "OscalDiffIn": EA.OscalDiffIn, "ReportPreviewIn": RB.ReportPreviewIn, "SavedReportIn": RB.SavedReportIn, "ShredRequestIn": RFP.ShredRequestIn, "RequirementCreateIn": RFP.RequirementCreateIn, "OutlineCreateIn": RFP.OutlineCreateIn, "ReviewCreateIn": RFP.ReviewCreateIn, "LibItemIn": PCL.LibItemIn, "PastPerfIn": PCL.PastPerfIn, "KeyPersonnelIn": PCL.KeyPersonnelIn, "RateSetIn": PRC.RateSetIn, "LcatIn": PRC.LcatIn, "LcatBenchmarkIn": PRC.LcatBenchmarkIn, "LaborLineIn": PRC.LaborLineIn, "OdcLineIn": PRC.OdcLineIn, "TeamingIn": PRC.TeamingIn, "AuditBundleIn": AUDBND.AuditBundleIn, "AgencyChecklistImportIn": AGCHK.AgencyChecklistImportIn, "ConmonPromotePoamIn": CONMON.ConmonPromotePoamIn, "PolicyDiffIn": PDIFF.PolicyDiffIn, "RemediationPlanIn": FWREM.RemediationPlanIn, "IrRunbookActionIn": IRRB.IrRunbookActionIn, "VendorRiskCreateIn": VRISK.VendorRiskCreateIn,
+    "DrExerciseCreateIn": DREX.DrExerciseCreateIn, "TrainingCompletionCreateIn": SECTRN.TrainingCompletionCreateIn, "SegMatrixWriteIn": SEGMAT.SegMatrixWriteIn, "AccessReviewActionIn": ACCREV.AccessReviewActionIn, "RiskWaiverCreateIn": RWAIV.RiskWaiverCreateIn, "SspNarrativeUpsertIn": SSPWB.SspNarrativeUpsertIn, "ConfigBaselineCreateIn": CFGBL.ConfigBaselineCreateIn, "PiaRecordCreateIn": PIAREG.PiaRecordCreateIn, "McpServerCreateIn": MCPH.McpServerCreateIn, "OpportunityRadarIngestIn": OPPRAD.OpportunityRadarIngestIn, "OpportunityWatchlistIn": OPPRAD.OpportunityWatchlistIn, "OpportunityPromoteIn": OPPRAD.OpportunityPromoteIn, "GrantsGovSyncIn": OPPRAD.GrantsGovSyncIn, "FederalRegisterSyncIn": OPPRAD.FederalRegisterSyncIn}
         mod = _MODS[m["model"]].model_json_schema()
         if m.get("hmac"):
             ps.append({"name": "X-MMIT-Signature", "in": "header", "required": True, "schema": {"type": "string"},

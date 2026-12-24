@@ -1,6 +1,6 @@
 # MMIT Buyer & Deployment Guide
 
-**Applies to:** MMIT Public Beta (`0.65.0-beta.1`) · **License:** Apache-2.0 · **Architecture:** Self-hosted, offline-first
+**Applies to:** MMIT Public Beta (`0.68.0-beta.1`) · **License:** Apache-2.0 · **Architecture:** Self-hosted, offline-first
 
 MMIT (Matt's Master IT Tool) is designed to scale from a five-minute single-node install for a small business or MSP all the way to a hardened, FIPS-capable, multi-tenant deployment for large enterprises, hyperscale engineering organizations, and US federal / defense contractors — using the exact same codebase, database schema, and REST API.
 
