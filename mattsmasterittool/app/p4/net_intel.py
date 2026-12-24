@@ -156,6 +156,23 @@ CREATE TABLE IF NOT EXISTS net_intel_tls_audit_cache (
     checked_at TEXT NOT NULL,
     PRIMARY KEY (host, port)
 );
+
+CREATE TABLE IF NOT EXISTS net_intel_http_headers_cache (
+    host TEXT PRIMARY KEY,
+    status_code INTEGER NOT NULL DEFAULT 0,
+    hsts TEXT NOT NULL DEFAULT '',
+    csp_present INTEGER NOT NULL DEFAULT 0,
+    x_content_type_options TEXT NOT NULL DEFAULT '',
+    x_frame_options TEXT NOT NULL DEFAULT '',
+    referrer_policy TEXT NOT NULL DEFAULT '',
+    permissions_policy_present INTEGER NOT NULL DEFAULT 0,
+    server_header TEXT NOT NULL DEFAULT '',
+    owasp_baseline_pass INTEGER NOT NULL DEFAULT 0,
+    score INTEGER NOT NULL DEFAULT 0,
+    grade TEXT NOT NULL DEFAULT 'F',
+    findings_json TEXT NOT NULL DEFAULT '[]',
+    checked_at TEXT NOT NULL
+);
 """
 
 PROVIDERS: dict[str, dict[str, str]] = {
@@ -758,7 +775,6 @@ COLS_DOMAIN_POSTURE = (
     ("checked_at", "UTC timestamp of last check"),
 )
 
-
 COLS_TLS_AUDIT = (
     ("host", "Target hostname or IP"),
     ("port", "Target TCP port", "int"),
@@ -770,8 +786,26 @@ COLS_TLS_AUDIT = (
     ("cert_not_after", "Leaf certificate expiration timestamp"),
     ("days_remaining", "Days until leaf certificate expires", "int"),
     ("san_count", "Number of Subject Alternative Names on leaf cert", "int"),
-    ("nist_800_52_compliant", "NIST SP 800-52 Rev 2 compliance (TLS 1.2+, AEAD/256 or 128-bit GCM, valid cert >30d)", "bool"),
+    ("nist_800_52_compliant", "NIST SP 800-52 Rev 2 compliance (TLS 1.2+, AEAD, cert >30d)", "bool"),
     ("score", "TLS endpoint security score (0-100)", "int"),
+    ("grade", "Letter grade (A-F)"),
+    ("findings", "Actionable remediation findings", "list"),
+    ("source", "cache, cache_miss, or live"),
+    ("checked_at", "UTC timestamp of last check"),
+)
+
+COLS_HTTP_HEADERS = (
+    ("host", "Target HTTPS hostname"),
+    ("status_code", "HTTP response status code", "int"),
+    ("hsts", "Strict-Transport-Security header value"),
+    ("csp_present", "Whether Content-Security-Policy header is present", "bool"),
+    ("x_content_type_options", "X-Content-Type-Options header value"),
+    ("x_frame_options", "X-Frame-Options header value"),
+    ("referrer_policy", "Referrer-Policy header value"),
+    ("permissions_policy_present", "Whether Permissions-Policy header is present", "bool"),
+    ("server_header", "Server response header if disclosed"),
+    ("owasp_baseline_pass", "Whether endpoint meets OWASP security header baseline (>=80)", "bool"),
+    ("score", "HTTP security headers score (0-100)", "int"),
     ("grade", "Letter grade (A-F)"),
     ("findings", "Actionable remediation findings", "list"),
     ("source", "cache, cache_miss, or live"),
@@ -1428,13 +1462,7 @@ def _score_tls_audit(
     return score, grade, nist_ok, findings
 
 
-def audit_tls_endpoint(
-    host: str,
-    port: int = 443,
-    *,
-    live: bool = False,
-    probe=None,
-) -> dict[str, Any]:
+def audit_tls_endpoint(host: str, port: int = 443, *, live: bool = False, probe=None) -> dict[str, Any]:
     """Offline-first TLS protocol, cipher suite, and leaf certificate grader (NIST SP 800-52 Rev 2)."""
     h = (host or "").strip().lower().rstrip(".")
     if not h or len(h) > 253 or any(ch in h for ch in (" ", "/", "@", ":")):
@@ -1469,22 +1497,11 @@ def audit_tls_endpoint(
                 "checked_at": row["checked_at"],
             }
         return {
-            "host": h,
-            "port": p_num,
-            "tls_version": "",
-            "cipher_name": "",
-            "cipher_bits": 0,
-            "cert_subject": "",
-            "cert_issuer": "",
-            "cert_not_after": "",
-            "days_remaining": 0,
-            "san_count": 0,
-            "nist_800_52_compliant": False,
-            "score": 0,
-            "grade": "F",
+            "host": h, "port": p_num, "tls_version": "", "cipher_name": "", "cipher_bits": 0,
+            "cert_subject": "", "cert_issuer": "", "cert_not_after": "", "days_remaining": 0,
+            "san_count": 0, "nist_800_52_compliant": False, "score": 0, "grade": "F",
             "findings": ["Not cached locally; re-run with live=true to inspect TLS endpoint."],
-            "source": "cache_miss",
-            "checked_at": "",
+            "source": "cache_miss", "checked_at": "",
         }
 
     if probe is not None:
@@ -1537,22 +1554,138 @@ def audit_tls_endpoint(
             ),
         )
     return {
-        "host": h,
-        "port": p_num,
-        "tls_version": info["tls_version"],
-        "cipher_name": info["cipher_name"],
-        "cipher_bits": int(info["cipher_bits"]),
-        "cert_subject": info["cert_subject"],
-        "cert_issuer": info["cert_issuer"],
-        "cert_not_after": info["cert_not_after"],
-        "days_remaining": int(info["days_remaining"]),
-        "san_count": int(info["san_count"]),
-        "nist_800_52_compliant": nist_ok,
-        "score": score,
-        "grade": grade,
-        "findings": findings,
-        "source": "live",
-        "checked_at": ts,
+        "host": h, "port": p_num, "tls_version": info["tls_version"], "cipher_name": info["cipher_name"],
+        "cipher_bits": int(info["cipher_bits"]), "cert_subject": info["cert_subject"],
+        "cert_issuer": info["cert_issuer"], "cert_not_after": info["cert_not_after"],
+        "days_remaining": int(info["days_remaining"]), "san_count": int(info["san_count"]),
+        "nist_800_52_compliant": nist_ok, "score": score, "grade": grade,
+        "findings": findings, "source": "live", "checked_at": ts,
+    }
+
+
+def _score_http_headers(hdrs: dict[str, str]) -> tuple[int, str, bool, list[str]]:
+    score = 0
+    findings: list[str] = []
+    hsts = hdrs.get("strict-transport-security", "")
+    csp = hdrs.get("content-security-policy", "")
+    xcto = hdrs.get("x-content-type-options", "")
+    xfo = hdrs.get("x-frame-options", "")
+    refp = hdrs.get("referrer-policy", "")
+    permp = hdrs.get("permissions-policy", "")
+
+    if hsts and "max-age=" in hsts.lower():
+        score += 25
+    else:
+        findings.append("Missing Strict-Transport-Security (HSTS) header.")
+
+    if csp:
+        score += 25
+    else:
+        findings.append("Missing Content-Security-Policy (CSP) header.")
+
+    if xcto.strip().lower() == "nosniff":
+        score += 15
+    else:
+        findings.append("Missing X-Content-Type-Options: nosniff header.")
+
+    if xfo or ("frame-ancestors" in csp.lower()):
+        score += 15
+    else:
+        findings.append("Missing clickjacking defense (X-Frame-Options or CSP frame-ancestors).")
+
+    if refp:
+        score += 10
+    else:
+        findings.append("Missing Referrer-Policy header.")
+
+    if permp:
+        score += 10
+    else:
+        findings.append("Missing Permissions-Policy header.")
+
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    return score, grade, score >= 80, findings
+
+
+def audit_http_headers(host: str, *, live: bool = False, probe=None) -> dict[str, Any]:
+    """Offline-first HTTPS Security Headers & OWASP Posture Grader (HSTS, CSP, XFO, XCTO, Referrer, Permissions)."""
+    h = _normalize_domain(host)
+    if not live:
+        with conn() as c:
+            row = c.execute(
+                "SELECT * FROM net_intel_http_headers_cache WHERE host=?",
+                (h,),
+            ).fetchone()
+        if row:
+            return {
+                "host": row["host"],
+                "status_code": int(row["status_code"]),
+                "hsts": row["hsts"],
+                "csp_present": bool(row["csp_present"]),
+                "x_content_type_options": row["x_content_type_options"],
+                "x_frame_options": row["x_frame_options"],
+                "referrer_policy": row["referrer_policy"],
+                "permissions_policy_present": bool(row["permissions_policy_present"]),
+                "server_header": row["server_header"],
+                "owasp_baseline_pass": bool(row["owasp_baseline_pass"]),
+                "score": int(row["score"]),
+                "grade": row["grade"],
+                "findings": json.loads(row["findings_json"] or "[]"),
+                "source": "cache",
+                "checked_at": row["checked_at"],
+            }
+        return {
+            "host": h, "status_code": 0, "hsts": "", "csp_present": False,
+            "x_content_type_options": "", "x_frame_options": "", "referrer_policy": "",
+            "permissions_policy_present": False, "server_header": "",
+            "owasp_baseline_pass": False, "score": 0, "grade": "F",
+            "findings": ["Not cached locally; re-run with live=true to inspect HTTPS security headers."],
+            "source": "cache_miss", "checked_at": "",
+        }
+
+    if probe is not None:
+        status_code, raw_hdrs = probe(h)
+    else:
+        url = f"https://{h}/"
+        req = urllib.request.Request(url, method="GET", headers={"User-Agent": "MMIT-NetIntel/0.73"})
+        try:
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                status_code = int(getattr(resp, "status", 200))
+                raw_hdrs = dict(resp.headers.items())
+        except urllib.error.HTTPError as err:
+            status_code = int(err.code)
+            raw_hdrs = dict(err.headers.items()) if err.headers else {}
+
+    hdrs = {str(k).lower(): str(v) for k, v in (raw_hdrs or {}).items()}
+    score, grade, owasp_ok, findings = _score_http_headers(hdrs)
+    ts = now()
+    hsts = hdrs.get("strict-transport-security", "")[:240]
+    csp_present = bool(hdrs.get("content-security-policy", ""))
+    xcto = hdrs.get("x-content-type-options", "")[:64]
+    xfo = hdrs.get("x-frame-options", "")[:64]
+    refp = hdrs.get("referrer-policy", "")[:120]
+    permp = bool(hdrs.get("permissions-policy", ""))
+    srv = hdrs.get("server", "")[:120]
+
+    with conn() as c:
+        c.execute(
+            """INSERT OR REPLACE INTO net_intel_http_headers_cache
+            (host, status_code, hsts, csp_present, x_content_type_options, x_frame_options,
+             referrer_policy, permissions_policy_present, server_header, owasp_baseline_pass,
+             score, grade, findings_json, checked_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (
+                h, status_code, hsts, 1 if csp_present else 0, xcto, xfo, refp,
+                1 if permp else 0, srv, 1 if owasp_ok else 0, score, grade,
+                json.dumps(findings), ts,
+            ),
+        )
+    return {
+        "host": h, "status_code": status_code, "hsts": hsts, "csp_present": csp_present,
+        "x_content_type_options": xcto, "x_frame_options": xfo, "referrer_policy": refp,
+        "permissions_policy_present": permp, "server_header": srv,
+        "owasp_baseline_pass": owasp_ok, "score": score, "grade": grade,
+        "findings": findings, "source": "live", "checked_at": ts,
     }
 
 
@@ -1570,8 +1703,22 @@ def api_network_intel_tls_audit(request: Request, host: str, port: int = 443, li
     return JSONResponse(res)
 
 
+@router.get("/api/v1/network/intel/http-headers")
+def api_network_intel_http_headers(request: Request, host: str, live: bool = False):
+    tok = apiq.authenticate(request, "compliance:read")
+    if not apiq.allowed_orgs(tok):
+        raise ApiError(403, "forbidden", "Token has no organization access")
+    try:
+        res = audit_http_headers(host, live=live)
+    except ValueError as exc:
+        raise ApiError(400, "invalid_parameter", str(exc))
+    except Exception as exc:
+        raise ApiError(502, "upstream_error", f"HTTP header audit failed: {exc}")
+    return JSONResponse(res)
+
+
 def _cache_stats() -> dict[str, int]:
-    out = {"cloud_prefixes": 0, "rpki": 0, "rdap": 0, "asn": 0, "ipinfo": 0, "peeringdb": 0, "github_releases": 0, "iocs": 0, "domain_posture": 0, "tls_audits": 0}
+    out = {"cloud_prefixes": 0, "rpki": 0, "rdap": 0, "asn": 0, "ipinfo": 0, "peeringdb": 0, "github_releases": 0, "iocs": 0, "domain_posture": 0, "tls_audits": 0, "http_headers": 0}
     try:
         with conn() as c:
             out["cloud_prefixes"] = c.execute("SELECT COUNT(*) FROM net_intel_cloud_prefixes").fetchone()[0]
@@ -1584,6 +1731,7 @@ def _cache_stats() -> dict[str, int]:
             out["iocs"] = c.execute("SELECT COUNT(*) FROM net_intel_ioc_feed").fetchone()[0]
             out["domain_posture"] = c.execute("SELECT COUNT(*) FROM net_intel_domain_posture_cache").fetchone()[0]
             out["tls_audits"] = c.execute("SELECT COUNT(*) FROM net_intel_tls_audit_cache").fetchone()[0]
+            out["http_headers"] = c.execute("SELECT COUNT(*) FROM net_intel_http_headers_cache").fetchone()[0]
     except Exception:
         pass
     return out
@@ -1654,6 +1802,8 @@ def ui_network_intel_post(
             result = check_domain_posture(domain, live=is_live)
         elif action == "tls_audit":
             result = audit_tls_endpoint(domain, port=443, live=is_live)
+        elif action == "http_headers":
+            result = audit_http_headers(domain, live=is_live)
         elif action == "sync_iocs":
             result = sync_abusech_iocs(feed="all", days=1, limit=100)
         elif action == "edl":

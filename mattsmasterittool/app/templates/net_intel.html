@@ -19,6 +19,7 @@
         <th scope="col">IOC Blocklist</th>
         <th scope="col">Domain Posture</th>
         <th scope="col">TLS Audits</th>
+        <th scope="col">HTTP Headers</th>
       </tr>
     </thead>
     <tbody>
@@ -33,6 +34,7 @@
         <td>{{ stats.iocs }}</td>
         <td>{{ stats.domain_posture }}</td>
         <td>{{ stats.tls_audits }}</td>
+        <td>{{ stats.http_headers }}</td>
       </tr>
     </tbody>
   </table>
@@ -54,6 +56,7 @@
           <option value="domain_posture" {% if form_action == 'domain_posture' %}selected{% endif %}>Domain &amp; Email Security Posture (DNSSEC / CAA / SPF / DMARC)</option>
           <option value="edl" {% if form_action == 'edl' %}selected{% endif %}>Firewall EDL / IOC Blocklist Generator</option>
           <option value="github_release" {% if form_action == 'github_release' %}selected{% endif %}>Firmware &amp; Infrastructure Release Check (GitHub)</option>
+          <option value="http_headers" {% if form_action == 'http_headers' %}selected{% endif %}>HTTP Security Headers &amp; OWASP Grader</option>
           <option value="ipinfo" {% if form_action == 'ipinfo' %}selected{% endif %}>IP Geolocation &amp; Anycast (IPinfo)</option>
           <option value="peeringdb" {% if form_action == 'peeringdb' %}selected{% endif %}>PeeringDB ASN &amp; IXP Profile</option>
           <option value="rdap" {% if form_action == 'rdap' %}selected{% endif %}>RDAP IP Ownership (RIR)</option>
