@@ -17998,11 +17998,40 @@
     },
     "/api/v1/compliance/nist-oscal-sync": {
       "post": {
-        "description": "Fetches the official NIST SP 800-53 Rev 5 OSCAL JSON catalog from usnistgov/oscal-content and caches control families, base controls, and enhancements.",
+        "description": "Fetches the official NIST SP 800-53 Rev 5 OSCAL JSON catalog from usnistgov/oscal-content and caches control families, base controls, and enhancements. Requires Idempotency-Key.",
         "operationId": "syncNistOscalCatalog",
-        "parameters": [],
+        "parameters": [
+          {
+            "description": "Unique per create. Repeating the same request with the same key returns the first answer (Idempotent-Replayed: true) and creates nothing; keys last 24 hours.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "source_url": {
+                    "default": "",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
-          "200": {
+          "201": {
             "content": {
               "application/json": {
                 "schema": {
@@ -18040,8 +18069,23 @@
                 }
               }
             },
-            "description": "The record",
+            "description": "Created. Location points at the new record.",
             "headers": {
+              "Idempotent-Replayed": {
+                "description": "true when this is a stored answer for a repeated key",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              },
               "X-API-Version": {
                 "$ref": "#/components/headers/X-API-Version"
               },
@@ -18059,9 +18103,6 @@
               }
             }
           },
-          "304": {
-            "description": "Not modified"
-          },
           "400": {
             "$ref": "#/components/responses/BadRequest"
           },
@@ -18070,6 +18111,12 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
           },
           "429": {
             "$ref": "#/components/responses/RateLimited"
@@ -50864,6 +50911,151 @@
           }
         ],
         "summary": "List cross-vendor firewall rule hygiene findings",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/rule-hygiene/nist-800-41": {
+      "get": {
+        "description": "Maps shadowed, redundant, overly permissive, exposed admin port, missing logging/description, and stale/disabled firewall rules across all 8 adapters into a NIST SP 800-41 Rev 1 / SP 800-53 Rev 5 (SC-7, AU-2, CM-6, CM-7) compliance scorecard.",
+        "operationId": "getFirewallNist80041Scorecard",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "vendor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "org_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "controls": {
+                      "description": "Per-section NIST SP 800-41 Rev 1 / SP 800-53 Rev 5 control outcomes",
+                      "type": "array"
+                    },
+                    "devices": {
+                      "description": "Per-device compliance scores ranked worst-first",
+                      "type": "array"
+                    },
+                    "devices_evaluated": {
+                      "description": "Total firewall devices evaluated across adapters",
+                      "type": "integer"
+                    },
+                    "framework": {
+                      "description": "Compliance standard name (NIST SP 800-41 Rev 1)",
+                      "type": "string"
+                    },
+                    "nist_800_41_ready": {
+                      "description": "Whether the firewall fleet meets NIST SP 800-41 baseline readiness",
+                      "type": "boolean"
+                    },
+                    "org_id": {
+                      "description": "Organization ID evaluated",
+                      "type": "integer"
+                    },
+                    "overall_grade": {
+                      "description": "Fleet-wide letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "overall_score": {
+                      "description": "Fleet-wide NIST SP 800-41 compliance score (0-100)",
+                      "type": "integer"
+                    },
+                    "priority_actions": {
+                      "description": "Top prioritized remediation actions",
+                      "type": "array"
+                    },
+                    "rules_evaluated": {
+                      "description": "Total firewall rules evaluated",
+                      "type": "integer"
+                    },
+                    "total_findings": {
+                      "description": "Total hygiene findings across evaluated rules",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Compute NIST SP 800-41 Rev 1 firewall policy compliance scorecard across all adapters",
         "tags": [
           "Firewall"
         ]

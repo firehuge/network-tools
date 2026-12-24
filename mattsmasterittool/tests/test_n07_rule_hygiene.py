@@ -611,3 +611,26 @@ add chain=forward action=accept protocol=tcp dst-port=3389 disabled=yes
     f3 = analyze_rules(rules3, vendor="mikrotik", device_name="chr-edge")
     ftypes3 = {x["finding_type"] for x in f3}
     assert {"overly_permissive", "shadowed", "disabled_stale"} <= ftypes3
+
+
+def test_nist_800_41_scorecard_and_markdown_export():
+    from app.p4 import rule_hygiene as R
+
+    rep = {
+        "summary": {"devices_analyzed": 2, "rules_analyzed": 24},
+        "items": [
+            {"device_name": "fw-edge-1", "vendor": "panos", "finding_type": "overly_permissive", "severity": "critical"},
+            {"device_name": "fw-edge-1", "vendor": "panos", "finding_type": "shadowed", "severity": "medium"},
+            {"device_name": "fw-branch-2", "vendor": "fortigate", "finding_type": "missing_logging", "severity": "low"},
+        ],
+    }
+    sc = R.compute_nist_800_41_scorecard(rep, org_id=1)
+    assert sc["devices_evaluated"] == 2 and sc["rules_evaluated"] == 24 and sc["total_findings"] == 3
+    assert sc["overall_score"] < 80 and sc["nist_800_41_ready"] is False
+    assert sc["devices"][0]["device_name"] == "fw-edge-1"
+    assert len(sc["controls"]) == 5
+    md = R.render_nist_800_41_markdown(sc)
+    assert "NIST SP 800-41 Rev 1" in md and "fw-edge-1" in md and "SC-7(5)" in md
+
+    clean = R.compute_nist_800_41_scorecard({"summary": {"devices_analyzed": 1, "rules_analyzed": 10}, "items": []}, org_id=1)
+    assert clean["overall_score"] == 100 and clean["overall_grade"] == "A" and clean["nist_800_41_ready"] is True

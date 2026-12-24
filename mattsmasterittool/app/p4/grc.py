@@ -390,6 +390,13 @@ _NIST_OSCAL_ALLOWED_PREFIX = "/usnistgov/oscal-content/"
 _NIST_OSCAL_MAX_BYTES = 25 * 1024 * 1024
 
 
+
+from pydantic import BaseModel as _BaseModel
+
+
+class NistOscalSyncIn(_BaseModel):
+    source_url: str = ""
+
 def ensure_nist_oscal_schema() -> None:
     from .. import db as _db
     with _db.conn() as c:

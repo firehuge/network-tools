@@ -69,6 +69,7 @@ from . import ssp_workbench as SSPWB
 from . import config_baselines as CFGBL
 from . import pia_register as PIAREG
 from . import opportunity_radar as OPPRAD
+from . import grc as GRC
 
 MACHINE = "machine endpoint with its own shared token (agents, collectors, device reports); not the integrator API"
 UI = "browser JSON for MMIT's own pages (session sign-in, CSRF); not a stable integration surface"
@@ -378,6 +379,7 @@ PUBLIC = {
                                                     desc="Returns cached opt-in external IP reputation lookups (AbuseIPDB v2 and AlienVault OTX) scoped to the token's organizations, plus configured provider status."),
     ("GET", "/api/v1/security/kev-priority"): _P("listSecurityKevPriority", "List CISA KEV risk-based prioritized vulnerabilities", "vulns:read", "Vulnerabilities", KEVPRIO.COLS_KEV_PRIORITY,
                                                  desc="Deterministic, tenant-scoped CISA Known Exploited Vulnerabilities (KEV) prioritization correlating vs_findings, asset_cves, and SBOM components against BOD 22-01 due dates, ransomware campaign use, and asset criticality. Supports optional priority, due_state, ransomware, org_id, and q query parameters."),
+    ("GET", "/api/v1/network/rule-hygiene/nist-800-41"): _I("getFirewallNist80041Scorecard", "Compute NIST SP 800-41 Rev 1 firewall policy compliance scorecard across all adapters", "compliance:read", "Firewall", RHYG.COLS_NIST_800_41, desc="Maps shadowed, redundant, overly permissive, exposed admin port, missing logging/description, and stale/disabled firewall rules across all 8 adapters into a NIST SP 800-41 Rev 1 / SP 800-53 Rev 5 (SC-7, AU-2, CM-6, CM-7) compliance scorecard."),
     ("GET", "/api/v1/network/rule-hygiene"): _P("listNetworkRuleHygiene", "List cross-vendor firewall rule hygiene findings", "compliance:read", "Firewall", RHYG.COLS_RULE_HYGIENE,
                                                 desc="Deterministic, tenant-scoped firewall rule hygiene findings across PAN-OS, FortiGate, Juniper Junos, pfSense, and Cisco FTD "
                                                      "(shadowed, redundant, disabled/stale, overly permissive any-any, exposed admin ports 22/23/80/3389, missing logging, missing descriptions). "
@@ -388,9 +390,9 @@ PUBLIC = {
                                                        desc="Returns locally cached MITRE ATT&CK STIX 2.1 collection metadata synced from mitre-attack/attack-stix-data."), 
     ("GET", "/api/v1/sbom/deps-dev"): dict(id="getSbomDepsDev", kind="object", summary="Get Google deps.dev v3 multi-ecosystem package metadata & supply-chain cache", scope="compliance:read", tag="SBOM",
                                            desc="Queries cached or live Google deps.dev v3 package metadata (PyPI, npm, Go, Maven, Cargo) for SBOM supply-chain analysis."),
-    ("POST", "/api/v1/compliance/nist-oscal-sync"): _I("syncNistOscalCatalog", "Sync public-domain NIST SP 800-53 Rev 5 OSCAL JSON catalog", "compliance:write", "Compliance",
-        (("provider", "string"), ("version", "string"), ("oscal_version", "string"), ("families_count", "integer"), ("controls_count", "integer"), ("enhancements_count", "integer"), ("synced_at", "string")),
-        desc="Fetches the official NIST SP 800-53 Rev 5 OSCAL JSON catalog from usnistgov/oscal-content and caches control families, base controls, and enhancements."),
+    ("POST", "/api/v1/compliance/nist-oscal-sync"): dict(id="syncNistOscalCatalog", kind="create", model="NistOscalSyncIn", summary="Sync public-domain NIST SP 800-53 Rev 5 OSCAL JSON catalog", scope="compliance:write", tag="Compliance",
+        cols=(("provider", "string"), ("version", "string"), ("oscal_version", "string"), ("families_count", "integer"), ("controls_count", "integer"), ("enhancements_count", "integer"), ("synced_at", "string")),
+        desc="Fetches the official NIST SP 800-53 Rev 5 OSCAL JSON catalog from usnistgov/oscal-content and caches control families, base controls, and enhancements. Requires Idempotency-Key."),
     ("GET", "/api/v1/compliance/nist-oscal-status"): dict(id="getNistOscalStatus", kind="object", summary="Get NIST SP 800-53 Rev 5 OSCAL catalog status and filterable control browser", scope="compliance:read", tag="Compliance",
         desc="Returns NIST SP 800-53 Rev 5 OSCAL catalog sync metadata, family rollups, and filterable controls (?family=AC&q_text=access&limit=100)."),
     ("GET", "/api/v1/sbom/kev-status"): dict(id="getSbomKevStatus", kind="object", summary="Get CISA KEV catalog sync status for SBOM prioritization", scope="compliance:read", tag="SBOM",
@@ -749,6 +751,7 @@ _EXTRA_TREES = {
     ("POST", "/api/v1/mcp"): True,
     ("GET", "/api/v1/portfolio/summary"): {"items": {c[0]: True for c in PORTF.COLS_PORTFOLIO}, "summary": True, **_ENV},
     ("GET", "/api/v1/network/rule-hygiene"): {"items": {c[0]: True for c in RHYG.COLS_RULE_HYGIENE}, "summary": True, **_ENV},
+    ("GET", "/api/v1/network/rule-hygiene/nist-800-41"): {c[0]: True for c in RHYG.COLS_NIST_800_41},
     ("GET", "/api/v1/assets/eol-radar"): {"items": {c[0]: True for c in EOLR.COLS_EOL_RADAR}, "summary": True, **_ENV},
     ("GET", "/api/v1/netcfg/{aid}/security-diff"): {"asset_id": True, "version_a": True, "version_b": True, "findings": True, "summary": True, "risk": True, "vendor": True},
     ("GET", "/api/v1/security/threat-intel"): {"items": {c[0]: True for c in TI.COLS_THREAT_INTEL}, "providers": True, **_ENV},
@@ -1087,7 +1090,7 @@ def _op(method, path, m, op):
                  "TicketPatchIn": apiwrite.TicketPatchIn, "TicketNoteIn": apiwrite.TicketNoteIn,
                  "ChangeIn": apiwrite.ChangeIn, "ChangePatchIn": apiwrite.ChangePatchIn, "ChangeEvidenceIn": apiwrite.ChangeEvidenceIn,
                  "AssetPatchIn": apiwrite.AssetPatchIn, "FindingsBulkIn": apiwrite.FindingsBulkIn, "FindingPatchIn": apiwrite.FindingPatchIn, "CatalogOrderIn": catfulfill.CatalogOrderIn, "CatalogExecuteIn": catfulfill.CatalogExecuteIn, "PbcCreateIn": auditview.PbcCreateIn, "DependencyIn": SD.DependencyIn, "PathTraceRunIn": PT.PathTraceRunIn, "PathTraceLinkIn": PT.PathTraceLinkIn, "ArtifactVerifyIn": EA.ArtifactVerifyIn, "ClassCCreateIn": EA.ClassCCreateIn, "OscalDiffIn": EA.OscalDiffIn, "ReportPreviewIn": RB.ReportPreviewIn, "SavedReportIn": RB.SavedReportIn, "ShredRequestIn": RFP.ShredRequestIn, "RequirementCreateIn": RFP.RequirementCreateIn, "OutlineCreateIn": RFP.OutlineCreateIn, "ReviewCreateIn": RFP.ReviewCreateIn, "LibItemIn": PCL.LibItemIn, "PastPerfIn": PCL.PastPerfIn, "KeyPersonnelIn": PCL.KeyPersonnelIn, "RateSetIn": PRC.RateSetIn, "LcatIn": PRC.LcatIn, "LcatBenchmarkIn": PRC.LcatBenchmarkIn, "LaborLineIn": PRC.LaborLineIn, "OdcLineIn": PRC.OdcLineIn, "TeamingIn": PRC.TeamingIn, "WinLossIn": PROP.WinLossIn, "ContractEvmIn": KCON.ContractEvmIn, "ContractTransitionIn": KCON.ContractTransitionIn, "ContractPastPerfIn": KCON.ContractPastPerfIn, "AuditBundleIn": AUDBND.AuditBundleIn, "AgencyChecklistImportIn": AGCHK.AgencyChecklistImportIn, "ConmonPromotePoamIn": CONMON.ConmonPromotePoamIn, "PolicyDiffIn": PDIFF.PolicyDiffIn, "RemediationPlanIn": FWREM.RemediationPlanIn, "IrRunbookActionIn": IRRB.IrRunbookActionIn, "VendorRiskCreateIn": VRISK.VendorRiskCreateIn,
-    "DrExerciseCreateIn": DREX.DrExerciseCreateIn, "TrainingCompletionCreateIn": SECTRN.TrainingCompletionCreateIn, "SegMatrixWriteIn": SEGMAT.SegMatrixWriteIn, "AccessReviewActionIn": ACCREV.AccessReviewActionIn, "RiskWaiverCreateIn": RWAIV.RiskWaiverCreateIn, "SspNarrativeUpsertIn": SSPWB.SspNarrativeUpsertIn, "ConfigBaselineCreateIn": CFGBL.ConfigBaselineCreateIn, "PiaRecordCreateIn": PIAREG.PiaRecordCreateIn, "McpServerCreateIn": MCPH.McpServerCreateIn, "OpportunityRadarIngestIn": OPPRAD.OpportunityRadarIngestIn, "OpportunityWatchlistIn": OPPRAD.OpportunityWatchlistIn, "OpportunityPromoteIn": OPPRAD.OpportunityPromoteIn, "GrantsGovSyncIn": OPPRAD.GrantsGovSyncIn, "UsaSpendingSyncIn": OPPRAD.UsaSpendingSyncIn, "GsaCalcSyncIn": OPPRAD.GsaCalcSyncIn, "FederalRegisterSyncIn": OPPRAD.FederalRegisterSyncIn}
+    "DrExerciseCreateIn": DREX.DrExerciseCreateIn, "TrainingCompletionCreateIn": SECTRN.TrainingCompletionCreateIn, "SegMatrixWriteIn": SEGMAT.SegMatrixWriteIn, "AccessReviewActionIn": ACCREV.AccessReviewActionIn, "RiskWaiverCreateIn": RWAIV.RiskWaiverCreateIn, "SspNarrativeUpsertIn": SSPWB.SspNarrativeUpsertIn, "ConfigBaselineCreateIn": CFGBL.ConfigBaselineCreateIn, "PiaRecordCreateIn": PIAREG.PiaRecordCreateIn, "McpServerCreateIn": MCPH.McpServerCreateIn, "OpportunityRadarIngestIn": OPPRAD.OpportunityRadarIngestIn, "OpportunityWatchlistIn": OPPRAD.OpportunityWatchlistIn, "OpportunityPromoteIn": OPPRAD.OpportunityPromoteIn, "GrantsGovSyncIn": OPPRAD.GrantsGovSyncIn, "UsaSpendingSyncIn": OPPRAD.UsaSpendingSyncIn, "GsaCalcSyncIn": OPPRAD.GsaCalcSyncIn, "FederalRegisterSyncIn": OPPRAD.FederalRegisterSyncIn, "NistOscalSyncIn": GRC.NistOscalSyncIn}
         mod = _MODS[m["model"]].model_json_schema()
         if m.get("hmac"):
             ps.append({"name": "X-MMIT-Signature", "in": "header", "required": True, "schema": {"type": "string"},

@@ -1782,6 +1782,7 @@ def ui_rule_hygiene(
         u,
         items=data["items"],
         summary=data["summary"],
+        nist_scorecard=compute_nist_800_41_scorecard(data, org_id=org_id),
         filter_vendor=v_clean,
         filter_finding_type=t_clean,
         filter_severity=s_clean,
@@ -1894,3 +1895,188 @@ def api_network_rule_hygiene(
     payload["summary"] = res["summary"]
     hdrs = {k: v for k, v in resp.headers.items() if k.lower() not in ("content-length", "content-type")}
     return Response(json.dumps(payload), media_type="application/json", headers=hdrs)
+
+
+# ------------------------------------------------------------------ NIST SP 800-41 Rev 1 Scorecard & Evidence Export
+
+COLS_NIST_800_41 = (
+    ("framework", "Compliance standard name (NIST SP 800-41 Rev 1)"),
+    ("org_id", "Organization ID evaluated", "int"),
+    ("overall_score", "Fleet-wide NIST SP 800-41 compliance score (0-100)", "int"),
+    ("overall_grade", "Fleet-wide letter grade (A-F)"),
+    ("nist_800_41_ready", "Whether the firewall fleet meets NIST SP 800-41 baseline readiness", "bool"),
+    ("devices_evaluated", "Total firewall devices evaluated across adapters", "int"),
+    ("rules_evaluated", "Total firewall rules evaluated", "int"),
+    ("total_findings", "Total hygiene findings across evaluated rules", "int"),
+    ("controls", "Per-section NIST SP 800-41 Rev 1 / SP 800-53 Rev 5 control outcomes", "list"),
+    ("devices", "Per-device compliance scores ranked worst-first", "list"),
+    ("priority_actions", "Top prioritized remediation actions", "list"),
+)
+
+_NIST_800_41_CONTROLS: tuple[tuple[str, str, str, tuple[str, ...], int], ...] = (
+    ("4.1", "Default-Deny & Least-Privilege Policy", "SC-7(5), AC-4", ("overly_permissive",), 18),
+    ("4.2", "Rule Ordering, Shadowing & Redundancy Hygiene", "CM-6, SC-7", ("shadowed", "redundant"), 8),
+    ("4.3", "Administrative & Management Plane Protection", "SC-7(11), AC-17", ("exposed_admin_port",), 20),
+    ("4.4", "Policy Logging, Auditing & Accountability", "AU-2, AU-3", ("missing_logging", "missing_description"), 5),
+    ("4.5", "Stale & Disabled Policy Lifecycle Cleanup", "CM-7, CM-6", ("disabled_stale",), 6),
+)
+
+
+def _score_grade(score: int) -> str:
+    if score >= 90:
+        return "A"
+    if score >= 80:
+        return "B"
+    if score >= 70:
+        return "C"
+    if score >= 60:
+        return "D"
+    return "F"
+
+
+def compute_nist_800_41_scorecard(report: dict[str, Any], *, org_id: int = 1) -> dict[str, Any]:
+    """Compute a NIST SP 800-41 Rev 1 Firewall Policy Compliance Scorecard from a rule-hygiene report."""
+    items = list(report.get("items") or [])
+    summary = dict(report.get("summary") or {})
+    by_type: dict[str, int] = {}
+    by_device: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for f in items:
+        ft = str(f.get("finding_type") or "")
+        by_type[ft] = by_type.get(ft, 0) + 1
+        dkey = (str(f.get("device_name") or "unknown"), str(f.get("vendor") or "unknown"))
+        by_device.setdefault(dkey, []).append(f)
+
+    controls: list[dict[str, Any]] = []
+    total_penalty = 0
+    priority_actions: list[str] = []
+    for sec, title, sp80053, ftypes, weight in _NIST_800_41_CONTROLS:
+        cnt = sum(by_type.get(ft, 0) for ft in ftypes)
+        pen = min(weight * 2, cnt * weight) if cnt else 0
+        total_penalty += pen
+        status = "pass" if cnt == 0 else ("fail" if pen >= 15 else "warn")
+        controls.append(
+            {
+                "section": f"NIST SP 800-41 §{sec}",
+                "title": title,
+                "nist_800_53": sp80053,
+                "finding_types": list(ftypes),
+                "finding_count": cnt,
+                "status": status,
+            }
+        )
+        if cnt > 0:
+            priority_actions.append(
+                f"NIST SP 800-41 §{sec} ({sp80053}): remediate {cnt} {', '.join(ftypes)} finding(s) under {title}"
+            )
+
+    overall_score = max(0, 100 - min(100, total_penalty))
+    overall_grade = _score_grade(overall_score)
+    crit_or_high = sum(1 for f in items if str(f.get("severity") or "") in ("critical", "high"))
+    ready = overall_score >= 80 and crit_or_high == 0
+
+    devices: list[dict[str, Any]] = []
+    for (dname, dvendor), ditems in by_device.items():
+        dpen = 0
+        for f in ditems:
+            sev = str(f.get("severity") or "low")
+            dpen += 20 if sev == "critical" else (12 if sev == "high" else (6 if sev == "medium" else 3))
+        dscore = max(0, 100 - min(100, dpen))
+        devices.append(
+            {
+                "device_name": dname,
+                "vendor": dvendor,
+                "finding_count": len(ditems),
+                "critical_high_count": sum(1 for f in ditems if str(f.get("severity") or "") in ("critical", "high")),
+                "score": dscore,
+                "grade": _score_grade(dscore),
+            }
+        )
+    devices.sort(key=lambda x: (x["score"], x["device_name"]))
+
+    return {
+        "framework": "NIST SP 800-41 Rev 1 (Guidelines on Firewalls and Firewall Policy)",
+        "org_id": int(org_id),
+        "overall_score": overall_score,
+        "overall_grade": overall_grade,
+        "nist_800_41_ready": ready,
+        "devices_evaluated": int(summary.get("devices_analyzed") or len(devices)),
+        "rules_evaluated": int(summary.get("rules_analyzed") or 0),
+        "total_findings": len(items),
+        "controls": controls,
+        "devices": devices,
+        "priority_actions": priority_actions,
+    }
+
+
+def render_nist_800_41_markdown(scorecard: dict[str, Any]) -> str:
+    """Render a clean Markdown audit evidence pack for CMMC / FedRAMP / CAB reviewers."""
+    lines = [
+        f"# {scorecard['framework']} — Firewall Policy Audit Evidence",
+        "",
+        f"- **Organization ID:** `{scorecard['org_id']}`",
+        f"- **Overall Compliance Score:** **{scorecard['overall_score']} / 100 ({scorecard['overall_grade']})**",
+        f"- **NIST SP 800-41 Baseline Ready:** `{'YES' if scorecard['nist_800_41_ready'] else 'NO'}`",
+        f"- **Scope:** `{scorecard['devices_evaluated']}` firewall device(s), `{scorecard['rules_evaluated']}` rule(s), `{scorecard['total_findings']}` hygiene finding(s)",
+        "",
+        "## Control Matrix (NIST SP 800-41 Rev 1 / SP 800-53 Rev 5)",
+        "",
+        "| Section | Control | NIST 800-53 | Findings | Status |",
+        "| --- | --- | --- | ---: | --- |",
+    ]
+    for c in scorecard.get("controls") or []:
+        lines.append(
+            f"| {c['section']} | {c['title']} | {c['nist_800_53']} | {c['finding_count']} | {str(c['status']).upper()} |"
+        )
+    if scorecard.get("devices"):
+        lines.extend(["", "## Per-Device Scorecard (Worst-First)", "", "| Device | Vendor | Findings | Critical/High | Score | Grade |", "| --- | --- | ---: | ---: | ---: | --- |"])
+        for d in scorecard["devices"]:
+            lines.append(
+                f"| {d['device_name']} | {d['vendor']} | {d['finding_count']} | {d['critical_high_count']} | {d['score']} | {d['grade']} |"
+            )
+    if scorecard.get("priority_actions"):
+        lines.extend(["", "## Priority Remediation Actions", ""])
+        for act in scorecard["priority_actions"]:
+            lines.append(f"- {act}")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.get("/network/rule-hygiene/nist-800-41.md")
+def ui_rule_hygiene_nist_800_41_md(
+    vendor: str = "",
+    u=Depends(user),
+):
+    org_id = _active_org(u)
+    v_clean = vendor.strip().lower() if vendor.strip().lower() in VALID_VENDORS else ""
+    rep = load_org_rule_hygiene(org_id, vendor=v_clean)
+    sc = compute_nist_800_41_scorecard(rep, org_id=org_id)
+    md = render_nist_800_41_markdown(sc)
+    audit(u, f"Exported NIST SP 800-41 firewall policy evidence pack (org {org_id})")
+    return Response(
+        md,
+        media_type="text/markdown; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="mmit-nist-800-41-org{org_id}.md"'},
+    )
+
+
+@router.get("/api/v1/network/rule-hygiene/nist-800-41")
+def api_network_rule_hygiene_nist_800_41(
+    request: Request,
+    vendor: Optional[str] = None,
+    org_id: Optional[int] = None,
+):
+    tok = apiq.authenticate(request, "compliance:read")
+    allowed = apiq.allowed_orgs(tok)
+    if not allowed:
+        raise ApiError(403, "forbidden", "Token has no organization access")
+    if org_id is not None:
+        if int(org_id) not in allowed:
+            raise ApiError(403, "forbidden", "Organization outside token scope")
+        target_org = int(org_id)
+    else:
+        target_org = min(allowed)
+    v_clean = (vendor or "").strip().lower()
+    if v_clean and v_clean not in VALID_VENDORS:
+        raise ApiError(400, "invalid_parameter", "Invalid vendor filter")
+    rep = load_org_rule_hygiene(target_org, vendor=v_clean)
+    return JSONResponse(compute_nist_800_41_scorecard(rep, org_id=target_org))
