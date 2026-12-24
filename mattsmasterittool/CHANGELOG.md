@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 0.85.0-beta.1 (2026-12-24)
+- Added Multi-Vendor NAT/VIP & CISA BOD 23-02 Exposure Auditor (`POST /api/v1/network/nat-exposure/audit`, `POST /network/nat-exposure/audit.md`).
+
 ## 0.84.0-beta.1 (2026-12-24)
 - Added DCAA Provisional Indirect Rate, EIA-748 EVM Variance & FAR 52.232-22 CLIN Funding Auditor (`GET /api/v1/contracts/evm-dcaa-audit`, JSON & Markdown).
 

@@ -25839,6 +25839,74 @@
         ]
       }
     },
+    "/api/v1/contracts/cpars-narratives": {
+      "get": {
+        "description": "Scores and formats past performance references by 3-year recency, NAICS match, dollar value, and CPARS average, plus flags open CPARS rebuttal deadlines (?naics=&min_value=&format=markdown).",
+        "operationId": "getCparsPastPerfNarratives",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "proposals:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "FAR 15.305 Past Performance & CPARS proposal narrative generator with rebuttal alerts (JSON or Markdown)",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/ecfr": {
       "get": {
         "description": "Returns eCFR Title 48 and Title 32 amendment dates, chapter/part structure, key GovCon/cyber parts, and local Clause Library cross-references. Pass refresh=1 to live-sync from www.ecfr.gov.",
@@ -50065,6 +50133,105 @@
         ]
       }
     },
+    "/api/v1/network/nat-exposure/audit": {
+      "post": {
+        "description": "Audits PAN-OS, FortiGate, pfSense, Junos, IOS-XE, VyOS, and MikroTik NAT/VIP rules for internet-exposed management/DB ports (SSH, RDP, SMB, WinRM, SQL, Redis) and unrestricted 1:1 static NATs.",
+        "operationId": "auditNatExposureBod2302",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "cisa_bod_23_02_ready": {
+                      "description": "Whether NAT/VIP config passes CISA BOD 23-02 internet management checks",
+                      "type": "boolean"
+                    },
+                    "exposure_grade": {
+                      "description": "Attack-surface letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "exposure_score": {
+                      "description": "External NAT attack-surface score (0-100)",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Exposed management/database ports and unrestricted 1:1 NAT findings",
+                      "type": "array"
+                    },
+                    "generated_at": {
+                      "description": "UTC ISO timestamp of evaluation",
+                      "type": "string"
+                    },
+                    "nat_entries_checked": {
+                      "description": "Number of NAT/VIP/port-forward rules inspected",
+                      "type": "integer"
+                    },
+                    "recommendations": {
+                      "description": "Prioritized CISA BOD 23-02 remediation actions",
+                      "type": "array"
+                    },
+                    "vendor": {
+                      "description": "Detected or specified firewall/router vendor",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit multi-vendor NAT/VIP port-forwarding configs against CISA BOD 23-02",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/nat-route-audit": {
       "get": {
         "description": "Audits collected PAN-OS, FortiGate, Juniper Junos, pfSense, and Cisco IOS-XE/FTD configs for conflicting/overlapping static routes, default-route leakage, broad DNAT exposing RFC1918 admin/DB ports, and asymmetric/missing return routes.",
@@ -56903,6 +57070,74 @@
         "summary": "Promote a radar opportunity in 1 click into BD Capture, RFP Shred, Proposal Library, and Pricing/BOE",
         "tags": [
           "Proposals"
+        ]
+      }
+    },
+    "/api/v1/ops/vendor-ticket-diagnostics": {
+      "get": {
+        "description": "Correlates vendor_cases, vendors, and asset entitlements to flag vendor SLA breaches, active RMAs, and expired/missing support contracts (?vendor=&format=markdown).",
+        "operationId": "getVendorTicketDiagnostics",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "tickets:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Vendor ticket diagnostics, RMA tracker, entitlement gap audit, and SLA escalation matrix (JSON or Markdown)",
+        "tags": [
+          "Tickets"
         ]
       }
     },
@@ -66532,6 +66767,93 @@
           }
         ],
         "summary": "Get Google deps.dev v3 multi-ecosystem package metadata & supply-chain cache",
+        "tags": [
+          "SBOM"
+        ]
+      }
+    },
+    "/api/v1/sbom/fleet-drift-audit": {
+      "get": {
+        "description": "Cross-correlates CMDB assets, OS EOL status, Agent SBOM snapshots, OSV/EPSS/KEV findings into a worst-first 0-100 (A-F) fleet drift scorecard (?format=json|markdown).",
+        "operationId": "getSbomFleetDriftAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "org",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Run server fleet compliance & patch-posture drift scorecard (JSON or Markdown)",
         "tags": [
           "SBOM"
         ]

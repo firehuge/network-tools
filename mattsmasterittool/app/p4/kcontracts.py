@@ -2582,3 +2582,297 @@ def api_contracts_evm_dcaa_audit(request: Request):
             headers={"Content-Disposition": 'attachment; filename="mmit-dcaa-evm-audit.md"'},
         )
     return JSONResponse(rep)
+
+
+# ── v0.85: FAR 15.305 Past Performance / CPARS Proposal Narrative Pack & Vendor Ticket Diagnostics ──
+
+_CPARS_WEIGHTS = {
+    "exceptional": 5.0,
+    "very good": 4.0,
+    "satisfactory": 3.0,
+    "marginal": 2.0,
+    "unsatisfactory": 1.0,
+}
+
+_VENDOR_SLA_HOURS = {
+    "sev1": 4, "critical": 4, "p1": 4, "1": 4,
+    "sev2": 12, "high": 12, "p2": 12, "2": 12,
+    "sev3": 48, "medium": 48, "p3": 48, "3": 48,
+    "sev4": 120, "low": 120, "p4": 120, "4": 120,
+}
+
+
+def _cpars_num(rating: str | None) -> float:
+    return _CPARS_WEIGHTS.get((rating or "").strip().lower(), 3.0)
+
+
+def build_cpars_past_perf_narratives(naics: str = "", min_value: float = 0.0, limit: int = 20) -> dict:
+    """Generate FAR 15.305 Past Performance & CPARS Volume narratives + open CPARS rebuttal alerts."""
+    now = dt.datetime.now(dt.timezone.utc)
+    today = now.date()
+    rows = _safe_rows(
+        "SELECT id, contract_number, title, customer_agency, role, naics, contract_type, total_value, "
+        "pop_start, pop_end, cpars_quality, cpars_schedule, cpars_cost, cpars_management, capabilities, summary, cor_name "
+        "FROM k_past_perf ORDER BY total_value DESC"
+    )
+    open_cpars = _safe_rows(
+        "SELECT id, contract_id, period, due, interim_or_final, rebuttal_deadline, status FROM k_cpars "
+        "WHERE LOWER(COALESCE(status,'Open')) NOT IN ('closed','finalized','complete') ORDER BY due ASC"
+    )
+
+    naics_f = (naics or "").strip()[:12]
+    narratives = []
+    for r in rows:
+        val = _safe_float(r.get("total_value"))
+        if val < float(min_value or 0.0):
+            continue
+        if naics_f and naics_f not in str(r.get("naics") or ""):
+            continue
+        q_s = _cpars_num(r.get("cpars_quality"))
+        sc_s = _cpars_num(r.get("cpars_schedule"))
+        co_s = _cpars_num(r.get("cpars_cost"))
+        mg_s = _cpars_num(r.get("cpars_management"))
+        avg_cpars = round((q_s + sc_s + co_s + mg_s) / 4.0, 2)
+        pop_end_d = _parse_iso_date(r.get("pop_end"))
+        recent = True if (not pop_end_d or (today - pop_end_d).days <= 1095) else False
+        relevance = "Very Relevant" if (recent and avg_cpars >= 4.0 and val >= 1000000.0) else ("Relevant" if recent else "Historical (>3 yrs)")
+        narrative = (
+            f"{r.get('role') or 'Prime'} on {r.get('contract_number')} ({r.get('title')}) for {r.get('customer_agency') or 'Federal Customer'} "
+            f"[NAICS {r.get('naics') or '541512'}, {r.get('contract_type') or 'FFP'}, ${val:,.0f}, PoP {r.get('pop_start') or 'N/A'} to {r.get('pop_end') or 'Present'}]. "
+            f"CPARS: Quality={r.get('cpars_quality')}, Schedule={r.get('cpars_schedule')}, Cost={r.get('cpars_cost')}, Management={r.get('cpars_management')} (avg {avg_cpars}/5.0). "
+            f"{(r.get('summary') or '').strip()}"
+        ).strip()
+        narratives.append({
+            "id": r["id"],
+            "contract_number": r.get("contract_number") or "",
+            "title": r.get("title") or "",
+            "customer_agency": r.get("customer_agency") or "",
+            "role": r.get("role") or "Prime",
+            "naics": r.get("naics") or "",
+            "contract_type": r.get("contract_type") or "",
+            "total_value": round(val, 2),
+            "pop_start": r.get("pop_start") or "",
+            "pop_end": r.get("pop_end") or "",
+            "recent_3yr": recent,
+            "avg_cpars_score": avg_cpars,
+            "far_15_305_relevance": relevance,
+            "cor_name": r.get("cor_name") or "",
+            "narrative": narrative,
+        })
+
+    narratives.sort(key=lambda x: (x["recent_3yr"], x["avg_cpars_score"], x["total_value"]), reverse=True)
+    lim = max(1, min(int(limit or 20), 100))
+    rebuttal_alerts = []
+    for cp in open_cpars:
+        rb = _parse_iso_date(cp.get("rebuttal_deadline") or cp.get("due"))
+        d_left = (rb - today).days if rb else 999
+        if d_left <= 30:
+            rebuttal_alerts.append({
+                "cpars_id": cp["id"],
+                "contract_id": cp["contract_id"],
+                "period": cp.get("period") or "",
+                "rebuttal_deadline": cp.get("rebuttal_deadline") or cp.get("due") or "",
+                "days_left": d_left,
+                "status": cp.get("status") or "Open",
+            })
+
+    avg_portfolio = round(sum(x["avg_cpars_score"] for x in narratives) / len(narratives), 2) if narratives else 0.0
+    return {
+        "generated_at": now.strftime("%Y-%m-%d %H:%M:%S UTC"),
+        "filter_naics": naics_f,
+        "count": len(narratives[:lim]),
+        "total_matching": len(narratives),
+        "portfolio_avg_cpars": avg_portfolio,
+        "open_cpars_rebuttal_alerts": rebuttal_alerts,
+        "narratives": narratives[:lim],
+    }
+
+
+def render_cpars_narratives_markdown(rep: dict) -> str:
+    lines = [
+        f"# FAR 15.305 Past Performance & CPARS Volume Pack (Avg {rep['portfolio_avg_cpars']}/5.0)",
+        f"- Generated: {rep['generated_at']} | Matching References: {rep['total_matching']}",
+        "",
+    ]
+    for n in rep["narratives"]:
+        lines.append(f"## {n['contract_number']} — {n['title']} ({n['far_15_305_relevance']})")
+        lines.append(n["narrative"])
+        lines.append("")
+    if rep["open_cpars_rebuttal_alerts"]:
+        lines.append("## Open CPARS Rebuttal / Due Alerts (<=30d)")
+        for a in rep["open_cpars_rebuttal_alerts"]:
+            lines.append(f"- Contract #{a['contract_id']} ({a['period']}): deadline {a['rebuttal_deadline']} ({a['days_left']}d left)")
+    return "\n".join(lines) + "\n"
+
+
+def _parse_iso_dt(s: str | None) -> dt.datetime | None:
+    if not s:
+        return None
+    raw = str(s).strip().replace("T", " ").replace("Z", "")[:19]
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d"):
+        try:
+            return dt.datetime.strptime(raw[:len(fmt) + 2 if "%Y" in fmt else len(fmt)], fmt).replace(tzinfo=dt.timezone.utc)
+        except ValueError:
+            continue
+    return None
+
+
+def build_vendor_ticket_diagnostics(vendor_name: str = "") -> dict:
+    """Correlate vendor_cases, vendors, entitlements, and tickets for SLA breaches & RMA diagnostics."""
+    now = dt.datetime.now(dt.timezone.utc)
+    today = now.date()
+    vendors = {int(v["id"]): v for v in _safe_rows("SELECT id, name, portal_url, phone, email FROM vendors")}
+    ents_by_asset = {}
+    for e in _safe_rows("SELECT id, vendor_id, asset_id, serial, level, expires FROM entitlements"):
+        if e.get("asset_id") is not None:
+            ents_by_asset.setdefault(int(e["asset_id"]), []).append(e)
+    cases = _safe_rows(
+        "SELECT id, vendor_id, ticket_id, asset_id, case_no, rma_no, contact, severity, status, summary, created, updated "
+        "FROM vendor_cases ORDER BY id DESC LIMIT 200"
+    )
+
+    vf = (vendor_name or "").strip().lower()
+    open_cases = []
+    sla_breaches = []
+    entitlement_gaps = []
+    by_vendor: dict[str, dict] = {}
+    rma_active = 0
+
+    for vc in cases:
+        vinfo = vendors.get(int(vc["vendor_id"])) if vc.get("vendor_id") is not None else None
+        vname = (vinfo or {}).get("name") or f"Vendor #{vc.get('vendor_id') or 0}"
+        if vf and vf not in vname.lower():
+            continue
+        st = str(vc.get("status") or "Open")
+        is_closed = st.lower() in ("closed", "resolved", "cancelled", "complete")
+        sev = str(vc.get("severity") or "Medium").strip()
+        sla_h = _VENDOR_SLA_HOURS.get(sev.lower(), 48)
+        cr_dt = _parse_iso_dt(vc.get("created") or vc.get("updated"))
+        age_h = round(max(0.0, (now - cr_dt).total_seconds() / 3600.0), 1) if cr_dt else 0.0
+        breached = (not is_closed) and (age_h > sla_h)
+
+        # Entitlement check on affected asset
+        ent_status = "unknown"
+        if vc.get("asset_id") is not None:
+            a_ents = ents_by_asset.get(int(vc["asset_id"]), [])
+            if not a_ents:
+                ent_status = "missing"
+            else:
+                valid = False
+                for e in a_ents:
+                    ex = _parse_iso_date(e.get("expires"))
+                    if not ex or ex >= today:
+                        valid = True
+                        break
+                ent_status = "active" if valid else "expired"
+
+        st_bucket = by_vendor.setdefault(vname, {"vendor": vname, "total_cases": 0, "open_cases": 0, "sla_breaches": 0, "rmas": 0})
+        st_bucket["total_cases"] += 1
+        if vc.get("rma_no"):
+            st_bucket["rmas"] += 1
+            if not is_closed:
+                rma_active += 1
+        if not is_closed:
+            st_bucket["open_cases"] += 1
+            item = {
+                "case_id": vc["id"],
+                "case_no": vc.get("case_no") or "",
+                "rma_no": vc.get("rma_no") or "",
+                "vendor": vname,
+                "ticket_id": vc.get("ticket_id"),
+                "asset_id": vc.get("asset_id"),
+                "severity": sev,
+                "status": st,
+                "age_hours": age_h,
+                "sla_target_hours": sla_h,
+                "sla_breached": breached,
+                "entitlement_status": ent_status,
+                "summary": (vc.get("summary") or "")[:200],
+            }
+            open_cases.append(item)
+            if breached:
+                st_bucket["sla_breaches"] += 1
+                sla_breaches.append(item)
+            if ent_status in ("expired", "missing"):
+                entitlement_gaps.append(item)
+
+    open_cases.sort(key=lambda x: (x["sla_breached"], x["age_hours"]), reverse=True)
+    health_score = round(((len(open_cases) - len(sla_breaches)) / len(open_cases)) * 100.0, 1) if open_cases else 100.0
+
+    return {
+        "generated_at": now.strftime("%Y-%m-%d %H:%M:%S UTC"),
+        "vendor_filter": vendor_name,
+        "sla_health_score": health_score,
+        "sla_health_grade": _letter_grade(health_score),
+        "summary": {
+            "open_cases": len(open_cases),
+            "sla_breaches": len(sla_breaches),
+            "active_rmas": rma_active,
+            "entitlement_gaps": len(entitlement_gaps),
+            "vendors_tracked": len(by_vendor),
+        },
+        "vendor_scorecard": sorted(by_vendor.values(), key=lambda x: (x["sla_breaches"], x["open_cases"]), reverse=True),
+        "sla_breaches": sla_breaches[:50],
+        "entitlement_gaps": entitlement_gaps[:50],
+        "open_cases": open_cases[:100],
+    }
+
+
+def render_vendor_diag_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    lines = [
+        f"# Vendor Ticket Diagnostics & SLA Escalation Matrix — Grade {rep['sla_health_grade']} ({rep['sla_health_score']}%)",
+        f"- Generated: {rep['generated_at']}",
+        f"- Open Cases: {s['open_cases']} | SLA Breaches: {s['sla_breaches']} | Active RMAs: {s['active_rmas']} | Entitlement Gaps: {s['entitlement_gaps']}",
+        "",
+        "## Vendor Scorecard",
+    ]
+    for v in rep["vendor_scorecard"]:
+        lines.append(f"- **{v['vendor']}**: {v['open_cases']} open / {v['total_cases']} total, {v['sla_breaches']} SLA breaches, {v['rmas']} RMAs")
+    if rep["sla_breaches"]:
+        lines.extend(["", "## Escalation Queue (SLA Breached)"])
+        for b in rep["sla_breaches"]:
+            lines.append(f"- `{b['case_no'] or b['case_id']}` ({b['vendor']}, {b['severity']}): {b['age_hours']}h vs {b['sla_target_hours']}h SLA — {b['summary']}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/cpars-narratives")
+def api_contracts_cpars_narratives(request: Request):
+    apiq.authenticate(request, "proposals:read")
+    p = request.query_params
+    naics = str(p.get("naics") or "").strip()[:12]
+    try:
+        min_val = float(p.get("min_value") or 0.0)
+    except ValueError:
+        min_val = 0.0
+    try:
+        limit = int(p.get("limit") or 20)
+    except ValueError:
+        limit = 20
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_cpars_past_perf_narratives(naics=naics, min_value=min_val, limit=limit)
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_cpars_narratives_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-cpars-past-performance.md"'},
+        )
+    return JSONResponse(rep)
+
+
+@router.get("/api/v1/ops/vendor-ticket-diagnostics")
+def api_ops_vendor_ticket_diagnostics(request: Request):
+    apiq.authenticate(request, "tickets:read")
+    p = request.query_params
+    vname = str(p.get("vendor") or "").strip()[:80]
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_vendor_ticket_diagnostics(vendor_name=vname)
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_vendor_diag_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-vendor-ticket-diagnostics.md"'},
+        )
+    return JSONResponse(rep)

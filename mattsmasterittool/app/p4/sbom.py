@@ -1752,3 +1752,137 @@ def api_sbom_patch_sla(request: Request, source: str = "", severity: str = "", l
     today = _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%d")
     overdue = sum(1 for r in rows if r.get("due_date") and r["due_date"] < today)
     return JSONResponse({"advisories": rows, "count": len(rows), "overdue_count": overdue, "sla_policy": _PATCH_SLA_DAYS})
+
+
+# ------------------------------------------------------------------ Automated Fleet Compliance & Patch-Posture Drift Auditor
+
+def compute_fleet_drift_audit(*, org_id: int | None = None) -> dict:
+    """Cross-correlate CMDB assets, OS EOL status, Agent SBOM snapshots, OSV/EPSS/KEV findings, and Patch-SLA exposure into a 0-100 fleet drift scorecard."""
+    def _safe_rows(sql: str, params: tuple = ()) -> list[dict]:
+        try:
+            return [dict(r) for r in _R(sql, params)]
+        except Exception:
+            return []
+
+    org_w = " WHERE org_id=?" if org_id else ""
+    org_p = (org_id,) if org_id else ()
+    assets = _safe_rows(f"SELECT id, name, ip, type FROM assets{org_w} ORDER BY id LIMIT 500", org_p)
+    eol_map = {r["asset_id"]: r for r in _safe_rows("SELECT asset_id, product, cycle, status, eol_date FROM asset_eol_status") if r.get("asset_id")}
+    snaps = {}
+    for s in _safe_rows("SELECT asset_id, pkg_count, created_at FROM agent_sbom_snapshots ORDER BY id DESC"):
+        aid = s.get("asset_id")
+        if aid and aid not in snaps:
+            snaps[aid] = s
+
+    vulns_by_asset = {}
+    for f in _safe_rows("SELECT asset_id, severity, epss_score, in_kev FROM sbom_osv_findings"):
+        aid = f.get("asset_id")
+        if not aid:
+            continue
+        b = vulns_by_asset.setdefault(aid, {"total": 0, "kev": 0, "high_epss": 0})
+        b["total"] += 1
+        if f.get("in_kev"):
+            b["kev"] += 1
+        try:
+            if f.get("epss_score") is not None and float(f["epss_score"]) >= 0.5:
+                b["high_epss"] += 1
+        except Exception:
+            pass
+
+    hosts = []
+    scores = []
+    kev_hosts = 0
+    eol_hosts = 0
+    for a in assets:
+        aid = a["id"]
+        eol = eol_map.get(aid) or {}
+        snap = snaps.get(aid) or {}
+        vf = vulns_by_asset.get(aid) or {"total": 0, "kev": 0, "high_epss": 0}
+        score = 100
+        reasons = []
+        if eol.get("status") == "eol":
+            score -= 35
+            eol_hosts += 1
+            reasons.append(f"OS EOL ({eol.get('product')} {eol.get('cycle')})")
+        elif eol.get("status") == "approaching":
+            score -= 10
+            reasons.append(f"OS approaching EOL ({eol.get('eol_date')})")
+        if vf["kev"] > 0:
+            score -= min(40, vf["kev"] * 20)
+            kev_hosts += 1
+            reasons.append(f"{vf['kev']} CISA KEV finding(s)")
+        if vf["high_epss"] > 0:
+            score -= min(20, vf["high_epss"] * 5)
+            reasons.append(f"{vf['high_epss']} high-EPSS (>=0.5) finding(s)")
+        if not snap and (a.get("type") or "").lower() in ("server", "host", "workstation", "vm"):
+            score -= 10
+            reasons.append("No Agent SBOM snapshot")
+        score = max(0, min(100, score))
+        grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+        scores.append(score)
+        hosts.append({
+            "asset_id": aid,
+            "name": a.get("name") or "",
+            "ip": a.get("ip") or "",
+            "type": a.get("type") or "",
+            "os": a.get("os") or "",
+            "eol_status": eol.get("status") or "unknown",
+            "sbom_packages": int(snap.get("pkg_count") or 0),
+            "vuln_total": vf["total"],
+            "kev_count": vf["kev"],
+            "high_epss_count": vf["high_epss"],
+            "score": score,
+            "grade": grade,
+            "findings": reasons,
+        })
+
+    hosts.sort(key=lambda h: (h["score"], -h["kev_count"], h["name"]))
+    avg = int(round(sum(scores) / len(scores))) if scores else 100
+    fgrade = "A" if avg >= 90 else "B" if avg >= 80 else "C" if avg >= 70 else "D" if avg >= 60 else "F"
+    return {
+        "generated_at": now(),
+        "org_id": org_id,
+        "fleet_score": avg,
+        "fleet_grade": fgrade,
+        "hosts_total": len(hosts),
+        "hosts_with_kev": kev_hosts,
+        "hosts_eol": eol_hosts,
+        "hosts": hosts[:200],
+    }
+
+
+@router.get("/api/v1/sbom/fleet-drift-audit")
+def api_sbom_fleet_drift_audit(request: Request, org: int = 0, format: str = "json"):
+    from fastapi.responses import PlainTextResponse
+    from . import apiq
+    from .apiq import ApiError
+
+    auth_hdr = request.headers.get("authorization") or ""
+    org_id = org or None
+    if auth_hdr.lower().startswith("bearer "):
+        tok = apiq.authenticate(request, "compliance:read")
+        allowed = set(apiq.allowed_orgs(tok))
+        if not allowed:
+            raise ApiError(403, "forbidden", "Token has no organization access")
+        if org_id and 0 not in allowed and org_id not in allowed:
+            raise ApiError(403, "forbidden", "Organization outside token scope")
+        if not org_id and 0 not in allowed:
+            org_id = next(iter(allowed), None)
+    else:
+        u = user(request)
+        require(u, *VIEW)
+
+    data = compute_fleet_drift_audit(org_id=org_id)
+    if (format or "").strip().lower() == "markdown":
+        lines = [
+            f"# Fleet Compliance & Patch-Posture Drift Audit ({data['fleet_score']}/100, Grade {data['fleet_grade']})",
+            f"- Generated: {data['generated_at']}",
+            f"- Hosts audited: {data['hosts_total']} | KEV-exposed: {data['hosts_with_kev']} | OS EOL: {data['hosts_eol']}",
+            "",
+            "| Host | IP | OS EOL | SBOM Pkgs | KEV | High EPSS | Score | Grade |",
+            "|---|---|---|---:|---:|---:|---:|---|",
+        ]
+        for h in data["hosts"][:50]:
+            lines.append(f"| {h['name']} | {h['ip']} | {h['eol_status']} | {h['sbom_packages']} | {h['kev_count']} | {h['high_epss_count']} | {h['score']} | {h['grade']} |")
+        return PlainTextResponse(chr(10).join(lines) + chr(10), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(data)
