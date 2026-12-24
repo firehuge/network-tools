@@ -18,6 +18,7 @@
         <th scope="col">GitHub Releases</th>
         <th scope="col">IOC Blocklist</th>
         <th scope="col">Domain Posture</th>
+        <th scope="col">TLS Audits</th>
       </tr>
     </thead>
     <tbody>
@@ -31,6 +32,7 @@
         <td>{{ stats.github_releases }}</td>
         <td>{{ stats.iocs }}</td>
         <td>{{ stats.domain_posture }}</td>
+        <td>{{ stats.tls_audits }}</td>
       </tr>
     </tbody>
   </table>
@@ -58,6 +60,7 @@
           <option value="rpki" {% if form_action == 'rpki' %}selected{% endif %}>RPKI ROA Validation (RIPEstat)</option>
           <option value="sync_cloud" {% if form_action == 'sync_cloud' %}selected{% endif %}>Sync Cloud Prefix Feeds (Live)</option>
           <option value="sync_iocs" {% if form_action == 'sync_iocs' %}selected{% endif %}>Sync ThreatFox &amp; URLhaus IOCs (Live)</option>
+          <option value="tls_audit" {% if form_action == 'tls_audit' %}selected{% endif %}>TLS Cipher &amp; Certificate Grader (NIST SP 800-52 Rev 2)</option>
         </select>
       </label>
       <label>Domain (DNSSEC / CAA / SPF / DMARC)

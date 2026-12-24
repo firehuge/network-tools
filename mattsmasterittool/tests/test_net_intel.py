@@ -283,3 +283,35 @@ def test_domain_posture_offline_and_scoring(monkeypatch):
         assert cached["source"] == "cache"
         assert cached["score"] == 100
         assert cached["bod_18_01_compliant"] is True
+
+def test_tls_audit_offline_and_nist_800_52_scoring(monkeypatch):
+    with tempfile.TemporaryDirectory() as td:
+        _use_temp_db(monkeypatch, os.path.join(td, "netintel_tls.db"))
+        from app.db import conn
+        from app.p4 import net_intel as N
+
+        with conn() as c:
+            c.executescript(N.SCHEMA)
+
+        def fake_probe(h: str, pt: int):
+            return {
+                "tls_version": "TLSv1.3",
+                "cipher_name": "TLS_AES_256_GCM_SHA384",
+                "cipher_bits": 256,
+                "cert_subject": h,
+                "cert_issuer": "R11",
+                "cert_not_after": "Mar 24 12:00:00 2027 GMT",
+                "days_remaining": 90,
+                "san_count": 2,
+            }
+
+        res = N.audit_tls_endpoint("example.com", port=443, live=True, probe=fake_probe)
+        assert res["source"] == "live"
+        assert res["score"] == 100
+        assert res["grade"] == "A"
+        assert res["nist_800_52_compliant"] is True
+        assert res["findings"] == []
+
+        cached = N.audit_tls_endpoint("example.com", port=443, live=False)
+        assert cached["source"] == "cache"
+        assert cached["score"] == 100

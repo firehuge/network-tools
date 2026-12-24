@@ -16,6 +16,9 @@ import ipaddress
 import json
 import os
 import re
+import socket
+import ssl
+import time
 import urllib.parse
 import urllib.request
 from typing import Any, Optional
@@ -133,6 +136,25 @@ CREATE TABLE IF NOT EXISTS net_intel_domain_posture_cache (
     bod_18_01_compliant INTEGER NOT NULL DEFAULT 0,
     findings_json TEXT NOT NULL DEFAULT '[]',
     checked_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS net_intel_tls_audit_cache (
+    host TEXT NOT NULL,
+    port INTEGER NOT NULL DEFAULT 443,
+    tls_version TEXT NOT NULL DEFAULT '',
+    cipher_name TEXT NOT NULL DEFAULT '',
+    cipher_bits INTEGER NOT NULL DEFAULT 0,
+    cert_subject TEXT NOT NULL DEFAULT '',
+    cert_issuer TEXT NOT NULL DEFAULT '',
+    cert_not_after TEXT NOT NULL DEFAULT '',
+    days_remaining INTEGER NOT NULL DEFAULT 0,
+    san_count INTEGER NOT NULL DEFAULT 0,
+    nist_800_52_compliant INTEGER NOT NULL DEFAULT 0,
+    score INTEGER NOT NULL DEFAULT 0,
+    grade TEXT NOT NULL DEFAULT 'F',
+    findings_json TEXT NOT NULL DEFAULT '[]',
+    checked_at TEXT NOT NULL,
+    PRIMARY KEY (host, port)
 );
 """
 
@@ -731,6 +753,26 @@ COLS_DOMAIN_POSTURE = (
     ("score", "Domain & email security posture score (0-100)", "int"),
     ("grade", "Letter grade (A-F)"),
     ("bod_18_01_compliant", "CISA BOD 18-01 compliance (DNSSEC + DMARC p=reject)", "bool"),
+    ("findings", "Actionable remediation findings", "list"),
+    ("source", "cache, cache_miss, or live"),
+    ("checked_at", "UTC timestamp of last check"),
+)
+
+
+COLS_TLS_AUDIT = (
+    ("host", "Target hostname or IP"),
+    ("port", "Target TCP port", "int"),
+    ("tls_version", "Negotiated TLS protocol version"),
+    ("cipher_name", "Negotiated cipher suite name"),
+    ("cipher_bits", "Symmetric cipher key strength in bits", "int"),
+    ("cert_subject", "Leaf certificate subject common name"),
+    ("cert_issuer", "Leaf certificate issuer common name"),
+    ("cert_not_after", "Leaf certificate expiration timestamp"),
+    ("days_remaining", "Days until leaf certificate expires", "int"),
+    ("san_count", "Number of Subject Alternative Names on leaf cert", "int"),
+    ("nist_800_52_compliant", "NIST SP 800-52 Rev 2 compliance (TLS 1.2+, AEAD/256 or 128-bit GCM, valid cert >30d)", "bool"),
+    ("score", "TLS endpoint security score (0-100)", "int"),
+    ("grade", "Letter grade (A-F)"),
     ("findings", "Actionable remediation findings", "list"),
     ("source", "cache, cache_miss, or live"),
     ("checked_at", "UTC timestamp of last check"),
@@ -1335,8 +1377,201 @@ def api_network_intel_domain_posture(request: Request, domain: str, live: bool =
     return JSONResponse(res)
 
 
+
+def _parse_x509_cn(tuples) -> str:
+    for rdn in tuples or ():
+        for k, v in rdn:
+            if k == "commonName":
+                return str(v)
+    return ""
+
+
+def _score_tls_audit(
+    *,
+    tls_version: str,
+    cipher_name: str,
+    cipher_bits: int,
+    days_remaining: int,
+) -> tuple[int, str, bool, list[str]]:
+    score = 0
+    findings: list[str] = []
+    tv = (tls_version or "").strip()
+    cn = (cipher_name or "").upper()
+
+    if tv == "TLSv1.3":
+        score += 45
+    elif tv == "TLSv1.2":
+        score += 35
+        findings.append("Endpoint negotiated TLSv1.2; enable TLSv1.3 for modern forward secrecy and lower handshake latency.")
+    else:
+        findings.append(f"Deprecated TLS version negotiated ({tv or 'unknown'}); NIST SP 800-52 Rev 2 requires TLSv1.2 or TLSv1.3.")
+
+    is_aead = any(tok in cn for tok in ("GCM", "CHACHA20", "CCM"))
+    if is_aead and cipher_bits >= 128:
+        score += 30
+    elif cipher_bits >= 128:
+        score += 18
+        findings.append(f"Cipher {cipher_name} is not AEAD (GCM/CHACHA20); prefer AEAD ciphers per NIST SP 800-52 Rev 2.")
+    else:
+        findings.append(f"Weak cipher negotiated ({cipher_name}, {cipher_bits}-bit); require >=128-bit AEAD.")
+
+    if days_remaining >= 30:
+        score += 25
+    elif days_remaining > 0:
+        score += 12
+        findings.append(f"Certificate expires in {days_remaining} day(s); rotate immediately (recommend >=30 days runway).")
+    else:
+        findings.append("Certificate is expired or invalid.")
+
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    nist_ok = bool(tv in ("TLSv1.2", "TLSv1.3") and is_aead and cipher_bits >= 128 and days_remaining >= 30)
+    return score, grade, nist_ok, findings
+
+
+def audit_tls_endpoint(
+    host: str,
+    port: int = 443,
+    *,
+    live: bool = False,
+    probe=None,
+) -> dict[str, Any]:
+    """Offline-first TLS protocol, cipher suite, and leaf certificate grader (NIST SP 800-52 Rev 2)."""
+    h = (host or "").strip().lower().rstrip(".")
+    if not h or len(h) > 253 or any(ch in h for ch in (" ", "/", "@", ":")):
+        raise ValueError(f"Invalid host: {host!r}")
+    p_num = int(port)
+    if p_num < 1 or p_num > 65535:
+        raise ValueError(f"Invalid port: {port}")
+
+    if not live:
+        with conn() as c:
+            row = c.execute(
+                "SELECT * FROM net_intel_tls_audit_cache WHERE host=? AND port=?",
+                (h, p_num),
+            ).fetchone()
+        if row:
+            return {
+                "host": row["host"],
+                "port": int(row["port"]),
+                "tls_version": row["tls_version"],
+                "cipher_name": row["cipher_name"],
+                "cipher_bits": int(row["cipher_bits"]),
+                "cert_subject": row["cert_subject"],
+                "cert_issuer": row["cert_issuer"],
+                "cert_not_after": row["cert_not_after"],
+                "days_remaining": int(row["days_remaining"]),
+                "san_count": int(row["san_count"]),
+                "nist_800_52_compliant": bool(row["nist_800_52_compliant"]),
+                "score": int(row["score"]),
+                "grade": row["grade"],
+                "findings": json.loads(row["findings_json"] or "[]"),
+                "source": "cache",
+                "checked_at": row["checked_at"],
+            }
+        return {
+            "host": h,
+            "port": p_num,
+            "tls_version": "",
+            "cipher_name": "",
+            "cipher_bits": 0,
+            "cert_subject": "",
+            "cert_issuer": "",
+            "cert_not_after": "",
+            "days_remaining": 0,
+            "san_count": 0,
+            "nist_800_52_compliant": False,
+            "score": 0,
+            "grade": "F",
+            "findings": ["Not cached locally; re-run with live=true to inspect TLS endpoint."],
+            "source": "cache_miss",
+            "checked_at": "",
+        }
+
+    if probe is not None:
+        info = probe(h, p_num)
+    else:
+        ctx = ssl.create_default_context()
+        with socket.create_connection((h, p_num), timeout=8) as sock:
+            with ctx.wrap_socket(sock, server_hostname=h) as ssock:
+                tv = ssock.version() or ""
+                ciph = ssock.cipher() or ("", "", 0)
+                cert = ssock.getpeercert() or {}
+        not_after = str(cert.get("notAfter") or "")
+        days_rem = 0
+        if not_after:
+            try:
+                exp_ts = ssl.cert_time_to_seconds(not_after)
+                days_rem = int((exp_ts - time.time()) // 86400)
+            except Exception:
+                days_rem = 0
+        info = {
+            "tls_version": tv,
+            "cipher_name": str(ciph[0] or ""),
+            "cipher_bits": int(ciph[2] or 0),
+            "cert_subject": _parse_x509_cn(cert.get("subject")),
+            "cert_issuer": _parse_x509_cn(cert.get("issuer")),
+            "cert_not_after": not_after,
+            "days_remaining": days_rem,
+            "san_count": len(cert.get("subjectAltName") or ()),
+        }
+
+    score, grade, nist_ok, findings = _score_tls_audit(
+        tls_version=info["tls_version"],
+        cipher_name=info["cipher_name"],
+        cipher_bits=int(info["cipher_bits"]),
+        days_remaining=int(info["days_remaining"]),
+    )
+    ts = now()
+    with conn() as c:
+        c.execute(
+            """INSERT OR REPLACE INTO net_intel_tls_audit_cache
+            (host, port, tls_version, cipher_name, cipher_bits, cert_subject, cert_issuer,
+             cert_not_after, days_remaining, san_count, nist_800_52_compliant, score, grade,
+             findings_json, checked_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (
+                h, p_num, info["tls_version"], info["cipher_name"], int(info["cipher_bits"]),
+                info["cert_subject"], info["cert_issuer"], info["cert_not_after"],
+                int(info["days_remaining"]), int(info["san_count"]),
+                1 if nist_ok else 0, score, grade, json.dumps(findings), ts,
+            ),
+        )
+    return {
+        "host": h,
+        "port": p_num,
+        "tls_version": info["tls_version"],
+        "cipher_name": info["cipher_name"],
+        "cipher_bits": int(info["cipher_bits"]),
+        "cert_subject": info["cert_subject"],
+        "cert_issuer": info["cert_issuer"],
+        "cert_not_after": info["cert_not_after"],
+        "days_remaining": int(info["days_remaining"]),
+        "san_count": int(info["san_count"]),
+        "nist_800_52_compliant": nist_ok,
+        "score": score,
+        "grade": grade,
+        "findings": findings,
+        "source": "live",
+        "checked_at": ts,
+    }
+
+
+@router.get("/api/v1/network/intel/tls-audit")
+def api_network_intel_tls_audit(request: Request, host: str, port: int = 443, live: bool = False):
+    tok = apiq.authenticate(request, "compliance:read")
+    if not apiq.allowed_orgs(tok):
+        raise ApiError(403, "forbidden", "Token has no organization access")
+    try:
+        res = audit_tls_endpoint(host, port=port, live=live)
+    except ValueError as exc:
+        raise ApiError(400, "invalid_parameter", str(exc))
+    except Exception as exc:
+        raise ApiError(502, "upstream_error", f"TLS audit failed: {exc}")
+    return JSONResponse(res)
+
+
 def _cache_stats() -> dict[str, int]:
-    out = {"cloud_prefixes": 0, "rpki": 0, "rdap": 0, "asn": 0, "ipinfo": 0, "peeringdb": 0, "github_releases": 0, "iocs": 0, "domain_posture": 0}
+    out = {"cloud_prefixes": 0, "rpki": 0, "rdap": 0, "asn": 0, "ipinfo": 0, "peeringdb": 0, "github_releases": 0, "iocs": 0, "domain_posture": 0, "tls_audits": 0}
     try:
         with conn() as c:
             out["cloud_prefixes"] = c.execute("SELECT COUNT(*) FROM net_intel_cloud_prefixes").fetchone()[0]
@@ -1348,6 +1583,7 @@ def _cache_stats() -> dict[str, int]:
             out["github_releases"] = c.execute("SELECT COUNT(*) FROM net_intel_github_release_cache").fetchone()[0]
             out["iocs"] = c.execute("SELECT COUNT(*) FROM net_intel_ioc_feed").fetchone()[0]
             out["domain_posture"] = c.execute("SELECT COUNT(*) FROM net_intel_domain_posture_cache").fetchone()[0]
+            out["tls_audits"] = c.execute("SELECT COUNT(*) FROM net_intel_tls_audit_cache").fetchone()[0]
     except Exception:
         pass
     return out
@@ -1416,6 +1652,8 @@ def ui_network_intel_post(
             result = lookup_github_release(repo, current_version=current_version, live=is_live)
         elif action == "domain_posture":
             result = check_domain_posture(domain, live=is_live)
+        elif action == "tls_audit":
+            result = audit_tls_endpoint(domain, port=443, live=is_live)
         elif action == "sync_iocs":
             result = sync_abusech_iocs(feed="all", days=1, limit=100)
         elif action == "edl":

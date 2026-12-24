@@ -823,3 +823,224 @@ def api_executive_posture(request: Request):
         allowed = None if u.get("is_platform_admin") else set(ten.view_orgs(u))
         data = compute_executive_posture(allowed)
     return JSONResponse(data)
+
+
+# ------------------------------------------------------------------ Fleet OS Lifecycle / EOL Radar (endoflife.date)
+
+_EOL_SCHEMA = """
+CREATE TABLE IF NOT EXISTS asset_eol_status (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER,
+    asset_id INTEGER NOT NULL UNIQUE,
+    asset_name TEXT NOT NULL DEFAULT '',
+    os_version TEXT NOT NULL DEFAULT '',
+    product TEXT NOT NULL DEFAULT '',
+    cycle TEXT NOT NULL DEFAULT '',
+    eol_date TEXT NOT NULL DEFAULT '',
+    days_to_eol INTEGER,
+    status TEXT NOT NULL DEFAULT 'unknown',
+    latest_version TEXT NOT NULL DEFAULT '',
+    checked_at TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_asset_eol_org ON asset_eol_status(org_id, status);
+"""
+
+_EOL_ALLOWED_HOSTS = frozenset({"endoflife.date"})
+_EOL_MAX_BYTES = 2 * 1024 * 1024
+_EOL_PRODUCTS = frozenset({"ubuntu", "rocky-linux", "rhel", "fedora", "debian", "windows-server"})
+
+
+def ensure_eol_schema() -> None:
+    from .. import db as _db
+    with _db.conn() as c:
+        c.executescript(_EOL_SCHEMA)
+
+
+def parse_os_product_cycle(os_version: str) -> tuple[str, str] | None:
+    """Map CMDB os_version string to an endoflife.date (product, cycle) pair."""
+    import re
+    s = (os_version or "").strip()
+    if not s:
+        return None
+    low = s.lower()
+    if "ubuntu" in low:
+        m = re.search(r"(\d{2}\.\d{2})", low)
+        return ("ubuntu", m.group(1)) if m else None
+    if "rocky" in low:
+        m = re.search(r"(\d+)", low)
+        return ("rocky-linux", m.group(1)) if m else None
+    if "red hat" in low or "rhel" in low:
+        m = re.search(r"(\d+)", low)
+        return ("rhel", m.group(1)) if m else None
+    if "fedora" in low:
+        m = re.search(r"(\d+)", low)
+        return ("fedora", m.group(1)) if m else None
+    if "debian" in low:
+        m = re.search(r"(\d+)", low)
+        return ("debian", m.group(1)) if m else None
+    if "windows server" in low:
+        m = re.search(r"(20\d{2})", low)
+        return ("windows-server", m.group(1)) if m else None
+    return None
+
+
+def fetch_eol_product(product: str, *, base_url: str = "https://endoflife.date", timeout: int = 12) -> list[dict]:
+    import urllib.parse
+    import httpx
+
+    prod = (product or "").strip().lower()
+    if prod not in _EOL_PRODUCTS:
+        raise ValueError(f"Unsupported EOL product: {prod}")
+    url = (base_url or "https://endoflife.date").rstrip("/") + f"/api/{prod}.json"
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme != "https" or (parsed.hostname or "").lower() not in _EOL_ALLOWED_HOSTS:
+        raise ValueError("EOL base URL must be https://endoflife.date")
+
+    with httpx.Client(timeout=timeout, follow_redirects=False) as client:
+        with client.stream(
+            "GET",
+            url,
+            headers={"Accept": "application/json", "User-Agent": "MMIT-EOL-Radar/1.0"},
+        ) as resp:
+            resp.raise_for_status()
+            buf = bytearray()
+            for chunk in resp.iter_bytes():
+                buf.extend(chunk)
+                if len(buf) > _EOL_MAX_BYTES:
+                    raise ValueError("endoflife.date response exceeded 2 MiB limit")
+            data = json.loads(buf.decode("utf-8", errors="replace"))
+            return data if isinstance(data, list) else []
+
+
+def sync_fleet_os_eol(
+    org_ids: set[int] | None = None,
+    *,
+    fetcher=None,
+    audit_user=None,
+) -> dict:
+    """Correlate CMDB asset OS versions against live endoflife.date release cycles."""
+    from datetime import date
+
+    ensure_eol_schema()
+    from .. import db as _db
+    assets = _db.q("SELECT id, name, os_version, org_id FROM assets WHERE COALESCE(os_version,'') != ''")
+    scoped = [
+        a for a in assets
+        if org_ids is None or (a.get("org_id") is not None and int(a["org_id"]) in org_ids)
+    ]
+
+    parsed_assets = []
+    products_needed: set[str] = set()
+    for a in scoped:
+        pc = parse_os_product_cycle(a.get("os_version") or "")
+        if pc:
+            parsed_assets.append((a, pc[0], pc[1]))
+            products_needed.add(pc[0])
+
+    fn = fetcher or fetch_eol_product
+    catalog: dict[str, dict[str, dict]] = {}
+    errors: list[str] = []
+    for prod in sorted(products_needed):
+        try:
+            cycles = fn(prod)
+            catalog[prod] = {str(c.get("cycle") or ""): c for c in cycles if isinstance(c, dict)}
+        except Exception as exc:
+            errors.append(f"{prod}: {str(exc)[:100]}")
+
+    today = date.today()
+    checked = 0
+    counts = {"eol": 0, "approaching_eol": 0, "supported": 0, "unknown": 0}
+    ts = _db.now()
+    for a, prod, cyc in parsed_assets:
+        info = catalog.get(prod, {}).get(cyc)
+        if not info:
+            status, eol_str, days_left, latest = "unknown", "", None, ""
+        else:
+            raw_eol = info.get("eol")
+            latest = str(info.get("latest") or "")
+            if raw_eol is True:
+                status, eol_str, days_left = "eol", "reached", -1
+            elif raw_eol is False or not raw_eol:
+                status, eol_str, days_left = "supported", "active", None
+            else:
+                eol_str = str(raw_eol)[:10]
+                try:
+                    dt = date.fromisoformat(eol_str)
+                    days_left = (dt - today).days
+                    if days_left < 0:
+                        status = "eol"
+                    elif days_left <= 180:
+                        status = "approaching_eol"
+                    else:
+                        status = "supported"
+                except ValueError:
+                    status, days_left = "unknown", None
+        counts[status] = counts.get(status, 0) + 1
+        _db.ex(
+            "INSERT INTO asset_eol_status(org_id, asset_id, asset_name, os_version, product, cycle, eol_date, days_to_eol, status, latest_version, checked_at) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?) "
+            "ON CONFLICT(asset_id) DO UPDATE SET org_id=excluded.org_id, asset_name=excluded.asset_name, "
+            "os_version=excluded.os_version, product=excluded.product, cycle=excluded.cycle, eol_date=excluded.eol_date, "
+            "days_to_eol=excluded.days_to_eol, status=excluded.status, latest_version=excluded.latest_version, checked_at=excluded.checked_at",
+            (a.get("org_id"), int(a["id"]), a.get("name") or "", a.get("os_version") or "", prod, cyc, eol_str, days_left, status, latest, ts),
+        )
+        checked += 1
+
+    if audit_user is not None:
+        audit(audit_user, f"Fleet OS EOL sync: checked={checked} eol={counts['eol']} approaching={counts['approaching_eol']}")
+    return {
+        "provider": "endoflife.date",
+        "assets_checked": checked,
+        "products_queried": sorted(catalog.keys()),
+        "summary": counts,
+        "errors": errors,
+        "checked_at": ts,
+    }
+
+
+@router.post("/assets/eol-sync")
+def assets_eol_sync_route(u=Depends(user)):
+    require(u, *EDIT)
+    oids = None if u.get("is_platform_admin") else {o["id"] for o in _ten().writable_orgs(u)}
+    if oids is not None and not oids:
+        raise HTTPException(403, "Read-only tenant role")
+    res = sync_fleet_os_eol(oids, audit_user=u)
+    return JSONResponse(res)
+
+
+@router.get("/api/v1/assets/eol-radar")
+def api_assets_eol_radar(request: Request, org: int = 0):
+    from . import apiq
+    from .apiq import ApiError
+
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        tok = apiq.authenticate(request, "assets:read")
+        allowed = set(apiq.allowed_orgs(tok))
+        if not allowed:
+            raise ApiError(403, "forbidden", "Token has no organization access")
+        view = None if 0 in allowed else allowed
+    else:
+        u = user(request)
+        require(u, *VIEW)
+        v = _ten().view_orgs(u, org)
+        view = None if v is None else set(v)
+
+    ensure_eol_schema()
+    from .. import db as _db
+    rows = _db.q(
+        "SELECT org_id, asset_id, asset_name, os_version, product, cycle, eol_date, days_to_eol, status, latest_version, checked_at "
+        "FROM asset_eol_status ORDER BY CASE status WHEN 'eol' THEN 0 WHEN 'approaching_eol' THEN 1 WHEN 'supported' THEN 2 ELSE 3 END, asset_name ASC"
+    )
+    items = [
+        dict(r) for r in rows
+        if view is None or (r.get("org_id") is not None and int(r["org_id"]) in view)
+    ]
+    summary = {"eol": 0, "approaching_eol": 0, "supported": 0, "unknown": 0}
+    for it in items:
+        summary[it["status"]] = summary.get(it["status"], 0) + 1
+    if auth_hdr.lower().startswith("bearer "):
+        col_names = ["org_id", "asset_id", "asset_name", "os_version", "product", "cycle", "eol_date", "days_to_eol", "status", "latest_version", "checked_at"]
+        col_specs = [(c, c, "int" if c in ("org_id", "asset_id", "days_to_eol") else "text") for c in col_names]
+        return apiq.listing_py(request, tok, "asset_eol_status", items, col_specs, set(col_names))
+    return JSONResponse({"assets": items, "summary": summary, "count": len(items)})

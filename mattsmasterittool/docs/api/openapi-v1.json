@@ -2708,62 +2708,11 @@
         "parameters": [
           {
             "in": "query",
-            "name": "bucket",
+            "name": "org",
             "required": false,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            }
-          },
-          {
-            "in": "query",
-            "name": "source_type",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            }
-          },
-          {
-            "in": "query",
-            "name": "product",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            }
-          },
-          {
-            "in": "query",
-            "name": "org_id",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ]
+              "default": 0,
+              "type": "integer"
             }
           },
           {
@@ -45450,6 +45399,167 @@
           }
         ],
         "summary": "Validate BGP ASN and prefix against RPKI ROAs (RIPEstat)",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/intel/tls-audit": {
+      "get": {
+        "description": "Offline-first SQLite-cached TLS/cipher/certificate grader (?host=example.com&port=443&live=true) returning 0-100 score, A-F grade, and NIST SP 800-52 Rev 2 compliance.",
+        "operationId": "auditNetworkTlsEndpoint",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "port",
+            "required": false,
+            "schema": {
+              "default": 443,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "live",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "cert_issuer": {
+                      "description": "Leaf certificate issuer common name",
+                      "type": "string"
+                    },
+                    "cert_not_after": {
+                      "description": "Leaf certificate expiration timestamp",
+                      "type": "string"
+                    },
+                    "cert_subject": {
+                      "description": "Leaf certificate subject common name",
+                      "type": "string"
+                    },
+                    "checked_at": {
+                      "description": "UTC timestamp of last check",
+                      "type": "string"
+                    },
+                    "cipher_bits": {
+                      "description": "Symmetric cipher key strength in bits",
+                      "type": "integer"
+                    },
+                    "cipher_name": {
+                      "description": "Negotiated cipher suite name",
+                      "type": "string"
+                    },
+                    "days_remaining": {
+                      "description": "Days until leaf certificate expires",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Actionable remediation findings",
+                      "type": "array"
+                    },
+                    "grade": {
+                      "description": "Letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "host": {
+                      "description": "Target hostname or IP",
+                      "type": "string"
+                    },
+                    "nist_800_52_compliant": {
+                      "description": "NIST SP 800-52 Rev 2 compliance (TLS 1.2+, AEAD/256 or 128-bit GCM, valid cert >30d)",
+                      "type": "boolean"
+                    },
+                    "port": {
+                      "description": "Target TCP port",
+                      "type": "integer"
+                    },
+                    "san_count": {
+                      "description": "Number of Subject Alternative Names on leaf cert",
+                      "type": "integer"
+                    },
+                    "score": {
+                      "description": "TLS endpoint security score (0-100)",
+                      "type": "integer"
+                    },
+                    "source": {
+                      "description": "cache, cache_miss, or live",
+                      "type": "string"
+                    },
+                    "tls_version": {
+                      "description": "Negotiated TLS protocol version",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit TLS protocol version, cipher suite, and certificate chain against NIST SP 800-52 Rev 2",
         "tags": [
           "Firewall"
         ]
