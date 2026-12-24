@@ -140,6 +140,8 @@ Every section links to its chapter in the [User Guide](docs/USER_GUIDE.md).
 
 ## More documentation
 
+- **[Executive Overview & Buyer Value Brief](docs/EXECUTIVE-OVERVIEW.md):** problem solved, SMB-to-Enterprise/Federal fit, and 15-minute evaluation path
+- **[US Federal & Industry Standards Crosswalk](docs/STANDARDS-CROSSWALK.md):** module-by-module coverage across NIST 800-53 Rev 5, CMMC 2.0, FedRAMP, DISA STIG, FIPS, IRS Pub 1075, SOC 2, ISO 27001, HIPAA, PCI-DSS 4.0, and ITIL 4
 - **[Buyer & Deployment Guide](docs/BUYER-DEPLOYMENT-GUIDE.md):** deployment tiers (small business/MSP through large enterprise & federal/defense), US federal/industry standards alignment, and 30-day pilot path
 - **[Testing & Verification Matrix](docs/TESTING-MATRIX.md):** exact live-tested vs. sandbox vs. simulated vs. inferred status for every integration and feature
 - [Firewall & Network Port Requirements](docs/FIREWALL-PORTS.md): ports, protocols (TCP/UDP), and directions for connecting MMIT to internal and external devices, agents, and integrations
@@ -147,7 +149,7 @@ Every section links to its chapter in the [User Guide](docs/USER_GUIDE.md).
 - [REST API v1 Reference](docs/api/README.md): endpoints, scopes, webhooks, and OpenAPI spec
 - [Network patching](docs/NETWORK-PATCHING.md): firmware compliance, vendor support, Palo Alto and FortiGate upgrades, lab live-verification
 - [Upgrading](docs/UPGRADING.md) · [Upgrade, backup, rollback & hardened migration guide](docs/UPGRADE-GUIDE.md) · [Container install](install/container/README.md) · [Linux install notes](install/server/INSTALL.md)
-- [Security policy](SECURITY.md) · [Security self-assessment pack](docs/security/) · [Cert Rotation Security](docs/CERT-ROTATION-SECURITY.md) · [Agent Script Security](docs/AGENT-SCRIPT-SECURITY.md) · [Changelog](CHANGELOG.md)
+- [Security policy](SECURITY.md) · [Security self-assessment pack](docs/security/) · [Procurement Security Questionnaire](docs/security/MMIT-SECURITY-QUESTIONNAIRE.md) · [Cert Rotation Security](docs/CERT-ROTATION-SECURITY.md) · [Agent Script Security](docs/AGENT-SCRIPT-SECURITY.md) · [Changelog](CHANGELOG.md)
 
 ## Feedback and contributing
 

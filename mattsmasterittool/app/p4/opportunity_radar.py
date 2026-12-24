@@ -57,6 +57,7 @@ VALID_BID_DECISIONS = ("go", "no_go", "pending", "watch")
 VALID_DEADLINE_BUCKETS = ("due_30d", "due_7d", "future", "overdue", "unscheduled")
 VALID_SOURCE_KINDS = (
     "byok_aggregator",
+    "grants_gov",
     "mcp_connector",
     "sam_gov",
     "sled_csv",
@@ -69,6 +70,7 @@ VALID_PROVIDERS = (
     "Custom",
     "GovBidWire",
     "GovTribe",
+    "Grants.gov",
     "HigherGov",
     "SAM.gov",
     "State/Local Open Data",
@@ -1241,6 +1243,104 @@ def attach_incumbent_data(
     return _decorate_item(row)
 
 
+
+GRANTS_GOV_SEARCH2_URL = "https://api.grants.gov/v1/api/search2"
+
+
+def parse_grants_gov_payload(payload: Any) -> list[dict[str, Any]]:
+    """Parse a Grants.gov search2 JSON response (data.oppHits or oppHits) into normalized radar items."""
+    obj = json.loads(payload) if isinstance(payload, str) else payload
+    if not isinstance(obj, dict):
+        return []
+    data = obj.get("data") if isinstance(obj.get("data"), dict) else obj
+    hits = data.get("oppHits") if isinstance(data, dict) else []
+    if not isinstance(hits, list):
+        return []
+    out: list[dict[str, Any]] = []
+    for h in hits:
+        if not isinstance(h, dict):
+            continue
+        title = str(h.get("title") or "").strip()
+        if not title:
+            continue
+        opp_id = str(h.get("id") or "").strip()
+        number = str(h.get("number") or opp_id).strip()
+        agency = str(h.get("agencyName") or h.get("agencyCode") or h.get("agency") or "").strip()
+        status = str(h.get("oppStatus") or "").strip()
+        alns = h.get("alnist") or []
+        aln_str = ", ".join(str(x) for x in alns[:5]) if isinstance(alns, list) else str(alns or "")
+        summary_parts = []
+        if status:
+            summary_parts.append(f"Status: {status}")
+        if aln_str:
+            summary_parts.append(f"ALN/CFDA: {aln_str}")
+        if h.get("docType"):
+            summary_parts.append(f"Type: {h['docType']}")
+        out.append({
+            "source_kind": "grants_gov",
+            "provider": "Grants.gov",
+            "external_id": opp_id,
+            "solicitation_no": number,
+            "title": title,
+            "jurisdiction": "federal",
+            "notice_type": "Grant",
+            "agency": agency,
+            "state": "",
+            "naics": "",
+            "psc": "",
+            "set_aside": "",
+            "est_value": 0.0,
+            "posted_date": _norm_date(str(h.get("openDate") or "")),
+            "response_due": _norm_date(str(h.get("closeDate") or "")),
+            "url": f"https://www.grants.gov/search-results-detail/{opp_id}" if opp_id else "",
+            "summary": " | ".join(summary_parts),
+        })
+    return out
+
+
+def sync_grants_gov_live(
+    org_id: int,
+    *,
+    keyword: str = "cybersecurity",
+    opp_statuses: str = "posted",
+    rows: int = 25,
+    timeout: float = 15.0,
+    actor: str = "system",
+    fetch=None,
+) -> dict[str, Any]:
+    """Opt-in live query against the keyless public Grants.gov search2 API and idempotent ingest."""
+    _ensure_schema()
+    kw = (keyword or "").strip()[:120]
+    st = (opp_statuses or "posted").strip()[:40]
+    lim = max(1, min(int(rows or 25), 100))
+    req_body = {"keyword": kw, "oppStatuses": st, "rows": lim}
+    if fetch is not None:
+        raw_payload = fetch(req_body)
+    else:
+        req = urllib.request.Request(
+            GRANTS_GOV_SEARCH2_URL,
+            data=json.dumps(req_body).encode("utf-8"),
+            headers={"Content-Type": "application/json", "User-Agent": "MMIT-Opportunity-Radar/0.68"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw_payload = json.loads(resp.read().decode("utf-8", errors="replace"))
+    parsed = parse_grants_gov_payload(raw_payload)
+    res = ingest_opportunity_batch(int(org_id), parsed, actor=actor) if parsed else {"ingested": 0, "deduped": 0, "items": []}
+    hit_count = 0
+    if isinstance(raw_payload, dict):
+        d = raw_payload.get("data") if isinstance(raw_payload.get("data"), dict) else raw_payload
+        hit_count = int(d.get("hitCount") or len(parsed))
+    return {
+        "keyword": kw,
+        "opp_statuses": st,
+        "hit_count": hit_count,
+        "fetched": len(parsed),
+        "ingested": res["ingested"],
+        "deduped": res["deduped"],
+    }
+
+
 def lookup_usaspending_live(keyword: str, naics: str = "", timeout: float = 8.0) -> list[dict[str, Any]]:
     """Opt-in live query against the keyless public USAspending.gov spending_by_award API."""
     filters: dict[str, Any] = {"award_type_codes": ["A", "B", "C", "D"]}
@@ -1808,6 +1908,8 @@ def ui_ingest_opportunities(
     try:
         if fmt == "sam_json":
             items = parse_sam_gov_payload(raw_payload)
+        elif fmt == "grants_gov":
+            items = parse_grants_gov_payload(raw_payload)
         elif fmt == "sled_json":
             items = parse_sled_json_payload(raw_payload, provider=provider or "State/Local Open Data")
         elif fmt == "csv":
@@ -2181,3 +2283,69 @@ def api_promote_opportunity(
         raise ApiError(404, "not_found", str(exc))
     apiq.log_read(tok, "opportunity-radar/promote", 1)
     return JSONResponse(res, status_code=200 if res["already_promoted"] else 201)
+
+
+class GrantsGovSyncIn(BaseModel):
+    org_id: Optional[int] = None
+    keyword: str = Field(default="cybersecurity", max_length=120)
+    opp_statuses: str = Field(default="posted", max_length=40)
+    rows: int = Field(default=25, ge=1, le=100)
+
+
+@router.post("/business/opportunity-radar/sync-grants-gov")
+def ui_sync_grants_gov(
+    org_id: Optional[int] = Form(None),
+    keyword: str = Form("cybersecurity"),
+    opp_statuses: str = Form("posted"),
+    rows: int = Form(25),
+    u=Depends(user),
+):
+    require(u, *WRITE_ROLES)
+    active_org, _ = _resolve_web_org(u, org_id)
+    actor = str(u.get("username") or "admin")
+    try:
+        res = sync_grants_gov_live(
+            active_org,
+            keyword=keyword,
+            opp_statuses=opp_statuses,
+            rows=rows,
+            actor=actor,
+        )
+        audit(actor, "opp_radar_grants_sync", f"org={active_org} kw={res['keyword']} fetched={res['fetched']} new={res['ingested']}")
+        return RedirectResponse(
+            f"/business/opportunity-radar?org_id={active_org}&msg="
+            + urllib.parse.quote_plus(f"Grants.gov sync ({res['keyword']}): {res['ingested']} new, {res['deduped']} deduped ({res['hit_count']} total matches)"),
+            status_code=303,
+        )
+    except Exception as exc:
+        return RedirectResponse(
+            f"/business/opportunity-radar?org_id={active_org}&err="
+            + urllib.parse.quote_plus(f"Grants.gov sync failed: {str(exc)[:140]}"),
+            status_code=303,
+        )
+
+
+@router.post("/api/v1/opportunity-radar/sync-grants-gov")
+def api_sync_grants_gov(
+    request: Request,
+    body: Optional[GrantsGovSyncIn] = None,
+    org_id: Optional[int] = None,
+):
+    tok = apiq.authenticate(request, "proposals:write")
+    allowed = {int(o) for o in apiq.allowed_orgs(tok)}
+    if not allowed:
+        raise ApiError(403, "forbidden", "No organizations allowed for this token")
+    b = body or GrantsGovSyncIn()
+    target_org = _api_target_org(tok, allowed, b.org_id if b.org_id is not None else org_id)
+    try:
+        res = sync_grants_gov_live(
+            target_org,
+            keyword=b.keyword,
+            opp_statuses=b.opp_statuses,
+            rows=b.rows,
+            actor=_api_actor(tok),
+        )
+    except Exception as exc:
+        raise ApiError(502, "upstream_error", f"Grants.gov sync failed: {str(exc)[:160]}")
+    apiq.log_read(tok, "opportunity-radar/sync-grants-gov", res["fetched"])
+    return JSONResponse(res, status_code=200)

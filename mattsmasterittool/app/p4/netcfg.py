@@ -585,8 +585,30 @@ def netcfg_diff(request: Request, aid: int, a: int = 0, b: int = 0, mode: str = 
     la, lb = va["body"].splitlines(), vb["body"].splitlines(); add, rem = diff_counts(va["body"], vb["body"])
     uni = list(difflib.unified_diff(la, lb, f"version #{va['id']} ({va['ts']})", f"version #{vb['id']} ({vb['ts']})", lineterm="", n=3))
     side = difflib.HtmlDiff(wrapcolumn=90).make_table(la, lb, f"#{va['id']} {va['ts']}", f"#{vb['id']} {vb['ts']}", context=True, numlines=3) if mode == "side" else ""
+    from .netcfg_secdiff import analyze_config_drift
+    secdiff = analyze_config_drift(va["body"], vb["body"], _vn)
     return render(request, "netcfg_diff.html", u, asset=q("SELECT * FROM assets WHERE id=?", (aid,), one=True), va=va, vb=vb, uni=uni, side=side, add=add, rem=rem, mode=mode,
-                  vs=q("SELECT id, ts, baseline FROM cfg_versions WHERE asset_id=? ORDER BY id DESC", (aid,)))
+                  secdiff=secdiff, vs=q("SELECT id, ts, baseline FROM cfg_versions WHERE asset_id=? ORDER BY id DESC", (aid,)))
+
+@router.get("/api/v1/netcfg/{aid}/security-diff")
+def api_netcfg_security_diff(request: Request, aid: int, a: int = 0, b: int = 0):
+    from . import apiq
+    from .apiq import ApiError
+    tok = apiq.authenticate(request, "assets:read")
+    allowed = apiq.allowed_orgs(tok)
+    asset = q("SELECT id, org_id FROM assets WHERE id=?", (aid,), one=True)
+    if not asset or (int(asset["org_id"] or 0) not in allowed and 0 not in allowed):
+        raise ApiError(404, "not_found", "Asset not found")
+    va = q("SELECT * FROM cfg_versions WHERE id=? AND asset_id=?", (a, aid), one=True) if a else baseline(aid)
+    vb = q("SELECT * FROM cfg_versions WHERE id=? AND asset_id=?", (b, aid), one=True) if b else latest(aid)
+    if not va or not vb:
+        raise ApiError(404, "not_found", "Need two config versions to compare")
+    from .cfgredact import redact
+    from .netcfg_secdiff import analyze_config_drift
+    _t = q("SELECT vendor FROM cfg_targets WHERE asset_id=?", (aid,), one=True)
+    _vn = (_t or {}).get("vendor")
+    res = analyze_config_drift(redact(va["body"], _vn), redact(vb["body"], _vn), _vn)
+    return {"asset_id": aid, "version_a": va["id"], "version_b": vb["id"], **res}
 
 @router.post("/netcfg/version/{vid}/baseline")
 def netcfg_baseline(vid: int, u=Depends(user), change_id: str = Form(""), note: str = Form("")):

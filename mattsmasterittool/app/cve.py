@@ -1,4 +1,4 @@
-import httpx, re
+import httpx, os, re
 from .db import q, ex, now
 from . import alerts
 KEV_URL = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
@@ -29,10 +29,39 @@ def kev_sync():
     except Exception: pass
     return {"kev_total": len(vulns), "new_matches": hits, "skipped": skipped}
 
+def resolve_nvd_api_key(api_key=None):
+    """Return NVD 2.0 API key from explicit arg, DB settings, or NVD_API_KEY env var."""
+    if api_key and str(api_key).strip():
+        return str(api_key).strip()
+    try:
+        row = q("SELECT v FROM settings WHERE k='nvd_api_key'", one=True)
+        if row and (row.get("v") or "").strip():
+            return row["v"].strip()
+    except Exception:
+        pass
+    env_k = (os.environ.get("NVD_API_KEY") or "").strip()
+    return env_k or None
+
+def nvd_test_key(api_key=None, timeout=15.0):
+    """Opt-in live check against NIST NVD 2.0 API (never returns or logs the key)."""
+    key = resolve_nvd_api_key(api_key)
+    h = {"apiKey": key} if key else {}
+    r = httpx.get(NVD_URL, params={"cveId": "CVE-2021-44228"}, headers=h, timeout=timeout)
+    r.raise_for_status()
+    data = r.json()
+    return {
+        "ok": True,
+        "key_used": bool(key),
+        "rate_limit": "50 req/30s" if key else "5 req/30s",
+        "total_results": int(data.get("totalResults") or 0),
+        "cve_id": "CVE-2021-44228",
+    }
+
 def nvd_search(asset_id, api_key=None, limit=50):
     a = q("SELECT * FROM assets WHERE id=?", (asset_id,), one=True)
     kw = a['os_version'] or f"{a['vendor'].split()[0]} {a['model']}"
-    h = {"apiKey": api_key} if api_key else {}
+    key = resolve_nvd_api_key(api_key)
+    h = {"apiKey": key} if key else {}
     r = httpx.get(NVD_URL, params={"keywordSearch": kw, "resultsPerPage": limit}, headers=h, timeout=40); r.raise_for_status()
     n = 0
     for item in r.json().get("vulnerabilities", []):
@@ -109,13 +138,14 @@ def verify_asset(asset_id, api_key=None, limit=10, fetch=None):
     a = q("SELECT * FROM assets WHERE id=?", (asset_id,), one=True)
     todo = q("""SELECT ac.cve_id FROM asset_cves ac WHERE ac.asset_id=? AND ac.confidence='possible'
                 AND NOT EXISTS(SELECT 1 FROM cve_cpes p WHERE p.cve_id=ac.cve_id) LIMIT ?""", (asset_id, limit))
-    h = {"apiKey": api_key} if api_key else {}
+    key = resolve_nvd_api_key(api_key)
+    h = {"apiKey": key} if key else {}
     for t in todo:
         if fetch: cfg = fetch(t["cve_id"])
         else:
             r = httpx.get(NVD_URL, params={"cveId": t["cve_id"]}, headers=h, timeout=40); r.raise_for_status()
             v = r.json().get("vulnerabilities", []); cfg = v[0]["cve"].get("configurations", []) if v else []
-            time.sleep(0.7 if api_key else 6)
+            time.sleep(0.7 if key else 6)
         store_cpes(t["cve_id"], cfg)
     out = {"confirmed": 0, "not affected": 0, "possible": 0}
     for t in q("SELECT cve_id FROM asset_cves WHERE asset_id=? AND confidence IN ('possible','confirmed','not affected')", (asset_id,)):

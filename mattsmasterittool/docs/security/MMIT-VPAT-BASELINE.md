@@ -1,6 +1,6 @@
 # MMIT Accessibility Conformance Report (VPAT 2.5 Baseline — WCAG 2.1 Level A / AA)
 
-**Product:** Matt's Master IT Tool (MMIT) Public Beta (`0.65.0-beta.1`)  
+**Product:** Matt's Master IT Tool (MMIT) Public Beta (`0.66.0-beta.1`)  
 **Evaluation Method:** Automated `axe-core` (`wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`) audit across 13 primary pages and interactive states (Login, Home light & dark, Compliance Hub, Devices, Tickets, Changes, Service Catalog, Reports, Device Sources, Settings/Admin, Command Palette, Activity Drawer) plus keyboard focus-trap verification (`tests/test_b35_wcag_aa.py`).
 
 ## Summary of `0.53.0-beta.1` Accessibility Improvements (B-35)
@@ -28,5 +28,5 @@
 ## `0.53.0-beta.1` Accessibility Update (B-14 / B-35)
 - Expanded WCAG 2.1 AA verification (`tests/test_b14_b35_a11y.py`) across newly added Enterprise (`E-03`–`E-05`, `E-10`), FIPS Crypto Inventory (`B-20`), Agency Checklists (`B-30`), and AI Evaluator (`B-23`) views, including `scope="col"` enforcement on all data tables.
 - Added user preference to disable single-key keyboard shortcuts (WCAG 2.1.4 Character Key Shortcuts), auto-reload pause controls (WCAG 2.2.2 Pause, Stop, Hide), and verified dialog focus management + light/dark contrast across themes.
-## `0.54.0-beta.1` – `0.65.0-beta.1` Accessibility Continuity
+## `0.54.0-beta.1` – `0.66.0-beta.1` Accessibility Continuity
 - All new UI views shipped in `0.54`–`0.63` (Integrations Hub, Portfolio Rollup, KEV Priority, IR Runbooks, EOL Radar, Vendor Risk, Access Reviews, DR Exercises, Risk Waivers, Security Training, SSP Workbench, Config Baselines, PIA Register, Network Auditors `N-01`–`N-13`, Opportunity Radar, and BYO MCP Hub) inherit the shared WCAG 2.1 AA base layout (`lang="en"`, skip link, `scope="col"` table headers, `:focus-visible`, light/dark contrast tokens, zero inline styles) and pass `test_nav_guard.py` G1–G4 (`0` orphans, `0` visible internal IDs).

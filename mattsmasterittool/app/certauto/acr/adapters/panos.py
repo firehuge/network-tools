@@ -35,7 +35,7 @@ PASSIVE_STATES = {"passive", "suspended", "non-functional", "secondary-passive",
 class PanOS(Adapter):
     cap = Capability(
         kind="panos", label="Palo Alto PAN-OS / Panorama", status="live-verified",
-        bindings=["ssl-tls-profile", "management", "gp-portal", "gp-gateway", "certificate-profile", "cert-references"],
+        bindings=["ssl-tls-profile", "management", "gp-portal", "gp-gateway", "ike-gateway", "certificate-profile", "cert-references"],
         creds=["api_key", "username", "password"],
         limitations=[
             "Certificate object names: 63 characters max on PAN-OS; ACR uses acr-<label>-<YYYYMMDD>-v<n> (31).",
@@ -404,6 +404,8 @@ class PanOS(Adapter):
             return self._bind_refs(name, binding)
         if t == "certificate-profile":
             return self._bind_certprof(name, binding)
+        if t == "ike-gateway":
+            return self._bind_ike_gateway(name, binding)
         if t not in ("ssl-tls-profile",) + SERVICE_REFS:
             return super().bind(name, binding)
         ref_xp = self._ref_xpath(binding) if t != "ssl-tls-profile" else None
@@ -435,6 +437,30 @@ class PanOS(Adapter):
         self.log(f"panos: {t} ssl-tls-service-profile -> {prof} (was {prev_mgmt or 'default certificate'})")
         import json as _j
         return _j.dumps({"cert": prev, "profile_existed": entry is not None, "mgmt": prev_mgmt})
+
+    def _ike_gw_xpath(self, binding):
+        gw = binding.get("name") or binding.get("gateway")
+        if not gw:
+            raise AdapterError("ike-gateway binding needs 'name' (the IKE gateway name)")
+        dev = f"/devices/entry[@name='localhost.localdomain']/network/ike/gateway/entry[@name={quoteattr(gw)}]"
+        if self.panorama:
+            return f"/config/devices/entry[@name='localhost.localdomain']/template/entry[@name={quoteattr(self.settings['template'])}]/config" + dev
+        return "/config" + dev
+
+    def _bind_ike_gateway(self, name, binding):
+        xp = self._ike_gw_xpath(binding)
+        cur = self._api({"type": "config", "action": "get", "xpath": xp}, check=False)
+        entry = cur.find(".//entry")
+        if entry is None:
+            raise AdapterError(f"IKE gateway '{binding.get('name') or binding.get('gateway')}' not found at {xp}")
+        if entry.find("authentication/certificate") is None:
+            raise AdapterError(f"IKE gateway '{binding.get('name') or binding.get('gateway')}' does not use certificate authentication")
+        prev = (entry.findtext("authentication/certificate/local-certificate/name") or "").strip() or None
+        self._api({"type": "config", "action": "edit",
+                   "xpath": f"{xp}/authentication/certificate/local-certificate/name",
+                   "element": f"<name>{escape(name)}</name>"})
+        self.log(f"panos: ike-gateway {binding.get('name') or binding.get('gateway')} -> {name} (was {prev})")
+        return prev
 
     @property
     def vsys_root(self):
@@ -525,6 +551,13 @@ class PanOS(Adapter):
         return _j.dumps({"refs": hit})
 
     def bound_ok(self, bundle, binding):
+        if binding.get("type") == "ike-gateway":
+            xp = self._ike_gw_xpath(binding)
+            e = self._api({"type": "config", "action": "get", "xpath": f"{xp}/authentication/certificate/local-certificate/name"}, check=False)
+            cur = (e.findtext(".//name") or "").strip()
+            ok = cur == bundle.name
+            self.log(f"panos: ike-gateway read-back -> {cur} ({'ok' if ok else 'MISMATCH'})")
+            return ok
         if binding.get("type") == "certificate-profile" and getattr(self, "_last_certprof", None):
             prof, want = self._last_certprof
             e = self._api({"type": "config", "action": "get", "xpath": f"{self.base}/certificate-profile/entry[@name={quoteattr(prof)}]"}, check=False)
@@ -553,6 +586,16 @@ class PanOS(Adapter):
             else:
                 self._api({"type": "config", "action": "delete", "xpath": xp}, check=False)
                 self.log(f"panos: rollback: deleted ACR-created certificate profile {binding['name']}")
+            self.commit("ACR rollback")
+            return
+        if binding.get("type") == "ike-gateway":
+            if not prev:
+                raise AdapterError("nothing recorded to roll back to for ike-gateway")
+            xp = self._ike_gw_xpath(binding)
+            self._api({"type": "config", "action": "edit",
+                       "xpath": f"{xp}/authentication/certificate/local-certificate/name",
+                       "element": f"<name>{escape(prev)}</name>"})
+            self.log(f"panos: rollback ike-gateway -> {prev}")
             self.commit("ACR rollback")
             return
         if binding.get("type") == "cert-references":

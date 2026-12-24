@@ -373,6 +373,254 @@ def _build_svg_layout(seed_nodes: list, upstream: list, downstream: list, edges:
     return {"nodes": svg_nodes, "edges": svg_edges, "width": width, "height": height}
 
 
+
+
+def _safe_q_dep(sql: str, params: tuple = ()):
+    try:
+        return q(sql, params)
+    except Exception:
+        return []
+
+
+def collect_blast_context(asset_ids, assets_map: dict, allowed_orgs=None) -> dict:
+    """Enrich blast-radius assets with Agent 2.5.0 listening ports, local TLS certs, and DCIM rack/PDU power."""
+    clean_ids = sorted({int(i) for i in (asset_ids or []) if str(i).isdigit()})
+    empty_summary = {
+        "listening_ports_count": 0,
+        "exposed_ports_count": 0,
+        "local_certs_count": 0,
+        "expiring_certs_count": 0,
+        "racks_count": 0,
+        "single_feed_racks_count": 0,
+        "shared_rack_peers_count": 0,
+        "total_pdu_watts": 0.0,
+    }
+    if not clean_ids:
+        return {
+            "listening_ports": [],
+            "local_certs": [],
+            "power_exposure": [],
+            "summary": empty_summary,
+        }
+
+    id_set = set(clean_ids)
+    allowed = {int(x) for x in allowed_orgs} if allowed_orgs is not None else None
+
+    def _row_org_ok(r) -> bool:
+        if allowed is None:
+            return True
+        oid = r.get("org_id") if isinstance(r, dict) else None
+        return oid is None or int(oid) in allowed
+
+    def _aname(aid: int) -> str:
+        meta = assets_map.get(int(aid))
+        if meta and meta.get("name"):
+            return meta["name"]
+        return f"Asset #{aid}"
+
+    # 1) Agent 2.5.0 listening ports (static SQL, filtered in Python to avoid dynamic IN clause)
+    listening_ports = []
+    for r in _safe_q_dep(
+        """SELECT asset_id, org_id, proto, bind_addr, port, process_name, unit_name, state, collected_ts
+           FROM agent_listeners
+           ORDER BY asset_id, port, proto
+           LIMIT 2000"""
+    ):
+        aid = int(r["asset_id"])
+        if aid not in id_set or not _row_org_ok(r):
+            continue
+        bind = (r.get("bind_addr") or "").strip()
+        if bind in ("*", ""):
+            exposed = True
+        else:
+            try:
+                import ipaddress
+                exposed = ipaddress.ip_address(bind).is_unspecified
+            except ValueError:
+                exposed = False
+        listening_ports.append({
+            "asset_id": aid,
+            "asset_name": _aname(aid),
+            "proto": (r.get("proto") or "tcp").lower(),
+            "bind_addr": bind or "*",
+            "port": int(r.get("port") or 0),
+            "process_name": r.get("process_name") or "",
+            "unit_name": r.get("unit_name") or "",
+            "exposed": exposed,
+            "collected_ts": r.get("collected_ts") or "",
+        })
+
+    # 2) Agent 2.5.0 local TLS certificates
+    local_certs = []
+    for r in _safe_q_dep(
+        """SELECT asset_id, org_id, path, subject, issuer, not_after, days_left, sha256, collected_ts
+           FROM agent_local_certs
+           ORDER BY COALESCE(days_left, 99999) ASC, asset_id ASC
+           LIMIT 2000"""
+    ):
+        aid = int(r["asset_id"])
+        if aid not in id_set or not _row_org_ok(r):
+            continue
+        dl = r.get("days_left")
+        dl_int = int(dl) if dl is not None else None
+        local_certs.append({
+            "asset_id": aid,
+            "asset_name": _aname(aid),
+            "path": r.get("path") or "",
+            "subject": r.get("subject") or "",
+            "issuer": r.get("issuer") or "",
+            "not_after": r.get("not_after") or "",
+            "days_left": dl_int,
+            "expired": dl_int is not None and dl_int < 0,
+            "expiring_soon": dl_int is not None and dl_int <= 30,
+            "sha256_short": (r.get("sha256") or "")[:16],
+            "collected_ts": r.get("collected_ts") or "",
+        })
+
+    # 3) DCIM rack mounting, PDU power feeds, latest readings, and co-located rack peers
+    mounts_all = _safe_q_dep(
+        """SELECT m.asset_id, m.rack_id, m.u_start, m.u_size, m.label,
+                  rk.name AS rack_name, rk.power_kw,
+                  rw.name AS row_name, rm.name AS room_name, st.name AS site_name,
+                  a.name AS asset_name, a.org_id AS org_id
+           FROM dcim_mounts m
+           LEFT JOIN dcim_racks rk ON rk.id = m.rack_id
+           LEFT JOIN dcim_rows rw ON rw.id = rk.row_id
+           LEFT JOIN dcim_rooms rm ON rm.id = rw.room_id
+           LEFT JOIN dcim_sites st ON st.id = rm.site_id
+           LEFT JOIN assets a ON a.id = m.asset_id
+           WHERE m.asset_id IS NOT NULL
+           ORDER BY m.rack_id, m.u_start
+           LIMIT 2000"""
+    )
+    rack_peers_map: dict[int, list[dict]] = {}
+    impacted_mounts = []
+    for m in mounts_all:
+        if not _row_org_ok(m):
+            continue
+        rid = int(m["rack_id"]) if m.get("rack_id") is not None else None
+        aid = int(m["asset_id"])
+        if rid is not None:
+            rack_peers_map.setdefault(rid, []).append({
+                "asset_id": aid,
+                "name": m.get("asset_name") or _aname(aid),
+            })
+        if aid in id_set:
+            impacted_mounts.append(m)
+
+    # Latest PDU reading per pdu_id
+    latest_reading: dict[int, float] = {}
+    for rd in _safe_q_dep(
+        """SELECT pdu_id, w, ts
+           FROM dcim_pdu_readings
+           ORDER BY ts DESC
+           LIMIT 2000"""
+    ):
+        pid = int(rd["pdu_id"])
+        if pid not in latest_reading and rd.get("w") is not None:
+            latest_reading[pid] = float(rd["w"])
+
+    pdus_by_rack: dict[int, list[dict]] = {}
+    for pdu in _safe_q_dep(
+        """SELECT p.id, p.rack_id, p.name, p.feed, p.outlets, p.measured_w,
+                  c.panel, c.name AS circuit_name, c.volts, c.amps
+           FROM dcim_pdus p
+           LEFT JOIN dcim_circuits c ON c.id = p.circuit_id
+           ORDER BY p.rack_id, p.feed, p.name
+           LIMIT 1000"""
+    ):
+        if pdu.get("rack_id") is None:
+            continue
+        pid = int(pdu["id"])
+        rid = int(pdu["rack_id"])
+        watts = latest_reading.get(pid)
+        if watts is None and pdu.get("measured_w") is not None:
+            watts = float(pdu["measured_w"])
+        pdus_by_rack.setdefault(rid, []).append({
+            "id": pid,
+            "name": pdu.get("name") or f"PDU #{pid}",
+            "feed": (pdu.get("feed") or "A").strip().upper(),
+            "circuit": pdu.get("circuit_name") or "",
+            "panel": pdu.get("panel") or "",
+            "volts": pdu.get("volts"),
+            "amps": pdu.get("amps"),
+            "watts": round(watts, 1) if watts is not None else None,
+        })
+
+    power_exposure = []
+    seen_racks: set[int] = set()
+    single_feed_racks: set[int] = set()
+    shared_peer_ids: set[int] = set()
+    counted_pdu_ids: set[int] = set()
+    total_pdu_watts = 0.0
+
+    for m in impacted_mounts:
+        aid = int(m["asset_id"])
+        rid = int(m["rack_id"]) if m.get("rack_id") is not None else None
+        pdus = pdus_by_rack.get(rid, []) if rid is not None else []
+        feeds = sorted({p["feed"] for p in pdus if p.get("feed")})
+        if len(feeds) >= 2:
+            redundancy = f"Redundant ({'+'.join(feeds)})"
+            is_spof = False
+        elif len(feeds) == 1:
+            redundancy = f"Single-feed SPOF ({feeds[0]})"
+            is_spof = True
+        else:
+            redundancy = "Unmapped"
+            is_spof = False
+
+        if rid is not None:
+            seen_racks.add(rid)
+            if is_spof:
+                single_feed_racks.add(rid)
+        for pdu in pdus:
+            if pdu["id"] not in counted_pdu_ids and pdu["watts"] is not None:
+                counted_pdu_ids.add(pdu["id"])
+                total_pdu_watts += float(pdu["watts"])
+
+        peers = [
+            peer for peer in (rack_peers_map.get(rid, []) if rid is not None else [])
+            if peer["asset_id"] not in id_set
+        ]
+        for peer in peers:
+            shared_peer_ids.add(peer["asset_id"])
+
+        loc_parts = [x for x in (m.get("site_name"), m.get("room_name"), m.get("row_name"), m.get("rack_name")) if x]
+        u_start = m.get("u_start")
+        u_size = m.get("u_size") or 1
+        u_label = f"U{u_start} ({u_size}U)" if u_start is not None else ""
+        power_exposure.append({
+            "asset_id": aid,
+            "asset_name": _aname(aid),
+            "rack_id": rid,
+            "rack_name": m.get("rack_name") or "",
+            "location": " / ".join(loc_parts) or "Unassigned",
+            "u_slot": u_label,
+            "pdus": pdus,
+            "feeds": feeds,
+            "redundancy": redundancy,
+            "power_spof": is_spof,
+            "shared_rack_peers": peers,
+        })
+
+    summary = {
+        "listening_ports_count": len(listening_ports),
+        "exposed_ports_count": sum(1 for x in listening_ports if x["exposed"]),
+        "local_certs_count": len(local_certs),
+        "expiring_certs_count": sum(1 for x in local_certs if x["expiring_soon"]),
+        "racks_count": len(seen_racks),
+        "single_feed_racks_count": len(single_feed_racks),
+        "shared_rack_peers_count": len(shared_peer_ids),
+        "total_pdu_watts": round(total_pdu_watts, 1),
+    }
+    return {
+        "listening_ports": listening_ports,
+        "local_certs": local_certs,
+        "power_exposure": power_exposure,
+        "summary": summary,
+    }
+
+
 def compute_blast_radius(seeds, org_id=None, allowed_orgs=None, max_depth: int = 8):
     """Cycle-safe BFS blast-radius traversal from one or more (entity_type, entity_id) seeds."""
     depth_cap = max(1, min(int(max_depth or 8), 16))
@@ -497,10 +745,15 @@ def compute_blast_radius(seeds, org_id=None, allowed_orgs=None, max_depth: int =
             spof_info = _pt.spof_assessment_for_assets(seed_asset_ids, org_id=org_id, allowed_orgs=allowed_orgs)
     except Exception:
         pass
+    blast_asset_ids = [sid for st, sid in clean_seeds if st == "asset"] + [
+        int(x["id"]) for x in downstream if x["type"] == "asset"
+    ]
+    telemetry_ctx = collect_blast_context(blast_asset_ids, assets_map, allowed_orgs=allowed_orgs)
     return {
         "spof_risk": spof_info,
         "spof_level": spof_info["level"],
         "spof_banner": spof_info["banner"],
+        "telemetry": telemetry_ctx,
         "seeds": seed_nodes,
         "upstream": upstream,
         "downstream": downstream,
@@ -674,6 +927,7 @@ def _blast_api_payload(res: dict):
         "max_depth_reached": res["max_depth_reached"],
         "cycles_detected": res["cycles_detected"],
         "summary": res["summary"],
+        "telemetry": res.get("telemetry") or {},
     }
 
 

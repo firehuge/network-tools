@@ -10418,6 +10418,120 @@
         ]
       }
     },
+    "/api/v1/cmdb/search": {
+      "get": {
+        "operationId": "cmdbDeepSearch",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "category",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "org_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "category": {
+                      "description": "str",
+                      "type": "string"
+                    },
+                    "counts": {
+                      "description": "dict",
+                      "type": "string"
+                    },
+                    "query": {
+                      "description": "str",
+                      "type": "string"
+                    },
+                    "results": {
+                      "description": "dict",
+                      "type": "string"
+                    },
+                    "total": {
+                      "description": "int",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "assets:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Unified CMDB 360-degree deep search across 10 tenant-scoped categories with secret-redacted config snippets",
+        "tags": [
+          "Assets"
+        ]
+      }
+    },
     "/api/v1/compliance": {
       "get": {
         "description": "Framework and control IDs with the status; no benchmark text (licensed content stays in your own MMIT). who needs pii:read.",
@@ -42134,6 +42248,134 @@
         ]
       }
     },
+    "/api/v1/netcfg/{aid}/security-diff": {
+      "get": {
+        "description": "Semantic security diff highlighting newly exposed any/any rules, disabled logging, weakened crypto, and changed BGP/IPsec peers between two redacted config versions for an authorized asset.",
+        "operationId": "getNetcfgSecurityDiff",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "aid",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "a",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "b",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "asset_id": {
+                      "description": "Asset ID",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Semantic security drift findings list",
+                      "type": "string"
+                    },
+                    "risk": {
+                      "description": "Overall drift risk level",
+                      "type": "string"
+                    },
+                    "summary": {
+                      "description": "Severity count rollup",
+                      "type": "string"
+                    },
+                    "vendor": {
+                      "description": "Normalized network vendor",
+                      "type": "string"
+                    },
+                    "version_a": {
+                      "description": "Baseline config version ID",
+                      "type": "integer"
+                    },
+                    "version_b": {
+                      "description": "Candidate config version ID",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "assets:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Analyze security-relevant network config drift between two versions",
+        "tags": [
+          "Assets"
+        ]
+      }
+    },
     "/api/v1/network/junos/certs": {
       "get": {
         "description": "Local and CA X.509 certificates collected from Junos devices over NETCONF with expiry status (valid, expiring_soon, expired, unknown). Optional asset_id filters to one device.",
@@ -46979,6 +47221,293 @@
           }
         ],
         "summary": "Ingest or deduplicate a Federal or SLED RFI/RFP opportunity into Opportunity Radar",
+        "tags": [
+          "Proposals"
+        ]
+      }
+    },
+    "/api/v1/opportunity-radar/sync-grants-gov": {
+      "post": {
+        "operationId": "syncGrantsGovOpportunities",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "org_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "description": "Unique per create. Repeating the same request with the same key returns the first answer (Idempotent-Replayed: true) and creates nothing; keys last 24 hours.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "keyword": {
+                    "default": "cybersecurity",
+                    "maxLength": 120,
+                    "type": "string"
+                  },
+                  "opp_statuses": {
+                    "default": "posted",
+                    "maxLength": 40,
+                    "type": "string"
+                  },
+                  "org_id": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  },
+                  "rows": {
+                    "default": 25,
+                    "maximum": 100,
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "agency": {
+                      "description": "Issuing agency or municipality",
+                      "type": "string"
+                    },
+                    "bid_decision": {
+                      "description": "Human bid/no-bid decision (pending, go, no_go, watch)",
+                      "type": "string"
+                    },
+                    "days_until_due": {
+                      "description": "Days until response due date",
+                      "type": "integer"
+                    },
+                    "deadline_bucket": {
+                      "description": "Deadline alert bucket (overdue, due_7d, due_30d, future, unscheduled)",
+                      "type": "string"
+                    },
+                    "dedup_key": {
+                      "description": "Deterministic deduplication key",
+                      "type": "string"
+                    },
+                    "est_value": {
+                      "description": "Estimated contract value in USD",
+                      "type": "number"
+                    },
+                    "external_id": {
+                      "description": "Source external notice identifier",
+                      "type": "string"
+                    },
+                    "first_seen": {
+                      "description": "First seen UTC timestamp",
+                      "type": "string"
+                    },
+                    "fit_score": {
+                      "description": "Automated deterministic fit score (0-100)",
+                      "type": "integer"
+                    },
+                    "fit_tier": {
+                      "description": "Fit tier (Strong Fit, Review, Low Fit)",
+                      "type": "string"
+                    },
+                    "id": {
+                      "description": "Opportunity radar item identifier",
+                      "type": "integer"
+                    },
+                    "incumbent_award_id": {
+                      "description": "USAspending incumbent award ID",
+                      "type": "string"
+                    },
+                    "incumbent_vendor": {
+                      "description": "USAspending incumbent vendor if linked",
+                      "type": "string"
+                    },
+                    "jurisdiction": {
+                      "description": "Jurisdiction (federal, state, local)",
+                      "type": "string"
+                    },
+                    "last_seen": {
+                      "description": "Last seen UTC timestamp",
+                      "type": "string"
+                    },
+                    "matched_watchlists": {
+                      "description": "Names of matched watchlists",
+                      "type": "string"
+                    },
+                    "naics": {
+                      "description": "NAICS code",
+                      "type": "string"
+                    },
+                    "notice_type": {
+                      "description": "Notice type (RFI, RFP, RFQ, Sources Sought, Grant, Other)",
+                      "type": "string"
+                    },
+                    "org_id": {
+                      "description": "Organization identifier",
+                      "type": "integer"
+                    },
+                    "posted_date": {
+                      "description": "Posted date (YYYY-MM-DD)",
+                      "type": "string"
+                    },
+                    "promoted_doc_id": {
+                      "description": "Seeded RFP Shred document ID",
+                      "type": "integer"
+                    },
+                    "promoted_opp_id": {
+                      "description": "Promoted BD opportunity ID in bd_opps",
+                      "type": "integer"
+                    },
+                    "promoted_price_model_id": {
+                      "description": "Seeded Pricing/BOE model ID",
+                      "type": "integer"
+                    },
+                    "provider": {
+                      "description": "Source provider name",
+                      "type": "string"
+                    },
+                    "psc": {
+                      "description": "PSC code",
+                      "type": "string"
+                    },
+                    "recompete_flag": {
+                      "description": "Whether opportunity is flagged as an active recompete",
+                      "type": "boolean"
+                    },
+                    "response_due": {
+                      "description": "Response due date (YYYY-MM-DD)",
+                      "type": "string"
+                    },
+                    "set_aside": {
+                      "description": "Set-aside designation",
+                      "type": "string"
+                    },
+                    "solicitation_no": {
+                      "description": "Solicitation or RFP/RFI number",
+                      "type": "string"
+                    },
+                    "source_kind": {
+                      "description": "Ingestion source kind",
+                      "type": "string"
+                    },
+                    "state": {
+                      "description": "Two-letter state code",
+                      "type": "string"
+                    },
+                    "status": {
+                      "description": "Workflow status (new, watching, go, no_go, promoted, archived)",
+                      "type": "string"
+                    },
+                    "title": {
+                      "description": "Opportunity title",
+                      "type": "string"
+                    },
+                    "url": {
+                      "description": "Source opportunity URL",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Created. Location points at the new record.",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true when this is a stored answer for a repeated key",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "proposals:write"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Opt-in live sync of federal grant opportunities from Grants.gov search2 API",
         "tags": [
           "Proposals"
         ]
@@ -58472,6 +59001,22 @@
             }
           },
           {
+            "description": "Filter on FIRST EPSS 30-day exploitation probability (0.0-1.0, optional) (num). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_epss_score",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on FIRST EPSS percentile rank across all CVEs (0.0-1.0, optional) (num). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends, >n >=n <n <=n n..m ranges, :null :notnull.",
+            "in": "query",
+            "name": "f_epss_percentile",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "description": "Filter on Whether this KEV finding is already linked to an active POA&M item (bool). Grammar: abc contains, =abc equals, !=abc not equal, =a|b any of, ^abc starts, $abc ends.",
             "in": "query",
             "name": "f_poam_promoted",
@@ -58532,6 +59077,14 @@
                           "due_state": {
                             "description": "Due date urgency state (overdue, due_soon, upcoming, unknown)",
                             "type": "string"
+                          },
+                          "epss_percentile": {
+                            "description": "FIRST EPSS percentile rank across all CVEs (0.0-1.0, optional)",
+                            "type": "number"
+                          },
+                          "epss_score": {
+                            "description": "FIRST EPSS 30-day exploitation probability (0.0-1.0, optional)",
+                            "type": "number"
                           },
                           "fixed_version": {
                             "description": "Fixed package version when available",

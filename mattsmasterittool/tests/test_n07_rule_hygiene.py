@@ -561,3 +561,53 @@ def test_api_v1_rule_hygiene_contract_and_tenancy(env):
     assert env.client.get("/api/v1/network/rule-hygiene?vendor=bogus", headers=hdr_a).status_code == 400
     assert env.client.get("/api/v1/network/rule-hygiene?finding_type=bogus", headers=hdr_a).status_code == 400
     assert env.client.get("/api/v1/network/rule-hygiene?severity=bogus", headers=hdr_a).status_code == 400
+
+
+def test_eight_vendors_registered_alphabetically():
+    from app.p4.rule_hygiene import VENDORS
+    keys = list(VENDORS.keys())
+    assert keys == sorted(keys)
+    assert {"fortigate", "ftd", "iosxe", "junos", "mikrotik", "panos", "pfsense", "vyos"} <= set(keys)
+
+
+def test_iosxe_vyos_mikrotik_rule_hygiene():
+    from app.p4.rule_hygiene import analyze_rules, parse_vendor_config
+
+    iosxe_cfg = """ip access-list extended OUTSIDE-IN
+ 10 permit ip any any
+ 20 deny tcp any host 198.51.100.10 eq 22 log
+ 30 permit tcp any any eq 3389
+"""
+    v, rules = parse_vendor_config(iosxe_cfg)
+    assert v == "iosxe"
+    assert len(rules) == 3
+    f = analyze_rules(rules, vendor="iosxe", device_name="c8kv-edge")
+    ftypes = {x["finding_type"] for x in f}
+    assert {"overly_permissive", "shadowed", "exposed_admin_port", "missing_logging"} <= ftypes
+
+    vyos_cfg = """set firewall ipv4 forward filter rule 10 action accept
+set firewall ipv4 forward filter rule 10 source address 0.0.0.0/0
+set firewall ipv4 forward filter rule 10 destination address 0.0.0.0/0
+set firewall ipv4 forward filter rule 20 action drop
+set firewall ipv4 forward filter rule 20 destination address 198.51.100.20/32
+set firewall ipv4 forward filter rule 30 action accept
+set firewall ipv4 forward filter rule 30 disable
+"""
+    v2, rules2 = parse_vendor_config(vyos_cfg)
+    assert v2 == "vyos"
+    assert len(rules2) == 3
+    f2 = analyze_rules(rules2, vendor="vyos", device_name="vyos-edge")
+    ftypes2 = {x["finding_type"] for x in f2}
+    assert {"overly_permissive", "shadowed", "disabled_stale"} <= ftypes2
+
+    mk_cfg = """/ip firewall filter
+add chain=forward action=accept
+add chain=forward action=drop dst-address=203.0.113.10/32 protocol=tcp dst-port=22
+add chain=forward action=accept protocol=tcp dst-port=3389 disabled=yes
+"""
+    v3, rules3 = parse_vendor_config(mk_cfg)
+    assert v3 == "mikrotik"
+    assert len(rules3) == 3
+    f3 = analyze_rules(rules3, vendor="mikrotik", device_name="chr-edge")
+    ftypes3 = {x["finding_type"] for x in f3}
+    assert {"overly_permissive", "shadowed", "disabled_stale"} <= ftypes3

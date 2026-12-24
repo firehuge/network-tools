@@ -167,7 +167,7 @@
   <summary><strong>Saved watchlists ({{ watchlists|length }})</strong> — NAICS, keywords, states, and set-aside scoring profiles</summary>
   {% if watchlists %}
   <table class="or-mt1">
-    <thead><tr><th>Name</th><th>Jurisdiction</th><th>NAICS</th><th>Keywords</th><th>States</th><th>Min Fit</th><th></th></tr></thead>
+    <thead><tr><th scope="col">Name</th><th scope="col">Jurisdiction</th><th scope="col">NAICS</th><th scope="col">Keywords</th><th scope="col">States</th><th scope="col">Min Fit</th><th scope="col"></th></tr></thead>
     <tbody>
       {% for w in watchlists %}
       <tr>
@@ -212,6 +212,7 @@
     <label>Format
       <select name="payload_format">
         <option value="manual">Manual single RFI/RFP</option>
+        <option value="grants_gov">Grants.gov search2 JSON</option>
         <option value="sam_json">SAM.gov Opportunities JSON</option>
         <option value="sled_json">SLED / BYOK Aggregator JSON</option>
         <option value="csv">CSV import</option>
@@ -239,13 +240,26 @@
     <label class="or-span">Raw SAM.gov JSON / SLED JSON / CSV / RSS payload <textarea name="raw_payload" rows="4" placeholder="Paste JSON, CSV, or RSS/Atom XML here for offline-first ingestion..."></textarea></label>
     <div><button class="btn" type="submit">Ingest &amp; Score</button></div>
   </form>
+  <form method="post" action="/business/opportunity-radar/sync-grants-gov" class="grid3 or-mt2">
+    <input type="hidden" name="org_id" value="{{ active_org }}">
+    <label>Grants.gov live keyword (opt-in, no API key) <input name="keyword" value="cybersecurity" placeholder="cybersecurity"></label>
+    <label>Status
+      <select name="opp_statuses">
+        <option value="posted">Posted</option>
+        <option value="forecasted">Forecasted</option>
+        <option value="posted|forecasted">Posted + Forecasted</option>
+      </select>
+    </label>
+    <label>Max rows <input type="number" name="rows" value="25" min="1" max="100"></label>
+    <div><button class="btn sec" type="submit">Sync Grants.gov Live</button></div>
+  </form>
 </details>
 
 <details class="card">
   <summary><strong>Configured source &amp; BYOK aggregator adapters ({{ sources|length }})</strong></summary>
   {% if sources %}
   <table class="or-mt1">
-    <thead><tr><th>Name</th><th>Provider</th><th>Kind</th><th>Jurisdiction</th><th>Endpoint</th><th>Status</th><th>Items</th></tr></thead>
+    <thead><tr><th scope="col">Name</th><th scope="col">Provider</th><th scope="col">Kind</th><th scope="col">Jurisdiction</th><th scope="col">Endpoint</th><th scope="col">Status</th><th scope="col">Items</th></tr></thead>
     <tbody>
       {% for s in sources %}
       <tr>

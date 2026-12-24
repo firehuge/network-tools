@@ -105,6 +105,115 @@
     </tbody>
   </table>
   {% endif %}
+  {% if blast.telemetry and (blast.telemetry.power_exposure or blast.telemetry.listening_ports or blast.telemetry.local_certs) %}
+  <h3>Live telemetry &amp; power exposure</h3>
+  <div class="tiles svcmap-tiles">
+    <div class="tile {{ 'red' if blast.telemetry.summary.single_feed_racks_count > 0 else 'green' if blast.telemetry.summary.racks_count > 0 else 'grey' }}">
+      <div class="n">{{blast.telemetry.summary.racks_count}}{% if blast.telemetry.summary.single_feed_racks_count %} ({{blast.telemetry.summary.single_feed_racks_count}} SPOF){% endif %}</div>
+      <div class="l">Racks / Single-feed SPOF</div>
+    </div>
+    <div class="tile"><div class="n">{{blast.telemetry.summary.total_pdu_watts}} W</div><div class="l">Measured PDU load</div></div>
+    <div class="tile"><div class="n">{{blast.telemetry.summary.listening_ports_count}} ({{blast.telemetry.summary.exposed_ports_count}} exposed)</div><div class="l">Agent listening ports</div></div>
+    <div class="tile {{ 'yellow' if blast.telemetry.summary.expiring_certs_count > 0 else 'green' if blast.telemetry.summary.local_certs_count > 0 else 'grey' }}">
+      <div class="n">{{blast.telemetry.summary.local_certs_count}}{% if blast.telemetry.summary.expiring_certs_count %} ({{blast.telemetry.summary.expiring_certs_count}} ≤30d){% endif %}</div>
+      <div class="l">Local TLS certs</div>
+    </div>
+  </div>
+
+  {% if blast.telemetry.power_exposure %}
+  <h4>DCIM rack &amp; PDU power exposure</h4>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Asset</th>
+        <th scope="col">Location &amp; U</th>
+        <th scope="col">PDU feeds &amp; load</th>
+        <th scope="col">Redundancy</th>
+        <th scope="col">Shared-rack peers</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for pe in blast.telemetry.power_exposure %}
+      <tr>
+        <td><a href="/assets/{{pe.asset_id}}">{{pe.asset_name}}</a></td>
+        <td>{{pe.location}}{% if pe.u_slot %} · <code>{{pe.u_slot}}</code>{% endif %}</td>
+        <td>
+          {% for pdu in pe.pdus %}
+            <div><code>Feed {{pdu.feed}}</code> {{pdu.name}}{% if pdu.watts is not none %} ({{pdu.watts}} W){% endif %}{% if pdu.circuit %} · {{pdu.circuit}}{% endif %}</div>
+          {% else %}
+            <span class="muted">No PDU mapped</span>
+          {% endfor %}
+        </td>
+        <td><span class="pill {{ 'red' if pe.power_spof else 'green' if pe.feeds|length >= 2 else 'grey' }}">{{pe.redundancy}}</span></td>
+        <td>
+          {% for peer in pe.shared_rack_peers %}
+            <a href="/assets/{{peer.asset_id}}">{{peer.name}}</a>{% if not loop.last %}, {% endif %}
+          {% else %}
+            <span class="muted">None</span>
+          {% endfor %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+
+  {% if blast.telemetry.listening_ports %}
+  <h4>Agent listening ports</h4>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Asset</th>
+        <th scope="col">Port</th>
+        <th scope="col">Bind address</th>
+        <th scope="col">Process / unit</th>
+        <th scope="col">Exposure</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for lp in blast.telemetry.listening_ports %}
+      <tr>
+        <td><a href="/assets/{{lp.asset_id}}">{{lp.asset_name}}</a></td>
+        <td><code>{{lp.proto}}/{{lp.port}}</code></td>
+        <td><code>{{lp.bind_addr}}</code></td>
+        <td>{{lp.process_name}}{% if lp.unit_name %} <span class="muted">({{lp.unit_name}})</span>{% endif %}</td>
+        <td><span class="pill {{ 'yellow' if lp.exposed else 'grey' }}">{{ 'Network-exposed' if lp.exposed else 'Local' }}</span></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+
+  {% if blast.telemetry.local_certs %}
+  <h4>Agent local TLS certificates</h4>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Asset</th>
+        <th scope="col">Subject</th>
+        <th scope="col">Path</th>
+        <th scope="col">Expiry</th>
+        <th scope="col">SHA-256</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for lc in blast.telemetry.local_certs %}
+      <tr>
+        <td><a href="/assets/{{lc.asset_id}}">{{lc.asset_name}}</a></td>
+        <td>{{lc.subject}}</td>
+        <td><code>{{lc.path}}</code></td>
+        <td>
+          <span class="pill {{ 'red' if lc.expired else 'yellow' if lc.expiring_soon else 'green' }}">
+            {% if lc.days_left is not none %}{{lc.days_left}}d{% else %}{{lc.not_after or 'Unknown'}}{% endif %}
+          </span>
+        </td>
+        <td><code>{{lc.sha256_short}}</code></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+  {% endif %}
   {% endif %}
 </div>
 

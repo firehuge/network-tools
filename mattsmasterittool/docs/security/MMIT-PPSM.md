@@ -1,6 +1,6 @@
 # MMIT Ports, Protocols, and Services Matrix (PPSM)
 
-**Applies to:** Matt's Master IT Tool (MMIT) Public Beta (`0.65.0-beta.1`)  
+**Applies to:** Matt's Master IT Tool (MMIT) Public Beta (`0.66.0-beta.1`)  
 **Deployment model:** Offline-first self-hosted web application and API. No telemetry, no phone-home, no required external cloud dependency.
 
 ## 1. Inbound Services (Listening on MMIT Host)

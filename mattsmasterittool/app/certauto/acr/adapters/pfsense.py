@@ -27,7 +27,7 @@ def _php_str(b: bytes | str) -> str:
 
 class PfSense(Adapter):
     cap = Capability(
-        kind="pfsense", label="Netgate pfSense", status="live-verified", bindings=["webgui"],
+        kind="pfsense", label="Netgate pfSense", status="live-verified", bindings=["webgui", "ipsec-phase1"],
         creds=["username", "password"],
         limitations=[
             "No official REST API: ACR drives pfSense's own PHP certificate functions through the GUI's Execute PHP page (admin privilege 'WebCfg - Diagnostics: Command' required) or SSH.",
@@ -103,7 +103,10 @@ class PfSense(Adapter):
         return bool(pem) and x509.load_pem_x509_certificate(pem).fingerprint(hashes.SHA256()).hex() == bundle.sha256
 
     def bind(self, name, binding):
-        if binding.get("type") != "webgui":
+        t = binding.get("type")
+        if t == "ipsec-phase1":
+            return self._bind_ipsec_phase1(name, binding)
+        if t != "webgui":
             return super().bind(name, binding)
         ref, _ = self._get(name)
         if not ref:
@@ -116,6 +119,55 @@ class PfSense(Adapter):
             del self._cl  # GUI restarts; log in again next time
         self.log(f"pfsense: webGUI -> {name} (was {prev})")
         return prev
+
+    def _bind_ipsec_phase1(self, name, binding):
+        target = str(binding.get("name") or binding.get("ikeid") or "").strip()
+        if not target:
+            raise AdapterError("ipsec-phase1 binding needs 'name' (tunnel descr or ikeid)")
+        ref, _ = self._get(name)
+        if not ref:
+            raise AdapterError(f"{name} not found on pfSense")
+        code = (
+            f"$target = {_php_str(target)}; $newref = {_php_str(ref)};\n"
+            "$p1s = config_get_path('ipsec/phase1', []); $idx = null; $prev_ref = '';\n"
+            "foreach ($p1s as $i => $p) {\n"
+            "  if ((string)($p['ikeid'] ?? '') === $target || (string)($p['descr'] ?? '') === $target) {\n"
+            "    $am = (string)($p['authentication_method'] ?? '');\n"
+            "    if (stripos($am, 'cert') === false && stripos($am, 'rsasig') === false && stripos($am, 'eap-tls') === false && empty($p['certref'])) {\n"
+            "      echo 'ERR_NOT_CERT:' . $am; exit;\n"
+            "    }\n"
+            "    $idx = $i; $prev_ref = (string)($p['certref'] ?? ''); $p1s[$i]['certref'] = $newref; break;\n"
+            "  }\n"
+            "}\n"
+            "if ($idx === null) { echo 'ERR_NOT_FOUND'; exit; }\n"
+            "config_set_path('ipsec/phase1', $p1s);\n"
+            f"write_config('ACR: IPsec Phase 1 certificate {name}');\n"
+            "if (file_exists('/etc/inc/vpn.inc')) { require_once('vpn.inc'); vpn_ipsec_configure(); }\n"
+            "$prev_name = '';\n"
+            "foreach (config_get_path('cert', []) as $c) { if ($c['refid'] === $prev_ref) { $prev_name = $c['descr']; break; } }\n"
+            "echo 'ACR_OK ' . $prev_name;"
+        )
+        prev = self._run(code, "bind ipsec-phase1") or None
+        self.log(f"pfsense: ipsec-phase1 {target} -> {name} (was {prev})")
+        return prev
+
+    def bound_ok(self, bundle, binding):
+        if binding.get("type") == "ipsec-phase1":
+            target = str(binding.get("name") or binding.get("ikeid") or "").strip()
+            ref, _ = self._get(bundle.name)
+            if not ref:
+                return False
+            cur = self._run(
+                f"$target = {_php_str(target)};\n"
+                "foreach (config_get_path('ipsec/phase1', []) as $p) {\n"
+                "  if ((string)($p['ikeid'] ?? '') === $target || (string)($p['descr'] ?? '') === $target) { echo 'ACR_OK ' . ($p['certref'] ?? ''); exit; }\n"
+                "} echo 'ACR_OK ';",
+                "read ipsec-phase1",
+            )
+            ok = cur == ref
+            self.log(f"pfsense: ipsec-phase1 {target} read-back ref={cur} ({'ok' if ok else 'MISMATCH'})")
+            return ok
+        return super().bound_ok(bundle, binding)
 
     def remove(self, name):
         self.guard_name(name)

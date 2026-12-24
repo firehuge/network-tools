@@ -10,7 +10,7 @@
     "ip_address": "",
     "mac_address": "",
     "fqdn": "",
-    "comments": "Honest self-assessment of MMIT Public Beta (0.65.0-beta.1 line). Open/deployment-dependent items reflect tracked backlog work."
+    "comments": "Honest self-assessment of MMIT Public Beta (0.66.0-beta.1 line). Open/deployment-dependent items reflect tracked backlog work."
   },
   "stigs": [
     {
@@ -71,7 +71,7 @@
           "severity": "medium",
           "rule_title": "Application must enforce strict Content Security Policy without unsafe-inline.",
           "status": "not_a_finding",
-          "finding_details": "Resolved in 0.45.0-beta.1 (B-50, commit v0.65.0-beta.1): app/security.py build_csp() enforces style-src-attr 'none'; inline style attributes removed across all 213 browser-rendered templates, Python HTML helpers, and chart.js, backed by mmit.css and csp-actions.js. Verified by test_b50_b51_hardening (17/17) and 113-page crawl.",
+          "finding_details": "Resolved in 0.45.0-beta.1 (B-50, commit public-release): app/security.py build_csp() enforces style-src-attr 'none'; inline style attributes removed across all 213 browser-rendered templates, Python HTML helpers, and chart.js, backed by mmit.css and csp-actions.js. Verified by test_b50_b51_hardening (17/17) and 113-page crawl.",
           "comments": "Closed via B-50 in 0.45.0-beta.1."
         },
         {
@@ -80,7 +80,7 @@
           "severity": "medium",
           "rule_title": "Application must protect data at rest using FIPS-validated cryptography.",
           "status": "not_reviewed",
-          "finding_details": "Updated through 0.65.0-beta.1 (B-51, B-20, B-90): stored secrets use FIPS-approved AES-256-GCM keyring (CR-02/CR-03); MMIT_FIPS=1 enforces FIPS-approved algorithms (PBKDF2-HMAC-SHA256 600k, MMITBK2 backups, TLS/SSH/SNMPv3) with live /compliance/crypto-inventory reporting; app/p4/atrest.py inspects host LUKS/dm-crypt/ZFS encryption; opt-in SQLCipher and PostgreSQL-over-TLS are supported. Full DB encryption at rest remains deployment-dependent on host/DB configuration.",
+          "finding_details": "Updated through 0.66.0-beta.1 (B-51, B-20, B-90): stored secrets use FIPS-approved AES-256-GCM keyring (CR-02/CR-03); MMIT_FIPS=1 enforces FIPS-approved algorithms (PBKDF2-HMAC-SHA256 600k, MMITBK2 backups, TLS/SSH/SNMPv3) with live /compliance/crypto-inventory reporting; app/p4/atrest.py inspects host LUKS/dm-crypt/ZFS encryption; opt-in SQLCipher and PostgreSQL-over-TLS are supported. Full DB encryption at rest remains deployment-dependent on host/DB configuration.",
           "comments": "Deployment-dependent: verify via /settings/security or GET /api/v1/security/encryption-at-rest."
         },
         {
@@ -89,7 +89,7 @@
           "severity": "medium",
           "rule_title": "Application must protect against Server-Side Request Forgery (SSRF).",
           "status": "not_a_finding",
-          "finding_details": "Outbound webhooks, B-16 enterprise connectors, Opportunity Radar feeds, and 0.65.0-beta.1 BYO MCP Streamable-HTTP clients enforce HTTPS-only, follow_redirects=False, private/loopback/metadata IP blocking, and pinned-IP delivery with TLS SNI.",
+          "finding_details": "Outbound webhooks, B-16 enterprise connectors, Opportunity Radar feeds, and 0.66.0-beta.1 BYO MCP Streamable-HTTP clients enforce HTTPS-only, follow_redirects=False, private/loopback/metadata IP blocking, and pinned-IP delivery with TLS SNI.",
           "comments": ""
         },
         {
@@ -105,5 +105,5 @@
     }
   ],
   "updated": "2026-12-23",
-  "mmit_version": "0.65.0-beta.1"
+  "mmit_version": "0.66.0-beta.1"
 }

@@ -40,6 +40,7 @@ MANAGE_ROLES = ("Server", "ISSO")
 MAX_KEV_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MiB hard cap for air-gapped JSON uploads & feed responses
 DEFAULT_KEV_FEED_URL = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
 ALLOWED_KEV_HOSTS = frozenset({"www.cisa.gov", "raw.githubusercontent.com"})
+DEFAULT_EPSS_API_URL = "https://api.first.org/data/v1/epss"
 
 CVE_EXACT_RE = re.compile(r"^CVE-\d{4}-\d{4,7}$")
 CVE_FIND_RE = re.compile(r"CVE-\d{4}-\d{4,7}", re.IGNORECASE)
@@ -89,6 +90,14 @@ CREATE TABLE IF NOT EXISTS kev_feed_config(
   updated_by TEXT DEFAULT '',
   updated_at TEXT DEFAULT ''
 );
+
+CREATE TABLE IF NOT EXISTS kev_epss_scores(
+  cve_id TEXT PRIMARY KEY,
+  epss REAL NOT NULL DEFAULT 0.0,
+  percentile REAL NOT NULL DEFAULT 0.0,
+  score_date TEXT DEFAULT '',
+  fetched_at TEXT DEFAULT ''
+);
 """
 
 COLS_KEV_PRIORITY = (
@@ -114,6 +123,8 @@ COLS_KEV_PRIORITY = (
     ("fixed_version", "Fixed package version when available", "text"),
     ("cvss", "CVSS base score", "num"),
     ("severity", "Normalized finding severity (critical, high, medium, low)", "text"),
+    ("epss_score", "FIRST EPSS 30-day exploitation probability (0.0-1.0, optional)", "num"),
+    ("epss_percentile", "FIRST EPSS percentile rank across all CVEs (0.0-1.0, optional)", "num"),
     ("poam_promoted", "Whether this KEV finding is already linked to an active POA&M item", "bool"),
     ("poam_id", "Linked POA&M item ID when promoted", "int"),
 )
@@ -893,6 +904,20 @@ def build_kev_prioritization(
                 "poam_id": poam_id,
             })
 
+    # Enrich all correlated KEV items with cached FIRST EPSS scores (offline-safe)
+    epss_rows = _safe_query(conn, "SELECT cve_id, epss, percentile FROM kev_epss_scores", ())
+    epss_map = {
+        str(_row_get(r, "cve_id", 0, "")).upper(): (
+            round(float(_row_get(r, "epss", 1, 0.0) or 0.0), 5),
+            round(float(_row_get(r, "percentile", 2, 0.0) or 0.0), 5),
+        )
+        for r in epss_rows
+    }
+    for item in all_items:
+        ep = epss_map.get(item["cve_id"])
+        item["epss_score"] = ep[0] if ep else None
+        item["epss_percentile"] = ep[1] if ep else None
+
     # Deterministic sort: P0 > P1 > P2 > P3, then risk_score desc, days_to_due asc, cve_id, source_key
     all_items.sort(
         key=lambda x: (
@@ -1453,3 +1478,91 @@ def api_security_kev_priority(
     payload["summary"] = res["summary"]
     hdrs = {k: v for k, v in resp.headers.items() if k.lower() not in ("content-length", "content-type")}
     return Response(json.dumps(payload), media_type="application/json", headers=hdrs)
+
+
+def sync_epss_scores(
+    cve_ids: list[str],
+    *,
+    org_id: int,
+    actor: str = "system",
+    transport=None,
+) -> dict[str, Any]:
+    """Opt-in FIRST EPSS v1 batch score sync (https://api.first.org/data/v1/epss).
+
+    Respects kev_feed_config.live_feed_enabled so air-gapped deployments never make
+    outbound calls unless explicitly enabled by an admin.
+    """
+    with _db.conn() as conn:
+        _ensure_schema(conn)
+        cfg = conn.execute(
+            "SELECT live_feed_enabled FROM kev_feed_config WHERE org_id=?",
+            (int(org_id),),
+        ).fetchone()
+        if not cfg or not int(_row_get(cfg, "live_feed_enabled", 0, 0)):
+            return {
+                "ok": False,
+                "synced": 0,
+                "error": "Live KEV/EPSS feed is disabled (off by default for air-gapped safety)",
+            }
+
+    clean = sorted({
+        c.strip().upper()
+        for c in (cve_ids or [])
+        if isinstance(c, str) and CVE_EXACT_RE.match(c.strip().upper())
+    })
+    if not clean:
+        return {"ok": True, "synced": 0, "scores": {}}
+
+    fetched_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    scores: dict[str, dict[str, Any]] = {}
+    with httpx.Client(timeout=15.0, follow_redirects=False, transport=transport) as cli:
+        for i in range(0, len(clean), 50):
+            batch = clean[i:i + 50]
+            r = cli.get(
+                DEFAULT_EPSS_API_URL,
+                params={"cve": ",".join(batch)},
+                headers={"Accept": "application/json"},
+            )
+            if r.status_code != 200:
+                return {"ok": False, "synced": len(scores), "error": f"FIRST EPSS HTTP {r.status_code}", "http_status": r.status_code}
+            data = (r.json() or {}).get("data") or []
+            for row in data:
+                cid = str(row.get("cve") or "").strip().upper()
+                if not CVE_EXACT_RE.match(cid):
+                    continue
+                try:
+                    epss_val = round(float(row.get("epss") or 0.0), 5)
+                    pct_val = round(float(row.get("percentile") or 0.0), 5)
+                except (TypeError, ValueError):
+                    continue
+                sdate = str(row.get("date") or "")[:32]
+                scores[cid] = {"epss": epss_val, "percentile": pct_val, "date": sdate}
+
+    with _db.conn() as conn:
+        _ensure_schema(conn)
+        for cid, info in scores.items():
+            conn.execute(
+                """INSERT INTO kev_epss_scores(cve_id, epss, percentile, score_date, fetched_at)
+                   VALUES(?,?,?,?,?)
+                   ON CONFLICT(cve_id) DO UPDATE SET
+                     epss=excluded.epss,
+                     percentile=excluded.percentile,
+                     score_date=excluded.score_date,
+                     fetched_at=excluded.fetched_at""",
+                (cid, info["epss"], info["percentile"], info["date"], fetched_at),
+            )
+        conn.commit()
+    return {"ok": True, "synced": len(scores), "scores": scores, "fetched_at": fetched_at, "actor": actor}
+
+
+@router.post("/security/kev-priority/sync-epss")
+def kev_sync_epss_post(request: Request, u: dict = Depends(user)):
+    require(u, *MANAGE_ROLES)
+    oid = int(u.get("org_id") or 1)
+    res_kev = load_org_kev_prioritization(oid)
+    cves = sorted({item["cve_id"] for item in res_kev.get("items") or []})
+    out = sync_epss_scores(cves, org_id=oid, actor=str(u.get("username") or "admin"))
+    audit(u, "kev.sync_epss", f"ok={out.get('ok')} synced={out.get('synced', 0)}")
+    if not out.get("ok"):
+        return go("/security/kev-priority?err=" + str(out.get("error") or "EPSS sync failed"))
+    return go(f"/security/kev-priority?msg=Synced+FIRST+EPSS+scores+for+{out.get('synced', 0)}+CVE(s)")

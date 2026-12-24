@@ -1,0 +1,354 @@
+{% extends "base.html" %}
+{% block title %}CMDB 360° Deep Search{% endblock %}
+{% block body %}
+<div class="page-head">
+  <div>
+    <h1>CMDB 360° Deep Search</h1>
+    <p class="muted">Single-box lookup across assets, MACs and DHCP leases, installed packages, CVEs and findings, TLS certificates, listening ports and services, subnets and VLANs, tickets, changes, and config backups.</p>
+  </div>
+</div>
+
+<section class="card">
+  <form method="get" action="/cmdb/search" class="row" role="search" aria-label="Unified CMDB search">
+    <label for="cmdb-q">Query</label>
+    <input id="cmdb-q" name="q" type="search" value="{{ query }}" maxlength="200" placeholder="Hostname, IP, MAC, serial, CVE, cert CN/SHA, port:443, vlan:50..." autofocus>
+    <label for="cmdb-cat">Scope</label>
+    <select id="cmdb-cat" name="category">
+      <option value="">All Categories</option>
+      {% for c in categories %}
+      <option value="{{ c }}" {% if category == c %}selected{% endif %}>{{ category_labels[c] }}</option>
+      {% endfor %}
+    </select>
+    <label for="cmdb-limit">Per Category</label>
+    <select id="cmdb-limit" name="limit">
+      {% for n in [10, 25, 50, 100] %}
+      <option value="{{ n }}" {% if limit == n %}selected{% endif %}>{{ n }}</option>
+      {% endfor %}
+    </select>
+    <button type="submit" class="btn primary">Search</button>
+    {% if query %}
+    <a class="btn" href="/api/v1/cmdb/search?q={{ query | urlencode }}&amp;category={{ category | urlencode }}&amp;limit={{ limit }}">JSON API</a>
+    {% endif %}
+  </form>
+</section>
+
+{% if query %}
+<div class="banner ok" role="status">
+  Found <strong>{{ total }}</strong> match{% if total != 1 %}es{% endif %} for <code>{{ query }}</code>.
+</div>
+
+<section class="card">
+  <h2>Match Summary</h2>
+  <div class="row">
+    {% for c in categories %}
+    {% if counts[c] > 0 %}
+    <a class="btn" href="#sec-{{ c }}">{{ category_labels[c] }} ({{ counts[c] }})</a>
+    {% endif %}
+    {% endfor %}
+    {% if total == 0 %}
+    <p class="muted">No records matched across any CMDB table. Try a broader term, a normalized MAC address, <code>port:443</code>, or <code>vlan:50</code>.</p>
+    {% endif %}
+  </div>
+</section>
+
+{% if results.assets %}
+<section class="card" id="sec-assets">
+  <h2>{{ category_labels.assets }} ({{ counts.assets }})</h2>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Name</th>
+        <th scope="col">Type</th>
+        <th scope="col">IP</th>
+        <th scope="col">Vendor / Model</th>
+        <th scope="col">OS</th>
+        <th scope="col">Serial</th>
+        <th scope="col">Site</th>
+        <th scope="col">Status</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in results.assets %}
+      <tr>
+        <td><a href="{{ r.href }}">{{ r.name }}</a></td>
+        <td>{{ r.type }}</td>
+        <td><code>{{ r.ip }}</code></td>
+        <td>{{ r.vendor }} {{ r.model }}</td>
+        <td>{{ r.os_version }}</td>
+        <td><code>{{ r.serial }}</code></td>
+        <td>{{ r.site }}</td>
+        <td>{{ r.status }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
+{% if results.macs %}
+<section class="card" id="sec-macs">
+  <h2>{{ category_labels.macs }} ({{ counts.macs }})</h2>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Source</th>
+        <th scope="col">Host</th>
+        <th scope="col">MAC</th>
+        <th scope="col">IP / CIDR</th>
+        <th scope="col">Interface</th>
+        <th scope="col">State</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in results.macs %}
+      <tr>
+        <td>{{ r.source }}</td>
+        <td><a href="{{ r.href }}">{{ r.asset_name or 'View' }}</a></td>
+        <td><code>{{ r.mac }}</code></td>
+        <td><code>{{ r.ip_or_cidr }}</code></td>
+        <td>{{ r.iface }}</td>
+        <td>{{ r.state }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
+{% if results.packages %}
+<section class="card" id="sec-packages">
+  <h2>{{ category_labels.packages }} ({{ counts.packages }})</h2>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Package</th>
+        <th scope="col">Version</th>
+        <th scope="col">Kind</th>
+        <th scope="col">Host</th>
+        <th scope="col">IP</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in results.packages %}
+      <tr>
+        <td><code>{{ r.name }}</code></td>
+        <td><code>{{ r.version }}</code></td>
+        <td>{{ r.kind }}</td>
+        <td><a href="{{ r.href }}">{{ r.asset_name }}</a></td>
+        <td><code>{{ r.ip }}</code></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
+{% if results.cves %}
+<section class="card" id="sec-cves">
+  <h2>{{ category_labels.cves }} ({{ counts.cves }})</h2>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">CVE / Ref</th>
+        <th scope="col">Severity</th>
+        <th scope="col">KEV</th>
+        <th scope="col">Host</th>
+        <th scope="col">Status</th>
+        <th scope="col">Summary</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in results.cves %}
+      <tr>
+        <td><code>{{ r.cve_id }}</code></td>
+        <td>{{ r.severity }}</td>
+        <td>{% if r.kev %}YES{% else %}No{% endif %}</td>
+        <td><a href="{{ r.href }}">{{ r.asset_name }}</a></td>
+        <td>{{ r.status }}</td>
+        <td>{{ r.summary }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
+{% if results.certs %}
+<section class="card" id="sec-certs">
+  <h2>{{ category_labels.certs }} ({{ counts.certs }})</h2>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Source</th>
+        <th scope="col">Name / Path</th>
+        <th scope="col">Subject</th>
+        <th scope="col">SANs</th>
+        <th scope="col">Serial / SHA-256</th>
+        <th scope="col">Expires</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in results.certs %}
+      <tr>
+        <td>{{ r.source }}</td>
+        <td><a href="{{ r.href }}">{{ r.name }}</a></td>
+        <td>{{ r.subject }}</td>
+        <td>{{ r.sans }}</td>
+        <td><code>{{ r.thumbprint_or_serial }}</code></td>
+        <td>{{ r.not_after }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
+{% if results.ports %}
+<section class="card" id="sec-ports">
+  <h2>{{ category_labels.ports }} ({{ counts.ports }})</h2>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Source</th>
+        <th scope="col">Host</th>
+        <th scope="col">Port</th>
+        <th scope="col">Proto</th>
+        <th scope="col">Service / Process</th>
+        <th scope="col">Detail</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in results.ports %}
+      <tr>
+        <td>{{ r.source }}</td>
+        <td><a href="{{ r.href }}">{{ r.asset_name }}</a></td>
+        <td><code>{{ r.port if r.port is not none else '-' }}</code></td>
+        <td>{{ r.proto }}</td>
+        <td>{{ r.service }}</td>
+        <td>{{ r.detail }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
+{% if results.subnets %}
+<section class="card" id="sec-subnets">
+  <h2>{{ category_labels.subnets }} ({{ counts.subnets }})</h2>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Site</th>
+        <th scope="col">VLAN</th>
+        <th scope="col">Name</th>
+        <th scope="col">CIDR</th>
+        <th scope="col">Gateway</th>
+        <th scope="col">Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in results.subnets %}
+      <tr>
+        <td>{{ r.site }}</td>
+        <td><code>{{ r.vlan_id }}</code></td>
+        <td><a href="{{ r.href }}">{{ r.vlan_name }}</a></td>
+        <td><code>{{ r.cidr }}</code></td>
+        <td><code>{{ r.gateway }}</code></td>
+        <td>{{ r.description }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
+{% if results.tickets %}
+<section class="card" id="sec-tickets">
+  <h2>{{ category_labels.tickets }} ({{ counts.tickets }})</h2>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">ID</th>
+        <th scope="col">Title</th>
+        <th scope="col">Priority</th>
+        <th scope="col">Status</th>
+        <th scope="col">Requester</th>
+        <th scope="col">Assignee</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in results.tickets %}
+      <tr>
+        <td><a href="{{ r.href }}">#{{ r.id }}</a></td>
+        <td>{{ r.title }}</td>
+        <td>{{ r.priority }}</td>
+        <td>{{ r.status }}</td>
+        <td>{{ r.requester }}</td>
+        <td>{{ r.assignee }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
+{% if results.changes %}
+<section class="card" id="sec-changes">
+  <h2>{{ category_labels.changes }} ({{ counts.changes }})</h2>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">ID</th>
+        <th scope="col">Title</th>
+        <th scope="col">Type</th>
+        <th scope="col">Risk</th>
+        <th scope="col">Status</th>
+        <th scope="col">Start</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in results.changes %}
+      <tr>
+        <td><a href="{{ r.href }}">#{{ r.id }}</a></td>
+        <td>{{ r.title }}</td>
+        <td>{{ r.change_type }}</td>
+        <td>{{ r.risk }}</td>
+        <td>{{ r.status }}</td>
+        <td>{{ r.start }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
+{% if results.configs %}
+<section class="card" id="sec-configs">
+  <h2>{{ category_labels.configs }} ({{ counts.configs }})</h2>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Host</th>
+        <th scope="col">Captured</th>
+        <th scope="col">SHA</th>
+        <th scope="col">Source</th>
+        <th scope="col">Matched Snippet (Secret-Redacted)</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in results.configs %}
+      <tr>
+        <td><a href="{{ r.href }}">{{ r.asset_name }}</a></td>
+        <td>{{ r.ts }}</td>
+        <td><code>{{ r.sha }}</code></td>
+        <td>{{ r.source }}</td>
+        <td><code>{{ r.snippet }}</code></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+{% endif %}
+{% endblock %}

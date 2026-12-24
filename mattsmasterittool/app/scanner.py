@@ -422,7 +422,7 @@ def nvd_for_cpe(cpe):
     if row and row["fetched"] > (dt.datetime.now() - dt.timedelta(days=3)).isoformat(sep=" "): return json.loads(row["cves"])
     if NVD_FETCH: res = NVD_FETCH(cpe)
     else:
-        key = alerts.get_settings().get("nvd_api_key")
+        key = cve.resolve_nvd_api_key(alerts.get_settings().get("nvd_api_key"))
         r = httpx.get(NVD, params={"virtualMatchString": cpe, "resultsPerPage": 200, "noRejected": ""}, headers={"apiKey": key} if key else {}, timeout=60)
         res = []
         if r.status_code != 404:

@@ -8,6 +8,7 @@
 </details>
 {% endif %}
 <div class="card row u-8319b113">{% set sv_page = '/assets' %}{% include "_saved_views.html" %}
+<a class="btn sec" href="/cmdb/search" id="cmdb-deep-search">360° Deep Search</a>
 {% if u.is_platform_admin %}<a class="btn sec" href="/cmdb/sync" id="sync-sources">Sync sources</a>{% endif %}
 <details class="rel"><summary class="btn sec">More ▾</summary><div class="menu">
 <form method="post" action="/assets/import" enctype="multipart/form-data"><b>Import from CSV</b><br><input type="file" name="file" accept=".csv" aria-label="CSV file"><br><button class="btn sm">Import</button> <a href="/assets.template.csv" class="muted">Download template</a></form>

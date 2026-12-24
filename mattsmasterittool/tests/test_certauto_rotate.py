@@ -220,3 +220,70 @@ def test_fortigate_ipsec_phase1_bind_and_rollback():
     state["authmethod"] = "psk"
     with pytest.raises(AdapterError):
         fgt.bind("acr-new-ipsec", {"type": "ipsec-phase1", "name": "tun1"})
+
+
+def test_panos_ike_gateway_bind_and_rollback():
+    import xml.etree.ElementTree as ET
+    from types import SimpleNamespace
+    import pytest
+    from app.certauto.acr.adapters.panos import PanOS
+    from app.certauto.acr.adapters.base import AdapterError
+
+    pan = PanOS({"host": "198.51.100.20", "verify_tls": False}, {"api_key": "k"})
+    state = {"cert": "old-ike-cert", "mode": "certificate", "commits": 0}
+
+    def fake_api(params, check=True):
+        act = params.get("action")
+        xp = params.get("xpath", "")
+        if act == "get":
+            if state["mode"] == "certificate":
+                if xp.endswith("/name"):
+                    return ET.fromstring(f"<response><result><name>{state['cert']}</name></result></response>")
+                return ET.fromstring(
+                    f"<response><result><entry name='gw1'><authentication><certificate>"
+                    f"<local-certificate><name>{state['cert']}</name></local-certificate>"
+                    f"</certificate></authentication></entry></result></response>"
+                )
+            return ET.fromstring("<response><result><entry name='gw1'><authentication><pre-shared-key/></authentication></entry></result></response>")
+        if act == "edit":
+            el = ET.fromstring(params["element"])
+            state["cert"] = el.text
+            return ET.fromstring("<response status='success'/>")
+        return ET.fromstring("<response status='success'/>")
+
+    pan._api = fake_api
+    pan.commit = lambda reason="": state.__setitem__("commits", state["commits"] + 1)
+
+    prev = pan.bind("acr-new-ike", {"type": "ike-gateway", "name": "gw1"})
+    assert prev == "old-ike-cert"
+    assert pan.bound_ok(SimpleNamespace(name="acr-new-ike"), {"type": "ike-gateway", "name": "gw1"}) is True
+
+    pan.rollback(prev, {"type": "ike-gateway", "name": "gw1"})
+    assert state["cert"] == "old-ike-cert"
+    assert state["commits"] == 1
+
+    state["mode"] = "psk"
+    with pytest.raises(AdapterError):
+        pan.bind("acr-new-ike", {"type": "ike-gateway", "name": "gw1"})
+
+
+def test_pfsense_ipsec_phase1_bind_and_readback():
+    from types import SimpleNamespace
+    from app.certauto.acr.adapters.pfsense import PfSense
+
+    pf = PfSense({"host": "198.51.100.30", "verify_tls": False}, {"username": "u", "password": "p"})
+    pf._get = lambda n: ("ref-new" if n == "acr-pf-ipsec" else "ref-old", b"pem")
+    calls = []
+    def fake_run(code, what):
+        calls.append(what)
+        if what == "bind ipsec-phase1":
+            return "old-pf-cert"
+        if what == "read ipsec-phase1":
+            return "ref-new"
+        return ""
+    pf._run = fake_run
+
+    prev = pf.bind("acr-pf-ipsec", {"type": "ipsec-phase1", "name": "site-a"})
+    assert prev == "old-pf-cert"
+    assert pf.bound_ok(SimpleNamespace(name="acr-pf-ipsec"), {"type": "ipsec-phase1", "name": "site-a"}) is True
+    assert calls == ["bind ipsec-phase1", "read ipsec-phase1"]

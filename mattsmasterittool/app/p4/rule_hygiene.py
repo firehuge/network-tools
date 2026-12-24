@@ -46,11 +46,14 @@ router = APIRouter()
 READ_ROLES = ("Network", "ISSO", "Auditor", "Server")
 
 VENDORS: dict[str, str] = {
-    "ftd": "Cisco FTD",
     "fortigate": "Fortinet FortiGate",
+    "ftd": "Cisco FTD",
+    "iosxe": "Cisco IOS-XE",
     "junos": "Juniper Junos",
+    "mikrotik": "MikroTik RouterOS",
     "panos": "Palo Alto PAN-OS",
     "pfsense": "pfSense",
+    "vyos": "VyOS",
 }
 VALID_VENDORS = frozenset(VENDORS.keys())
 
@@ -998,6 +1001,235 @@ def parse_ftd_json(text: str) -> list[dict[str, Any]]:
     return out
 
 
+
+
+def _iosxe_port_token(proto: str, tok: str) -> str:
+    named = {"www": "80", "http": "80", "https": "443", "ssh": "22", "telnet": "23", "rdp": "3389", "domain": "53", "smtp": "25"}
+    p = named.get(tok.lower(), tok)
+    return f"{proto}/{p}" if p.isdigit() else tok
+
+
+def parse_iosxe(text: str) -> list[dict[str, Any]]:
+    """Parse Cisco IOS-XE extended IP access-lists into normalized rules."""
+    out: list[dict[str, Any]] = []
+    acl = ""
+    pending_remark = ""
+    pos = 0
+    for raw in (text or "").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("!"):
+            continue
+        m_acl = re.match(r"(?i)^ip\s+access-list\s+extended\s+(\S+)", line)
+        if m_acl:
+            acl = m_acl.group(1)
+            pending_remark = ""
+            continue
+        if not acl:
+            continue
+        if not raw[0].isspace() and not re.match(r"(?i)^(?:\d+\s+)?(?:permit|deny|remark)\b", line):
+            acl = ""
+            pending_remark = ""
+            continue
+        m_rem = re.match(r"(?i)^(?:\d+\s+)?remark\s+(.+)$", line)
+        if m_rem:
+            pending_remark = m_rem.group(1).strip()
+            continue
+        m_ace = re.match(r"(?i)^(?:(\d+)\s+)?(permit|deny)\s+(ip|tcp|udp|icmp)\s+(.+)$", line)
+        if not m_ace:
+            continue
+        seq, act_raw, proto, rest = m_ace.group(1), m_ace.group(2).lower(), m_ace.group(3).lower(), m_ace.group(4)
+        tokens = rest.split()
+        idx = 0
+        def _pop_addr() -> str:
+            nonlocal idx
+            if idx >= len(tokens):
+                return "any"
+            t = tokens[idx].lower()
+            if t == "any":
+                idx += 1
+                return "any"
+            if t == "host" and idx + 1 < len(tokens):
+                addr = tokens[idx + 1]
+                idx += 2
+                return f"{addr}/32"
+            if idx + 1 < len(tokens) and re.match(r"^\d+\.\d+\.\d+\.\d+$", tokens[idx]) and re.match(r"^\d+\.\d+\.\d+\.\d+$", tokens[idx + 1]):
+                ip_s, wc_s = tokens[idx], tokens[idx + 1]
+                idx += 2
+                try:
+                    wc_int = int(ipaddress.IPv4Address(wc_s))
+                    mask_int = (~wc_int) & 0xFFFFFFFF
+                    prefix = bin(mask_int).count("1")
+                    return f"{ip_s}/{prefix}"
+                except Exception:
+                    return ip_s
+            val = tokens[idx]
+            idx += 1
+            return val
+        src_tok = _pop_addr()
+        dst_tok = _pop_addr()
+        svc_raw: list[str] = []
+        logging_on = False
+        while idx < len(tokens):
+            tk = tokens[idx].lower()
+            if tk in ("log", "log-input"):
+                logging_on = True
+                idx += 1
+            elif tk == "eq" and idx + 1 < len(tokens):
+                svc_raw.append(_iosxe_port_token(proto, tokens[idx + 1]))
+                idx += 2
+            elif tk == "range" and idx + 2 < len(tokens):
+                svc_raw.append(f"{proto}/{tokens[idx + 1]}-{tokens[idx + 2]}")
+                idx += 3
+            else:
+                idx += 1
+        if not svc_raw:
+            svc_raw = ["any"] if proto == "ip" else [proto]
+        pos += 1
+        out.append({
+            "position": pos,
+            "name": f"{acl}:{seq or pos}",
+            "from_zones": [acl],
+            "to_zones": ["any"],
+            "src": _resolve_tokens([src_tok], {}, {}),
+            "dst": _resolve_tokens([dst_tok], {}, {}),
+            "svc": svc_raw,
+            "ranges": _svc_ranges(svc_raw, {}),
+            "action": "allow" if act_raw == "permit" else "deny",
+            "enabled": True,
+            "logging": logging_on,
+            "description": pending_remark,
+            "hit_count": None,
+            "last_hit_days": None,
+        })
+        pending_remark = ""
+    return out
+
+
+def parse_vyos(text: str) -> list[dict[str, Any]]:
+    """Parse VyOS `set firewall ipv4 ... rule <n>` / `set firewall name ... rule <n>` commands."""
+    rules_map: dict[tuple[str, int], dict[str, Any]] = {}
+    for raw in (text or "").splitlines():
+        line = raw.strip()
+        m = re.match(
+            r"(?i)^set\s+firewall\s+(?:ipv4\s+(\S+)\s+filter|name\s+(\S+))\s+rule\s+(\d+)\s+(.+)$",
+            line,
+        )
+        if not m:
+            continue
+        chain = m.group(1) or m.group(2) or "default"
+        rnum = int(m.group(3))
+        rest = m.group(4).strip()
+        r = rules_map.setdefault((chain, rnum), {
+            "chain": chain, "num": rnum, "action": "allow", "src": [], "dst": [],
+            "proto": "any", "ports": [], "enabled": True, "logging": False, "description": "",
+        })
+        if rest.startswith("action "):
+            act = rest.split(None, 1)[1].strip("'\" ").lower()
+            r["action"] = "allow" if act == "accept" else "deny"
+        elif rest.startswith("source address "):
+            r["src"].append(rest.split(None, 2)[2].strip("'\" "))
+        elif rest.startswith("destination address "):
+            r["dst"].append(rest.split(None, 2)[2].strip("'\" "))
+        elif rest.startswith("destination port "):
+            r["ports"].append(rest.split(None, 2)[2].strip("'\" "))
+        elif rest.startswith("protocol "):
+            r["proto"] = rest.split(None, 1)[1].strip("'\" ").lower()
+        elif rest.startswith("log "):
+            r["logging"] = rest.split(None, 1)[1].strip("'\" ").lower() in ("enable", "true", "yes")
+        elif rest.startswith("description "):
+            r["description"] = rest.split(None, 1)[1].strip("'\" ")
+        elif rest == "disable":
+            r["enabled"] = False
+    out: list[dict[str, Any]] = []
+    for pos, ((chain, rnum), r) in enumerate(sorted(rules_map.items()), start=1):
+        src_raw = r["src"] or ["any"]
+        dst_raw = r["dst"] or ["any"]
+        if r["ports"]:
+            proto = r["proto"] if r["proto"] in ("tcp", "udp") else "tcp"
+            svc_raw = [f"{proto}/{p}" for p in r["ports"]]
+        else:
+            svc_raw = ["any"] if r["proto"] in ("any", "all") else [r["proto"]]
+        out.append({
+            "position": pos,
+            "name": f"{chain}:{rnum}",
+            "from_zones": [chain],
+            "to_zones": ["any"],
+            "src": _resolve_tokens(src_raw, {}, {}),
+            "dst": _resolve_tokens(dst_raw, {}, {}),
+            "svc": svc_raw,
+            "ranges": _svc_ranges(svc_raw, {}),
+            "action": r["action"],
+            "enabled": r["enabled"],
+            "logging": r["logging"],
+            "description": r["description"],
+            "hit_count": None,
+            "last_hit_days": None,
+        })
+    return out
+
+
+def parse_mikrotik(text: str) -> list[dict[str, Any]]:
+    """Parse MikroTik RouterOS `/ip firewall filter add ...` rules."""
+    out: list[dict[str, Any]] = []
+    in_filter = False
+    pos = 0
+    for raw in (text or "").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("/ip firewall filter"):
+            in_filter = True
+            if " add " not in line:
+                continue
+            body = line.split(" add ", 1)[1]
+        elif line.startswith("/"):
+            in_filter = False
+            continue
+        elif in_filter and line.startswith("add "):
+            body = line[4:]
+        else:
+            continue
+        kv: dict[str, str] = {}
+        try:
+            parts = shlex.split(body)
+        except ValueError:
+            parts = body.split()
+        for part in parts:
+            if "=" in part:
+                k, v = part.split("=", 1)
+                kv[k.lower()] = v
+        chain = kv.get("chain", "forward")
+        act_raw = kv.get("action", "accept").lower()
+        action = "allow" if act_raw in ("accept", "fasttrack-connection") else "deny"
+        src_raw = [kv["src-address"]] if kv.get("src-address") else ["any"]
+        dst_raw = [kv["dst-address"]] if kv.get("dst-address") else ["any"]
+        proto = kv.get("protocol", "any").lower()
+        dport = kv.get("dst-port", "")
+        if dport:
+            p = proto if proto in ("tcp", "udp") else "tcp"
+            svc_raw = [f"{p}/{x.strip()}" for x in dport.split(",") if x.strip()]
+        else:
+            svc_raw = ["any"] if proto in ("any", "") else [proto]
+        pos += 1
+        out.append({
+            "position": pos,
+            "name": f"{chain}:{pos}",
+            "from_zones": [chain],
+            "to_zones": ["any"],
+            "src": _resolve_tokens(src_raw, {}, {}),
+            "dst": _resolve_tokens(dst_raw, {}, {}),
+            "svc": svc_raw,
+            "ranges": _svc_ranges(svc_raw, {}),
+            "action": action,
+            "enabled": kv.get("disabled", "no").lower() != "yes",
+            "logging": kv.get("log", "no").lower() == "yes",
+            "description": kv.get("comment", ""),
+            "hit_count": None,
+            "last_hit_days": None,
+        })
+    return out
+
+
 def detect_vendor(text: str, vendor_hint: str = "") -> str:
     hint = (vendor_hint or "").strip().lower()
     if hint in VALID_VENDORS:
@@ -1012,6 +1244,12 @@ def detect_vendor(text: str, vendor_hint: str = "") -> str:
         return "pfsense"
     if "ftd" in hint or "firepower" in hint or "fmc" in hint:
         return "ftd"
+    if "iosxe" in hint or "ios-xe" in hint or "cisco" in hint or "c8kv" in hint:
+        return "iosxe"
+    if "mikrotik" in hint or "routeros" in hint or "chr" in hint:
+        return "mikrotik"
+    if "vyos" in hint:
+        return "vyos"
 
     s = (text or "").lstrip()
     if s.startswith(("{", "[")):
@@ -1024,6 +1262,12 @@ def detect_vendor(text: str, vendor_hint: str = "") -> str:
         return "fortigate"
     if re.search(r"security\s+policies\s+(from-zone|global)|security\s*\{\s*policies", s):
         return "junos"
+    if re.search(r"(?im)^ip\s+access-list\s+extended\s+", s):
+        return "iosxe"
+    if re.search(r"(?im)^set\s+firewall\s+(?:ipv4|name)\s+", s):
+        return "vyos"
+    if "/ip firewall filter" in s:
+        return "mikrotik"
     return ""
 
 
@@ -1042,6 +1286,12 @@ def parse_vendor_config(text: str, vendor: str = "") -> tuple[str, list[dict[str
         return "pfsense", parse_pfsense_xml(text)
     if v == "ftd":
         return "ftd", parse_ftd_json(text)
+    if v == "iosxe":
+        return "iosxe", parse_iosxe(text)
+    if v == "vyos":
+        return "vyos", parse_vyos(text)
+    if v == "mikrotik":
+        return "mikrotik", parse_mikrotik(text)
     return "", []
 
 
