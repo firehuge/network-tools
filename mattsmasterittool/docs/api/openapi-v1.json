@@ -26517,6 +26517,74 @@
         ]
       }
     },
+    "/api/v1/contracts/renewal-cliff": {
+      "get": {
+        "description": "Scans active contracts and pending option years over a configurable horizon (?days=180) for expiring revenue buckets, option exercise cutoffs, and unlinked recompete gaps.",
+        "operationId": "getContractRenewalCliff",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "proposals:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Contract-cliff revenue at risk, option deadlines, and recompete lead-time alerts",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/{kid}/evm": {
       "get": {
         "description": "Returns paginated period-by-period Earned Value Management metrics (BAC, PV/BCWS, EV/BCWP, AC/ACWP, CV, SV, CPI, SPI, EAC, ETC, VAC, TCPI) for a contract.",
@@ -31098,6 +31166,74 @@
           }
         ],
         "summary": "Get one executive board pack snapshot with full payload",
+        "tags": [
+          "Executive"
+        ]
+      }
+    },
+    "/api/v1/exec/govcon-scorecard": {
+      "get": {
+        "description": "Computes A-F readiness grades across CFO (backlog, renewal cliff, BLS/Treasury/FX pricing), Capture (pipeline, BOE readiness, eCFR/FedReg/EDGAR/USAspending), and CISO (NIST OSCAL, advisories, KEV, POA&M) pillars (?days=180&format=markdown).",
+        "operationId": "getGovconExecScorecard",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "exec:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Unified CISO / CFO / Capture Executive Scorecard (JSON or Markdown board brief)",
         "tags": [
           "Executive"
         ]
@@ -52495,6 +52631,109 @@
         ]
       }
     },
+    "/api/v1/network/segmentation/audit": {
+      "post": {
+        "description": "Evaluates pasted multi-vendor firewall policy (PAN-OS, FortiGate, Junos, pfSense, FTD, IOS-XE, VyOS, MikroTik) for zone-to-zone exposure, lateral-movement ports (SMB/RDP/SSH/WinRM/DB), and CISA ZTMM Network Pillar maturity.",
+        "operationId": "auditZeroTrustSegmentation",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "generated_at": {
+                      "description": "UTC ISO timestamp of evaluation",
+                      "type": "string"
+                    },
+                    "lateral_risks": {
+                      "description": "High-risk lateral-movement or flat-network exposures",
+                      "type": "array"
+                    },
+                    "rules_evaluated": {
+                      "description": "Total allow/deny rules inspected",
+                      "type": "integer"
+                    },
+                    "segmentation_grade": {
+                      "description": "Zero-Trust segmentation letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "segmentation_score": {
+                      "description": "NIST SP 800-207 / CISA ZTMM Network Pillar score (0-100)",
+                      "type": "integer"
+                    },
+                    "unique_zones": {
+                      "description": "Distinct security zones observed across the policy",
+                      "type": "integer"
+                    },
+                    "vendor": {
+                      "description": "Detected or specified firewall vendor",
+                      "type": "string"
+                    },
+                    "zone_pairs": {
+                      "description": "Directed src_zone -> dst_zone flow summaries",
+                      "type": "array"
+                    },
+                    "ztmm_maturity": {
+                      "description": "CISA Zero Trust Maturity Model stage (traditional, initial, advanced, optimal)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Run NIST SP 800-207 zero-trust micro-segmentation & zone-matrix audit across 8 firewall vendors",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/vpn-audit": {
       "get": {
         "description": "Audits PAN-OS (GlobalProtect & IKE/IPsec), FortiGate (IPsec & SSL-VPN), Junos, pfSense, and Cisco IOS-XE/FTD configs for IKEv1/aggressive mode, weak DH groups (1/2/5), weak ciphers/hashes (DES/3DES/MD5/SHA-1), missing PFS, PSK auth, and MFA-less or split-tunnel remote access.",
@@ -66219,6 +66458,236 @@
           }
         ],
         "summary": "Query or refresh OpenSSF Scorecard OSS supply-chain security scores for GitHub dependencies",
+        "tags": [
+          "SBOM"
+        ]
+      }
+    },
+    "/api/v1/sbom/patch-sla": {
+      "get": {
+        "description": "Returns cached NIST NVD v2 and CISA ICS-CERT advisories sorted by FedRAMP / BOD 22-01 remediation due date (?source=nvd|cisa_ics&severity=&limit=50).",
+        "operationId": "listPatchSlaAdvisories",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "source",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "severity",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List NIST NVD v2 & CISA ICS-CERT advisories with patch-SLA due dates",
+        "tags": [
+          "SBOM"
+        ]
+      }
+    },
+    "/api/v1/sbom/patch-sla/sync": {
+      "post": {
+        "description": "Opt-in live sync of NIST NVD v2 CVEs and CISA ICS-CERT advisories with automated FedRAMP / BOD 22-01 patch-SLA due dates. Requires Idempotency-Key.",
+        "operationId": "syncPatchSlaAdvisories",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "source",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Unique per create. Repeating the same request with the same key returns the first answer (Idempotent-Replayed: true) and creates nothing; keys last 24 hours.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9._:-]{8,128}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "limit": {
+                    "default": 15,
+                    "type": "integer"
+                  },
+                  "source": {
+                    "default": "all",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "by_source": {
+                      "description": "object",
+                      "type": "string"
+                    },
+                    "source": {
+                      "description": "string",
+                      "type": "string"
+                    },
+                    "synced_at": {
+                      "description": "string",
+                      "type": "string"
+                    },
+                    "synced_total": {
+                      "description": "integer",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Created. Location points at the new record.",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "true when this is a stored answer for a repeated key",
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false"
+                  ],
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:write"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Sync NIST NVD v2 and CISA ICS-CERT advisories with FedRAMP Patch SLA due dates",
         "tags": [
           "SBOM"
         ]

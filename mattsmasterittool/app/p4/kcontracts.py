@@ -1918,3 +1918,294 @@ def api_contracts_proposal_boe_pack(request: Request):
             headers={"Content-Disposition": 'attachment; filename="mmit-proposal-boe-evidence-pack.md"'},
         )
     return JSONResponse(pack)
+
+
+# ── v0.82: Contract-Cliff & Renewal Risk Radar + Unified CISO/CFO/Capture Executive Scorecard ──
+
+def _parse_iso_date(s: str | None) -> dt.date | None:
+    if not s:
+        return None
+    raw = str(s).strip()[:10]
+    try:
+        return dt.date.fromisoformat(raw)
+    except ValueError:
+        return None
+
+
+def _risk_tier(days_left: int) -> str:
+    if days_left <= 30:
+        return "critical"
+    if days_left <= 90:
+        return "high"
+    return "medium"
+
+
+def build_renewal_cliff_radar(days: int = 180) -> dict:
+    """Scan active contracts and pending option years for upcoming renewal-cliff & recompete risk."""
+    horizon = max(7, min(int(days or 180), 730))
+    today = dt.datetime.now(dt.timezone.utc).date()
+    cutoff = today + dt.timedelta(days=horizon)
+
+    contracts = _safe_rows(
+        "SELECT id, name, kind, start, end_date, value, status, opp_id FROM fin_customer_contracts ORDER BY end_date ASC"
+    )
+    options = _safe_rows(
+        "SELECT id, contract_id, period, start, end, value, exercise_by, status FROM k_options ORDER BY exercise_by ASC"
+    )
+    open_opp_ids = {
+        int(r["id"])
+        for r in _safe_rows("SELECT id FROM bd_opps WHERE LOWER(COALESCE(stage,'')) NOT IN ('won','lost','closed','no-bid')")
+        if r.get("id") is not None
+    }
+
+    expiring_contracts = []
+    buckets = {"30d": 0.0, "60d": 0.0, "90d": 0.0, "180d": 0.0, "beyond_180d": 0.0}
+    total_active_value = 0.0
+    recompete_gaps = []
+
+    for c in contracts:
+        status = str(c.get("status") or "Active").lower()
+        val = float(c.get("value") or 0.0)
+        if status in ("active", "open", "awarded", "in progress", ""):
+            total_active_value += val
+        end_d = _parse_iso_date(c.get("end_date"))
+        if not end_d or end_d < today - dt.timedelta(days=30):
+            continue
+        days_left = (end_d - today).days
+        if end_d <= cutoff:
+            tier = _risk_tier(days_left)
+            linked_opp = c.get("opp_id")
+            has_recompete = (int(linked_opp) in open_opp_ids) if linked_opp else False
+            item = {
+                "contract_id": c["id"],
+                "name": c.get("name") or f"Contract #{c['id']}",
+                "kind": c.get("kind") or "",
+                "end_date": end_d.isoformat(),
+                "days_left": days_left,
+                "value": round(val, 2),
+                "risk_tier": tier,
+                "has_active_recompete": has_recompete,
+            }
+            expiring_contracts.append(item)
+            if not has_recompete and days_left <= 180:
+                recompete_gaps.append(item)
+            if days_left <= 30:
+                buckets["30d"] += val
+            elif days_left <= 60:
+                buckets["60d"] += val
+            elif days_left <= 90:
+                buckets["90d"] += val
+            elif days_left <= 180:
+                buckets["180d"] += val
+            else:
+                buckets["beyond_180d"] += val
+
+    pending_options = []
+    for o in options:
+        if str(o.get("status") or "Pending").lower() in ("exercised", "closed", "lapsed", "cancelled"):
+            continue
+        ex_d = _parse_iso_date(o.get("exercise_by") or o.get("end"))
+        if not ex_d or ex_d < today - dt.timedelta(days=14) or ex_d > cutoff:
+            continue
+        d_left = (ex_d - today).days
+        pending_options.append({
+            "option_id": o["id"],
+            "contract_id": o["contract_id"],
+            "period": o.get("period") or "",
+            "exercise_by": ex_d.isoformat(),
+            "days_left": d_left,
+            "value": round(float(o.get("value") or 0.0), 2),
+            "risk_tier": _risk_tier(d_left),
+        })
+
+    expiring_contracts.sort(key=lambda x: x["days_left"])
+    pending_options.sort(key=lambda x: x["days_left"])
+    revenue_at_risk = round(sum(x["value"] for x in expiring_contracts), 2)
+    options_at_risk = round(sum(x["value"] for x in pending_options), 2)
+
+    return {
+        "as_of": today.isoformat(),
+        "horizon_days": horizon,
+        "total_active_contract_value": round(total_active_value, 2),
+        "revenue_at_risk": revenue_at_risk,
+        "options_value_at_risk": options_at_risk,
+        "buckets": {k: round(v, 2) for k, v in buckets.items()},
+        "expiring_contracts_count": len(expiring_contracts),
+        "pending_options_count": len(pending_options),
+        "recompete_gaps_count": len(recompete_gaps),
+        "expiring_contracts": expiring_contracts[:50],
+        "pending_options": pending_options[:50],
+        "recompete_gaps": recompete_gaps[:25],
+    }
+
+
+def _letter_grade(score: float) -> str:
+    if score >= 90:
+        return "A"
+    if score >= 80:
+        return "B"
+    if score >= 70:
+        return "C"
+    if score >= 60:
+        return "D"
+    return "F"
+
+
+def build_govcon_exec_scorecard(days: int = 180) -> dict:
+    """Unified CISO / CFO / Capture Executive Scorecard across MMIT."""
+    now = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    cliff = build_renewal_cliff_radar(days=days)
+    boe = build_proposal_boe_evidence_pack()
+
+    # Pipeline & weighted Pwin
+    opp_rows = _safe_rows("SELECT value, pwin, stage FROM bd_opps")
+    pipeline_value = 0.0
+    weighted_pipeline = 0.0
+    for r in opp_rows:
+        st = str(r.get("stage") or "").lower()
+        if st in ("lost", "no-bid", "closed"):
+            continue
+        v = float(r.get("value") or 0.0)
+        pw = float(r.get("pwin") or 0.0)
+        if pw > 1.0:
+            pw = pw / 100.0
+        pipeline_value += v
+        weighted_pipeline += v * max(0.0, min(pw, 1.0))
+
+    # Intel & Cyber counters
+    edgar_count = _safe_count_sql("SELECT COUNT(*) c FROM intel_sec_edgar_cache")
+    agencies_count = _safe_count_sql("SELECT COUNT(*) c FROM intel_toptier_agencies_cache")
+    fx_count = _safe_count_sql("SELECT COUNT(*) c FROM intel_fx_rates_cache")
+    oscal_controls = _safe_count_sql("SELECT COUNT(*) c FROM nist_oscal_baseline_controls")
+    linux_adv = _safe_count_sql("SELECT COUNT(*) c FROM sbom_linux_advisories")
+    kev_count = _safe_count_sql("SELECT COUNT(*) c FROM cisa_kev")
+    poam_open = _safe_count_sql("SELECT COUNT(*) c FROM poam WHERE LOWER(COALESCE(status,'')) NOT IN ('closed','completed','mitigated')")
+
+    # Pillar scores (0-100)
+    cfo_checks = [
+        cliff["total_active_contract_value"] > 0,
+        boe["summary"]["pricing_models"] > 0,
+        boe["summary"]["bls_cpi_points"] > 0,
+        boe["summary"]["treasury_rate_periods"] > 0,
+        fx_count > 0,
+    ]
+    cfo_score = round((sum(1 for x in cfo_checks if x) / len(cfo_checks)) * 100, 1)
+
+    capture_checks = [
+        len(opp_rows) > 0,
+        boe["readiness_score"] >= 50.0,
+        boe["summary"]["ecfr_parts"] > 0,
+        boe["summary"]["federal_register_rules"] > 0,
+        (edgar_count + agencies_count) > 0,
+    ]
+    capture_score = round((sum(1 for x in capture_checks if x) / len(capture_checks)) * 100, 1)
+
+    ciso_checks = [
+        oscal_controls > 0,
+        linux_adv > 0,
+        kev_count > 0,
+        poam_open == 0 or oscal_controls > 0,
+    ]
+    ciso_score = round((sum(1 for x in ciso_checks if x) / len(ciso_checks)) * 100, 1)
+
+    overall = round((cfo_score + capture_score + ciso_score) / 3.0, 1)
+    return {
+        "generated_at": now,
+        "overall_score": overall,
+        "overall_grade": _letter_grade(overall),
+        "pillars": {
+            "cfo": {
+                "score": cfo_score,
+                "grade": _letter_grade(cfo_score),
+                "active_contract_value": cliff["total_active_contract_value"],
+                "revenue_at_risk": cliff["revenue_at_risk"],
+                "options_value_at_risk": cliff["options_value_at_risk"],
+                "recompete_gaps": cliff["recompete_gaps_count"],
+                "pricing_models": boe["summary"]["pricing_models"],
+                "bls_cpi_points": boe["summary"]["bls_cpi_points"],
+                "treasury_rate_periods": boe["summary"]["treasury_rate_periods"],
+                "fx_rates_cached": fx_count,
+            },
+            "capture": {
+                "score": capture_score,
+                "grade": _letter_grade(capture_score),
+                "opportunities": len(opp_rows),
+                "pipeline_value": round(pipeline_value, 2),
+                "weighted_pipeline_value": round(weighted_pipeline, 2),
+                "proposal_boe_readiness_score": boe["readiness_score"],
+                "ecfr_parts": boe["summary"]["ecfr_parts"],
+                "federal_register_rules": boe["summary"]["federal_register_rules"],
+                "sec_edgar_dossiers": edgar_count,
+                "usaspending_agencies": agencies_count,
+            },
+            "ciso": {
+                "score": ciso_score,
+                "grade": _letter_grade(ciso_score),
+                "nist_oscal_baseline_controls": oscal_controls,
+                "linux_advisories_cached": linux_adv,
+                "cisa_kev_cached": kev_count,
+                "open_poams": poam_open,
+            },
+        },
+        "renewal_cliff_summary": {
+            "horizon_days": cliff["horizon_days"],
+            "expiring_contracts_count": cliff["expiring_contracts_count"],
+            "pending_options_count": cliff["pending_options_count"],
+            "recompete_gaps_count": cliff["recompete_gaps_count"],
+            "buckets": cliff["buckets"],
+        },
+    }
+
+
+def render_govcon_exec_markdown(sc: dict) -> str:
+    p = sc["pillars"]
+    lines = [
+        f"# Enterprise GovCon Executive Scorecard — Grade {sc['overall_grade']} ({sc['overall_score']}%)",
+        f"- Generated: {sc['generated_at']}",
+        "",
+        f"## CFO Pillar — Grade {p['cfo']['grade']} ({p['cfo']['score']}%)",
+        f"- Active Contract Backlog: ${p['cfo']['active_contract_value']:,.2f}",
+        f"- Revenue at Risk ({sc['renewal_cliff_summary']['horizon_days']}d): ${p['cfo']['revenue_at_risk']:,.2f} ({p['cfo']['recompete_gaps']} recompete gaps)",
+        f"- Pricing/BOE Backing: {p['cfo']['pricing_models']} models, {p['cfo']['bls_cpi_points']} BLS CPI points, {p['cfo']['treasury_rate_periods']} Treasury CAS 414 periods, {p['cfo']['fx_rates_cached']} FX rates",
+        "",
+        f"## Capture & BD Pillar — Grade {p['capture']['grade']} ({p['capture']['score']}%)",
+        f"- Active Pipeline: ${p['capture']['pipeline_value']:,.2f} (Weighted Pwin: ${p['capture']['weighted_pipeline_value']:,.2f} across {p['capture']['opportunities']} opps)",
+        f"- Proposal/BOE Readiness: {p['capture']['proposal_boe_readiness_score']}%",
+        f"- Regulatory & Market Intel: {p['capture']['ecfr_parts']} eCFR parts, {p['capture']['federal_register_rules']} Federal Register rules, {p['capture']['sec_edgar_dossiers']} EDGAR dossiers, {p['capture']['usaspending_agencies']} agencies",
+        "",
+        f"## CISO & Cyber Pillar — Grade {p['ciso']['grade']} ({p['ciso']['score']}%)",
+        f"- NIST SP 800-53 Rev 5 OSCAL Baseline Controls: {p['ciso']['nist_oscal_baseline_controls']}",
+        f"- Threat & Advisory Feeds: {p['ciso']['linux_advisories_cached']} Linux/OSS advisories, {p['ciso']['cisa_kev_cached']} CISA KEV items, {p['ciso']['open_poams']} open POA&Ms",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/renewal-cliff")
+def api_contracts_renewal_cliff(request: Request):
+    apiq.authenticate(request, "proposals:read")
+    p = request.query_params
+    try:
+        days = int(p.get("days") or 180)
+    except ValueError:
+        days = 180
+    return JSONResponse(build_renewal_cliff_radar(days=days))
+
+
+@router.get("/api/v1/exec/govcon-scorecard")
+def api_exec_govcon_scorecard(request: Request):
+    apiq.authenticate(request, "exec:read")
+    p = request.query_params
+    try:
+        days = int(p.get("days") or 180)
+    except ValueError:
+        days = 180
+    fmt = str(p.get("format") or "json").strip().lower()
+    sc = build_govcon_exec_scorecard(days=days)
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_exec_markdown(sc),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-exec-scorecard.md"'},
+        )
+    return JSONResponse(sc)

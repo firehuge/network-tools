@@ -1511,3 +1511,244 @@ def api_sbom_linux_advisories(request: Request, provider: str = "", severity: st
     args.append(lim)
     rows = [dict(r) for r in _R(sql, tuple(args))]
     return JSONResponse({"advisories": rows, "count": len(rows)})
+
+
+# ------------------------------------------------------------------ NIST NVD v2 + CISA ICS-CERT Patch-SLA Tracker (FedRAMP / BOD 22-01)
+
+class PatchSlaSyncIn(_AdvBaseModel):
+    source: str = "all"
+    limit: int = 15
+
+
+_PATCH_SLA_SCHEMA = """
+CREATE TABLE IF NOT EXISTS sbom_patch_sla_advisories (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    source TEXT NOT NULL,
+    advisory_id TEXT NOT NULL,
+    title TEXT NOT NULL DEFAULT '',
+    severity TEXT NOT NULL DEFAULT 'medium',
+    cvss_score REAL,
+    published_at TEXT NOT NULL DEFAULT '',
+    sla_days INTEGER NOT NULL DEFAULT 90,
+    due_date TEXT NOT NULL DEFAULT '',
+    url TEXT NOT NULL DEFAULT '',
+    synced_at TEXT NOT NULL DEFAULT '',
+    UNIQUE(source, advisory_id)
+);
+CREATE INDEX IF NOT EXISTS idx_patch_sla_due ON sbom_patch_sla_advisories(source, severity, due_date);
+"""
+
+_PATCH_SLA_DAYS = {"critical": 15, "high": 30, "medium": 90, "low": 180}
+_PATCH_SLA_SOURCES = {
+    "nvd": ("services.nvd.nist.gov", "https://services.nvd.nist.gov/rest/json/cves/2.0"),
+    "cisa_ics": ("www.cisa.gov", "https://www.cisa.gov/cybersecurity-advisories/ics-advisories.xml"),
+}
+_PATCH_SLA_MAX_BYTES = 6 * 1024 * 1024
+
+
+def ensure_patch_sla_schema() -> None:
+    from .. import db as _db
+    with _db.conn() as c:
+        c.executescript(_PATCH_SLA_SCHEMA)
+
+
+def _compute_sla_due(published_iso: str, severity: str) -> tuple[int, str]:
+    import datetime as _dt
+    sev = (severity or "medium").strip().lower()
+    days = _PATCH_SLA_DAYS.get(sev, 90)
+    try:
+        base = _dt.datetime.fromisoformat(published_iso[:10])
+    except Exception:
+        base = _dt.datetime.now(_dt.timezone.utc).replace(tzinfo=None)
+    due = (base + _dt.timedelta(days=days)).strftime("%Y-%m-%d")
+    return days, due
+
+
+def fetch_patch_sla_source(source: str, *, limit: int = 15, base_url: str = "", timeout: int = 20) -> list[dict]:
+    """Fetch NIST NVD v2 CVEs or CISA ICS-CERT advisories over strict HTTPS allow-list and compute FedRAMP patch SLA due dates."""
+    import email.utils
+    import urllib.parse
+    import httpx
+    from ..safe_xml import safe_fromstring
+
+    src = (source or "").strip().lower()
+    if src not in _PATCH_SLA_SOURCES:
+        raise ValueError("source must be one of: nvd, cisa_ics")
+    allowed_host, default_url = _PATCH_SLA_SOURCES[src]
+    lim = max(1, min(int(limit or 15), 50))
+    target = (base_url or default_url).strip()
+    parsed = urllib.parse.urlparse(target)
+    if parsed.scheme != "https" or (parsed.hostname or "").lower() != allowed_host:
+        raise ValueError(f"{src} URL must be https://{allowed_host}/...")
+
+    full_url = f"{target}{'&' if '?' in target else '?'}resultsPerPage={lim}" if src == "nvd" else target
+    with httpx.Client(timeout=timeout, follow_redirects=False) as client:
+        with client.stream(
+            "GET",
+            full_url,
+            headers={"Accept": "application/json, application/xml, text/xml", "User-Agent": "MMIT-PatchSLA/1.0"},
+        ) as resp:
+            resp.raise_for_status()
+            buf = bytearray()
+            for chunk in resp.iter_bytes():
+                buf.extend(chunk)
+                if len(buf) > _PATCH_SLA_MAX_BYTES:
+                    raise ValueError(f"{src} feed exceeded 6 MiB safety limit")
+            payload = bytes(buf)
+
+    out = []
+    if src == "nvd":
+        data = json.loads(payload.decode("utf-8", errors="replace"))
+        for v in (data.get("vulnerabilities") or [])[:lim]:
+            cve = v.get("cve") or {}
+            cid = str(cve.get("id") or "")[:40]
+            if not cid:
+                continue
+            descs = [d.get("value") for d in (cve.get("descriptions") or []) if d.get("lang") == "en"]
+            title = str(descs[0] if descs else cid)[:200]
+            pub = str(cve.get("published") or "")[:24]
+            score = None
+            sev = "medium"
+            metrics = cve.get("metrics") or {}
+            for key in ("cvssMetricV31", "cvssMetricV30", "cvssMetricV2"):
+                arr = metrics.get(key) or []
+                if arr and isinstance(arr[0], dict):
+                    cd = arr[0].get("cvssData") or {}
+                    score = cd.get("baseScore")
+                    sev = str(cd.get("baseSeverity") or arr[0].get("baseSeverity") or "medium").lower()
+                    break
+            days, due = _compute_sla_due(pub, sev)
+            out.append({
+                "source": "nvd",
+                "advisory_id": cid,
+                "title": title,
+                "severity": sev[:24],
+                "cvss_score": float(score) if score is not None else None,
+                "published_at": pub,
+                "sla_days": days,
+                "due_date": due,
+                "url": f"https://nvd.nist.gov/vuln/detail/{cid}",
+            })
+    elif src == "cisa_ics":
+        root = safe_fromstring(payload)
+        for item in root.findall(".//item")[:lim]:
+            title = (item.findtext("title") or "").strip()[:200]
+            link = (item.findtext("link") or "").strip()[:240]
+            guid = (item.findtext("guid") or link or title).strip()
+            aid = guid.rstrip("/").split("/")[-1][:40] or title[:40]
+            pub_raw = (item.findtext("pubDate") or "").strip()
+            pub_iso = ""
+            if pub_raw:
+                try:
+                    pub_iso = email.utils.parsedate_to_datetime(pub_raw).strftime("%Y-%m-%dT%H:%M:%SZ")
+                except Exception:
+                    pub_iso = pub_raw[:24]
+            days, due = _compute_sla_due(pub_iso, "high")
+            out.append({
+                "source": "cisa_ics",
+                "advisory_id": aid,
+                "title": title or aid,
+                "severity": "high",
+                "cvss_score": None,
+                "published_at": pub_iso,
+                "sla_days": days,
+                "due_date": due,
+                "url": link,
+            })
+    return out
+
+
+def sync_patch_sla_advisories(source: str = "all", *, limit: int = 15, fetcher=None, audit_user=None) -> dict:
+    """Sync NIST NVD v2 and/or CISA ICS-CERT advisories into the FedRAMP / BOD 22-01 patch-SLA tracker."""
+    from .. import db as _db
+
+    ensure_patch_sla_schema()
+    src = (source or "all").strip().lower()
+    targets = ("nvd", "cisa_ics") if src == "all" else (src,)
+    for t in targets:
+        if t not in _PATCH_SLA_SOURCES:
+            raise ValueError("source must be one of: all, nvd, cisa_ics")
+
+    fn = fetcher or fetch_patch_sla_source
+    ts = now()
+    counts = {}
+    total = 0
+    for t in targets:
+        items = fn(t, limit=limit)
+        with _db.conn() as conn:
+            conn.executemany(
+                "INSERT OR REPLACE INTO sbom_patch_sla_advisories"
+                "(source, advisory_id, title, severity, cvss_score, published_at, sla_days, due_date, url, synced_at) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?)",
+                [
+                    (
+                        t,
+                        it["advisory_id"],
+                        it.get("title", ""),
+                        it.get("severity", "medium"),
+                        it.get("cvss_score"),
+                        it.get("published_at", ""),
+                        int(it.get("sla_days") or 90),
+                        it.get("due_date", ""),
+                        it.get("url", ""),
+                        ts,
+                    )
+                    for it in items
+                ],
+            )
+        counts[t] = len(items)
+        total += len(items)
+
+    if audit_user is not None:
+        audit(audit_user, f"NVD/CISA ICS Patch-SLA sync ({src}): {total} advisories")
+    return {"source": src, "synced_total": total, "by_source": counts, "synced_at": ts}
+
+
+@router.post("/api/v1/sbom/patch-sla/sync")
+def api_sbom_patch_sla_sync(request: Request, source: str = "all", limit: int = 15):
+    from . import apiq
+    from .apiq import ApiError
+
+    auth_hdr = request.headers.get("authorization") or ""
+    u = None
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:write")
+    else:
+        u = user(request)
+        require(u, "Admin", "ISSO")
+    try:
+        return JSONResponse(sync_patch_sla_advisories(source=source, limit=limit, audit_user=u))
+    except ValueError as exc:
+        raise ApiError(400, "invalid_request", str(exc))
+    except Exception as exc:
+        raise ApiError(502, "upstream_error", f"Patch-SLA sync failed: {str(exc)[:120]}")
+
+
+@router.get("/api/v1/sbom/patch-sla")
+def api_sbom_patch_sla(request: Request, source: str = "", severity: str = "", limit: int = 50):
+    import datetime as _dt
+    from . import apiq
+
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        u = user(request)
+        require(u, *VIEW)
+
+    ensure_patch_sla_schema()
+    sql = "SELECT source, advisory_id, title, severity, cvss_score, published_at, sla_days, due_date, url, synced_at FROM sbom_patch_sla_advisories WHERE 1=1"
+    args = []
+    if source.strip():
+        sql += " AND source=?"
+        args.append(source.strip().lower()[:24])
+    if severity.strip():
+        sql += " AND severity=?"
+        args.append(severity.strip().lower()[:24])
+    lim = max(1, min(int(limit or 50), 200))
+    sql += " ORDER BY due_date ASC, id DESC LIMIT ?"
+    args.append(lim)
+    rows = [dict(r) for r in _R(sql, tuple(args))]
+    today = _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%d")
+    overdue = sum(1 for r in rows if r.get("due_date") and r["due_date"] < today)
+    return JSONResponse({"advisories": rows, "count": len(rows), "overdue_count": overdue, "sla_policy": _PATCH_SLA_DAYS})

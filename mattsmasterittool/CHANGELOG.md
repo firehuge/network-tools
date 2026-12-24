@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 0.82.0-beta.1 (2026-12-24)
+- Added Contract-Cliff & Renewal Risk Radar (`GET /api/v1/contracts/renewal-cliff`) and Unified CISO / CFO / Capture Executive Scorecard (`GET /api/v1/exec/govcon-scorecard`, JSON & Markdown board brief).
+- Added Zero-Trust Network Segmentation Audit & Markdown report (`GET /network/segmentation/audit.md`).
+- Added NVD + CISA ICS advisories and automated patch SLA tracking.
+
 ## 0.81.0-beta.1 (2026-12-24)
 - Added automated CMMC L2 & FedRAMP Network/Firewall Evidence Bundle & POA&M Generator (`/api/v1/network/compliance/evidence-bundle` and `/network/compliance/evidence-bundle.md`).
 - Added live Federal Register FAR/DFARS/CMMC regulatory watch (`GET /api/v1/contracts/federal-register`) and 1-Click Red-Team/DCAA Proposal & BOE Evidence Pack Exporter (`GET /api/v1/contracts/proposal-boe-pack`).

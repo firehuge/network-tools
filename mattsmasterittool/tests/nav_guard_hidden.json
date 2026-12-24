@@ -346,5 +346,11 @@
     "match": "prefix",
     "kind": "api",
     "reason": "Downloadable Markdown CMMC L2 & FedRAMP network/firewall evidence bundle triggered from Network Intelligence."
+  },
+  {
+    "path": "/network/segmentation/audit.md",
+    "match": "exact",
+    "kind": "api",
+    "reason": "Downloadable Markdown Zero-Trust network segmentation audit report triggered from Network Intelligence."
   }
 ]
