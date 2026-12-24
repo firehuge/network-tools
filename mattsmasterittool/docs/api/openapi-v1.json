@@ -56166,6 +56166,153 @@
         ]
       }
     },
+    "/api/v1/pricing/escalation": {
+      "get": {
+        "description": "Offline-first SQLite-cached BLS CPI-U (api.bls.gov) & US Federal Holidays (date.nager.at) lookup with multi-year BOE escalation schedule and DCAA net billable hours.",
+        "operationId": "getPricingEscalation",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "series",
+            "required": false,
+            "schema": {
+              "default": "CUUR0000SA0",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "year",
+            "required": false,
+            "schema": {
+              "default": 2026,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "base_rate",
+            "required": false,
+            "schema": {
+              "default": 150.0,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "years",
+            "required": false,
+            "schema": {
+              "default": 5,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "esc_override",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "pto_days",
+            "required": false,
+            "schema": {
+              "default": 15,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sick_days",
+            "required": false,
+            "schema": {
+              "default": 5,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "refresh",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "pricing:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Get BLS CPI-U multi-year labor escalation & US federal holidays billable calendar",
+        "tags": [
+          "Pricing"
+        ]
+      }
+    },
     "/api/v1/pricing/lcats": {
       "get": {
         "description": "Lists tenant-scoped labor categories with direct rate bands and cached GSA CALC+ ceiling benchmarks.",

@@ -718,6 +718,10 @@
     "help": "See which known vulnerabilities are still open and which devices need patches.",
     "label": "Patch status report"
   },
+  "/pricing/escalation": {
+    "help": "Project multi-year labor escalation from BLS CPI-U and calculate net annual billable hours using US federal holidays.",
+    "label": "Escalation & calendar"
+  },
   "/pricing/lcats": {
     "help": "Labor category definitions, direct rate bands, and GSA CALC+ market benchmarks.",
     "label": "Labor categories"

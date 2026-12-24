@@ -1,0 +1,102 @@
+{% extends "base.html" %}
+{% block title %}Labor Escalation &amp; Federal Billable Calendar — MMIT{% endblock %}
+{% block body %}
+<div class="page-head">
+  <div>
+    <h1>Labor Escalation &amp; Federal Billable Calendar</h1>
+    <p class="muted">Multi-year GovCon BOE labor escalation (BLS CPI-U) and DCAA wrap-rate net billable hours (US Federal Holidays).</p>
+  </div>
+</div>
+
+{% if err %}<div class="alert warn">{{ err }}</div>{% endif %}
+
+<form method="get" action="/pricing/escalation" class="card">
+  <div class="grid">
+    <label>BLS Series ID <input type="text" name="series" value="{{ series }}" maxlength="20"></label>
+    <label>Calendar Year <input type="number" name="year" value="{{ year }}" min="2020" max="2035"></label>
+    <label>Base Hourly Rate ($) <input type="number" name="base_rate" value="{{ base_rate }}" step="0.01" min="1"></label>
+    <label>Option Horizon (yrs) <input type="number" name="years" value="{{ years }}" min="1" max="10"></label>
+    <label>Escalation Override (%) <input type="text" name="esc_override" value="{{ esc_override }}" placeholder="blank = BLS YoY"></label>
+    <label>PTO Days <input type="number" name="pto_days" value="{{ pto_days }}" min="0" max="60"></label>
+    <label>Sick/Training Days <input type="number" name="sick_days" value="{{ sick_days }}" min="0" max="30"></label>
+  </div>
+  <div class="row tight">
+    <button type="submit" class="btn">Calculate</button>
+    <button type="submit" name="refresh" value="1" class="btn sec">Refresh live BLS &amp; Holidays</button>
+  </div>
+</form>
+
+{% if calc %}
+<div class="grid">
+  <div class="card">
+    <div class="muted">BLS CPI-U ({{ cpi.series_id }})</div>
+    <div class="kpi">{{ "%.2f"|format(cpi.yoy_pct) }}% YoY</div>
+    <div class="muted">Latest {{ cpi.latest_year }} {{ cpi.latest_period }}: {{ "%.3f"|format(cpi.latest_value) }} ({{ cpi.source }})</div>
+  </div>
+  <div class="card">
+    <div class="muted">Net Billable Hours ({{ calc.calendar_year }})</div>
+    <div class="kpi">{{ calc.net_billable_hours }} hrs</div>
+    <div class="muted">{{ calc.gross_hours }} gross − {{ calc.federal_holiday_hours }} hol − {{ calc.pto_hours }} PTO − {{ calc.sick_hours }} sick ({{ "%.1f"|format(calc.productive_utilization_pct) }}%)</div>
+  </div>
+  <div class="card">
+    <div class="muted">{{ calc.horizon_years }}-Year FTE Total</div>
+    <div class="kpi">${{ "{:,.2f}".format(calc.cumulative_fte_total) }}</div>
+    <div class="muted">At {{ "%.2f"|format(calc.escalation_pct_used) }}%/yr escalation</div>
+  </div>
+</div>
+
+<div class="card">
+  <h2>Multi-Year Escalation Schedule (Base + Option Years)</h2>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Period</th>
+        <th scope="col">Year</th>
+        <th scope="col">Factor</th>
+        <th scope="col">Escalated Hourly Rate</th>
+        <th scope="col">Annual FTE Total ({{ calc.net_billable_hours }} hrs)</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in calc.schedule %}
+      <tr>
+        <td>{{ row.period_label }}</td>
+        <td>{{ row.calendar_year }}</td>
+        <td>{{ "%.4f"|format(row.escalation_factor) }}x</td>
+        <td>${{ "{:,.2f}".format(row.hourly_rate) }}</td>
+        <td>${{ "{:,.2f}".format(row.annual_fte_total) }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<div class="card">
+  <h2>US Federal Holidays ({{ hol.year }} · {{ hol.source }})</h2>
+  {% if hol.holidays %}
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Date</th>
+        <th scope="col">Day</th>
+        <th scope="col">Holiday</th>
+        <th scope="col">Counts on Weekday</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for h in hol.holidays %}
+      <tr>
+        <td>{{ h.date }}</td>
+        <td>{{ h.weekday }}</td>
+        <td>{{ h.name }}</td>
+        <td>{{ "Yes (8 hrs)" if h.is_weekday else "Weekend" }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">Offline default active ({{ hol.weekday_holidays }} federal holidays). Click <strong>Refresh live BLS &amp; Holidays</strong> to fetch the full {{ hol.year }} holiday schedule.</p>
+  {% endif %}
+</div>
+{% endif %}
+{% endblock %}

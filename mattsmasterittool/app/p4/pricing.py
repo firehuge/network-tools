@@ -153,6 +153,26 @@ CREATE TABLE IF NOT EXISTS price_perdiem_cache(
     source TEXT DEFAULT 'cache',
     PRIMARY KEY(zip_code, fiscal_year)
 );
+CREATE TABLE IF NOT EXISTS price_bls_cpi_cache(
+    series_id TEXT PRIMARY KEY,
+    latest_year INTEGER NOT NULL DEFAULT 2026,
+    latest_period TEXT DEFAULT '',
+    latest_value REAL DEFAULT 0,
+    prior_year_value REAL DEFAULT 0,
+    yoy_pct REAL DEFAULT 3.0,
+    observations_json TEXT DEFAULT '[]',
+    fetched_ts TEXT DEFAULT '',
+    source TEXT DEFAULT 'cache'
+);
+CREATE TABLE IF NOT EXISTS price_fed_holidays_cache(
+    year INTEGER PRIMARY KEY,
+    country TEXT NOT NULL DEFAULT 'US',
+    federal_count INTEGER NOT NULL DEFAULT 11,
+    weekday_holidays INTEGER NOT NULL DEFAULT 11,
+    holidays_json TEXT DEFAULT '[]',
+    fetched_ts TEXT DEFAULT '',
+    source TEXT DEFAULT 'cache'
+);
 
 CREATE TABLE IF NOT EXISTS teaming(
     id INTEGER PRIMARY KEY,
@@ -2308,4 +2328,371 @@ def api_get_perdiem(
         "source": rate["source"],
         "cached": rate["cached"],
         "estimate": est,
+    })
+
+
+# ---------------------------------------------------------------------------
+# v0.77: Live BLS CPI-U Escalation & US Federal Holidays Billable Calendar
+# ---------------------------------------------------------------------------
+BLS_API_HOST = "api.bls.gov"
+NAGER_API_HOST = "date.nager.at"
+_BLS_SERIES_RE = re.compile(r"^[A-Z0-9]{6,20}$")
+_BLS_DEFAULT_SERIES = "CUUR0000SA0"
+
+
+def _https_get_json_strict(host: str, path: str, allowed_hosts: tuple[str, ...], max_bytes: int = 2 * 1024 * 1024):
+    if host not in allowed_hosts:
+        raise ValueError(f"Host not allow-listed: {host}")
+    conn = http.client.HTTPSConnection(host, timeout=15)
+    try:
+        conn.request("GET", path, headers={"User-Agent": "MMIT-Pricing/0.77", "Accept": "application/json"})
+        resp = conn.getresponse()
+        if resp.status in (301, 302, 303, 307, 308):
+            raise RuntimeError(f"Upstream redirect blocked ({resp.status})")
+        if resp.status != 200:
+            raise RuntimeError(f"Upstream HTTP {resp.status}")
+        raw = resp.read(max_bytes + 1)
+        if len(raw) > max_bytes:
+            raise RuntimeError("Upstream response exceeded 2 MiB safety cap")
+        return json.loads(raw.decode("utf-8"))
+    finally:
+        conn.close()
+
+
+def fetch_bls_cpi(series_id: str = _BLS_DEFAULT_SERIES, live: bool = False) -> dict:
+    sid = (series_id or _BLS_DEFAULT_SERIES).strip().upper()
+    if not _BLS_SERIES_RE.match(sid):
+        raise ValueError("Invalid BLS series ID (expected 6-20 uppercase alphanumeric characters, e.g. CUUR0000SA0)")
+    cached = q("SELECT * FROM price_bls_cpi_cache WHERE series_id=?", (sid,), one=True)
+    if cached and not live:
+        try:
+            obs = json.loads(cached["observations_json"] or "[]")
+        except Exception:
+            obs = []
+        return {
+            "series_id": cached["series_id"],
+            "latest_year": int(cached["latest_year"]),
+            "latest_period": cached["latest_period"] or "",
+            "latest_value": float(cached["latest_value"] or 0.0),
+            "prior_year_value": float(cached["prior_year_value"] or 0.0),
+            "yoy_pct": float(cached["yoy_pct"] or 0.0),
+            "observations": obs,
+            "fetched_ts": cached["fetched_ts"] or "",
+            "source": cached["source"] or "cache",
+            "cached": True,
+        }
+    if not live and not cached:
+        # Offline-first fallback when cache is empty and live refresh was not requested
+        return {
+            "series_id": sid,
+            "latest_year": 2026,
+            "latest_period": "M11",
+            "latest_value": 336.040,
+            "prior_year_value": 326.250,
+            "yoy_pct": 3.00,
+            "observations": [],
+            "fetched_ts": "",
+            "source": "offline-default",
+            "cached": False,
+        }
+    payload = _https_get_json_strict(
+        BLS_API_HOST,
+        f"/publicAPI/v1/timeseries/data/{sid}?latest=true",
+        allowed_hosts=(BLS_API_HOST,),
+    )
+    series_list = (payload.get("Results") or {}).get("series") or []
+    data_rows = (series_list[0].get("data") or []) if series_list else []
+    if not data_rows:
+        raise RuntimeError(f"BLS API returned no observations for {sid}")
+    obs = []
+    for item in data_rows[:36]:
+        try:
+            obs.append({
+                "year": int(item.get("year") or 0),
+                "period": str(item.get("period") or ""),
+                "period_name": str(item.get("periodName") or ""),
+                "value": float(item.get("value") or 0.0),
+            })
+        except Exception:
+            continue
+    if not obs:
+        raise RuntimeError(f"BLS API observations unreadable for {sid}")
+    latest = obs[0]
+    prior = next((o for o in obs[1:] if o["year"] == latest["year"] - 1 and o["period"] == latest["period"]), None)
+    if prior is None and len(obs) > 1:
+        prior = obs[-1]
+    prior_val = float(prior["value"]) if prior and prior["value"] > 0 else float(latest["value"])
+    yoy = round(((latest["value"] - prior_val) / prior_val) * 100.0, 2) if prior_val > 0 else 3.0
+    ts = now()
+    ex(
+        """INSERT INTO price_bls_cpi_cache(series_id, latest_year, latest_period, latest_value, prior_year_value, yoy_pct, observations_json, fetched_ts, source)
+           VALUES(?,?,?,?,?,?,?,?,?)
+           ON CONFLICT(series_id) DO UPDATE SET
+             latest_year=excluded.latest_year, latest_period=excluded.latest_period,
+             latest_value=excluded.latest_value, prior_year_value=excluded.prior_year_value,
+             yoy_pct=excluded.yoy_pct, observations_json=excluded.observations_json,
+             fetched_ts=excluded.fetched_ts, source=excluded.source""",
+        (sid, latest["year"], latest["period"], latest["value"], prior_val, yoy, json.dumps(obs[:24]), ts, "api.bls.gov"),
+    )
+    return {
+        "series_id": sid,
+        "latest_year": latest["year"],
+        "latest_period": latest["period"],
+        "latest_value": latest["value"],
+        "prior_year_value": prior_val,
+        "yoy_pct": yoy,
+        "observations": obs[:24],
+        "fetched_ts": ts,
+        "source": "api.bls.gov",
+        "cached": False,
+    }
+
+
+def _count_weekdays(year: int) -> int:
+    d = dt.date(year, 1, 1)
+    end = dt.date(year, 12, 31)
+    n = 0
+    while d <= end:
+        if d.weekday() < 5:
+            n += 1
+        d += dt.timedelta(days=1)
+    return n
+
+
+def fetch_fed_holidays(year: int = 2026, live: bool = False) -> dict:
+    yr = int(year)
+    if yr < 2020 or yr > 2035:
+        raise ValueError("Year must be between 2020 and 2035")
+    cached = q("SELECT * FROM price_fed_holidays_cache WHERE year=?", (yr,), one=True)
+    if cached and not live:
+        try:
+            hols = json.loads(cached["holidays_json"] or "[]")
+        except Exception:
+            hols = []
+        return {
+            "year": int(cached["year"]),
+            "country": cached["country"] or "US",
+            "federal_count": int(cached["federal_count"] or 0),
+            "weekday_holidays": int(cached["weekday_holidays"] or 0),
+            "holidays": hols,
+            "fetched_ts": cached["fetched_ts"] or "",
+            "source": cached["source"] or "cache",
+            "cached": True,
+        }
+    if not live and not cached:
+        return {
+            "year": yr,
+            "country": "US",
+            "federal_count": 11,
+            "weekday_holidays": 11,
+            "holidays": [],
+            "fetched_ts": "",
+            "source": "offline-default",
+            "cached": False,
+        }
+    raw_list = _https_get_json_strict(
+        NAGER_API_HOST,
+        f"/api/v3/PublicHolidays/{yr}/US",
+        allowed_hosts=(NAGER_API_HOST,),
+    )
+    if not isinstance(raw_list, list):
+        raise RuntimeError("Unexpected holiday payload from date.nager.at")
+    fed = []
+    seen_dates = set()
+    weekday_hols = 0
+    for h in raw_list:
+        if not h.get("global"):
+            continue
+        ds = str(h.get("date") or "")[:10]
+        if not ds or ds in seen_dates:
+            continue
+        seen_dates.add(ds)
+        try:
+            wd = dt.date.fromisoformat(ds).weekday()
+        except Exception:
+            wd = 0
+        is_wkday = wd < 5
+        if is_wkday:
+            weekday_hols += 1
+        fed.append({
+            "date": ds,
+            "name": str(h.get("name") or h.get("localName") or ""),
+            "weekday": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][wd],
+            "is_weekday": is_wkday,
+        })
+    ts = now()
+    ex(
+        """INSERT INTO price_fed_holidays_cache(year, country, federal_count, weekday_holidays, holidays_json, fetched_ts, source)
+           VALUES(?,?,?,?,?,?,?)
+           ON CONFLICT(year) DO UPDATE SET
+             federal_count=excluded.federal_count, weekday_holidays=excluded.weekday_holidays,
+             holidays_json=excluded.holidays_json, fetched_ts=excluded.fetched_ts, source=excluded.source""",
+        (yr, "US", len(fed), weekday_hols, json.dumps(fed), ts, "date.nager.at"),
+    )
+    return {
+        "year": yr,
+        "country": "US",
+        "federal_count": len(fed),
+        "weekday_holidays": weekday_hols,
+        "holidays": fed,
+        "fetched_ts": ts,
+        "source": "date.nager.at",
+        "cached": False,
+    }
+
+
+def compute_escalation_and_calendar(
+    cpi: dict,
+    hol: dict,
+    base_rate: float = 150.0,
+    years: int = 5,
+    custom_esc_pct: float | None = None,
+    pto_days: int = 15,
+    sick_days: int = 5,
+) -> dict:
+    yr = int(hol.get("year") or 2026)
+    base = max(1.0, float(base_rate))
+    horizon = max(1, min(int(years), 10))
+    pto = max(0, min(int(pto_days), 60))
+    sick = max(0, min(int(sick_days), 30))
+    esc_pct = float(custom_esc_pct) if custom_esc_pct is not None else float(cpi.get("yoy_pct") or 3.0)
+    esc_pct = max(-10.0, min(esc_pct, 25.0))
+
+    weekdays = _count_weekdays(yr)
+    gross_hours = weekdays * 8
+    hol_days = int(hol.get("weekday_holidays") or 11)
+    hol_hours = hol_days * 8
+    pto_hours = pto * 8
+    sick_hours = sick * 8
+    net_billable_hours = max(800, gross_hours - hol_hours - pto_hours - sick_hours)
+    utilization_pct = round((net_billable_hours / gross_hours) * 100.0, 2) if gross_hours else 0.0
+
+    schedule = []
+    cum_rev = 0.0
+    for i in range(horizon):
+        factor = (1.0 + esc_pct / 100.0) ** i
+        hr_rate = round(base * factor, 2)
+        ann_rev = round(hr_rate * net_billable_hours, 2)
+        cum_rev = round(cum_rev + ann_rev, 2)
+        schedule.append({
+            "period_label": "Base Year" if i == 0 else f"Option Year {i}",
+            "calendar_year": yr + i,
+            "escalation_factor": round(factor, 4),
+            "hourly_rate": hr_rate,
+            "annual_fte_total": ann_rev,
+        })
+    return {
+        "calendar_year": yr,
+        "weekdays": weekdays,
+        "gross_hours": gross_hours,
+        "federal_holiday_days": hol_days,
+        "federal_holiday_hours": hol_hours,
+        "pto_days": pto,
+        "pto_hours": pto_hours,
+        "sick_days": sick,
+        "sick_hours": sick_hours,
+        "net_billable_hours": net_billable_hours,
+        "productive_utilization_pct": utilization_pct,
+        "escalation_pct_used": round(esc_pct, 2),
+        "base_hourly_rate": round(base, 2),
+        "horizon_years": horizon,
+        "cumulative_fte_total": cum_rev,
+        "schedule": schedule,
+    }
+
+
+@router.get("/pricing/escalation", response_class=HTMLResponse)
+def pricing_escalation_page(
+    request: Request,
+    series: str = _BLS_DEFAULT_SERIES,
+    year: int = 2026,
+    base_rate: float = 150.0,
+    years: int = 5,
+    esc_override: str = "",
+    pto_days: int = 15,
+    sick_days: int = 5,
+    refresh: int = 0,
+    u=Depends(user),
+):
+    _require_rates_read(u)
+    err = ""
+    cpi = None
+    hol = None
+    calc = None
+    custom_esc = None
+    if esc_override.strip():
+        try:
+            custom_esc = float(esc_override.strip())
+        except ValueError:
+            err = "Escalation override must be a numeric percentage."
+    try:
+        cpi = fetch_bls_cpi(series, live=bool(refresh))
+        hol = fetch_fed_holidays(year, live=bool(refresh))
+        calc = compute_escalation_and_calendar(
+            cpi, hol, base_rate=base_rate, years=years, custom_esc_pct=custom_esc, pto_days=pto_days, sick_days=sick_days
+        )
+    except Exception as exc:
+        err = str(exc)
+    return render(
+        request,
+        "pricing_escalation.html",
+        u,
+        series=series.upper(),
+        year=year,
+        base_rate=base_rate,
+        years=years,
+        esc_override=esc_override,
+        pto_days=pto_days,
+        sick_days=sick_days,
+        cpi=cpi,
+        hol=hol,
+        calc=calc,
+        err=err,
+    )
+
+
+@router.get("/api/v1/pricing/escalation")
+def api_get_pricing_escalation(
+    request: Request,
+    series: str = _BLS_DEFAULT_SERIES,
+    year: int = 2026,
+    base_rate: float = 150.0,
+    years: int = 5,
+    esc_override: float | None = None,
+    pto_days: int = 15,
+    sick_days: int = 5,
+    refresh: int = 0,
+):
+    tenancy.api_auth(request, "pricing:read")
+    try:
+        cpi = fetch_bls_cpi(series, live=bool(refresh))
+        hol = fetch_fed_holidays(year, live=bool(refresh))
+        calc = compute_escalation_and_calendar(
+            cpi, hol, base_rate=base_rate, years=years, custom_esc_pct=esc_override, pto_days=pto_days, sick_days=sick_days
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    except Exception as exc:
+        raise HTTPException(502, f"Escalation/holiday lookup failed: {exc}")
+    return JSONResponse({
+        "bls_cpi": {
+            "series_id": cpi["series_id"],
+            "latest_year": cpi["latest_year"],
+            "latest_period": cpi["latest_period"],
+            "latest_value": cpi["latest_value"],
+            "prior_year_value": cpi["prior_year_value"],
+            "yoy_pct": cpi["yoy_pct"],
+            "source": cpi["source"],
+            "cached": cpi["cached"],
+        },
+        "federal_holidays": {
+            "year": hol["year"],
+            "country": hol["country"],
+            "federal_count": hol["federal_count"],
+            "weekday_holidays": hol["weekday_holidays"],
+            "source": hol["source"],
+            "cached": hol["cached"],
+            "holidays": hol["holidays"],
+        },
+        "calculation": calc,
     })

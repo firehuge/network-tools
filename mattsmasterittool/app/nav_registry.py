@@ -246,6 +246,7 @@ PAGES = (
     Page('/pricing/rates', 'Rates and pricing', 'biz', 'proposals_pricing', roles=('Pricing', 'Executive')),
     Page('/pricing/lcats', 'Labor categories', 'biz', 'proposals_pricing', roles=('Pricing', 'Executive')),
     Page('/pricing/per-diem', 'Travel & per diem', 'biz', 'proposals_pricing', roles=('Pricing', 'Executive')),
+    Page('/pricing/escalation', 'Escalation & calendar', 'biz', 'proposals_pricing', roles=('Pricing', 'Executive')),
     Page('/teaming', 'Teaming', 'biz', 'proposals_pricing', roles=('Contracts', 'Pricing', 'Executive', 'BD', 'Proposal')),
     # Contracts
     Page('/contracts', 'Contracts', 'biz', 'contracts', roles=('Contracts', 'Executive', 'Finance', 'PM')),
