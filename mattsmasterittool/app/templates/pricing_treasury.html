@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% block title %}US Treasury Benchmarks — CAS 414 FCCM &amp; Prompt Payment Act — MMIT{% endblock %}
+{% block body %}
+<div class="page-head">
+  <div>
+    <h1>US Treasury Benchmarks (CAS 414 FCCM &amp; Prompt Payment Act)</h1>
+    <p class="muted">Live US Treasury Fiscal Data interest rates for FAR 31.205-10 / CAS 414 Facilities Capital Cost of Money and FAR 32.907 Prompt Payment Act calculations.</p>
+  </div>
+</div>
+
+{% if err %}<div class="alert warn">{{ err }}</div>{% endif %}
+
+<form method="get" action="/pricing/treasury" class="card">
+  <div class="grid">
+    <label>Treasury Benchmark
+      <select name="security">
+        {% for r in (treasury.rates if treasury else []) %}
+        <option value="{{ r.security_desc }}" {% if r.security_desc == security %}selected{% endif %}>{{ r.security_desc }} ({{ "%.3f"|format(r.avg_interest_rate_amt) }}%)</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Rate Override (%) <input type="text" name="rate_override" value="{{ rate_override }}" placeholder="blank = Treasury rate"></label>
+    <label>Facilities Net Book Value ($) <input type="number" name="facilities_nbv" value="{{ facilities_nbv }}" step="1000" min="0"></label>
+    <label>Pool Allocation Base ($) <input type="number" name="allocation_base" value="{{ allocation_base }}" step="1000" min="1"></label>
+    <label>Contract Base ($) <input type="number" name="contract_base" value="{{ contract_base }}" step="1000" min="0"></label>
+    <label>Overdue Invoice ($) <input type="number" name="invoice_amount" value="{{ invoice_amount }}" step="100" min="0"></label>
+    <label>Days Past Due (Net-30) <input type="number" name="days_late" value="{{ days_late }}" min="0" max="3650"></label>
+  </div>
+  <div class="row tight">
+    <button type="submit" class="btn">Calculate</button>
+    <button type="submit" name="refresh" value="1" class="btn sec">Refresh live US Treasury rates</button>
+  </div>
+</form>
+
+{% if calc %}
+<div class="grid">
+  <div class="card">
+    <div class="muted">Treasury Rate ({{ calc.benchmark_security }})</div>
+    <div class="kpi">{{ "%.3f"|format(calc.rate_used_pct) }}%</div>
+    <div class="muted">As of {{ treasury.record_date }} ({{ treasury.source }})</div>
+  </div>
+  <div class="card">
+    <div class="muted">CAS 414 FCCM Factor</div>
+    <div class="kpi">{{ "%.4f"|format(calc.fccm_factor_pct) }}%</div>
+    <div class="muted">Contract allowance: ${{ "{:,.2f}".format(calc.contract_fccm_dollars) }} (Pool: ${{ "{:,.2f}".format(calc.pool_fccm_dollars) }})</div>
+  </div>
+  <div class="card">
+    <div class="muted">Prompt Payment Act Penalty</div>
+    <div class="kpi">${{ "{:,.2f}".format(calc.prompt_pay_penalty_dollars) }}</div>
+    <div class="muted">${{ "%.2f"|format(calc.prompt_pay_daily_interest) }}/day × {{ calc.days_late }} days late on ${{ "{:,.2f}".format(calc.invoice_amount) }}</div>
+  </div>
+</div>
+
+<div class="card">
+  <h2>US Treasury Average Interest Rates ({{ treasury.record_date }})</h2>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Record Date</th>
+        <th scope="col">Security Description</th>
+        <th scope="col">Average Interest Rate</th>
+        <th scope="col">Source</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in treasury.rates %}
+      <tr>
+        <td>{{ r.record_date }}</td>
+        <td>{{ r.security_desc }}</td>
+        <td>{{ "%.3f"|format(r.avg_interest_rate_amt) }}%</td>
+        <td>{{ r.source }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+{% endblock %}

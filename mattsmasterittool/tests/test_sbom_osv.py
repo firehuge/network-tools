@@ -183,3 +183,77 @@ def test_registry_drift_pypi_npm_and_allowlist(monkeypatch):
             fetcher=lambda eco, pkg: {"latest_version": "4.17.21", "license": "MIT"},
         )
         assert r2["status"] == "up_to_date"
+
+
+def test_cisa_kev_live_sync_and_sbom_crosswalk(monkeypatch):
+    with tempfile.TemporaryDirectory(prefix="mmit-kev-") as td:
+        db_file = os.path.join(td, "itops.db")
+        import app.db as db_mod
+        import app.main  # noqa: F401
+        monkeypatch.setenv("ITOPS_DB", db_file)
+        monkeypatch.setattr(db_mod, "DB_PATH", db_file)
+        db_mod.init()
+        from app.p4 import init13, sbom
+        init13()
+
+        with pytest.raises(ValueError):
+            sbom.fetch_cisa_kev_feed(url="https://172.16.0.10/kev.json")
+
+        res = sbom.sync_cisa_kev_catalog(
+            fetcher=lambda: {
+                "catalogVersion": "2026.12.24",
+                "dateReleased": "2026-12-24T00:00:00Z",
+                "vulnerabilities": [
+                    {
+                        "cveID": "CVE-2021-44228",
+                        "vendorProject": "Apache",
+                        "product": "Log4j2",
+                        "vulnerabilityName": "Apache Log4j2 Remote Code Execution Vulnerability",
+                        "dateAdded": "2021-12-10",
+                        "dueDate": "2021-12-24",
+                        "knownRansomwareCampaignUse": "Known",
+                    }
+                ],
+            }
+        )
+        assert res["entries_synced"] == 1
+        assert res["ransomware_known"] == 1
+
+        org1 = db_mod.ex("INSERT INTO orgs(name, parent_id, ts) VALUES(?,?,?)", ("KEV Org", None, db_mod.now()))
+        a1 = db_mod.ex("INSERT INTO assets(name, type, os_version, ip, org_id) VALUES(?,?,?,?,?)", ("srv-kev", "Server", "Ubuntu 24.04.5 LTS", "192.0.2.88", org1))
+        db_mod.ex(
+            "INSERT INTO sbom_osv_findings(org_id, asset_id, pkg_manager, ecosystem, pkg_name, pkg_version, osv_ids_json, vuln_count, scanned_at) VALUES(?,?,?,?,?,?,?,?,?)",
+            (org1, a1, "dpkg", "Ubuntu:24.04:LTS", "log4j", "2.14.1", json.dumps(["CVE-2021-44228"]), 1, db_mod.now()),
+        )
+        enr = sbom.enrich_sbom_osv_with_epss_kev({org1}, fetcher=lambda cves: {"CVE-2021-44228": 0.99999})
+        assert enr["kev_matched_packages"] == 1
+
+
+def test_depsdev_v3_lookup_and_allowlist(monkeypatch):
+    with tempfile.TemporaryDirectory(prefix="mmit-depsdev-") as td:
+        db_file = os.path.join(td, "itops.db")
+        import app.db as db_mod
+        import app.main  # noqa: F401
+        monkeypatch.setenv("ITOPS_DB", db_file)
+        monkeypatch.setattr(db_mod, "DB_PATH", db_file)
+        db_mod.init()
+        from app.p4 import init13, sbom
+        init13()
+
+        with pytest.raises(ValueError):
+            sbom.fetch_depsdev_package("rubygems", "rails")
+        with pytest.raises(ValueError):
+            sbom.fetch_depsdev_package("cargo", "serde", base_url="https://172.16.0.10")
+
+        res = sbom.sync_depsdev_package(
+            "cargo",
+            "serde",
+            fetcher=lambda s, p: {
+                "versions": [
+                    {"versionKey": {"version": "1.0.200"}, "publishedAt": "2024-05-01T00:00:00Z", "isDefault": False},
+                    {"versionKey": {"version": "1.0.215"}, "publishedAt": "2025-01-10T00:00:00Z", "isDefault": True},
+                ]
+            },
+        )
+        assert res["default_version"] == "1.0.215"
+        assert res["versions_count"] == 2

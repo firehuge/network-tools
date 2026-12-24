@@ -23,6 +23,7 @@
         <th scope="col">Perimeter Audits</th>
         <th scope="col">urlscan.io</th>
         <th scope="col">MITRE ATT&amp;CK</th>
+        <th scope="col">BGP Audits</th>
       </tr>
     </thead>
     <tbody>
@@ -41,6 +42,7 @@
         <td>{{ stats.perimeter_audits }}</td>
         <td>{{ stats.urlscan }}</td>
         <td>{{ stats.mitre_catalog }}</td>
+        <td>{{ stats.bgp_origin }}</td>
       </tr>
     </tbody>
   </table>
@@ -58,6 +60,7 @@
       <label>Lookup type
         <select name="action">
           <option value="asn" {% if form_action == 'asn' %}selected{% endif %}>BGP ASN Overview &amp; Prefixes (RIPEstat)</option>
+          <option value="bgp_origin_audit" {% if form_action == 'bgp_origin_audit' %}selected{% endif %}>BGP Route-Hijack &amp; MANRS Readiness Scorecard (RPKI + PeeringDB)</option>
           <option value="cloud_edl" {% if form_action == 'cloud_edl' %}selected{% endif %}>Cloud Egress Allowlist EDL Generator (AWS / GCP / Cloudflare / GitHub)</option>
           <option value="cloud_match" {% if form_action == 'cloud_match' %}selected{% endif %}>Cloud Egress Prefix Match (AWS / GCP / Cloudflare / GitHub)</option>
           <option value="domain_posture" {% if form_action == 'domain_posture' %}selected{% endif %}>Domain &amp; Email Security Posture (DNSSEC / CAA / SPF / DMARC)</option>
@@ -71,6 +74,7 @@
           <option value="rdap" {% if form_action == 'rdap' %}selected{% endif %}>RDAP IP Ownership (RIR)</option>
           <option value="rpki" {% if form_action == 'rpki' %}selected{% endif %}>RPKI ROA Validation (RIPEstat)</option>
           <option value="sync_cloud" {% if form_action == 'sync_cloud' %}selected{% endif %}>Sync Cloud Prefix Feeds (Live)</option>
+          <option value="sync_public_blocklists" {% if form_action == 'sync_public_blocklists' %}selected{% endif %}>Sync Public Firewall Blocklists (Spamhaus DROP / Tor / ET / CINSscore)</option>
           <option value="sync_iocs" {% if form_action == 'sync_iocs' %}selected{% endif %}>Sync ThreatFox &amp; URLhaus IOCs (Live)</option>
           <option value="tls_audit" {% if form_action == 'tls_audit' %}selected{% endif %}>TLS Cipher &amp; Certificate Grader (NIST SP 800-52 Rev 2)</option>
           <option value="urlscan" {% if form_action == 'urlscan' %}selected{% endif %}>urlscan.io Public Domain Sightings &amp; Exposure</option>

@@ -479,3 +479,64 @@ def test_github_meta_cloud_feed_and_cloud_egress_edl(monkeypatch):
 
         ios_body, ios_n = N.render_cloud_egress_edl(provider="github", service="git", fmt="iosxe")
         assert ios_n == 1 and "object-group network MMIT-CLOUD-ALLOW-GITHUB" in ios_body and "203.0.113.0 255.255.255.192" in ios_body
+
+
+def test_bgp_origin_manrs_audit_and_summary(monkeypatch):
+    with tempfile.TemporaryDirectory() as td:
+        _use_temp_db(monkeypatch, os.path.join(td, "netintel_bgp_manrs.db"))
+        from app.db import conn
+        from app.p4 import net_intel as N
+
+        with conn() as c:
+            c.executescript(N.SCHEMA)
+
+        # Cache miss offline
+        miss = N.audit_bgp_origin("AS13335", "198.51.100.0/24", live=False)
+        assert miss["source"] == "cache_miss" and miss["manrs_ready"] is False
+
+        def fake_fetch(url: str, **_kw):
+            if "rpki-validation" in url:
+                return {"data": {"status": "valid", "validating_roas": [{"origin": "13335", "prefix": "198.51.100.0/24", "max_length": 24}]}}
+            if "as-overview" in url:
+                return {"data": {"holder": "CLOUDFLARENET", "announced": True}}
+            if "announced-prefixes" in url:
+                return {"data": {"prefixes": [{"prefix": "198.51.100.0/24"}]}}
+            if "peeringdb.com" in url:
+                return {"data": [{"name": "Cloudflare", "aka": "CF", "website": "https://example.com", "info_type": "Content", "info_traffic": "100+ Tbps", "policy_general": "Open", "ix_count": 2, "fac_count": 1}]}
+            return {}
+
+        res = N.audit_bgp_origin("AS13335", "198.51.100.0/24", live=True, fetcher=fake_fetch)
+        assert res["source"] == "live" and res["score"] == 100 and res["grade"] == "A"
+        assert res["manrs_ready"] is True and res["hijack_risk"] == "low"
+        assert N.audit_bgp_origin("13335", "198.51.100.0/24", live=False)["source"] == "cache"
+
+        summ = N.get_network_intel_summary()
+        assert summ["bgp_audits_total"] == 1 and summ["bgp_manrs_ready"] == 1
+        assert "mitre_coverage_score" in summ and "cache_counts" in summ
+
+
+def test_public_firewall_blocklist_sync_and_edl_render(monkeypatch):
+    with tempfile.TemporaryDirectory() as td:
+        _use_temp_db(monkeypatch, os.path.join(td, "netintel_pub_bl.db"))
+        from app.db import conn
+        from app.p4 import net_intel as N
+
+        with conn() as c:
+            c.executescript(N.SCHEMA)
+
+        def fake_fetch(host: str, path: str) -> str:
+            if "spamhaus" in host:
+                return "; Spamhaus DROP\n192.0.2.0/26 ; SBL0001\nnot-an-ip\n"
+            if "torproject" in host:
+                return "# Tor exits\n198.51.100.77\n"
+            if "emergingthreats" in host:
+                return "203.0.113.88\n"
+            return "192.0.2.99\n"
+
+        res = N.sync_public_blocklist(feed="all", limit=50, fetcher=fake_fetch)
+        assert res["total_synced"] == 4 and res["total_cached"] == 4
+        assert res["synced_by_feed"]["spamhaus_drop"] == 1
+        assert res["synced_by_feed"]["tor_exits"] == 1
+
+        edl_body, edl_n = N.render_firewall_edl(kind="ip", fmt="panos", min_confidence=80)
+        assert edl_n == 4 and "192.0.2.0/26" in edl_body and "198.51.100.77" in edl_body

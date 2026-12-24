@@ -579,14 +579,14 @@ def enrich_sbom_osv_with_epss_kev(
         row_cves[int(r["id"])] = cves
         all_cves.update(cves)
 
-    try:
-        kev_set = {
-            str(k.get("cve_id") or "").upper()
-            for k in _R("SELECT cve_id FROM kev_catalog", ())
-            if k.get("cve_id")
-        }
-    except Exception:
-        kev_set = set()
+    kev_set: set[str] = set()
+    for tbl in ("kev_catalog_entries", "kev_catalog"):
+        try:
+            for k in _R(f"SELECT cve_id FROM {tbl}", ()):
+                if k.get("cve_id"):
+                    kev_set.add(str(k["cve_id"]).upper())
+        except Exception:
+            pass
 
     epss_fn = fetcher or _fetch_epss_scores
     epss_map = epss_fn(sorted(all_cves)) if all_cves else {}
@@ -1006,6 +1006,281 @@ def api_sbom_registry_drift(
     rows = _R(
         "SELECT org_id, ecosystem, pkg_name, installed_version, latest_version, status, license, checked_at "
         "FROM sbom_registry_drift ORDER BY CASE status WHEN 'outdated' THEN 0 WHEN 'tracked' THEN 1 ELSE 2 END, pkg_name ASC LIMIT 100",
+        (),
+    )
+    items = [
+        dict(r) for r in rows
+        if view is None or (r.get("org_id") is not None and int(r["org_id"]) in view)
+    ]
+    return JSONResponse({"packages": items, "count": len(items)})
+
+
+# ------------------------------------------------------------------ Live CISA KEV Official JSON Catalog Sync
+
+_CISA_KEV_ALLOWED_HOSTS = frozenset({"www.cisa.gov"})
+_CISA_KEV_URL = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
+_CISA_KEV_MAX_BYTES = 12 * 1024 * 1024
+
+
+def fetch_cisa_kev_feed(*, url: str = _CISA_KEV_URL, timeout: int = 20) -> dict:
+    """Fetch official CISA Known Exploited Vulnerabilities (KEV) JSON catalog over allow-listed HTTPS."""
+    import urllib.parse
+    import httpx
+
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme != "https" or (parsed.hostname or "").lower() not in _CISA_KEV_ALLOWED_HOSTS:
+        raise ValueError("CISA KEV feed URL must be on https://www.cisa.gov")
+
+    with httpx.Client(timeout=timeout, follow_redirects=False) as client:
+        with client.stream(
+            "GET",
+            url,
+            headers={"Accept": "application/json", "User-Agent": "MMIT-CISA-KEV/1.0"},
+        ) as resp:
+            resp.raise_for_status()
+            buf = bytearray()
+            for chunk in resp.iter_bytes():
+                buf.extend(chunk)
+                if len(buf) > _CISA_KEV_MAX_BYTES:
+                    raise ValueError("CISA KEV response exceeded 12 MiB safety limit")
+            return json.loads(buf.decode("utf-8", errors="replace"))
+
+
+def sync_cisa_kev_catalog(*, fetcher=None, audit_user=None) -> dict:
+    """Sync official CISA KEV catalog into kev_catalog_entries and return live counts."""
+    from .. import db as _db
+    from . import kev_priority
+
+    kev_priority.migrate()
+    fn = fetcher or fetch_cisa_kev_feed
+    payload = fn()
+    vulns = payload.get("vulnerabilities") or []
+    ts = now()
+    synced = 0
+    ransomware_known = 0
+    with _db.conn() as c:
+        for v in vulns:
+            if not isinstance(v, dict) or not v.get("cveID"):
+                continue
+            cve = str(v["cveID"]).strip().upper()
+            rw_raw = str(v.get("knownRansomwareCampaignUse") or "Unknown").strip().lower()
+            rw = "known" if rw_raw == "known" else "unknown"
+            if rw == "known":
+                ransomware_known += 1
+            c.execute(
+                "INSERT INTO kev_catalog_entries(cve_id, vendor_project, product, vulnerability_name, date_added, short_description, required_action, due_date, known_ransomware_use, notes, catalog_version, imported_at, source) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) "
+                "ON CONFLICT(cve_id) DO UPDATE SET vendor_project=excluded.vendor_project, product=excluded.product, "
+                "vulnerability_name=excluded.vulnerability_name, date_added=excluded.date_added, "
+                "short_description=excluded.short_description, required_action=excluded.required_action, "
+                "due_date=excluded.due_date, known_ransomware_use=excluded.known_ransomware_use, notes=excluded.notes, catalog_version=excluded.catalog_version, imported_at=excluded.imported_at, source=excluded.source",
+                (
+                    cve,
+                    str(v.get("vendorProject") or "")[:120],
+                    str(v.get("product") or "")[:120],
+                    str(v.get("vulnerabilityName") or "")[:200],
+                    str(v.get("dateAdded") or "")[:20],
+                    str(v.get("shortDescription") or "")[:400],
+                    str(v.get("requiredAction") or "")[:300],
+                    str(v.get("dueDate") or "")[:20],
+                    "Known" if rw == "known" else "Unknown",
+                    str(v.get("notes") or "")[:300],
+                    str(payload.get("catalogVersion") or "")[:40],
+                    ts,
+                    "cisa_live_feed",
+                ),
+            )
+            synced += 1
+    if audit_user is not None:
+        audit(audit_user, f"CISA KEV live catalog sync: synced={synced} ransomware_known={ransomware_known}")
+    return {
+        "provider": "cisa.gov/kev",
+        "catalog_version": str(payload.get("catalogVersion") or ""),
+        "date_released": str(payload.get("dateReleased") or ""),
+        "entries_synced": synced,
+        "ransomware_known": ransomware_known,
+        "synced_at": ts,
+    }
+
+
+@router.post("/sbom/kev-sync")
+def sbom_kev_sync_route(u=Depends(user)):
+    require(u, *EDIT)
+    res = sync_cisa_kev_catalog(audit_user=u)
+    return JSONResponse(res)
+
+
+@router.get("/api/v1/sbom/kev-status")
+def api_sbom_kev_status(request: Request):
+    from . import apiq, kev_priority
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        u = user(request)
+        require(u, *VIEW)
+    kev_priority.migrate()
+    tot = _R("SELECT COUNT(*) n, SUM(CASE WHEN lower(known_ransomware_use)='known' THEN 1 ELSE 0 END) rw, MAX(imported_at) ts FROM kev_catalog_entries", ())
+    row = dict(tot[0]) if tot else {"n": 0, "rw": 0, "ts": ""}
+    return JSONResponse({
+        "provider": "cisa.gov/kev",
+        "total_entries": int(row.get("n") or 0),
+        "ransomware_known": int(row.get("rw") or 0),
+        "last_synced_at": row.get("ts") or "",
+    })
+
+
+# ------------------------------------------------------------------ Google deps.dev v3 Multi-Ecosystem Supply-Chain Insights
+
+_DEPSDEV_SCHEMA = """
+CREATE TABLE IF NOT EXISTS sbom_depsdev_cache (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER,
+    system TEXT NOT NULL,
+    pkg_name TEXT NOT NULL,
+    default_version TEXT NOT NULL DEFAULT '',
+    versions_count INTEGER NOT NULL DEFAULT 0,
+    latest_published TEXT NOT NULL DEFAULT '',
+    checked_at TEXT NOT NULL DEFAULT '',
+    UNIQUE(system, pkg_name)
+);
+CREATE INDEX IF NOT EXISTS idx_depsdev_org ON sbom_depsdev_cache(org_id, system);
+"""
+
+_DEPSDEV_ALLOWED_HOSTS = frozenset({"api.deps.dev"})
+_DEPSDEV_SYSTEMS = frozenset({"pypi", "npm", "go", "maven", "cargo"})
+_DEPSDEV_MAX_BYTES = 2 * 1024 * 1024
+
+
+def ensure_depsdev_schema() -> None:
+    from .. import db as _db
+    with _db.conn() as c:
+        c.executescript(_DEPSDEV_SCHEMA)
+
+
+def fetch_depsdev_package(system: str, pkg_name: str, *, base_url: str = "https://api.deps.dev", timeout: int = 12) -> dict:
+    """Query Google Open Source Insights deps.dev v3 for package release history across pypi/npm/go/maven/cargo."""
+    import re
+    import urllib.parse
+    import httpx
+
+    sys_l = (system or "").strip().lower()
+    pkg = (pkg_name or "").strip()
+    if sys_l not in _DEPSDEV_SYSTEMS:
+        raise ValueError("system must be one of: pypi, npm, go, maven, cargo")
+    if not re.fullmatch(r"[@A-Za-z0-9._:/-]{1,180}", pkg) or ".." in pkg:
+        raise ValueError("invalid package name")
+
+    url = (base_url or "https://api.deps.dev").rstrip("/") + f"/v3/systems/{sys_l}/packages/{urllib.parse.quote(pkg, safe='')}"
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme != "https" or (parsed.hostname or "").lower() not in _DEPSDEV_ALLOWED_HOSTS:
+        raise ValueError("deps.dev base URL must be https://api.deps.dev")
+
+    with httpx.Client(timeout=timeout, follow_redirects=False) as client:
+        with client.stream(
+            "GET",
+            url,
+            headers={"Accept": "application/json", "User-Agent": "MMIT-DepsDev/1.0"},
+        ) as resp:
+            resp.raise_for_status()
+            buf = bytearray()
+            for chunk in resp.iter_bytes():
+                buf.extend(chunk)
+                if len(buf) > _DEPSDEV_MAX_BYTES:
+                    raise ValueError("deps.dev response exceeded 2 MiB safety limit")
+            return json.loads(buf.decode("utf-8", errors="replace"))
+
+
+def sync_depsdev_package(
+    system: str,
+    pkg_name: str,
+    *,
+    org_id: int | None = None,
+    fetcher=None,
+    audit_user=None,
+) -> dict:
+    """Fetch and cache Google deps.dev v3 metadata (default version, release count, latest publish date)."""
+    ensure_depsdev_schema()
+    sys_l = (system or "").strip().lower()
+    pkg = (pkg_name or "").strip()
+    fn = fetcher or fetch_depsdev_package
+    raw = fn(sys_l, pkg)
+    versions = [v for v in (raw.get("versions") or []) if isinstance(v, dict)]
+    default_v = ""
+    latest_pub = ""
+    for v in versions:
+        if v.get("isDefault"):
+            default_v = str((v.get("versionKey") or {}).get("version") or "")
+            latest_pub = str(v.get("publishedAt") or "")[:24]
+            break
+    if not default_v and versions:
+        last = versions[-1]
+        default_v = str((last.get("versionKey") or {}).get("version") or "")
+        latest_pub = str(last.get("publishedAt") or "")[:24]
+    ts = now()
+    _W(
+        "INSERT INTO sbom_depsdev_cache(org_id, system, pkg_name, default_version, versions_count, latest_published, checked_at) "
+        "VALUES(?,?,?,?,?,?,?) "
+        "ON CONFLICT(system, pkg_name) DO UPDATE SET org_id=excluded.org_id, default_version=excluded.default_version, "
+        "versions_count=excluded.versions_count, latest_published=excluded.latest_published, checked_at=excluded.checked_at",
+        (org_id, sys_l, pkg, default_v, len(versions), latest_pub, ts),
+    )
+    if audit_user is not None:
+        audit(audit_user, f"deps.dev v3 lookup: {sys_l}/{pkg} default={default_v} versions={len(versions)}")
+    return {
+        "provider": "google/deps.dev-v3",
+        "system": sys_l,
+        "pkg_name": pkg,
+        "default_version": default_v,
+        "versions_count": len(versions),
+        "latest_published": latest_pub,
+        "checked_at": ts,
+    }
+
+
+@router.get("/api/v1/sbom/deps-dev")
+def api_sbom_deps_dev(
+    request: Request,
+    system: str = "",
+    pkg: str = "",
+    refresh: int = 0,
+    org: int = 0,
+):
+    from . import apiq
+    from .apiq import ApiError
+
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        tok = apiq.authenticate(request, "compliance:read")
+        allowed = set(apiq.allowed_orgs(tok))
+        if not allowed:
+            raise ApiError(403, "forbidden", "Token has no organization access")
+        view = None if 0 in allowed else allowed
+        write_org = next(iter(allowed), None) if allowed and 0 not in allowed else None
+    else:
+        u = user(request)
+        require(u, *VIEW)
+        v = _ten().view_orgs(u, org)
+        view = None if v is None else set(v)
+        write_org = org or None
+
+    ensure_depsdev_schema()
+    if system.strip() and pkg.strip():
+        sys_l = system.strip().lower()
+        name = pkg.strip()
+        existing = _R("SELECT * FROM sbom_depsdev_cache WHERE system=? AND pkg_name=?", (sys_l, name))
+        if existing and not refresh:
+            return JSONResponse(dict(existing[0]))
+        try:
+            return JSONResponse(sync_depsdev_package(sys_l, name, org_id=write_org))
+        except ValueError as exc:
+            raise ApiError(400, "invalid_request", str(exc))
+        except Exception as exc:
+            raise ApiError(502, "upstream_error", f"deps.dev v3 lookup failed: {str(exc)[:120]}")
+
+    rows = _R(
+        "SELECT org_id, system, pkg_name, default_version, versions_count, latest_published, checked_at "
+        "FROM sbom_depsdev_cache ORDER BY checked_at DESC LIMIT 100",
         (),
     )
     items = [

@@ -174,6 +174,15 @@ CREATE TABLE IF NOT EXISTS price_fed_holidays_cache(
     source TEXT DEFAULT 'cache'
 );
 
+CREATE TABLE IF NOT EXISTS price_treasury_rates_cache(
+    record_date TEXT NOT NULL,
+    security_desc TEXT NOT NULL,
+    avg_interest_rate_amt REAL NOT NULL DEFAULT 3.451,
+    fetched_ts TEXT DEFAULT '',
+    source TEXT DEFAULT 'cache',
+    PRIMARY KEY(record_date, security_desc)
+);
+
 CREATE TABLE IF NOT EXISTS teaming(
     id INTEGER PRIMARY KEY,
     org_id INTEGER NOT NULL DEFAULT 1,
@@ -2694,5 +2703,222 @@ def api_get_pricing_escalation(
             "cached": hol["cached"],
             "holidays": hol["holidays"],
         },
+        "calculation": calc,
+    })
+
+
+# ---------------------------------------------------------------------------
+# v0.78: Live US Treasury Fiscal Data API — CAS 414 FCCM & Prompt Payment Act
+# ---------------------------------------------------------------------------
+TREASURY_API_HOST = "api.fiscaldata.treasury.gov"
+TREASURY_API_PATH = "/services/api/fiscal_service/v2/accounting/od/avg_interest_rates?page[size]=20&sort=-record_date"
+
+
+def fetch_treasury_rates(live: bool = False) -> dict:
+    rows = [dict(r) for r in q("SELECT * FROM price_treasury_rates_cache ORDER BY record_date DESC, security_desc ASC LIMIT 20")]
+    if rows and not live:
+        latest_date = rows[0]["record_date"]
+        latest_rows = [r for r in rows if r["record_date"] == latest_date]
+        return {
+            "record_date": latest_date,
+            "rates": latest_rows,
+            "source": latest_rows[0].get("source") or "cache",
+            "cached": True,
+        }
+    if not live and not rows:
+        return {
+            "record_date": "2026-11-30",
+            "rates": [
+                {"record_date": "2026-11-30", "security_desc": "Treasury Notes", "avg_interest_rate_amt": 3.451, "source": "offline-default"},
+                {"record_date": "2026-11-30", "security_desc": "Treasury Bills", "avg_interest_rate_amt": 4.101, "source": "offline-default"},
+                {"record_date": "2026-11-30", "security_desc": "Treasury Bonds", "avg_interest_rate_amt": 3.495, "source": "offline-default"},
+            ],
+            "source": "offline-default",
+            "cached": False,
+        }
+    conn = http.client.HTTPSConnection(TREASURY_API_HOST, timeout=15)
+    try:
+        conn.request("GET", TREASURY_API_PATH, headers={"User-Agent": "MMIT-Pricing/0.78", "Accept": "application/json"})
+        resp = conn.getresponse()
+        if resp.status in (301, 302, 303, 307, 308):
+            raise RuntimeError(f"Upstream redirect blocked ({resp.status})")
+        if resp.status != 200:
+            raise RuntimeError(f"Treasury API HTTP {resp.status}")
+        raw = resp.read(2 * 1024 * 1024 + 1)
+        if len(raw) > 2 * 1024 * 1024:
+            raise RuntimeError("Treasury response exceeded 2 MiB safety cap")
+        payload = json.loads(raw.decode("utf-8"))
+    finally:
+        conn.close()
+    items = payload.get("data") or []
+    if not items:
+        raise RuntimeError("Treasury Fiscal Data API returned no rate rows")
+    ts = now()
+    latest_date = str(items[0].get("record_date") or "")[:10]
+    saved = []
+    for it in items:
+        rd = str(it.get("record_date") or "")[:10]
+        sd = str(it.get("security_desc") or "").strip()[:120]
+        if not rd or not sd:
+            continue
+        try:
+            amt = float(it.get("avg_interest_rate_amt"))
+        except Exception:
+            continue
+        ex(
+            """INSERT INTO price_treasury_rates_cache(record_date, security_desc, avg_interest_rate_amt, fetched_ts, source)
+               VALUES(?,?,?,?,?)
+               ON CONFLICT(record_date, security_desc) DO UPDATE SET
+                 avg_interest_rate_amt=excluded.avg_interest_rate_amt, fetched_ts=excluded.fetched_ts, source=excluded.source""",
+            (rd, sd, amt, ts, "api.fiscaldata.treasury.gov"),
+        )
+        if rd == latest_date:
+            saved.append({"record_date": rd, "security_desc": sd, "avg_interest_rate_amt": amt, "source": "api.fiscaldata.treasury.gov"})
+    return {
+        "record_date": latest_date,
+        "rates": saved,
+        "source": "api.fiscaldata.treasury.gov",
+        "cached": False,
+    }
+
+
+def compute_cas414_and_prompt_pay(
+    treasury: dict,
+    security: str = "Treasury Notes",
+    rate_override: float | None = None,
+    facilities_nbv: float = 2500000.0,
+    allocation_base: float = 10000000.0,
+    contract_base: float = 1500000.0,
+    invoice_amount: float = 250000.0,
+    days_late: int = 15,
+) -> dict:
+    rates = treasury.get("rates") or []
+    picked = next((r for r in rates if (r.get("security_desc") or "").lower() == (security or "").strip().lower()), None)
+    if picked is None and rates:
+        picked = rates[0]
+    bench_rate = float(picked["avg_interest_rate_amt"]) if picked else 3.451
+    bench_desc = (picked.get("security_desc") or "Treasury Notes") if picked else "Treasury Notes"
+    used_rate = max(0.0, min(float(rate_override), 25.0)) if rate_override is not None else bench_rate
+
+    nbv = max(0.0, float(facilities_nbv))
+    pool_base = max(1.0, float(allocation_base))
+    c_base = max(0.0, float(contract_base))
+    inv = max(0.0, float(invoice_amount))
+    late = max(0, min(int(days_late), 3650))
+
+    # CAS 414 / FAR 31.205-10 Facilities Capital Cost of Money (FCCM)
+    pool_fccm_dollars = round(nbv * (used_rate / 100.0), 2)
+    fccm_factor_pct = round((pool_fccm_dollars / pool_base) * 100.0, 4)
+    contract_fccm_dollars = round(c_base * (fccm_factor_pct / 100.0), 2)
+
+    # Prompt Payment Act (FAR 32.907) daily accrual on overdue federal invoices
+    daily_interest = round(inv * (used_rate / 100.0) / 365.0, 4)
+    prompt_pay_penalty = round(daily_interest * late, 2)
+
+    return {
+        "benchmark_security": bench_desc,
+        "benchmark_rate_pct": round(bench_rate, 3),
+        "rate_used_pct": round(used_rate, 3),
+        "facilities_nbv": round(nbv, 2),
+        "allocation_base": round(pool_base, 2),
+        "pool_fccm_dollars": pool_fccm_dollars,
+        "fccm_factor_pct": fccm_factor_pct,
+        "contract_base": round(c_base, 2),
+        "contract_fccm_dollars": contract_fccm_dollars,
+        "invoice_amount": round(inv, 2),
+        "days_late": late,
+        "prompt_pay_daily_interest": daily_interest,
+        "prompt_pay_penalty_dollars": prompt_pay_penalty,
+    }
+
+
+@router.get("/pricing/treasury", response_class=HTMLResponse)
+def pricing_treasury_page(
+    request: Request,
+    security: str = "Treasury Notes",
+    rate_override: str = "",
+    facilities_nbv: float = 2500000.0,
+    allocation_base: float = 10000000.0,
+    contract_base: float = 1500000.0,
+    invoice_amount: float = 250000.0,
+    days_late: int = 15,
+    refresh: int = 0,
+    u=Depends(user),
+):
+    _require_rates_read(u)
+    err = ""
+    override_val = None
+    if rate_override.strip():
+        try:
+            override_val = float(rate_override.strip())
+        except ValueError:
+            err = "Rate override must be a numeric percentage."
+    treasury = None
+    calc = None
+    try:
+        treasury = fetch_treasury_rates(live=bool(refresh))
+        calc = compute_cas414_and_prompt_pay(
+            treasury,
+            security=security,
+            rate_override=override_val,
+            facilities_nbv=facilities_nbv,
+            allocation_base=allocation_base,
+            contract_base=contract_base,
+            invoice_amount=invoice_amount,
+            days_late=days_late,
+        )
+    except Exception as exc:
+        err = str(exc)
+    return render(
+        request,
+        "pricing_treasury.html",
+        u,
+        security=security,
+        rate_override=rate_override,
+        facilities_nbv=facilities_nbv,
+        allocation_base=allocation_base,
+        contract_base=contract_base,
+        invoice_amount=invoice_amount,
+        days_late=days_late,
+        treasury=treasury,
+        calc=calc,
+        err=err,
+    )
+
+
+@router.get("/api/v1/pricing/treasury")
+def api_get_pricing_treasury(
+    request: Request,
+    security: str = "Treasury Notes",
+    rate_override: float | None = None,
+    facilities_nbv: float = 2500000.0,
+    allocation_base: float = 10000000.0,
+    contract_base: float = 1500000.0,
+    invoice_amount: float = 250000.0,
+    days_late: int = 15,
+    refresh: int = 0,
+):
+    tenancy.api_auth(request, "pricing:read")
+    try:
+        treasury = fetch_treasury_rates(live=bool(refresh))
+        calc = compute_cas414_and_prompt_pay(
+            treasury,
+            security=security,
+            rate_override=rate_override,
+            facilities_nbv=facilities_nbv,
+            allocation_base=allocation_base,
+            contract_base=contract_base,
+            invoice_amount=invoice_amount,
+            days_late=days_late,
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    except Exception as exc:
+        raise HTTPException(502, f"Treasury Fiscal Data lookup failed: {exc}")
+    return JSONResponse({
+        "record_date": treasury["record_date"],
+        "source": treasury["source"],
+        "cached": treasury["cached"],
+        "rates": treasury["rates"],
         "calculation": calc,
     })

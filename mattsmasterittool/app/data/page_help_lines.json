@@ -730,6 +730,10 @@
     "help": "Build price proposals from labor rates and costs, and send them for approval.",
     "label": "Rates and pricing"
   },
+  "/pricing/treasury": {
+    "help": "Calculate CAS 414 Facilities Capital Cost of Money and Prompt Payment Act interest using live US Treasury rates.",
+    "label": "Treasury benchmarks"
+  },
   "/problems": {
     "help": "Track the root cause behind repeat incidents, so the same problem stops coming back.",
     "label": "Problems"

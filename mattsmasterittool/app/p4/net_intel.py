@@ -210,6 +210,25 @@ CREATE TABLE IF NOT EXISTS net_intel_mitre_catalog_cache (
     stix_url TEXT NOT NULL DEFAULT '',
     checked_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS net_intel_bgp_origin_cache (
+    asn INTEGER NOT NULL,
+    prefix TEXT NOT NULL,
+    rpki_status TEXT NOT NULL DEFAULT 'unknown',
+    asn_holder TEXT NOT NULL DEFAULT '',
+    asn_announced INTEGER NOT NULL DEFAULT 0,
+    peeringdb_name TEXT NOT NULL DEFAULT '',
+    ix_count INTEGER NOT NULL DEFAULT 0,
+    fac_count INTEGER NOT NULL DEFAULT 0,
+    cloud_providers_json TEXT NOT NULL DEFAULT '[]',
+    score INTEGER NOT NULL DEFAULT 0,
+    grade TEXT NOT NULL DEFAULT 'F',
+    hijack_risk TEXT NOT NULL DEFAULT 'high',
+    manrs_ready INTEGER NOT NULL DEFAULT 0,
+    findings_json TEXT NOT NULL DEFAULT '[]',
+    checked_at TEXT NOT NULL,
+    PRIMARY KEY (asn, prefix)
+);
 """
 
 PROVIDERS: dict[str, dict[str, str]] = {
@@ -907,6 +926,44 @@ COLS_MITRE_ATTACK = (
     ("checked_at", "UTC timestamp of last catalog check"),
 )
 
+COLS_BGP_ORIGIN_AUDIT = (
+    ("asn", "Validated Autonomous System Number", "int"),
+    ("prefix", "Normalized CIDR prefix audited"),
+    ("rpki_status", "RPKI ROA validation status (valid, invalid, unknown)"),
+    ("asn_holder", "RIPEstat ASN holder organization"),
+    ("asn_announced", "Whether ASN is currently announced in global BGP", "bool"),
+    ("peeringdb_name", "PeeringDB network name if registered"),
+    ("ix_count", "Number of Internet Exchange Points in PeeringDB", "int"),
+    ("fac_count", "Number of colocation facilities in PeeringDB", "int"),
+    ("cloud_providers", "Matching official cloud providers from local prefix cache", "list"),
+    ("score", "BGP routing security & MANRS readiness score (0-100)", "int"),
+    ("grade", "Letter grade (A-F)"),
+    ("hijack_risk", "Estimated BGP hijack/leak risk (low, medium, high)"),
+    ("manrs_ready", "NIST SP 800-189 / MANRS readiness (RPKI valid + announced + PeeringDB)", "bool"),
+    ("findings", "Prioritized routing security recommendations", "list"),
+    ("source", "cache, cache_miss, or live"),
+    ("checked_at", "UTC timestamp of last audit"),
+)
+
+COLS_INTEL_SUMMARY = (
+    ("cache_counts", "Row counts across all SQLite network intelligence tables", "object"),
+    ("perimeter_total", "Cached external perimeter scorecards", "int"),
+    ("perimeter_federal_ready", "Cached domains passing all 3 federal/enterprise pillars", "int"),
+    ("bgp_audits_total", "Cached BGP MANRS origin audits", "int"),
+    ("bgp_manrs_ready", "Cached BGP origins passing MANRS readiness", "int"),
+    ("mitre_coverage_score", "MITRE ATT&CK network defense coverage score (0-100)", "int"),
+    ("mitre_grade", "MITRE ATT&CK network defense coverage grade (A-F)"),
+    ("mitre_enterprise_version", "Cached MITRE ATT&CK Enterprise STIX 2.1 version"),
+)
+
+COLS_PUBLIC_BLOCKLIST_SYNC = (
+    ("feed", "Requested feed key or 'all'"),
+    ("synced_by_feed", "Count of valid IPs/CIDRs synced per zero-key feed", "object"),
+    ("total_synced", "Total valid indicators synced in this call", "int"),
+    ("total_cached", "Total indicators now cached in net_intel_ioc_feed", "int"),
+    ("synced_at", "UTC ISO timestamp of sync"),
+)
+
 COLS_GITHUB_RELEASE = (
     ("repo", "GitHub repository in owner/repo format", "text"),
     ("tag_name", "Latest published release tag", "text"),
@@ -1248,6 +1305,135 @@ def render_firewall_edl(
     # iosxe
     lines = ["object-group network MMIT-IOC-BLOCK"] + [f" host {ind}" for ind, _, _ in uniq]
     return ("\n".join(lines) + "\n"), len(uniq)
+
+
+
+PUBLIC_BLOCKLIST_FEEDS: dict[str, dict[str, Any]] = {
+    "cins_badguys": {
+        "label": "CINSscore CI Army Badguys",
+        "host": "cinsscore.com",
+        "path": "/list/ci-badguys.txt",
+        "threat_type": "malicious_scanner",
+        "confidence": 85,
+    },
+    "emerging_threats": {
+        "label": "Emerging Threats Compromised IPs",
+        "host": "rules.emergingthreats.net",
+        "path": "/blockrules/compromised-ips.txt",
+        "threat_type": "compromised_host",
+        "confidence": 90,
+    },
+    "spamhaus_drop": {
+        "label": "Spamhaus DROP (IPv4 Hijacked Netblocks)",
+        "host": "www.spamhaus.org",
+        "path": "/drop/drop.txt",
+        "threat_type": "hijacked_netblock",
+        "confidence": 95,
+    },
+    "tor_exits": {
+        "label": "Tor Bulk Exit Nodes",
+        "host": "check.torproject.org",
+        "path": "/torbulkexitlist",
+        "threat_type": "tor_exit_node",
+        "confidence": 85,
+    },
+}
+
+
+def _fetch_public_blocklist_text(host: str, path: str) -> str:
+    """Fetch a zero-key plain-text blocklist over pinned HTTPS (no redirects, 2 MiB cap)."""
+    hc = http.client.HTTPSConnection(host, 443, timeout=12)
+    try:
+        hc.request("GET", path, headers={"User-Agent": "MMIT-NetIntel/0.78", "Accept": "text/plain"})
+        resp = hc.getresponse()
+        if resp.status != 200:
+            raise ValueError(f"{host}{path} returned HTTP {resp.status}")
+        raw = resp.read(2 * 1024 * 1024)
+    finally:
+        hc.close()
+    return raw.decode("utf-8", errors="replace")
+
+
+def parse_public_blocklist(text: str, *, limit: int = 250) -> list[str]:
+    """Parse plain-text IP/CIDR blocklist lines (handling # and ; comments) into validated indicators."""
+    lim = max(1, min(int(limit), 2000))
+    out: list[str] = []
+    seen: set[str] = set()
+    for line in (text or "").splitlines():
+        clean = line.split(";", 1)[0].split("#", 1)[0].strip()
+        if not clean:
+            continue
+        tok = clean.split()[0]
+        try:
+            net = ipaddress.ip_network(tok, strict=False)
+        except ValueError:
+            continue
+        ind = str(net.network_address) if (net.version == 4 and net.prefixlen == 32) or (net.version == 6 and net.prefixlen == 128) else str(net)
+        if ind not in seen:
+            seen.add(ind)
+            out.append(ind)
+            if len(out) >= lim:
+                break
+    return out
+
+
+def sync_public_blocklist(
+    feed: str = "all",
+    *,
+    limit: int = 250,
+    fetcher=None,
+) -> dict[str, Any]:
+    """Opt-in zero-key sync of Spamhaus DROP, Tor Exits, Emerging Threats, and CINSscore into net_intel_ioc_feed."""
+    f = (feed or "all").strip().lower()
+    if f == "all":
+        targets = sorted(PUBLIC_BLOCKLIST_FEEDS.keys())
+    elif f in PUBLIC_BLOCKLIST_FEEDS:
+        targets = [f]
+    else:
+        raise ValueError(f"Unsupported public blocklist feed '{feed}'; choose 'all' or one of: {', '.join(sorted(PUBLIC_BLOCKLIST_FEEDS))}")
+
+    lim = max(1, min(int(limit), 2000))
+    ts = now()
+    synced_by_feed: dict[str, int] = {}
+    rows: list[tuple[Any, ...]] = []
+    for key in targets:
+        meta = PUBLIC_BLOCKLIST_FEEDS[key]
+        text = fetcher(meta["host"], meta["path"]) if fetcher is not None else _fetch_public_blocklist_text(meta["host"], meta["path"])
+        inds = parse_public_blocklist(text, limit=lim)
+        synced_by_feed[key] = len(inds)
+        for ind in inds:
+            rows.append((key, "ip", ind, meta["threat_type"], meta["label"][:64], int(meta["confidence"]), ts, ts))
+
+    with conn() as c:
+        if rows:
+            c.executemany(
+                "INSERT OR REPLACE INTO net_intel_ioc_feed"
+                "(source, ioc_type, indicator, threat_type, malware, confidence, first_seen, updated_at) "
+                "VALUES(?,?,?,?,?,?,?,?)",
+                rows,
+            )
+        total = c.execute("SELECT COUNT(*) FROM net_intel_ioc_feed").fetchone()[0]
+    return {
+        "feed": f,
+        "synced_by_feed": synced_by_feed,
+        "total_synced": sum(synced_by_feed.values()),
+        "total_cached": int(total),
+        "synced_at": ts,
+    }
+
+
+@router.post("/api/v1/network/intel/public-blocklist-sync")
+def api_network_intel_public_blocklist_sync(request: Request, feed: str = "all", limit: int = 250):
+    tok = apiq.authenticate(request, "compliance:read")
+    if not apiq.allowed_orgs(tok):
+        raise ApiError(403, "forbidden", "Token has no organization access")
+    try:
+        res = sync_public_blocklist(feed=feed, limit=limit)
+    except ValueError as exc:
+        raise ApiError(400, "invalid_parameter", str(exc))
+    except Exception as exc:
+        raise ApiError(502, "upstream_error", f"Public blocklist sync failed: {exc}")
+    return JSONResponse(res)
 
 
 @router.post("/api/v1/network/intel/ioc-sync")
@@ -2401,8 +2587,209 @@ def api_network_intel_mitre_attack(request: Request, tactic: str = "", live: boo
     return JSONResponse(res)
 
 
+
+def audit_bgp_origin(
+    asn_raw: Any,
+    prefix_raw: str,
+    *,
+    live: bool = False,
+    fetcher=_fetch_json,
+) -> dict[str, Any]:
+    """Unified 1-click BGP Route-Hijack & MANRS / NIST SP 800-189 Readiness Scorecard."""
+    asn = parse_asn(asn_raw)
+    prefix = parse_prefix(prefix_raw)
+
+    if not live:
+        with conn() as c:
+            row = c.execute(
+                "SELECT * FROM net_intel_bgp_origin_cache WHERE asn=? AND prefix=?",
+                (asn, prefix),
+            ).fetchone()
+        if row:
+            return {
+                "asn": int(row["asn"]),
+                "prefix": row["prefix"],
+                "rpki_status": row["rpki_status"],
+                "asn_holder": row["asn_holder"],
+                "asn_announced": bool(row["asn_announced"]),
+                "peeringdb_name": row["peeringdb_name"],
+                "ix_count": int(row["ix_count"]),
+                "fac_count": int(row["fac_count"]),
+                "cloud_providers": json.loads(row["cloud_providers_json"] or "[]"),
+                "score": int(row["score"]),
+                "grade": row["grade"],
+                "hijack_risk": row["hijack_risk"],
+                "manrs_ready": bool(row["manrs_ready"]),
+                "findings": json.loads(row["findings_json"] or "[]"),
+                "source": "cache",
+                "checked_at": row["checked_at"],
+            }
+        return {
+            "asn": asn,
+            "prefix": prefix,
+            "rpki_status": "unknown",
+            "asn_holder": "",
+            "asn_announced": False,
+            "peeringdb_name": "",
+            "ix_count": 0,
+            "fac_count": 0,
+            "cloud_providers": [],
+            "score": 0,
+            "grade": "F",
+            "hijack_risk": "high",
+            "manrs_ready": False,
+            "findings": ["No cached BGP origin audit for this ASN/prefix; re-run with live=true."],
+            "source": "cache_miss",
+            "checked_at": "",
+        }
+
+    rpki = check_rpki(asn, prefix, live=True, fetcher=fetcher)
+    asn_ov = lookup_asn_overview(asn, live=True, fetcher=fetcher)
+    try:
+        pdb = lookup_peeringdb_asn(asn, live=True, fetcher=fetcher)
+    except Exception:
+        pdb = {"name": "", "ix_count": 0, "fac_count": 0}
+    cloud_m = match_ip_against_cloud_prefixes(prefix)
+    cloud_provs = sorted({str(m.get("provider") or "") for m in (cloud_m.get("matches") or []) if m.get("provider")})
+
+    rpki_status = str(rpki.get("status") or "unknown").lower()
+    asn_holder = str(asn_ov.get("holder") or "")[:160]
+    asn_announced = bool(asn_ov.get("announced"))
+    pdb_name = str(pdb.get("name") or "")[:160]
+    ix_count = int(pdb.get("ix_count") or 0)
+    fac_count = int(pdb.get("fac_count") or 0)
+
+    score = 0
+    findings: list[str] = []
+    if rpki_status == "valid":
+        score += 55
+    elif rpki_status == "unknown":
+        score += 15
+        findings.append("No RPKI ROA found (status=unknown); publish a signed ROA at your RIR for NIST SP 800-189 / MANRS compliance.")
+    else:
+        findings.append("RPKI ROA validation is INVALID; potential BGP hijack or misconfigured origin ASN — investigate immediately.")
+
+    if asn_announced:
+        score += 20
+    else:
+        findings.append("Origin ASN is not currently announced in global BGP routing tables.")
+
+    if pdb_name:
+        score += 15
+        if ix_count > 0 or fac_count > 0:
+            score += 10
+        else:
+            findings.append("PeeringDB record exists but lists 0 IXPs/facilities; update peering footprint for IRR/MANRS transparency.")
+    else:
+        findings.append("ASN not found in PeeringDB; register network profile and IRR AS-SET for MANRS coordination.")
+
+    score = max(0, min(100, score))
+    if score >= 90:
+        grade = "A"
+    elif score >= 80:
+        grade = "B"
+    elif score >= 70:
+        grade = "C"
+    elif score >= 60:
+        grade = "D"
+    else:
+        grade = "F"
+
+    manrs_ready = (rpki_status == "valid") and asn_announced and bool(pdb_name)
+    if rpki_status == "valid" and asn_announced:
+        hijack_risk = "low"
+    elif rpki_status == "unknown":
+        hijack_risk = "medium"
+    else:
+        hijack_risk = "high"
+
+    ts = now()
+    with conn() as c:
+        c.execute(
+            """INSERT OR REPLACE INTO net_intel_bgp_origin_cache
+            (asn, prefix, rpki_status, asn_holder, asn_announced, peeringdb_name,
+             ix_count, fac_count, cloud_providers_json, score, grade, hijack_risk,
+             manrs_ready, findings_json, checked_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (
+                asn, prefix, rpki_status, asn_holder, 1 if asn_announced else 0,
+                pdb_name, ix_count, fac_count, json.dumps(cloud_provs),
+                score, grade, hijack_risk, 1 if manrs_ready else 0,
+                json.dumps(findings), ts,
+            ),
+        )
+    return {
+        "asn": asn,
+        "prefix": prefix,
+        "rpki_status": rpki_status,
+        "asn_holder": asn_holder,
+        "asn_announced": asn_announced,
+        "peeringdb_name": pdb_name,
+        "ix_count": ix_count,
+        "fac_count": fac_count,
+        "cloud_providers": cloud_provs,
+        "score": score,
+        "grade": grade,
+        "hijack_risk": hijack_risk,
+        "manrs_ready": manrs_ready,
+        "findings": findings,
+        "source": "live",
+        "checked_at": ts,
+    }
+
+
+def get_network_intel_summary() -> dict[str, Any]:
+    """Single-call executive rollup across all cached Network & Cyber Intelligence tables."""
+    stats = _cache_stats()
+    mitre = get_mitre_attack_matrix(live=False)
+    p_total = 0
+    p_fed = 0
+    b_total = 0
+    b_manrs = 0
+    try:
+        with conn() as c:
+            p_total = c.execute("SELECT COUNT(*) FROM net_intel_perimeter_audit_cache").fetchone()[0]
+            p_fed = c.execute("SELECT COUNT(*) FROM net_intel_perimeter_audit_cache WHERE federal_ready=1").fetchone()[0]
+            b_total = c.execute("SELECT COUNT(*) FROM net_intel_bgp_origin_cache").fetchone()[0]
+            b_manrs = c.execute("SELECT COUNT(*) FROM net_intel_bgp_origin_cache WHERE manrs_ready=1").fetchone()[0]
+    except Exception:
+        pass
+    return {
+        "cache_counts": stats,
+        "perimeter_total": int(p_total),
+        "perimeter_federal_ready": int(p_fed),
+        "bgp_audits_total": int(b_total),
+        "bgp_manrs_ready": int(b_manrs),
+        "mitre_coverage_score": int(mitre["coverage_score"]),
+        "mitre_grade": str(mitre["grade"]),
+        "mitre_enterprise_version": str(mitre["enterprise_version"]),
+    }
+
+
+@router.get("/api/v1/network/intel/bgp-origin-audit")
+def api_network_intel_bgp_origin_audit(request: Request, asn: str, prefix: str, live: bool = False):
+    tok = apiq.authenticate(request, "compliance:read")
+    if not apiq.allowed_orgs(tok):
+        raise ApiError(403, "forbidden", "Token has no organization access")
+    try:
+        res = audit_bgp_origin(asn, prefix, live=live)
+    except ValueError as exc:
+        raise ApiError(400, "invalid_parameter", str(exc))
+    except Exception as exc:
+        raise ApiError(502, "upstream_error", f"BGP origin audit failed: {exc}")
+    return JSONResponse(res)
+
+
+@router.get("/api/v1/network/intel/summary")
+def api_network_intel_summary(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    if not apiq.allowed_orgs(tok):
+        raise ApiError(403, "forbidden", "Token has no organization access")
+    return JSONResponse(get_network_intel_summary())
+
+
 def _cache_stats() -> dict[str, int]:
-    out = {"cloud_prefixes": 0, "rpki": 0, "rdap": 0, "asn": 0, "ipinfo": 0, "peeringdb": 0, "github_releases": 0, "iocs": 0, "domain_posture": 0, "tls_audits": 0, "http_headers": 0, "perimeter_audits": 0, "urlscan": 0, "mitre_catalog": 0}
+    out = {"cloud_prefixes": 0, "rpki": 0, "rdap": 0, "asn": 0, "ipinfo": 0, "peeringdb": 0, "github_releases": 0, "iocs": 0, "domain_posture": 0, "tls_audits": 0, "http_headers": 0, "perimeter_audits": 0, "urlscan": 0, "mitre_catalog": 0, "bgp_origin": 0}
     try:
         with conn() as c:
             out["cloud_prefixes"] = c.execute("SELECT COUNT(*) FROM net_intel_cloud_prefixes").fetchone()[0]
@@ -2419,6 +2806,7 @@ def _cache_stats() -> dict[str, int]:
             out["perimeter_audits"] = c.execute("SELECT COUNT(*) FROM net_intel_perimeter_audit_cache").fetchone()[0]
             out["urlscan"] = c.execute("SELECT COUNT(*) FROM net_intel_urlscan_cache").fetchone()[0]
             out["mitre_catalog"] = c.execute("SELECT COUNT(*) FROM net_intel_mitre_catalog_cache").fetchone()[0]
+            out["bgp_origin"] = c.execute("SELECT COUNT(*) FROM net_intel_bgp_origin_cache").fetchone()[0]
     except Exception:
         pass
     return out
@@ -2497,8 +2885,12 @@ def ui_network_intel_post(
             result = lookup_urlscan_domain(domain, live=is_live)
         elif action == "mitre_attack":
             result = get_mitre_attack_matrix(live=is_live)
+        elif action == "bgp_origin_audit":
+            result = audit_bgp_origin(asn, prefix, live=is_live)
         elif action == "sync_iocs":
             result = sync_abusech_iocs(feed="all", days=1, limit=100)
+        elif action == "sync_public_blocklists":
+            result = sync_public_blocklist(feed="all", limit=250)
         elif action == "edl":
             edl_body, edl_count = render_firewall_edl(kind=edl_kind, fmt=edl_fmt)
             result = {"kind": edl_kind, "format": edl_fmt, "count": edl_count, "preview": edl_body[:4000]}
