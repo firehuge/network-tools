@@ -383,6 +383,8 @@ PUBLIC = {
                                                      "Filter with vendor, finding_type, severity, org_id, and q."),
     ("GET", "/api/v1/sbom/agent-osv"): _P("listSbomAgentOsvFindings", "List Agent 2.5.0 SBOM OSV.dev findings prioritized by CISA KEV and FIRST.org EPSS", "compliance:read", "SBOM", COLS_SBOM_AGENT_OSV,
                                           "Returns org-scoped Agent 2.5.0 SBOM OSV.dev vulnerability findings enriched with CISA KEV hits and FIRST.org EPSS scores, sorted by exploit priority."),
+    ("POST", "/api/v1/security/password-breach-check"): _I("checkPasswordBreachNist80063b", "Check candidate password or SHA-1 prefix against HIBP Pwned Passwords (NIST SP 800-63B k-anonymity)", "compliance:read", "Security", [("breached", "Whether password hash appears in HIBP corpus", "bool"), ("breach_count", "Number of breach sightings", "int"), ("nist_800_63b_compliant", "True when not breached", "bool"), ("prefix", "5-char SHA-1 prefix queried", "text")],
+                                                         desc="Zero-key NIST SP 800-63B Section 5.1.1 breached-password k-anonymity check via api.pwnedpasswords.com/range/{prefix5} with Add-Padding: true; never transmits plaintext or full hash."),
     ("GET", "/api/v1/security/threat-intel/iocs"): _P("listThreatIntelIocs", "List cached abuse.ch IOC feed records (URLhaus, ThreatFox, MalwareBazaar)", "compliance:read", "Threat Intel", COLS_THREAT_IOCS,
                                                      "Returns org-scoped IOC records synced from abuse.ch URLhaus, ThreatFox, and MalwareBazaar."),
     ("GET", "/api/v1/executive/posture"): dict(id="getExecutiveReadinessPosture", kind="doc", media_type="application/json", summary="Executive Readiness Posture scorecard (0-100) across fleet health, SBOM/OSV vulns, certs, IOCs, cloud outages, and open tickets", scope="assets:read", tag="Observability", desc="Returns org-scoped executive readiness grade, score (0-100), and live operational KPIs for leadership dashboards."),
@@ -479,6 +481,7 @@ PUBLIC = {
     ("GET", "/api/v1/network/intel/rdap"): _I("lookupNetworkRdapIp", "Look up authoritative RIR IP ownership via RDAP", "compliance:read", "Firewall", NINT.COLS_RDAP, desc="Offline-first SQLite-cached RDAP IP ownership lookup with opt-in live query against rdap.org."),
     ("GET", "/api/v1/network/intel/asn"): _I("lookupNetworkAsn", "Look up BGP ASN holder and announced prefixes via RIPEstat", "compliance:read", "Firewall", NINT.COLS_ASN, desc="Offline-first SQLite-cached BGP ASN overview and announced prefix count via RIPEstat (stat.ripe.net)."),
     ("GET", "/api/v1/network/intel/peeringdb"): _I("lookupNetworkPeeringDb", "Look up PeeringDB ASN, IXP presence, and peering policy", "compliance:read", "Firewall", NINT.COLS_PEERINGDB, desc="Offline-first SQLite-cached PeeringDB ASN/IXP profile with opt-in live query against www.peeringdb.com."),
+    ("GET", "/api/v1/network/intel/urlscan"): _I("lookupNetworkUrlscanDomain", "Query zero-key urlscan.io public domain sightings, observed IPs, and ASNs", "compliance:read", "Firewall", NINT.COLS_URLSCAN, desc="Offline-first SQLite-cached zero-key urlscan.io public search (?domain=example.com&size=5&live=true) returning total sightings, recent scan URLs, observed IPs, and ASNs."),
     ("GET", "/api/v1/network/intel/perimeter-audit"): _I("auditNetworkExternalPerimeter", "Run 1-click unified external perimeter audit (CISA BOD 18-01 + NIST SP 800-52 Rev 2 + OWASP + Cloud Edge)", "compliance:read", "Firewall", NINT.COLS_PERIMETER_AUDIT, desc="Offline-first SQLite-cached 1-click executive perimeter scorecard (?domain=example.com&live=true) combining DNSSEC/CAA/SPF/DMARC, TLS/cipher/cert, HTTPS security headers, and cloud edge attribution."),
     ("GET", "/api/v1/network/intel/tls-audit"): _I("auditNetworkTlsEndpoint", "Audit TLS protocol version, cipher suite, and certificate chain against NIST SP 800-52 Rev 2", "compliance:read", "Firewall", NINT.COLS_TLS_AUDIT, desc="Offline-first SQLite-cached TLS/cipher/certificate grader (?host=example.com&port=443&live=true) returning 0-100 score, A-F grade, and NIST SP 800-52 Rev 2 compliance."),
     ("GET", "/api/v1/network/intel/http-headers"): _I("auditNetworkHttpHeaders", "Audit HTTPS security headers against OWASP baseline (HSTS, CSP, XFO, XCTO, Referrer, Permissions)", "compliance:read", "Firewall", NINT.COLS_HTTP_HEADERS, desc="Offline-first SQLite-cached HTTPS security header grader (?host=example.com&live=true) returning 0-100 score, A-F grade, and OWASP baseline compliance."),
@@ -604,6 +607,8 @@ PUBLIC = {
                                                             desc="Computes min/P25/median/P75/max from manual rates or opt-in GSA CALC+ lookup. Requires Idempotency-Key."),
     ("GET", "/api/v1/proposals/{oid}/price"): dict(id="getProposalPrice", kind="object", summary="Get proposal price rollup and BOE summary", scope="pricing:read", tag="Pricing & Teaming",
                                                    desc="Returns period totals, CLIN totals, ODCs, PTW comparison, and BOE lines. Includes rate columns only when token also carries pricing:rates."),
+    ("GET", "/api/v1/pricing/per-diem"): dict(id="getGsaPerDiem", kind="object", summary="Get GSA Per Diem locality rate & FAR 31.205-46 Travel ODC estimate", scope="pricing:read", tag="Pricing",
+                                              desc="Offline-first SQLite-cached GSA Per Diem v2 lookup (opt-in live sync to api.gsa.gov) with 75% first/last-day M&IE Travel ODC calculation."),
     ("POST", "/api/v1/proposals/{oid}/price/labor"): dict(id="addProposalLabor", kind="create", summary="Add a priced labor line to a proposal", scope="pricing:write", tag="Pricing & Teaming",
                                                           model="LaborLineIn", cols=PRC.COLS_LABOR,
                                                           desc="Adds a WBS/CLIN labor line and computes exact Decimal loaded rate and extended total. Requires Idempotency-Key."),
@@ -716,6 +721,7 @@ _EXTRA_TREES = {
     ("GET", "/api/v1/security/threat-intel"): {"items": {c[0]: True for c in TI.COLS_THREAT_INTEL}, "providers": True, **_ENV},
     ("GET", "/api/v1/security/kev-priority"): {"items": {c[0]: True for c in KEVPRIO.COLS_KEV_PRIORITY}, "summary": True, **_ENV},
     ("GET", "/api/v1/sbom/agent-osv"): {"items": {c[0]: True for c in COLS_SBOM_AGENT_OSV}, **_ENV},
+    ("POST", "/api/v1/security/password-breach-check"): {"breached": True, "breach_count": True, "nist_800_63b_compliant": True, "prefix": True},
     ("GET", "/api/v1/security/threat-intel/iocs"): {"items": {c[0]: True for c in COLS_THREAT_IOCS}, **_ENV},
     ("GET", "/api/v1/opportunity-radar/gsa-calc"): {"items": {c[0]: True for c in COLS_GSA_CALC}, **_ENV},
     ("GET", "/api/v1/statuspage/upstream"): {"items": {c[0]: True for c in COLS_UPSTREAM_RADAR}, **_ENV},
@@ -762,6 +768,7 @@ _EXTRA_TREES = {
     ("GET", "/api/v1/network/intel/rdap"): {**{c[0]: True for c in NINT.COLS_RDAP}, "cidrs": True},
     ("GET", "/api/v1/network/intel/asn"): {**{c[0]: True for c in NINT.COLS_ASN}, "sample_prefixes": True},
     ("GET", "/api/v1/network/intel/peeringdb"): {**{c[0]: True for c in NINT.COLS_PEERINGDB}, "aka": True, "website": True},
+    ("GET", "/api/v1/network/intel/urlscan"): {c[0]: True for c in NINT.COLS_URLSCAN},
     ("GET", "/api/v1/network/intel/perimeter-audit"): {c[0]: True for c in NINT.COLS_PERIMETER_AUDIT},
     ("GET", "/api/v1/network/intel/tls-audit"): {c[0]: True for c in NINT.COLS_TLS_AUDIT},
     ("GET", "/api/v1/network/intel/http-headers"): {c[0]: True for c in NINT.COLS_HTTP_HEADERS},
@@ -840,6 +847,7 @@ _EXTRA_TREES = {
     ("POST", "/api/v1/intel/watch"): {c[0]: True for c in INT.COLS_WATCH},
     ("GET", "/api/v1/exec/summary"): {"as_of": True, "quarter": True, "org_id": True, "headlines": True, "pipeline_by_stage": True, "backlog_by_customer_type": True, "utilization_by_dept": True, "decisions_waiting": True, "top_risks": True, "service_health": True, "budget": True, "trend_4q": True},
     ("GET", "/api/v1/contracts/past-performance/match"): {"query": True, "total": True, "matches": True},
+    ("GET", "/api/v1/pricing/per-diem"): {"zip_code": True, "fiscal_year": True, "city": True, "state": True, "county": True, "meals": True, "lodging_by_month": True, "source": True, "cached": True, "estimate": True},
     ("GET", "/api/v1/exec/personas/{persona}"): {"persona": True, "title": True, "subtitle": True, "org_id": True, "tiles": True},
     ("POST", "/api/v1/exec/tile-prefs"): {c[0]: True for c in EXD.COLS_TILE_PREFS},
     ("POST", "/api/v1/exec/board-packs"): {c[0]: True for c in EXD.COLS_BOARD_PACKS},
@@ -969,7 +977,7 @@ def _props(cols):
 
 PAGED = ("keyset", "list", "list_py", "paged_object")   # every collection kind: limit default DEFAULT_PAGE, at most MAX_PAGE
 SINGLE = ("create", "doc", "item", "oauth", "object", "update", "whoami")   # one record or one document, nothing to page
-SINGLE_OBJECTS = {("GET", "/api/v1/network/remediation-plan/samples"), ("DELETE", "/api/v1/dependencies/{dep_id}"), ("DELETE", "/api/v1/report-builder/saved/{rid}"), ("GET", "/api/v1/ai/runs/{run_id}"), ("GET", "/api/v1/ai/status"), ("GET", "/api/v1/changes/{cid}/blast-radius"), ("GET", "/api/v1/connectors/status"), ("GET", "/api/v1/dependencies/blast-radius"), ("GET", "/api/v1/esign/verify"), ("GET", "/api/v1/evidence/artifacts/{aid}"), ("GET", "/api/v1/exec/board-packs/{pack_id}"), ("GET", "/api/v1/exec/personas/{persona}"), ("GET", "/api/v1/exec/summary"), ("GET", "/api/v1/contracts/past-performance/match"), ("GET", "/api/v1/exec/roi/presets"), ("GET", "/api/v1/oscal/diffs/{did}"), ("GET", "/api/v1/pathtrace/{tid}"), ("GET", "/api/v1/proposals/{oid}/price"), ("GET", "/api/v1/report-builder/saved/{rid}"), ("GET", "/api/v1/report-builder/schema"), ("GET", "/api/v1/systems/{sid}/poam"), ("GET", "/api/v1/compliance/conmon/sla")}   # 'object' kinds allowed: each is one document
+SINGLE_OBJECTS = {('DELETE', '/api/v1/dependencies/{dep_id}'), ('DELETE', '/api/v1/report-builder/saved/{rid}'), ('GET', '/api/v1/ai/runs/{run_id}'), ('GET', '/api/v1/ai/status'), ('GET', '/api/v1/changes/{cid}/blast-radius'), ('GET', '/api/v1/compliance/conmon/sla'), ('GET', '/api/v1/connectors/status'), ('GET', '/api/v1/contracts/past-performance/match'), ('GET', '/api/v1/dependencies/blast-radius'), ('GET', '/api/v1/esign/verify'), ('GET', '/api/v1/evidence/artifacts/{aid}'), ('GET', '/api/v1/exec/board-packs/{pack_id}'), ('GET', '/api/v1/exec/personas/{persona}'), ('GET', '/api/v1/exec/roi/presets'), ('GET', '/api/v1/exec/summary'), ('GET', '/api/v1/network/remediation-plan/samples'), ('GET', '/api/v1/oscal/diffs/{did}'), ('GET', '/api/v1/pathtrace/{tid}'), ('GET', '/api/v1/pricing/per-diem'), ('GET', '/api/v1/proposals/{oid}/price'), ('GET', '/api/v1/report-builder/saved/{rid}'), ('GET', '/api/v1/report-builder/schema'), ('GET', '/api/v1/systems/{sid}/poam')}   # 'object' kinds allowed: each is one document
 
 def _limit_param():
     return {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": apiq.MAX_PAGE, "default": apiq.DEFAULT_PAGE},

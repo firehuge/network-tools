@@ -770,3 +770,98 @@ def api_security_threat_intel_iocs(request: Request, feed: str = "", limit: int 
     col_names = ["org_id", "feed", "ioc_type", "ioc_value", "threat_type", "malware_family", "confidence", "first_seen", "reference_url", "synced_at"]
     col_specs = [(c, c, "int" if c in ("org_id", "confidence") else "text") for c in col_names]
     return apiq.listing_py(request, tok, "threat_intel_iocs", out, col_specs, set(col_names))
+
+
+# ------------------------------------------------------------------ NIST SP 800-63B Breached Password k-Anonymity Check (HIBP)
+
+_HIBP_ALLOWED_HOSTS = frozenset({"api.pwnedpasswords.com"})
+_HIBP_MAX_BYTES = 2 * 1024 * 1024
+
+
+def fetch_hibp_range(prefix5: str, *, base_url: str = "https://api.pwnedpasswords.com", timeout: int = 10) -> dict[str, int]:
+    """Query HIBP Pwned Passwords k-Anonymity range API using only a 5-char uppercase SHA-1 prefix."""
+    import re
+    import urllib.parse
+    import httpx
+
+    pfx = (prefix5 or "").strip().upper()
+    if not re.fullmatch(r"[0-9A-F]{5}", pfx):
+        raise ValueError("SHA-1 prefix must be exactly 5 hexadecimal characters")
+    url = (base_url or "https://api.pwnedpasswords.com").rstrip("/") + f"/range/{pfx}"
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme != "https" or (parsed.hostname or "").lower() not in _HIBP_ALLOWED_HOSTS:
+        raise ValueError("HIBP base URL must be https://api.pwnedpasswords.com")
+
+    counts: dict[str, int] = {}
+    with httpx.Client(timeout=timeout, follow_redirects=False) as client:
+        with client.stream(
+            "GET",
+            url,
+            headers={"Add-Padding": "true", "User-Agent": "MMIT-NIST-800-63B/1.0"},
+        ) as resp:
+            resp.raise_for_status()
+            buf = bytearray()
+            for chunk in resp.iter_bytes():
+                buf.extend(chunk)
+                if len(buf) > _HIBP_MAX_BYTES:
+                    raise ValueError("HIBP range response exceeded 2 MiB safety limit")
+            for line in buf.decode("utf-8", errors="replace").splitlines():
+                if ":" not in line:
+                    continue
+                sfx, cnt = line.split(":", 1)
+                try:
+                    n = int(cnt.strip())
+                except ValueError:
+                    continue
+                if n > 0:
+                    counts[sfx.strip().upper()] = n
+    return counts
+
+
+def check_password_breached(password: str, *, fetcher=None) -> dict:
+    """Evaluate a password against NIST SP 800-63B breached-password guidance via k-Anonymity (never transmits plaintext or full hash)."""
+    import hashlib
+
+    if not password:
+        raise ValueError("Password must not be empty")
+    digest = hashlib.sha1(password.encode("utf-8"), usedforsecurity=False).hexdigest().upper()
+    prefix, suffix = digest[:5], digest[5:]
+    fn = fetcher or fetch_hibp_range
+    hits = fn(prefix)
+    count = int(hits.get(suffix, 0))
+    return {
+        "provider": "haveibeenpwned/k-anonymity",
+        "standard": "NIST SP 800-63B 5.1.1",
+        "sha1_prefix": prefix,
+        "breached": count > 0,
+        "breach_count": count,
+        "nist_800_63b_compliant": count == 0 and len(password) >= 8,
+    }
+
+
+@router.post("/api/v1/security/password-breach-check")
+async def api_password_breach_check(request: Request):
+    from fastapi.responses import JSONResponse
+    from . import apiq
+    from .apiq import ApiError
+
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        u = user(request)
+        require(u, *VIEW)
+
+    body = await request.json()
+    if not isinstance(body, dict):
+        raise ApiError(400, "invalid_request", "JSON object body required")
+    pw = str(body.get("password") or "")
+    if not pw:
+        raise ApiError(400, "invalid_request", "password is required")
+    if len(pw) > 256:
+        raise ApiError(400, "invalid_request", "password exceeds 256 character limit")
+    try:
+        result = check_password_breached(pw)
+    except Exception as exc:
+        raise ApiError(502, "upstream_error", f"HIBP k-Anonymity check failed: {str(exc)[:120]}")
+    return JSONResponse(result)

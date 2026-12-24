@@ -21,6 +21,7 @@
         <th scope="col">TLS Audits</th>
         <th scope="col">HTTP Headers</th>
         <th scope="col">Perimeter Audits</th>
+        <th scope="col">urlscan.io</th>
       </tr>
     </thead>
     <tbody>
@@ -37,6 +38,7 @@
         <td>{{ stats.tls_audits }}</td>
         <td>{{ stats.http_headers }}</td>
         <td>{{ stats.perimeter_audits }}</td>
+        <td>{{ stats.urlscan }}</td>
       </tr>
     </tbody>
   </table>
@@ -67,6 +69,7 @@
           <option value="sync_cloud" {% if form_action == 'sync_cloud' %}selected{% endif %}>Sync Cloud Prefix Feeds (Live)</option>
           <option value="sync_iocs" {% if form_action == 'sync_iocs' %}selected{% endif %}>Sync ThreatFox &amp; URLhaus IOCs (Live)</option>
           <option value="tls_audit" {% if form_action == 'tls_audit' %}selected{% endif %}>TLS Cipher &amp; Certificate Grader (NIST SP 800-52 Rev 2)</option>
+          <option value="urlscan" {% if form_action == 'urlscan' %}selected{% endif %}>urlscan.io Public Domain Sightings &amp; Exposure</option>
         </select>
       </label>
       <label>Domain (DNSSEC / CAA / SPF / DMARC)

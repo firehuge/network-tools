@@ -11,6 +11,10 @@ Provides:
   E-02 SAM.gov exclusion badge join, and milestone expiry reminders
 """
 from __future__ import annotations
+import os
+import urllib.error
+import urllib.parse
+import urllib.request
 
 import csv
 import datetime as dt
@@ -19,7 +23,6 @@ import io
 import ipaddress
 import json
 import logging
-import os
 import re
 import socket
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
@@ -138,6 +141,18 @@ CREATE TABLE IF NOT EXISTS price_odcs(
     created_ts TEXT DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_price_odcs_model ON price_odcs(org_id, model_id);
+CREATE TABLE IF NOT EXISTS price_perdiem_cache(
+    zip_code TEXT NOT NULL,
+    fiscal_year INTEGER NOT NULL,
+    city TEXT DEFAULT '',
+    state TEXT DEFAULT '',
+    county TEXT DEFAULT '',
+    meals REAL DEFAULT 68,
+    lodging_json TEXT DEFAULT '{}',
+    fetched_ts TEXT DEFAULT '',
+    source TEXT DEFAULT 'cache',
+    PRIMARY KEY(zip_code, fiscal_year)
+);
 
 CREATE TABLE IF NOT EXISTS teaming(
     id INTEGER PRIMARY KEY,
@@ -2077,3 +2092,220 @@ def api_create_teaming(request: Request, body: TeamingIn):
     rows, _ = list_teaming_enriched(org_id)
     created = next((r for r in rows if r["id"] == tid), None)
     return JSONResponse(created or {"id": tid}, status_code=201)
+
+
+# ---------------- GSA Per Diem v2 Travel ODC Estimator (FAR 31.205-46, v0.74) ----------------
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise urllib.error.HTTPError(req.full_url, code, "Redirect blocked", headers, fp)
+
+
+def _read_bounded(resp, limit: int = 2 * 1024 * 1024) -> bytes:
+    chunks, total = [], 0
+    while True:
+        buf = resp.read(65536)
+        if not buf:
+            break
+        total += len(buf)
+        if total > limit:
+            raise ValueError("GSA Per Diem response exceeded 2 MiB cap")
+        chunks.append(buf)
+    return b"".join(chunks)
+
+
+def fetch_gsa_perdiem(zip_code: str, fiscal_year: int = 2026, live: bool = False) -> dict[str, Any]:
+    """Offline-first GSA Per Diem v2 lookup (SQLite-cached, opt-in live sync to api.gsa.gov)."""
+    z = re.sub(r"\D", "", str(zip_code or ""))[:5]
+    if len(z) != 5:
+        raise ValueError("ZIP code must be 5 digits")
+    fy = max(2020, min(2035, int(fiscal_year or 2026)))
+
+    cached = q("SELECT * FROM price_perdiem_cache WHERE zip_code=? AND fiscal_year=?", (z, fy), one=True)
+    if cached and not live:
+        row = dict(cached)
+        row["lodging_by_month"] = json.loads(row.get("lodging_json") or "{}")
+        row["cached"] = True
+        return row
+
+    if not live:
+        # Standard CONUS fallback when offline and not yet cached
+        std_months = {str(m): 110.0 for m in range(1, 13)}
+        return {
+            "zip_code": z,
+            "fiscal_year": fy,
+            "city": "Standard CONUS",
+            "state": "US",
+            "county": "Standard CONUS Rate (offline fallback; enable live sync for locality rate)",
+            "meals": 68.0,
+            "lodging_by_month": std_months,
+            "fetched_ts": "",
+            "source": "offline-fallback",
+            "cached": False,
+        }
+
+    api_key = os.environ.get("MMIT_GSA_API_KEY", "").strip() or "DEMO_KEY"
+    url = f"https://api.gsa.gov/travel/perdiem/v2/rates/zip/{z}/year/{fy}?api_key={urllib.parse.quote(api_key)}"
+    req = urllib.request.Request(url, headers={"User-Agent": "MMIT-GovCon-Pricing/0.74", "Accept": "application/json"})
+    opener = urllib.request.build_opener(urllib.request.HTTPSHandler(), _NoRedirect())
+    with opener.open(req, timeout=12) as resp:
+        data = json.loads(_read_bounded(resp).decode("utf-8"))
+
+    rates = (data or {}).get("rates") or []
+    if not rates or not (rates[0].get("rate") or []):
+        raise ValueError(f"No GSA Per Diem rate returned for ZIP {z} FY{fy}")
+    r0 = rates[0]
+    ent = r0["rate"][0]
+    months_list = ((ent.get("months") or {}).get("month") or [])
+    lodging = {str(int(m["number"])): float(m["value"]) for m in months_list if "number" in m and "value" in m}
+    meals = float(ent.get("meals") or 68.0)
+    city = str(ent.get("city") or "Standard CONUS")[:120]
+    state = str(r0.get("state") or "")[:16]
+    county = str(ent.get("county") or "")[:240]
+    ts = now()
+    ex(
+        """INSERT INTO price_perdiem_cache(zip_code, fiscal_year, city, state, county, meals, lodging_json, fetched_ts, source)
+           VALUES(?,?,?,?,?,?,?,?,?)
+           ON CONFLICT(zip_code, fiscal_year) DO UPDATE SET
+             city=excluded.city, state=excluded.state, county=excluded.county,
+             meals=excluded.meals, lodging_json=excluded.lodging_json,
+             fetched_ts=excluded.fetched_ts, source=excluded.source""",
+        (z, fy, city, state, county, meals, json.dumps(lodging, sort_keys=True), ts, "api.gsa.gov"),
+    )
+    return {
+        "zip_code": z,
+        "fiscal_year": fy,
+        "city": city,
+        "state": state,
+        "county": county,
+        "meals": meals,
+        "lodging_by_month": lodging,
+        "fetched_ts": ts,
+        "source": "api.gsa.gov",
+        "cached": False,
+    }
+
+
+def compute_travel_odc(
+    rate: dict[str, Any],
+    month: int = 1,
+    nights: int = 3,
+    travelers: int = 1,
+    airfare_each: float = 450.0,
+    rental_per_day: float = 75.0,
+) -> dict[str, Any]:
+    """Compute FAR 31.205-46 GSA travel ODC estimate with 75% first/last-day M&IE rule."""
+    m = max(1, min(12, int(month or 1)))
+    n = max(0, min(365, int(nights or 0)))
+    t = max(1, min(500, int(travelers or 1)))
+    air = max(0.0, float(airfare_each or 0.0))
+    rent = max(0.0, float(rental_per_day or 0.0))
+
+    lodging_map = rate.get("lodging_by_month") or {}
+    lodging_rate = float(lodging_map.get(str(m), 110.0))
+    meals_rate = float(rate.get("meals") or 68.0)
+
+    # FAR 31.205-46 / FTR: first & last travel days are reimbursed at 75% M&IE
+    if n == 0:
+        mie_days = 0.75
+        trip_days = 1
+    else:
+        mie_days = 1.5 + max(0, n - 1)  # 0.75 first + 0.75 last + full middle days
+        trip_days = n + 1
+
+    lodging_total = round(lodging_rate * n * t, 2)
+    mie_total = round(meals_rate * mie_days * t, 2)
+    airfare_total = round(air * t, 2)
+    ground_total = round(rent * trip_days, 2)
+    grand_total = round(lodging_total + mie_total + airfare_total + ground_total, 2)
+
+    return {
+        "month": m,
+        "nights": n,
+        "trip_days": trip_days,
+        "travelers": t,
+        "lodging_rate": round(lodging_rate, 2),
+        "meals_rate": round(meals_rate, 2),
+        "mie_effective_days": round(mie_days, 2),
+        "lodging_total": lodging_total,
+        "mie_total": mie_total,
+        "airfare_total": airfare_total,
+        "ground_total": ground_total,
+        "total_odc": grand_total,
+        "far_basis": "FAR 31.205-46 (GSA Per Diem + 75% first/last-day M&IE)",
+    }
+
+
+@router.get("/pricing/per-diem", response_class=HTMLResponse)
+def pricing_perdiem_page(
+    request: Request,
+    u=Depends(user),
+    zip: str = "20001",
+    year: int = 2026,
+    month: int = 1,
+    nights: int = 3,
+    travelers: int = 2,
+    airfare: float = 450.0,
+    rental: float = 75.0,
+    refresh: int = 0,
+):
+    _require_rates_read(u)
+    err = ""
+    rate = None
+    est = None
+    try:
+        rate = fetch_gsa_perdiem(zip, year, live=bool(refresh))
+        est = compute_travel_odc(rate, month=month, nights=nights, travelers=travelers, airfare_each=airfare, rental_per_day=rental)
+    except Exception as exc:
+        err = str(exc)
+    cached_rows = [dict(r) for r in q("SELECT zip_code, fiscal_year, city, state, meals, fetched_ts, source FROM price_perdiem_cache ORDER BY fiscal_year DESC, zip_code")]
+    return render(
+        request,
+        "pricing_perdiem.html",
+        u,
+        zip_code=zip,
+        year=year,
+        month=month,
+        nights=nights,
+        travelers=travelers,
+        airfare=airfare,
+        rental=rental,
+        rate=rate,
+        est=est,
+        cached_rows=cached_rows,
+        err=err,
+    )
+
+
+@router.get("/api/v1/pricing/per-diem")
+def api_get_perdiem(
+    request: Request,
+    zip: str = "20001",
+    year: int = 2026,
+    month: int = 1,
+    nights: int = 3,
+    travelers: int = 1,
+    airfare: float = 450.0,
+    rental: float = 75.0,
+    refresh: int = 0,
+):
+    tenancy.api_auth(request, "pricing:read")
+    try:
+        rate = fetch_gsa_perdiem(zip, year, live=bool(refresh))
+        est = compute_travel_odc(rate, month=month, nights=nights, travelers=travelers, airfare_each=airfare, rental_per_day=rental)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    except Exception as exc:
+        raise HTTPException(502, f"GSA Per Diem lookup failed: {exc}")
+    return JSONResponse({
+        "zip_code": rate["zip_code"],
+        "fiscal_year": rate["fiscal_year"],
+        "city": rate["city"],
+        "state": rate["state"],
+        "county": rate["county"],
+        "meals": rate["meals"],
+        "lodging_by_month": rate["lodging_by_month"],
+        "source": rate["source"],
+        "cached": rate["cached"],
+        "estimate": est,
+    })

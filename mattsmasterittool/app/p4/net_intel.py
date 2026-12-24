@@ -190,6 +190,16 @@ CREATE TABLE IF NOT EXISTS net_intel_perimeter_audit_cache (
     top_findings_json TEXT NOT NULL DEFAULT '[]',
     checked_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS net_intel_urlscan_cache (
+    domain TEXT PRIMARY KEY,
+    total_hits INTEGER NOT NULL DEFAULT 0,
+    recent_scans_json TEXT NOT NULL DEFAULT '[]',
+    unique_ips_json TEXT NOT NULL DEFAULT '[]',
+    unique_asns_json TEXT NOT NULL DEFAULT '[]',
+    latest_scan_at TEXT NOT NULL DEFAULT '',
+    checked_at TEXT NOT NULL
+);
 """
 
 PROVIDERS: dict[str, dict[str, str]] = {
@@ -843,6 +853,17 @@ COLS_PERIMETER_AUDIT = (
     ("owasp_baseline_pass", "OWASP HTTP security header baseline pass (>=80)", "bool"),
     ("federal_ready", "All three federal/enterprise pillars passing (BOD 18-01 + NIST 800-52 + OWASP)", "bool"),
     ("top_findings", "Prioritized remediation actions across DNS, TLS, and HTTP pillars", "list"),
+    ("source", "cache, cache_miss, or live"),
+    ("checked_at", "UTC timestamp of last check"),
+)
+
+COLS_URLSCAN = (
+    ("domain", "Normalized queried domain"),
+    ("total_hits", "Total public urlscan.io sightings for this domain", "int"),
+    ("recent_scans", "Up to 5 recent public urlscan.io scan summaries", "list"),
+    ("unique_ips", "Unique IP addresses observed in recent scans", "list"),
+    ("unique_asns", "Unique ASNs observed in recent scans", "list"),
+    ("latest_scan_at", "Timestamp of the most recent public scan"),
     ("source", "cache, cache_miss, or live"),
     ("checked_at", "UTC timestamp of last check"),
 )
@@ -1873,8 +1894,102 @@ def api_network_intel_perimeter_audit(request: Request, domain: str, live: bool 
     return JSONResponse(res)
 
 
+
+def lookup_urlscan_domain(domain: str, *, size: int = 5, live: bool = False, fetcher=None) -> dict[str, Any]:
+    """Offline-first zero-key urlscan.io Public Search domain exposure & sighting lookup."""
+    dom = _normalize_domain(domain)
+    sz = max(1, min(int(size), 10))
+    if not live:
+        with conn() as c:
+            row = c.execute(
+                "SELECT * FROM net_intel_urlscan_cache WHERE domain=?",
+                (dom,),
+            ).fetchone()
+        if row:
+            return {
+                "domain": row["domain"],
+                "total_hits": int(row["total_hits"]),
+                "recent_scans": json.loads(row["recent_scans_json"] or "[]"),
+                "unique_ips": json.loads(row["unique_ips_json"] or "[]"),
+                "unique_asns": json.loads(row["unique_asns_json"] or "[]"),
+                "latest_scan_at": row["latest_scan_at"],
+                "source": "cache",
+                "checked_at": row["checked_at"],
+            }
+        return {
+            "domain": dom, "total_hits": 0, "recent_scans": [], "unique_ips": [],
+            "unique_asns": [], "latest_scan_at": "", "source": "cache_miss", "checked_at": "",
+        }
+
+    url = f"https://urlscan.io/api/v1/search/?q={urllib.parse.quote('domain:' + dom)}&size={sz}"
+    if fetcher is not None:
+        payload = fetcher(url)
+    else:
+        req = urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": "MMIT-NetIntel/0.75"})
+        with urllib.request.urlopen(req, timeout=12) as resp:
+            payload = json.loads(resp.read().decode("utf-8", errors="replace"))
+
+    total_hits = int(payload.get("total") or 0)
+    results = payload.get("results") or []
+    recent: list[dict[str, Any]] = []
+    ips: set[str] = set()
+    asns: set[str] = set()
+    latest_at = ""
+    for item in results[:sz]:
+        task = item.get("task") or {}
+        page = item.get("page") or {}
+        t_time = str(task.get("time") or "")
+        if t_time and not latest_at:
+            latest_at = t_time
+        ip = str(page.get("ip") or "")
+        asn = str(page.get("asn") or "")
+        if ip:
+            ips.add(ip)
+        if asn:
+            asns.add(asn)
+        recent.append({
+            "time": t_time,
+            "url": str(page.get("url") or task.get("url") or "")[:200],
+            "ip": ip,
+            "asn": asn,
+            "asnname": str(page.get("asnname") or "")[:80],
+            "status": str(page.get("status") or ""),
+            "result_url": str(item.get("result") or "")[:200],
+        })
+
+    ts = now()
+    uniq_ips = sorted(ips)
+    uniq_asns = sorted(asns)
+    with conn() as c:
+        c.execute(
+            """INSERT OR REPLACE INTO net_intel_urlscan_cache
+            (domain, total_hits, recent_scans_json, unique_ips_json, unique_asns_json, latest_scan_at, checked_at)
+            VALUES (?,?,?,?,?,?,?)""",
+            (dom, total_hits, json.dumps(recent), json.dumps(uniq_ips), json.dumps(uniq_asns), latest_at, ts),
+        )
+    return {
+        "domain": dom, "total_hits": total_hits, "recent_scans": recent,
+        "unique_ips": uniq_ips, "unique_asns": uniq_asns, "latest_scan_at": latest_at,
+        "source": "live", "checked_at": ts,
+    }
+
+
+@router.get("/api/v1/network/intel/urlscan")
+def api_network_intel_urlscan(request: Request, domain: str, size: int = 5, live: bool = False):
+    tok = apiq.authenticate(request, "compliance:read")
+    if not apiq.allowed_orgs(tok):
+        raise ApiError(403, "forbidden", "Token has no organization access")
+    try:
+        res = lookup_urlscan_domain(domain, size=size, live=live)
+    except ValueError as exc:
+        raise ApiError(400, "invalid_parameter", str(exc))
+    except Exception as exc:
+        raise ApiError(502, "upstream_error", f"urlscan.io lookup failed: {exc}")
+    return JSONResponse(res)
+
+
 def _cache_stats() -> dict[str, int]:
-    out = {"cloud_prefixes": 0, "rpki": 0, "rdap": 0, "asn": 0, "ipinfo": 0, "peeringdb": 0, "github_releases": 0, "iocs": 0, "domain_posture": 0, "tls_audits": 0, "http_headers": 0, "perimeter_audits": 0}
+    out = {"cloud_prefixes": 0, "rpki": 0, "rdap": 0, "asn": 0, "ipinfo": 0, "peeringdb": 0, "github_releases": 0, "iocs": 0, "domain_posture": 0, "tls_audits": 0, "http_headers": 0, "perimeter_audits": 0, "urlscan": 0}
     try:
         with conn() as c:
             out["cloud_prefixes"] = c.execute("SELECT COUNT(*) FROM net_intel_cloud_prefixes").fetchone()[0]
@@ -1889,6 +2004,7 @@ def _cache_stats() -> dict[str, int]:
             out["tls_audits"] = c.execute("SELECT COUNT(*) FROM net_intel_tls_audit_cache").fetchone()[0]
             out["http_headers"] = c.execute("SELECT COUNT(*) FROM net_intel_http_headers_cache").fetchone()[0]
             out["perimeter_audits"] = c.execute("SELECT COUNT(*) FROM net_intel_perimeter_audit_cache").fetchone()[0]
+            out["urlscan"] = c.execute("SELECT COUNT(*) FROM net_intel_urlscan_cache").fetchone()[0]
     except Exception:
         pass
     return out
@@ -1963,6 +2079,8 @@ def ui_network_intel_post(
             result = audit_http_headers(domain, live=is_live)
         elif action == "perimeter_audit":
             result = audit_external_perimeter(domain, live=is_live)
+        elif action == "urlscan":
+            result = lookup_urlscan_domain(domain, live=is_live)
         elif action == "sync_iocs":
             result = sync_abusech_iocs(feed="all", days=1, limit=100)
         elif action == "edl":

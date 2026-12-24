@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}GSA Per Diem Travel ODC Estimator{% endblock %}
+{% block body %}
+<div class="hdr">
+  <div>
+    <h1>GSA Per Diem Travel ODC Estimator</h1>
+    <p class="muted">Offline-first SQLite-cached GSA Per Diem v2 locality rates with FAR 31.205-46 75% first/last-day M&amp;IE calculation for GovCon BOEs.</p>
+  </div>
+  <div>
+    <a class="btn" href="/pricing/rates">Indirect Rates</a>
+    <a class="btn" href="/pricing/lcats">LCAT Catalog</a>
+  </div>
+</div>
+
+{% if err %}
+<div class="card" role="alert"><strong>Lookup notice:</strong> {{ err }}</div>
+{% endif %}
+
+<div class="card">
+  <h2>Calculate Travel ODC (FAR 31.205-46)</h2>
+  <form method="get" action="/pricing/per-diem" class="grid">
+    <div><label for="pd-zip">ZIP Code</label><input id="pd-zip" name="zip" value="{{ zip_code }}" maxlength="5" required></div>
+    <div><label for="pd-year">Fiscal Year</label><input id="pd-year" name="year" type="number" value="{{ year }}" min="2020" max="2035"></div>
+    <div><label for="pd-month">Travel Month (1-12)</label><input id="pd-month" name="month" type="number" value="{{ month }}" min="1" max="12"></div>
+    <div><label for="pd-nights">Lodging Nights</label><input id="pd-nights" name="nights" type="number" value="{{ nights }}" min="0" max="365"></div>
+    <div><label for="pd-trav">Travelers</label><input id="pd-trav" name="travelers" type="number" value="{{ travelers }}" min="1" max="500"></div>
+    <div><label for="pd-air">Airfare / Traveler ($)</label><input id="pd-air" name="airfare" type="number" step="1" value="{{ airfare }}"></div>
+    <div><label for="pd-rent">Ground / Day ($)</label><input id="pd-rent" name="rental" type="number" step="1" value="{{ rental }}"></div>
+    <div>
+      <button type="submit" class="btn primary">Estimate (Cache)</button>
+      <button type="submit" name="refresh" value="1" class="btn">Live GSA Sync</button>
+    </div>
+  </form>
+</div>
+
+{% if rate and est %}
+<div class="card">
+  <h2>{{ rate.city }}{% if rate.state %}, {{ rate.state }}{% endif %} (ZIP {{ rate.zip_code }} &middot; FY{{ rate.fiscal_year }})</h2>
+  <p class="muted">{{ rate.county }} &middot; Source: <code>{{ rate.source }}</code> &middot; {{ est.far_basis }}</p>
+  <div class="grid">
+    <div class="kpi"><div class="muted">Monthly Lodging Cap</div><div class="val">${{ "%.2f"|format(est.lodging_rate) }}/night</div></div>
+    <div class="kpi"><div class="muted">M&amp;IE Rate</div><div class="val">${{ "%.2f"|format(est.meals_rate) }}/day</div></div>
+    <div class="kpi"><div class="muted">Lodging Subtotal</div><div class="val">${{ "{:,.2f}".format(est.lodging_total) }}</div></div>
+    <div class="kpi"><div class="muted">M&amp;IE ({{ est.mie_effective_days }}d)</div><div class="val">${{ "{:,.2f}".format(est.mie_total) }}</div></div>
+    <div class="kpi"><div class="muted">Airfare + Ground</div><div class="val">${{ "{:,.2f}".format(est.airfare_total + est.ground_total) }}</div></div>
+    <div class="kpi"><div class="muted">Total Travel ODC</div><div class="val">${{ "{:,.2f}".format(est.total_odc) }}</div></div>
+  </div>
+</div>
+{% endif %}
+
+<div class="card">
+  <h2>Cached GSA Locality Rates ({{ cached_rows|length }})</h2>
+  <table>
+    <thead><tr><th scope="col">ZIP</th><th scope="col">FY</th><th scope="col">City</th><th scope="col">State</th><th scope="col">M&amp;IE ($/day)</th><th scope="col">Source</th><th scope="col">Fetched</th></tr></thead>
+    <tbody>
+      {% for r in cached_rows %}
+      <tr>
+        <td><a href="/pricing/per-diem?zip={{ r.zip_code }}&amp;year={{ r.fiscal_year }}">{{ r.zip_code }}</a></td>
+        <td>{{ r.fiscal_year }}</td>
+        <td>{{ r.city }}</td>
+        <td>{{ r.state }}</td>
+        <td>${{ "%.2f"|format(r.meals) }}</td>
+        <td>{{ r.source }}</td>
+        <td>{{ r.fetched_ts }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="7" class="muted">No cached ZIPs yet. Click Live GSA Sync above to cache an official GSA locality rate.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

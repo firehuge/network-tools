@@ -46578,6 +46578,135 @@
         ]
       }
     },
+    "/api/v1/network/intel/urlscan": {
+      "get": {
+        "description": "Offline-first SQLite-cached zero-key urlscan.io public search (?domain=example.com&size=5&live=true) returning total sightings, recent scan URLs, observed IPs, and ASNs.",
+        "operationId": "lookupNetworkUrlscanDomain",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "domain",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "default": 5,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "live",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "checked_at": {
+                      "description": "UTC timestamp of last check",
+                      "type": "string"
+                    },
+                    "domain": {
+                      "description": "Normalized queried domain",
+                      "type": "string"
+                    },
+                    "latest_scan_at": {
+                      "description": "Timestamp of the most recent public scan",
+                      "type": "string"
+                    },
+                    "recent_scans": {
+                      "description": "Up to 5 recent public urlscan.io scan summaries",
+                      "type": "array"
+                    },
+                    "source": {
+                      "description": "cache, cache_miss, or live",
+                      "type": "string"
+                    },
+                    "total_hits": {
+                      "description": "Total public urlscan.io sightings for this domain",
+                      "type": "integer"
+                    },
+                    "unique_asns": {
+                      "description": "Unique ASNs observed in recent scans",
+                      "type": "array"
+                    },
+                    "unique_ips": {
+                      "description": "Unique IP addresses observed in recent scans",
+                      "type": "array"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Query zero-key urlscan.io public domain sightings, observed IPs, and ASNs",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/junos/certs": {
       "get": {
         "description": "Local and CA X.509 certificates collected from Junos devices over NETCONF with expiry status (valid, expiring_soon, expired, unknown). Optional asset_id filters to one device.",
@@ -56370,6 +56499,147 @@
         ]
       }
     },
+    "/api/v1/pricing/per-diem": {
+      "get": {
+        "description": "Offline-first SQLite-cached GSA Per Diem v2 lookup (opt-in live sync to api.gsa.gov) with 75% first/last-day M&IE Travel ODC calculation.",
+        "operationId": "getGsaPerDiem",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "zip",
+            "required": false,
+            "schema": {
+              "default": "20001",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "year",
+            "required": false,
+            "schema": {
+              "default": 2026,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "month",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "nights",
+            "required": false,
+            "schema": {
+              "default": 3,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "travelers",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "airfare",
+            "required": false,
+            "schema": {
+              "default": 450.0,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "rental",
+            "required": false,
+            "schema": {
+              "default": 75.0,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "refresh",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "pricing:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Get GSA Per Diem locality rate & FAR 31.205-46 Travel ODC estimate",
+        "tags": [
+          "Pricing"
+        ]
+      }
+    },
     "/api/v1/pricing/rates": {
       "get": {
         "description": "Lists tenant-scoped wrap-rate sets (fringe, overhead, G&A, fee, escalation). Restricted to pricing:rates scope.",
@@ -65551,6 +65821,89 @@
         ]
       }
     },
+    "/api/v1/security/password-breach-check": {
+      "post": {
+        "description": "Zero-key NIST SP 800-63B Section 5.1.1 breached-password k-anonymity check via api.pwnedpasswords.com/range/{prefix5} with Add-Padding: true; never transmits plaintext or full hash.",
+        "operationId": "checkPasswordBreachNist80063b",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "breach_count": {
+                      "description": "Number of breach sightings",
+                      "type": "integer"
+                    },
+                    "breached": {
+                      "description": "Whether password hash appears in HIBP corpus",
+                      "type": "boolean"
+                    },
+                    "nist_800_63b_compliant": {
+                      "description": "True when not breached",
+                      "type": "boolean"
+                    },
+                    "prefix": {
+                      "description": "5-char SHA-1 prefix queried",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Check candidate password or SHA-1 prefix against HIBP Pwned Passwords (NIST SP 800-63B k-anonymity)",
+        "tags": [
+          "Security"
+        ]
+      }
+    },
     "/api/v1/security/threat-intel": {
       "get": {
         "description": "Returns cached opt-in external IP reputation lookups (AbuseIPDB v2 and AlienVault OTX) scoped to the token's organizations, plus configured provider status.",
@@ -69889,6 +70242,9 @@
     },
     {
       "name": "Path Tracing"
+    },
+    {
+      "name": "Pricing"
     },
     {
       "name": "Pricing & Teaming"

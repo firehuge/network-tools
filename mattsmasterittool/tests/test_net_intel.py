@@ -365,3 +365,29 @@ def test_unified_external_perimeter_audit(monkeypatch):
         assert res["overall_score"] == 100 and res["overall_grade"] == "A"
         assert res["federal_ready"] is True and res["top_findings"] == []
         assert N.audit_external_perimeter("example.com", live=False)["source"] == "cache"
+
+def test_urlscan_public_sightings_offline_and_cache(monkeypatch):
+    with tempfile.TemporaryDirectory() as td:
+        _use_temp_db(monkeypatch, os.path.join(td, "netintel_urlscan.db"))
+        from app.db import conn
+        from app.p4 import net_intel as N
+
+        with conn() as c:
+            c.executescript(N.SCHEMA)
+
+        def fake_fetch(url: str):
+            return {
+                "total": 18,
+                "results": [
+                    {
+                        "task": {"time": "2026-12-24T01:00:00Z", "url": "https://example.com/"},
+                        "page": {"url": "https://example.com/", "ip": "198.51.100.10", "asn": "AS13335", "asnname": "CLOUDFLARENET", "status": "200"},
+                        "result": "https://urlscan.io/api/v1/result/demo-1/",
+                    }
+                ],
+            }
+
+        res = N.lookup_urlscan_domain("example.com", size=5, live=True, fetcher=fake_fetch)
+        assert res["source"] == "live" and res["total_hits"] == 18
+        assert res["unique_ips"] == ["198.51.100.10"] and res["unique_asns"] == ["AS13335"]
+        assert N.lookup_urlscan_domain("example.com", live=False)["source"] == "cache"

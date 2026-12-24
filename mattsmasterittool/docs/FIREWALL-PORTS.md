@@ -100,3 +100,5 @@ All external integrations are **opt-in and disabled by default**, communicating 
 Whenever a new agent, listener, vendor connector, or external integration is added to MMIT, update this document (`docs/FIREWALL-PORTS.md`) and `docs/security/MMIT-PPSM.md` in the same release.
 
 > **Note (B-95 Application Path Tracing):** Read-only offline hop correlation over cached DNS, firewall, load balancer, and host snapshots — requires **zero** new network ports.
+
+- **`api.gsa.gov` (TCP 443, opt-in):** Live GSA Per Diem v2 federal travel lodging & M&IE locality rates for GovCon Travel ODC estimation (`/pricing/per-diem`, `/api/v1/pricing/per-diem`).
