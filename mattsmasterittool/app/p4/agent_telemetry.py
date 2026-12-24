@@ -721,7 +721,7 @@ def compute_executive_posture(allowed_org_ids: set[int] | None = None) -> dict:
 
     assets = [r for r in _safe_rows("SELECT id, org_id, status FROM assets") if _in_scope(r)]
     sboms = [r for r in _safe_rows("SELECT asset_id, org_id, pkg_count FROM agent_sbom_snapshots") if _in_scope(r)]
-    osv = [r for r in _safe_rows("SELECT org_id, asset_id, pkg_name, vuln_count FROM sbom_osv_findings") if _in_scope(r)]
+    osv = [r for r in _safe_rows("SELECT org_id, asset_id, pkg_name, vuln_count, max_epss, kev_hits FROM sbom_osv_findings") if _in_scope(r)]
     certs = [r for r in _safe_rows("SELECT org_id, days_left FROM agent_local_certs") if _in_scope(r)]
     shadow_certs = [
         r for r in _safe_rows("SELECT org_id, shadow_cert FROM cert_ct_discoveries")
@@ -769,6 +769,25 @@ def compute_executive_posture(allowed_org_ids: set[int] | None = None) -> dict:
         score -= 10
         actions.append("Enroll Agent 2.5.0 SBOM snapshots across managed servers")
 
+    eol_rows = [r for r in _safe_rows("SELECT org_id, status FROM asset_eol_status") if _in_scope(r)]
+    eol_assets = sum(1 for r in eol_rows if r.get("status") == "eol")
+    approaching_eol = sum(1 for r in eol_rows if r.get("status") == "approaching_eol")
+    supported_eol = sum(1 for r in eol_rows if r.get("status") == "supported")
+    high_epss_pkgs = sum(1 for r in osv if float(r.get("max_epss") or 0.0) >= 0.10)
+    kev_pkgs = sum(1 for r in osv if int(r.get("kev_hits") or 0) > 0)
+    if kev_pkgs > 0:
+        score -= min(20, kev_pkgs * 8)
+        actions.insert(0, f"Urgently patch {kev_pkgs} package(s) matching CISA KEV active exploitation")
+    elif high_epss_pkgs > 0:
+        score -= min(12, high_epss_pkgs * 3)
+        actions.insert(0, f"Prioritize {high_epss_pkgs} high-EPSS (>=10%) vulnerable package(s) from Agent SBOMs")
+    if eol_assets > 0:
+        score -= min(15, eol_assets * 5)
+        actions.append(f"Replace or upgrade {eol_assets} End-of-Life OS server(s) flagged by EOL Radar")
+    elif approaching_eol > 0:
+        score -= min(8, approaching_eol * 2)
+        actions.append(f"Plan OS upgrades for {approaching_eol} server(s) approaching EOL within 180 days")
+
     score = max(0, min(100, int(score)))
     grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
     if not actions:
@@ -782,11 +801,16 @@ def compute_executive_posture(allowed_org_ids: set[int] | None = None) -> dict:
             "fleet": {
                 "assets_total": len(assets),
                 "sbom_snapshots": len(sboms),
+                "eol_assets": eol_assets,
+                "approaching_eol_assets": approaching_eol,
+                "supported_eol_assets": supported_eol,
             },
             "supply_chain": {
                 "osv_packages_scanned": len(osv),
                 "vulnerable_packages": vuln_pkgs,
                 "total_advisories": total_advisories,
+                "high_epss_packages": high_epss_pkgs,
+                "kev_matched_packages": kev_pkgs,
             },
             "certs_and_threat": {
                 "local_certs_expiring_30d": expiring_30d,
@@ -1044,3 +1068,26 @@ def api_assets_eol_radar(request: Request, org: int = 0):
         col_specs = [(c, c, "int" if c in ("org_id", "asset_id", "days_to_eol") else "text") for c in col_names]
         return apiq.listing_py(request, tok, "asset_eol_status", items, col_specs, set(col_names))
     return JSONResponse({"assets": items, "summary": summary, "count": len(items)})
+
+
+@router.get("/executive/posture", response_class=HTMLResponse)
+def executive_posture_page(request: Request, org: int = 0, msg: str = "", u=Depends(user)):
+    from .. import db as _db
+    require(u, *VIEW)
+    v = _ten().view_orgs(u, org)
+    allowed = None if v is None else set(v)
+    ensure_eol_schema()
+    posture = compute_executive_posture(allowed)
+    eol_rows = _db.q(
+        "SELECT asset_name, os_version, product, cycle, eol_date, days_to_eol, status, latest_version, checked_at "
+        "FROM asset_eol_status ORDER BY CASE status WHEN 'eol' THEN 0 WHEN 'approaching_eol' THEN 1 WHEN 'supported' THEN 2 ELSE 3 END, asset_name ASC LIMIT 50"
+    )
+    return page(
+        request,
+        "exec_posture.html",
+        u=u,
+        msg=msg,
+        posture=posture,
+        eol_rows=eol_rows,
+        can_edit=u["role"] in EDIT,
+    )

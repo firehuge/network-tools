@@ -1,6 +1,6 @@
 # MMIT Executive Overview & Buyer Value Brief
 
-**Product:** Matt's Master IT Tool (MMIT) · **License:** Apache-2.0 (Open Source, Self-Hosted) · **Release Line:** `0.69.0-beta.1`
+**Product:** Matt's Master IT Tool (MMIT) · **License:** Apache-2.0 (Open Source, Self-Hosted) · **Release Line:** `0.73.0-beta.1`
 
 ---
 
@@ -51,5 +51,7 @@ Security teams don't have to take marketing claims on faith — every control is
 3. **Review network & firewall rules:** Hand [`docs/FIREWALL-PORTS.md`](FIREWALL-PORTS.md) directly to network security.
 
 
-## Executive Buyer Pitch & ROI Calculator
-- See [`docs/ENTERPRISE-ROI-PITCH.md`](ENTERPRISE-ROI-PITCH.md) and `/exec/roi` for the interactive 14-tool consolidation ROI/TCO calculator and 5-minute executive demo script.
+## Executive Buyer Pitch, ROI Calculator & Competitive Battlecard
+- **14-Tool Consolidation ROI/TCO Calculator:** [`docs/ENTERPRISE-ROI-PITCH.md`](ENTERPRISE-ROI-PITCH.md) and `/exec/roi` (3 buyer archetypes, CFO CSV export, REST API v1).
+- **Competitive Battlecard & Objection Handling:** [`docs/COMPETITIVE-BATTLECARD.md`](COMPETITIVE-BATTLECARD.md) (side-by-side comparison against legacy ITSM, Vuln/SBOM, Firewall, PKI, GRC, and GovCon stacks).
+- **Live Executive & Cyber Readiness (`0.71`–`0.73`):** Unified Executive Readiness Posture API (`/api/v1/executive/posture`), Agent 2.5.0 SBOM with live **OSV.dev + FIRST.org EPSS + CISA KEV** prioritization, live **`endoflife.date` Fleet OS EOL Radar**, **Zero-Trust Firewall Scorecard**, **CISA BOD 18-01 Domain/Email Posture**, **NIST SP 800-52 Rev 2 TLS Grader**, **OWASP HTTP Headers Auditor**, **ANSI/EIA-748 EVM**, and **30/60/90-Day Post-Award Transition-In** tracking.

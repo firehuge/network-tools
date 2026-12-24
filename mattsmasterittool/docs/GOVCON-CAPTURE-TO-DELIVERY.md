@@ -1,6 +1,6 @@
 # MMIT Federal & Enterprise Go-to-Market: Capture-to-Delivery Playbook
 
-**Product:** Matt's Master IT Tool (MMIT) · **Release Line:** `0.69.0-beta.1` · **Audience:** Capture Managers, Proposal Directors, Pricing/BOE Leads, Contracts Administrators, Program Managers, and Executives
+**Product:** Matt's Master IT Tool (MMIT) · **Release Line:** `0.73.0-beta.1` · **Audience:** Capture Managers, Proposal Directors, Pricing/BOE Leads, Contracts Administrators, Program Managers, and Executives
 
 ---
 
@@ -39,10 +39,12 @@ Large federal contractors enforce strict separation between **Business Developme
 
 ---
 
-## 4. Verification & Active `0.70` Business Roadmap
+## 4. Shipped `0.71`–`0.73` Business Capabilities & Verification
 
 All core Capture, Proposal, Pricing/BOE, Contracts, Timekeeping, DFARS, Export Control, and Supply Chain workflows are backed by automated test suites (`tests/test_opportunity_radar.py`, `test_e02_award_intel.py`, `test_e03_e04_proposals.py`, `test_e05_pricing_boe.py`, `test_kcontracts.py`, `test_timekeep.py`, `test_dfars.py`, `test_exportctl.py`, `test_supplychain.py`) and live-verified public APIs (**USAspending.gov**, **GSA CALC+ v3**, **Grants.gov `search2`**, **Federal Register API**, and **eCFR Title 48**).
 
-**Next Enterprise Business Enhancements (`0.70` wave):**
-1. **Earned Value Management (EVM — ANSI/EIA-748 / FAR 52.234-4):** Period-by-period `BCWS (PV)`, `BCWP (EV)`, `ACWP (AC)`, `BAC`, `CPI`, `SPI`, `EAC`, `ETC`, `VAC`, and `TCPI` tracking directly on Contracts v2 (`/contracts/{id}?tab=evm` & `/api/v1/contracts/{id}/evm`).
-2. **Post-Award Transition-In / 30-60-90 Day Readiness Tracker:** Structured mobilization checklist per contract covering incumbent capture, key personnel onboarding, security clearances/CAC/PIV badging, GFP/asset transfer, SOP/runbook handover, and IOC/FOC sign-off (`/contracts/{id}?tab=transition` & `/api/v1/contracts/{id}/transition`).
+**Shipped & Verified (`0.71`–`0.73`):**
+1. **Earned Value Management (EVM — ANSI/EIA-748 / FAR 52.234-4):** Period-by-period `BCWS (PV)`, `BCWP (EV)`, `ACWP (AC)`, `BAC`, `CPI`, `SPI`, `EAC`, `ETC`, `VAC`, and `TCPI` tracking on Contracts v2 (`/contracts/{id}?tab=evm` & `/api/v1/contracts/{id}/evm`, verified by `tests/test_kcontracts_evm_transition.py`).
+2. **Post-Award Transition-In / 30-60-90 Day Readiness Tracker:** 10-step structured mobilization checklist per contract covering incumbent capture, key personnel onboarding, security clearances/CAC/PIV badging, GFP/asset transfer, SOP/runbook handover, and IOC/FOC sign-off (`/contracts/{id}?tab=transition` & `/api/v1/contracts/{id}/transition`).
+3. **Live Federal Market Intel Wiring:** Opt-in live sync with **USAspending.gov v2** (award/incumbent/recompete discovery) and **GSA CALC+ v3** (labor ceiling-rate benchmarking), verified against live public endpoints (`docs/TESTING-MATRIX.md`).
+4. **Enterprise Tool-Consolidation & ROI/TCO Calculator:** CFO-ready 14-tool consolidation modeling (`/exec/roi`, `/api/v1/exec/roi/*`, [`docs/ENTERPRISE-ROI-PITCH.md`](ENTERPRISE-ROI-PITCH.md)) and [`docs/COMPETITIVE-BATTLECARD.md`](COMPETITIVE-BATTLECARD.md).

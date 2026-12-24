@@ -317,3 +317,51 @@ def test_tls_and_http_header_audits(monkeypatch):
         h_live = N.audit_http_headers("example.com", live=True, probe=fake_http)
         assert h_live["score"] == 100 and h_live["grade"] == "A" and h_live["owasp_baseline_pass"] is True
         assert N.audit_http_headers("example.com", live=False)["source"] == "cache"
+
+def test_unified_external_perimeter_audit(monkeypatch):
+    with tempfile.TemporaryDirectory() as td:
+        _use_temp_db(monkeypatch, os.path.join(td, "netintel_perim.db"))
+        from app.db import conn
+        from app.p4 import net_intel as N
+
+        with conn() as c:
+            c.executescript(N.SCHEMA)
+
+        def fake_doh(url: str):
+            if "type=DS" in url:
+                return {"Status": 0, "AD": True, "Answer": [{"type": 43, "data": "2371 13 2 ABCD"}]}
+            if "type=CAA" in url:
+                return {"Status": 0, "AD": True, "Answer": [{"type": 257, "data": '0 issue "letsencrypt.org"'}]}
+            if "type=MX" in url:
+                return {"Status": 0, "AD": True, "Answer": [{"type": 15, "data": "10 mail.example.com."}]}
+            if "_dmarc." in url:
+                return {"Status": 0, "AD": True, "Answer": [{"type": 16, "data": '"v=DMARC1; p=reject"'}]}
+            if "_mta-sts." in url:
+                return {"Status": 0, "AD": True, "Answer": [{"type": 16, "data": '"v=STSv1; id=20261224"'}]}
+            return {"Status": 0, "AD": True, "Answer": [{"type": 16, "data": '"v=spf1 -all"'}]}
+
+        def fake_tls(h: str, pt: int):
+            return {
+                "tls_version": "TLSv1.3", "cipher_name": "TLS_AES_256_GCM_SHA384",
+                "cipher_bits": 256, "cert_subject": h, "cert_issuer": "R11",
+                "cert_not_after": "Mar 24 12:00:00 2027 GMT", "days_remaining": 90, "san_count": 2,
+            }
+
+        def fake_http(h: str):
+            return 200, {
+                "Strict-Transport-Security": "max-age=31536000",
+                "Content-Security-Policy": "default-src 'self'",
+                "X-Content-Type-Options": "nosniff",
+                "X-Frame-Options": "DENY",
+                "Referrer-Policy": "no-referrer",
+                "Permissions-Policy": "camera=()",
+            }
+
+        res = N.audit_external_perimeter(
+            "example.com", live=True,
+            doh_fetcher=fake_doh, tls_probe=fake_tls, http_probe=fake_http,
+            ip_resolver=lambda _: "198.51.100.10",
+        )
+        assert res["overall_score"] == 100 and res["overall_grade"] == "A"
+        assert res["federal_ready"] is True and res["top_findings"] == []
+        assert N.audit_external_perimeter("example.com", live=False)["source"] == "cache"

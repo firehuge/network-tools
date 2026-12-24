@@ -20,6 +20,7 @@
         <th scope="col">Domain Posture</th>
         <th scope="col">TLS Audits</th>
         <th scope="col">HTTP Headers</th>
+        <th scope="col">Perimeter Audits</th>
       </tr>
     </thead>
     <tbody>
@@ -35,6 +36,7 @@
         <td>{{ stats.domain_posture }}</td>
         <td>{{ stats.tls_audits }}</td>
         <td>{{ stats.http_headers }}</td>
+        <td>{{ stats.perimeter_audits }}</td>
       </tr>
     </tbody>
   </table>
@@ -54,6 +56,7 @@
           <option value="asn" {% if form_action == 'asn' %}selected{% endif %}>BGP ASN Overview &amp; Prefixes (RIPEstat)</option>
           <option value="cloud_match" {% if form_action == 'cloud_match' %}selected{% endif %}>Cloud Egress Prefix Match (AWS / GCP / Cloudflare)</option>
           <option value="domain_posture" {% if form_action == 'domain_posture' %}selected{% endif %}>Domain &amp; Email Security Posture (DNSSEC / CAA / SPF / DMARC)</option>
+          <option value="perimeter_audit" {% if form_action == 'perimeter_audit' %}selected{% endif %}>External Perimeter 1-Click Scorecard (BOD 18-01 + NIST 800-52 + OWASP)</option>
           <option value="edl" {% if form_action == 'edl' %}selected{% endif %}>Firewall EDL / IOC Blocklist Generator</option>
           <option value="github_release" {% if form_action == 'github_release' %}selected{% endif %}>Firmware &amp; Infrastructure Release Check (GitHub)</option>
           <option value="http_headers" {% if form_action == 'http_headers' %}selected{% endif %}>HTTP Security Headers &amp; OWASP Grader</option>

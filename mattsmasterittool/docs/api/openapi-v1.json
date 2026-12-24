@@ -46034,6 +46034,154 @@
         ]
       }
     },
+    "/api/v1/network/intel/perimeter-audit": {
+      "get": {
+        "description": "Offline-first SQLite-cached 1-click executive perimeter scorecard (?domain=example.com&live=true) combining DNSSEC/CAA/SPF/DMARC, TLS/cipher/cert, HTTPS security headers, and cloud edge attribution.",
+        "operationId": "auditNetworkExternalPerimeter",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "domain",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "live",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "bod_18_01_compliant": {
+                      "description": "CISA BOD 18-01 compliance (DNSSEC + DMARC p=reject)",
+                      "type": "boolean"
+                    },
+                    "checked_at": {
+                      "description": "UTC timestamp of last check",
+                      "type": "string"
+                    },
+                    "cloud_providers": {
+                      "description": "Matched cloud edge/egress providers from local prefix cache",
+                      "type": "array"
+                    },
+                    "domain": {
+                      "description": "Normalized external domain",
+                      "type": "string"
+                    },
+                    "domain_score": {
+                      "description": "Domain & email security posture score (0-100)",
+                      "type": "integer"
+                    },
+                    "federal_ready": {
+                      "description": "All three federal/enterprise pillars passing (BOD 18-01 + NIST 800-52 + OWASP)",
+                      "type": "boolean"
+                    },
+                    "http_score": {
+                      "description": "HTTP security headers score (0-100)",
+                      "type": "integer"
+                    },
+                    "nist_800_52_compliant": {
+                      "description": "NIST SP 800-52 Rev 2 TLS compliance",
+                      "type": "boolean"
+                    },
+                    "overall_grade": {
+                      "description": "Unified letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "overall_score": {
+                      "description": "Weighted unified external perimeter score (0-100)",
+                      "type": "integer"
+                    },
+                    "owasp_baseline_pass": {
+                      "description": "OWASP HTTP security header baseline pass (>=80)",
+                      "type": "boolean"
+                    },
+                    "resolved_ip": {
+                      "description": "Primary IPv4 address resolved for the domain",
+                      "type": "string"
+                    },
+                    "source": {
+                      "description": "cache, cache_miss, or live",
+                      "type": "string"
+                    },
+                    "tls_score": {
+                      "description": "TLS cipher & certificate score (0-100)",
+                      "type": "integer"
+                    },
+                    "top_findings": {
+                      "description": "Prioritized remediation actions across DNS, TLS, and HTTP pillars",
+                      "type": "array"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Run 1-click unified external perimeter audit (CISA BOD 18-01 + NIST SP 800-52 Rev 2 + OWASP + Cloud Edge)",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/intel/rdap": {
       "get": {
         "description": "Offline-first SQLite-cached RDAP IP ownership lookup with opt-in live query against rdap.org.",

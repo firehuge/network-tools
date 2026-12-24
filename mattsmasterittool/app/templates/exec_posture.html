@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="bar">
+  <h1>Executive Readiness &amp; Fleet Posture</h1>
+  <div>
+    <a href="/api/v1/executive/posture">Posture JSON</a> ·
+    <a href="/api/v1/metrics/prometheus">Prometheus Metrics</a> ·
+    <a href="/api/v1/assets/eol-radar">EOL Radar JSON</a>
+  </div>
+</div>
+
+{% if msg %}<div class="msg">{{ msg }}</div>{% endif %}
+
+<div class="kpis">
+  <div class="kpi"><div class="v">{{ posture.score }} / 100 ({{ posture.grade }})</div><div class="l">Readiness Score</div></div>
+  <div class="kpi"><div class="v">{{ posture.pillars.fleet.assets_total }}</div><div class="l">CMDB Assets</div></div>
+  <div class="kpi"><div class="v">{{ posture.pillars.fleet.eol_assets }} EOL / {{ posture.pillars.fleet.approaching_eol_assets }} Soon</div><div class="l">OS Lifecycle Radar</div></div>
+  <div class="kpi"><div class="v">{{ posture.pillars.supply_chain.vulnerable_packages }} ({{ posture.pillars.supply_chain.high_epss_packages }} High-EPSS / {{ posture.pillars.supply_chain.kev_matched_packages }} KEV)</div><div class="l">Agent SBOM Vulns</div></div>
+  <div class="kpi"><div class="v">{{ posture.pillars.cloud_and_ops.upstream_degraded_count }} / {{ posture.pillars.cloud_and_ops.upstream_providers_tracked }}</div><div class="l">Upstream Cloud Degraded</div></div>
+  <div class="kpi"><div class="v">{{ posture.pillars.certs_and_threat.local_certs_expiring_30d }} / {{ posture.pillars.certs_and_threat.shadow_certs_ct }} CT</div><div class="l">Certs Expiring / Shadow</div></div>
+</div>
+
+<div class="card">
+  <h2>Top Prioritized Executive Actions</h2>
+  <ul>
+    {% for act in posture.top_actions %}
+    <li>{{ act }}</li>
+    {% endfor %}
+  </ul>
+  {% if can_edit %}
+  <div class="bar">
+    <form method="post" action="/sbom/osv-agent-scan"><button type="submit">Scan Agent SBOMs (OSV.dev)</button></form>
+    <form method="post" action="/sbom/osv-epss-enrich"><button type="submit">Prioritize EPSS &amp; CISA KEV</button></form>
+    <form method="post" action="/statuspage/upstream/sync"><button type="submit">Sync Cloud Outage Radar</button></form>
+  </div>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h2>Fleet OS Lifecycle &amp; EOL Radar (endoflife.date)</h2>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Asset</th>
+        <th scope="col">OS Version</th>
+        <th scope="col">Product / Cycle</th>
+        <th scope="col">EOL Date</th>
+        <th scope="col">Days Remaining</th>
+        <th scope="col">Status</th>
+        <th scope="col">Latest</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in eol_rows %}
+      <tr>
+        <td>{{ r.asset_name }}</td>
+        <td>{{ r.os_version }}</td>
+        <td>{{ r.product }} {{ r.cycle }}</td>
+        <td>{{ r.eol_date }}</td>
+        <td>{{ r.days_to_eol if r.days_to_eol is not none else "—" }}</td>
+        <td>{{ r.status }}</td>
+        <td>{{ r.latest_version }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="7">No OS EOL records synced yet. Call POST /assets/eol-sync to correlate CMDB assets.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

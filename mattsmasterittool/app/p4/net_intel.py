@@ -173,6 +173,23 @@ CREATE TABLE IF NOT EXISTS net_intel_http_headers_cache (
     findings_json TEXT NOT NULL DEFAULT '[]',
     checked_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS net_intel_perimeter_audit_cache (
+    domain TEXT PRIMARY KEY,
+    resolved_ip TEXT NOT NULL DEFAULT '',
+    cloud_providers_json TEXT NOT NULL DEFAULT '[]',
+    domain_score INTEGER NOT NULL DEFAULT 0,
+    tls_score INTEGER NOT NULL DEFAULT 0,
+    http_score INTEGER NOT NULL DEFAULT 0,
+    overall_score INTEGER NOT NULL DEFAULT 0,
+    overall_grade TEXT NOT NULL DEFAULT 'F',
+    bod_18_01_compliant INTEGER NOT NULL DEFAULT 0,
+    nist_800_52_compliant INTEGER NOT NULL DEFAULT 0,
+    owasp_baseline_pass INTEGER NOT NULL DEFAULT 0,
+    federal_ready INTEGER NOT NULL DEFAULT 0,
+    top_findings_json TEXT NOT NULL DEFAULT '[]',
+    checked_at TEXT NOT NULL
+);
 """
 
 PROVIDERS: dict[str, dict[str, str]] = {
@@ -808,6 +825,24 @@ COLS_HTTP_HEADERS = (
     ("score", "HTTP security headers score (0-100)", "int"),
     ("grade", "Letter grade (A-F)"),
     ("findings", "Actionable remediation findings", "list"),
+    ("source", "cache, cache_miss, or live"),
+    ("checked_at", "UTC timestamp of last check"),
+)
+
+COLS_PERIMETER_AUDIT = (
+    ("domain", "Normalized external domain"),
+    ("resolved_ip", "Primary IPv4 address resolved for the domain"),
+    ("cloud_providers", "Matched cloud edge/egress providers from local prefix cache", "list"),
+    ("domain_score", "Domain & email security posture score (0-100)", "int"),
+    ("tls_score", "TLS cipher & certificate score (0-100)", "int"),
+    ("http_score", "HTTP security headers score (0-100)", "int"),
+    ("overall_score", "Weighted unified external perimeter score (0-100)", "int"),
+    ("overall_grade", "Unified letter grade (A-F)"),
+    ("bod_18_01_compliant", "CISA BOD 18-01 compliance (DNSSEC + DMARC p=reject)", "bool"),
+    ("nist_800_52_compliant", "NIST SP 800-52 Rev 2 TLS compliance", "bool"),
+    ("owasp_baseline_pass", "OWASP HTTP security header baseline pass (>=80)", "bool"),
+    ("federal_ready", "All three federal/enterprise pillars passing (BOD 18-01 + NIST 800-52 + OWASP)", "bool"),
+    ("top_findings", "Prioritized remediation actions across DNS, TLS, and HTTP pillars", "list"),
     ("source", "cache, cache_miss, or live"),
     ("checked_at", "UTC timestamp of last check"),
 )
@@ -1717,8 +1752,129 @@ def api_network_intel_http_headers(request: Request, host: str, live: bool = Fal
     return JSONResponse(res)
 
 
+
+def audit_external_perimeter(
+    domain: str,
+    *,
+    live: bool = False,
+    doh_fetcher=None,
+    tls_probe=None,
+    http_probe=None,
+    ip_resolver=None,
+) -> dict[str, Any]:
+    """1-Click Unified External Attack-Surface & Executive Perimeter Scorecard (BOD 18-01 + NIST 800-52 + OWASP + Cloud Edge)."""
+    dom = _normalize_domain(domain)
+    if not live:
+        with conn() as c:
+            row = c.execute(
+                "SELECT * FROM net_intel_perimeter_audit_cache WHERE domain=?",
+                (dom,),
+            ).fetchone()
+        if row:
+            return {
+                "domain": row["domain"],
+                "resolved_ip": row["resolved_ip"],
+                "cloud_providers": json.loads(row["cloud_providers_json"] or "[]"),
+                "domain_score": int(row["domain_score"]),
+                "tls_score": int(row["tls_score"]),
+                "http_score": int(row["http_score"]),
+                "overall_score": int(row["overall_score"]),
+                "overall_grade": row["overall_grade"],
+                "bod_18_01_compliant": bool(row["bod_18_01_compliant"]),
+                "nist_800_52_compliant": bool(row["nist_800_52_compliant"]),
+                "owasp_baseline_pass": bool(row["owasp_baseline_pass"]),
+                "federal_ready": bool(row["federal_ready"]),
+                "top_findings": json.loads(row["top_findings_json"] or "[]"),
+                "source": "cache",
+                "checked_at": row["checked_at"],
+            }
+        return {
+            "domain": dom, "resolved_ip": "", "cloud_providers": [],
+            "domain_score": 0, "tls_score": 0, "http_score": 0,
+            "overall_score": 0, "overall_grade": "F",
+            "bod_18_01_compliant": False, "nist_800_52_compliant": False,
+            "owasp_baseline_pass": False, "federal_ready": False,
+            "top_findings": ["Not cached locally; re-run with live=true for a 1-click unified perimeter audit."],
+            "source": "cache_miss", "checked_at": "",
+        }
+
+    dom_res = check_domain_posture(dom, live=True, fetcher=doh_fetcher)
+    tls_res = audit_tls_endpoint(dom, port=443, live=True, probe=tls_probe)
+    http_res = audit_http_headers(dom, live=True, probe=http_probe)
+
+    resolved_ip = ""
+    if ip_resolver is not None:
+        resolved_ip = str(ip_resolver(dom) or "")
+    else:
+        try:
+            resolved_ip = socket.gethostbyname(dom)
+        except Exception:
+            resolved_ip = ""
+
+    cloud_provs: list[str] = []
+    if resolved_ip:
+        try:
+            m = match_ip_against_cloud_prefixes(resolved_ip)
+            cloud_provs = sorted({str(x.get("provider") or "") for x in (m.get("matches") or []) if x.get("provider")})
+        except Exception:
+            cloud_provs = []
+
+    d_sc = int(dom_res["score"])
+    t_sc = int(tls_res["score"])
+    h_sc = int(http_res["score"])
+    overall = round(d_sc * 0.35 + t_sc * 0.35 + h_sc * 0.30)
+    grade = "A" if overall >= 90 else "B" if overall >= 80 else "C" if overall >= 70 else "D" if overall >= 60 else "F"
+    bod_ok = bool(dom_res["bod_18_01_compliant"])
+    nist_ok = bool(tls_res["nist_800_52_compliant"])
+    owasp_ok = bool(http_res["owasp_baseline_pass"])
+    fed_ready = bool(bod_ok and nist_ok and owasp_ok)
+
+    top_findings: list[str] = []
+    for prefix, flist in (("TLS", tls_res["findings"]), ("DNS/Email", dom_res["findings"]), ("HTTP", http_res["findings"])):
+        for item in flist:
+            top_findings.append(f"[{prefix}] {item}")
+    top_findings = top_findings[:10]
+
+    ts = now()
+    with conn() as c:
+        c.execute(
+            """INSERT OR REPLACE INTO net_intel_perimeter_audit_cache
+            (domain, resolved_ip, cloud_providers_json, domain_score, tls_score, http_score,
+             overall_score, overall_grade, bod_18_01_compliant, nist_800_52_compliant,
+             owasp_baseline_pass, federal_ready, top_findings_json, checked_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (
+                dom, resolved_ip, json.dumps(cloud_provs), d_sc, t_sc, h_sc,
+                overall, grade, 1 if bod_ok else 0, 1 if nist_ok else 0,
+                1 if owasp_ok else 0, 1 if fed_ready else 0, json.dumps(top_findings), ts,
+            ),
+        )
+    return {
+        "domain": dom, "resolved_ip": resolved_ip, "cloud_providers": cloud_provs,
+        "domain_score": d_sc, "tls_score": t_sc, "http_score": h_sc,
+        "overall_score": overall, "overall_grade": grade,
+        "bod_18_01_compliant": bod_ok, "nist_800_52_compliant": nist_ok,
+        "owasp_baseline_pass": owasp_ok, "federal_ready": fed_ready,
+        "top_findings": top_findings, "source": "live", "checked_at": ts,
+    }
+
+
+@router.get("/api/v1/network/intel/perimeter-audit")
+def api_network_intel_perimeter_audit(request: Request, domain: str, live: bool = False):
+    tok = apiq.authenticate(request, "compliance:read")
+    if not apiq.allowed_orgs(tok):
+        raise ApiError(403, "forbidden", "Token has no organization access")
+    try:
+        res = audit_external_perimeter(domain, live=live)
+    except ValueError as exc:
+        raise ApiError(400, "invalid_parameter", str(exc))
+    except Exception as exc:
+        raise ApiError(502, "upstream_error", f"Perimeter audit failed: {exc}")
+    return JSONResponse(res)
+
+
 def _cache_stats() -> dict[str, int]:
-    out = {"cloud_prefixes": 0, "rpki": 0, "rdap": 0, "asn": 0, "ipinfo": 0, "peeringdb": 0, "github_releases": 0, "iocs": 0, "domain_posture": 0, "tls_audits": 0, "http_headers": 0}
+    out = {"cloud_prefixes": 0, "rpki": 0, "rdap": 0, "asn": 0, "ipinfo": 0, "peeringdb": 0, "github_releases": 0, "iocs": 0, "domain_posture": 0, "tls_audits": 0, "http_headers": 0, "perimeter_audits": 0}
     try:
         with conn() as c:
             out["cloud_prefixes"] = c.execute("SELECT COUNT(*) FROM net_intel_cloud_prefixes").fetchone()[0]
@@ -1732,6 +1888,7 @@ def _cache_stats() -> dict[str, int]:
             out["domain_posture"] = c.execute("SELECT COUNT(*) FROM net_intel_domain_posture_cache").fetchone()[0]
             out["tls_audits"] = c.execute("SELECT COUNT(*) FROM net_intel_tls_audit_cache").fetchone()[0]
             out["http_headers"] = c.execute("SELECT COUNT(*) FROM net_intel_http_headers_cache").fetchone()[0]
+            out["perimeter_audits"] = c.execute("SELECT COUNT(*) FROM net_intel_perimeter_audit_cache").fetchone()[0]
     except Exception:
         pass
     return out
@@ -1804,6 +1961,8 @@ def ui_network_intel_post(
             result = audit_tls_endpoint(domain, port=443, live=is_live)
         elif action == "http_headers":
             result = audit_http_headers(domain, live=is_live)
+        elif action == "perimeter_audit":
+            result = audit_external_perimeter(domain, live=is_live)
         elif action == "sync_iocs":
             result = sync_abusech_iocs(feed="all", days=1, limit=100)
         elif action == "edl":
