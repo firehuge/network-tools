@@ -159,11 +159,25 @@ CREATE TABLE IF NOT EXISTS k_ecfr_parts(
     UNIQUE(title_num, chapter_id, part_id)
 );
 CREATE INDEX IF NOT EXISTS ix_k_ecfr_parts_title ON k_ecfr_parts(title_num, regulatory_family, is_key_govcon);
+
+CREATE TABLE IF NOT EXISTS k_fedreg_rules(
+    document_number TEXT PRIMARY KEY,
+    doc_type TEXT NOT NULL DEFAULT '',
+    title TEXT NOT NULL DEFAULT '',
+    publication_date TEXT NOT NULL DEFAULT '',
+    agencies_json TEXT NOT NULL DEFAULT '[]',
+    abstract TEXT NOT NULL DEFAULT '',
+    html_url TEXT NOT NULL DEFAULT '',
+    cfr_references_json TEXT NOT NULL DEFAULT '[]',
+    search_term TEXT NOT NULL DEFAULT '',
+    fetched_ts TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS ix_k_fedreg_pub ON k_fedreg_rules(publication_date DESC, doc_type);
 """
 K_COLS = [("vehicle_id", "INTEGER"), ("parent_id", "INTEGER"), ("contract_no", "TEXT"), ("agency_path", "TEXT"), ("contract_type", "TEXT"), ("ceiling", "REAL"),
           ("pop_start", "TEXT"), ("pop_end", "TEXT"), ("co_name", "TEXT"), ("cor_name", "TEXT"), ("sb_plan_required", "INTEGER DEFAULT 0"), ("prime_or_sub", "TEXT DEFAULT 'prime'"),
           ("export_flag", "INTEGER DEFAULT 0"), ("cui_flag", "INTEGER DEFAULT 0"), ("pm_owner", "TEXT")]
-INTERNAL = ("k_clins", "k_mods", "k_options", "k_subs", "k_clauses", "k_contract_clauses", "k_clause_text", "k_cpars", "k_burn", "k_alerts", "k_evm", "k_transition", "k_past_perf", "k_ecfr_titles", "k_ecfr_parts")
+INTERNAL = ("k_clins", "k_mods", "k_options", "k_subs", "k_clauses", "k_contract_clauses", "k_clause_text", "k_cpars", "k_burn", "k_alerts", "k_evm", "k_transition", "k_past_perf", "k_ecfr_titles", "k_ecfr_parts", "k_fedreg_rules")
 try:
     from . import tenancy as _ten
     for _t in INTERNAL: _ten.EXTRA_TABLE_RULES[_t] = "in_scope(-1)"   # contract structure, funding and burn: provider staff only
@@ -1627,3 +1641,280 @@ def api_contracts_ecfr(request: Request):
             raise ApiError(502, "upstream_error", f"eCFR sync failed: {str(exc)[:140]}")
     snap = ecfr_snapshot(title=t_num, family=family, query=query, key_only=key_only, limit=200)
     return JSONResponse(snap)
+
+
+# ── v0.81: Live Federal Register FAR/DFARS/CMMC Rule Watch & 1-Click Proposal/BOE Evidence Pack ──
+
+FEDREG_HOST = "www.federalregister.gov"
+FEDREG_MAX_BYTES = 2 * 1024 * 1024
+
+
+def _fedreg_https_get_json(path: str, timeout: int = 20) -> dict:
+    """Strict pinned HTTPS GET to www.federalregister.gov (no redirects, 2 MiB cap)."""
+    import http.client
+    if not path.startswith("/api/v1/"):
+        raise ValueError("invalid Federal Register API path")
+    c = http.client.HTTPSConnection(FEDREG_HOST, timeout=timeout)
+    try:
+        c.request(
+            "GET",
+            path,
+            headers={
+                "User-Agent": "MMIT-GovCon-Intel/0.81",
+                "Accept": "application/json",
+            },
+        )
+        r = c.getresponse()
+        if r.status != 200:
+            raise ValueError(f"Federal Register HTTP {r.status}")
+        raw = r.read(FEDREG_MAX_BYTES + 1)
+        if len(raw) > FEDREG_MAX_BYTES:
+            raise ValueError("Federal Register payload exceeded 2 MiB cap")
+        data = json.loads(raw.decode("utf-8", "replace"))
+        if not isinstance(data, dict):
+            raise ValueError("Federal Register response was not a JSON object")
+        return data
+    finally:
+        c.close()
+
+
+def sync_federal_register_rules(term: str = "FAR DFARS CMMC", limit: int = 25) -> dict:
+    """Sync live Federal Register FAR/DFARS/CMMC/NIST rules & notices into k_fedreg_rules."""
+    clean_term = (term or "FAR DFARS CMMC").strip()[:120]
+    per_page = max(1, min(int(limit or 25), 50))
+    qs = urllib.parse.urlencode({
+        "per_page": per_page,
+        "order": "newest",
+        "conditions[term]": clean_term,
+    })
+    data = _fedreg_https_get_json(f"/api/v1/documents.json?{qs}")
+    now = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    results = data.get("results") or []
+    synced = 0
+    with conn() as c:
+        for doc in results:
+            dnum = str(doc.get("document_number") or "").strip()[:40]
+            if not dnum:
+                continue
+            agencies = [
+                str(a.get("name") or a.get("raw_name") or "").strip()[:120]
+                for a in (doc.get("agencies") or [])
+                if isinstance(a, dict)
+            ]
+            cfrs = [
+                f"{x.get('title')} CFR {x.get('part')}"
+                for x in (doc.get("cfr_references") or [])
+                if isinstance(x, dict) and x.get("title")
+            ]
+            c.execute(
+                """INSERT INTO k_fedreg_rules
+                   (document_number, doc_type, title, publication_date, agencies_json,
+                    abstract, html_url, cfr_references_json, search_term, fetched_ts)
+                   VALUES(?,?,?,?,?,?,?,?,?,?)
+                   ON CONFLICT(document_number) DO UPDATE SET
+                    doc_type=excluded.doc_type,
+                    title=excluded.title,
+                    publication_date=excluded.publication_date,
+                    agencies_json=excluded.agencies_json,
+                    abstract=excluded.abstract,
+                    html_url=excluded.html_url,
+                    cfr_references_json=excluded.cfr_references_json,
+                    search_term=excluded.search_term,
+                    fetched_ts=excluded.fetched_ts""",
+                (
+                    dnum,
+                    str(doc.get("type") or "")[:40],
+                    str(doc.get("title") or "")[:300],
+                    str(doc.get("publication_date") or "")[:20],
+                    json.dumps(agencies),
+                    str(doc.get("abstract") or "")[:1200],
+                    str(doc.get("html_url") or "")[:300],
+                    json.dumps(cfrs),
+                    clean_term,
+                    now,
+                ),
+            )
+            synced += 1
+    return {"synced": synced, "total_matching": int(data.get("count") or synced), "term": clean_term, "fetched_ts": now, "source": FEDREG_HOST}
+
+
+def federal_register_snapshot(doc_type: str = "", query: str = "", limit: int = 50) -> dict:
+    sql = "SELECT * FROM k_fedreg_rules WHERE 1=1"
+    args: list = []
+    if doc_type:
+        sql += " AND LOWER(doc_type)=LOWER(?)"
+        args.append(doc_type.strip()[:40])
+    if query:
+        like = f"%{query.strip()[:120]}%"
+        sql += " AND (title LIKE ? OR abstract LIKE ? OR document_number LIKE ?)"
+        args.extend([like, like, like])
+    sql += " ORDER BY publication_date DESC, document_number DESC LIMIT ?"
+    args.append(max(1, min(int(limit or 50), 200)))
+    rows = []
+    for r in q(sql, tuple(args)):
+        d = dict(r)
+        try:
+            d["agencies"] = json.loads(d.pop("agencies_json") or "[]")
+        except Exception:
+            d["agencies"] = []
+        try:
+            d["cfr_references"] = json.loads(d.pop("cfr_references_json") or "[]")
+        except Exception:
+            d["cfr_references"] = []
+        rows.append(d)
+    total = (q("SELECT COUNT(*) c FROM k_fedreg_rules", one=True) or {}).get("c", 0)
+    return {"rules": rows, "count": len(rows), "total_cached": total, "source": FEDREG_HOST}
+
+
+def _safe_count_sql(sql: str, args: tuple = ()) -> int:
+    try:
+        row = q(sql, args, one=True)
+        return int((row or {}).get("c") or 0)
+    except Exception:
+        return 0
+
+
+def _safe_rows(sql: str, args: tuple = ()) -> list[dict]:
+    try:
+        return [dict(r) for r in q(sql, args)]
+    except Exception:
+        return []
+
+
+def build_proposal_boe_evidence_pack(opp_id: int | None = None) -> dict:
+    """Build a 1-click Red-Team / DCAA Proposal & BOE Evidence Pack across MMIT GovCon tables."""
+    now = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    opp_row = None
+    if opp_id is not None:
+        rows = _safe_rows("SELECT id, number, name, customer_name, opp_type, stage, value, pwin, close_date FROM bd_opps WHERE id=?", (int(opp_id),))
+        opp_row = rows[0] if rows else None
+
+    if opp_row:
+        reqs_total = _safe_count_sql("SELECT COUNT(*) c FROM bd_requirements WHERE opp_id=?", (int(opp_id),))
+        reqs_done = _safe_count_sql("SELECT COUNT(*) c FROM bd_requirements WHERE opp_id=? AND LOWER(COALESCE(response_status,'')) IN ('complete','completed','reviewed','final','done')", (int(opp_id),))
+        models = _safe_rows("SELECT id, name, contract_type, target_margin_pct, status FROM price_models WHERE opp_id=? ORDER BY id DESC LIMIT 10", (int(opp_id),))
+    else:
+        reqs_total = _safe_count_sql("SELECT COUNT(*) c FROM bd_requirements")
+        reqs_done = _safe_count_sql("SELECT COUNT(*) c FROM bd_requirements WHERE LOWER(COALESCE(response_status,'')) IN ('complete','completed','reviewed','final','done')")
+        models = _safe_rows("SELECT id, name, contract_type, target_margin_pct, status FROM price_models ORDER BY id DESC LIMIT 10")
+
+    opps_active = _safe_count_sql("SELECT COUNT(*) c FROM bd_opps")
+    lcats_count = _safe_count_sql("SELECT COUNT(*) c FROM price_lcats")
+    bls_cpi_rows = _safe_count_sql("SELECT COUNT(*) c FROM price_bls_cpi_cache")
+    treasury_rows = _safe_count_sql("SELECT COUNT(*) c FROM price_treasury_rates_cache")
+    holidays_rows = _safe_count_sql("SELECT COUNT(*) c FROM price_fed_holidays_cache")
+    teaming_rows = _safe_count_sql("SELECT COUNT(*) c FROM teaming")
+    past_perf_rows = _safe_count_sql("SELECT COUNT(*) c FROM k_past_perf")
+    cpars_rows = _safe_count_sql("SELECT COUNT(*) c FROM k_cpars")
+    evm_rows = _safe_count_sql("SELECT COUNT(*) c FROM k_evm")
+    ecfr_titles = _safe_rows("SELECT title_num, title_name, up_to_date_as_of, latest_amended_on, part_count FROM k_ecfr_titles ORDER BY title_num DESC")
+    ecfr_parts_count = _safe_count_sql("SELECT COUNT(*) c FROM k_ecfr_parts")
+    fedreg_count = _safe_count_sql("SELECT COUNT(*) c FROM k_fedreg_rules")
+    fedreg_recent = _safe_rows("SELECT document_number, doc_type, publication_date, title, html_url FROM k_fedreg_rules ORDER BY publication_date DESC LIMIT 5")
+
+    checks = [
+        {"id": "capture_opps", "domain": "Capture & Compliance", "label": "Active capture pipeline populated", "passed": opps_active > 0, "evidence": f"{opps_active} opportunities"},
+        {"id": "compliance_matrix", "domain": "Capture & Compliance", "label": "RFP compliance matrix shredded", "passed": reqs_total > 0, "evidence": f"{reqs_done}/{reqs_total} requirements complete"},
+        {"id": "boe_models", "domain": "Pricing & BOE", "label": "Structured BOE / pricing models present", "passed": len(models) > 0, "evidence": f"{len(models)} pricing models, {lcats_count} LCATs"},
+        {"id": "bls_escalation", "domain": "Pricing & BOE", "label": "BLS CPI-U escalation benchmarks cached", "passed": bls_cpi_rows > 0, "evidence": f"{bls_cpi_rows} CPI-U series points"},
+        {"id": "treasury_cas414", "domain": "Pricing & BOE", "label": "US Treasury CAS 414 FCCM & Prompt Pay rates cached", "passed": treasury_rows > 0, "evidence": f"{treasury_rows} Treasury rate periods"},
+        {"id": "past_perf_cpars", "domain": "Past Performance", "label": "Past performance & CPARS substantiation available", "passed": (past_perf_rows + cpars_rows) > 0, "evidence": f"{past_perf_rows} past-perf refs, {cpars_rows} CPARS, {evm_rows} EVM snapshots"},
+        {"id": "ecfr_currency", "domain": "Regulatory Currency", "label": "eCFR Title 48 FAR/DFARS & Title 32 CMMC synced", "passed": len(ecfr_titles) > 0 and ecfr_parts_count > 0, "evidence": f"{len(ecfr_titles)} CFR titles, {ecfr_parts_count} active parts"},
+        {"id": "fedreg_watch", "domain": "Regulatory Currency", "label": "Federal Register FAR/DFARS/CMMC rule watch active", "passed": fedreg_count > 0, "evidence": f"{fedreg_count} cached Federal Register notices/rules"},
+    ]
+    passed_count = sum(1 for ch in checks if ch["passed"])
+    score = round((passed_count / len(checks)) * 100, 1)
+    gaps = [ch["label"] for ch in checks if not ch["passed"]]
+
+    return {
+        "generated_at": now,
+        "scope": "opportunity" if opp_row else "enterprise_portfolio",
+        "opportunity": opp_row,
+        "readiness_score": score,
+        "checks_passed": passed_count,
+        "checks_total": len(checks),
+        "gaps": gaps,
+        "checks": checks,
+        "summary": {
+            "opportunities": opps_active,
+            "requirements_total": reqs_total,
+            "requirements_complete": reqs_done,
+            "pricing_models": len(models),
+            "lcats": lcats_count,
+            "teaming_partners": teaming_rows,
+            "bls_cpi_points": bls_cpi_rows,
+            "treasury_rate_periods": treasury_rows,
+            "federal_holidays_cached": holidays_rows,
+            "past_performance_records": past_perf_rows,
+            "cpars_records": cpars_rows,
+            "evm_snapshots": evm_rows,
+            "ecfr_titles": len(ecfr_titles),
+            "ecfr_parts": ecfr_parts_count,
+            "federal_register_rules": fedreg_count,
+        },
+        "pricing_models": models,
+        "ecfr_titles": ecfr_titles,
+        "recent_federal_register": fedreg_recent,
+    }
+
+
+def render_proposal_boe_markdown(pack: dict) -> str:
+    opp = pack.get("opportunity")
+    hdr = f"# Proposal & BOE Evidence Pack — {opp['number']} {opp['name']}" if opp else "# Enterprise Proposal & BOE Evidence Pack"
+    lines = [
+        hdr,
+        f"- Generated: {pack['generated_at']}",
+        f"- Red-Team / DCAA Readiness Score: **{pack['readiness_score']}%** ({pack['checks_passed']}/{pack['checks_total']} checks passed)",
+        "",
+        "## Evidence Checklist",
+    ]
+    for ch in pack["checks"]:
+        mark = "PASS" if ch["passed"] else "GAP"
+        lines.append(f"- [{mark}] **{ch['domain']}** — {ch['label']} ({ch['evidence']})")
+    if pack["gaps"]:
+        lines.extend(["", "## Actionable Gaps Before Submission"])
+        for g in pack["gaps"]:
+            lines.append(f"- {g}")
+    if pack["recent_federal_register"]:
+        lines.extend(["", "## Latest Federal Register FAR/DFARS/CMMC Watch"])
+        for r in pack["recent_federal_register"]:
+            lines.append(f"- `{r['document_number']}` ({r['publication_date']}, {r['doc_type']}): {r['title']}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/federal-register")
+def api_contracts_federal_register(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    doc_type = str(p.get("type") or "").strip()[:40]
+    query = str(p.get("q") or "").strip()[:120]
+    term = str(p.get("term") or "FAR DFARS CMMC").strip()[:120]
+    refresh = str(p.get("refresh") or "").strip() in ("1", "true", "yes")
+    try:
+        limit = max(1, min(int(p.get("limit") or 50), 200))
+    except ValueError:
+        limit = 50
+    if refresh:
+        try:
+            sync_federal_register_rules(term=term, limit=min(limit, 50))
+        except (OSError, ValueError) as exc:
+            raise ApiError(502, "upstream_error", f"Federal Register sync failed: {str(exc)[:140]}")
+    return JSONResponse(federal_register_snapshot(doc_type=doc_type, query=query, limit=limit))
+
+
+@router.get("/api/v1/contracts/proposal-boe-pack")
+def api_contracts_proposal_boe_pack(request: Request):
+    apiq.authenticate(request, "proposals:read")
+    p = request.query_params
+    opp_raw = str(p.get("opp_id") or "").strip()
+    opp_id = int(opp_raw) if opp_raw.isdigit() else None
+    fmt = str(p.get("format") or "json").strip().lower()
+    pack = build_proposal_boe_evidence_pack(opp_id=opp_id)
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_proposal_boe_markdown(pack),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-proposal-boe-evidence-pack.md"'},
+        )
+    return JSONResponse(pack)

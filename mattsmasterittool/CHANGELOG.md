@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 0.81.0-beta.1 (2026-12-24)
+- Added automated CMMC L2 & FedRAMP Network/Firewall Evidence Bundle & POA&M Generator (`/api/v1/network/compliance/evidence-bundle` and `/network/compliance/evidence-bundle.md`).
+- Added live Federal Register FAR/DFARS/CMMC regulatory watch (`GET /api/v1/contracts/federal-register`) and 1-Click Red-Team/DCAA Proposal & BOE Evidence Pack Exporter (`GET /api/v1/contracts/proposal-boe-pack`).
+
 ## 0.65.0-beta.1 - 2026-12-23 (Public Beta)
 - **Agent Script Runner (`/agent-scripts`):** Added Top-20 built-in Linux Bash & Windows PowerShell IT troubleshooting/maintenance scripts plus custom script authoring (64 KB cap) and multi-host targeting, with off-by-default per-host opt-in, SHA-256 content pinning, HMAC-SHA256 job signatures, 1-click built-in read-only execution vs. two-person approval for maintenance/custom scripts, and hash-chained audit logging.
 - **Vendor Support Case One-Click Diagnostics (`/cases/{cid}`):** Added bounded (`10 MiB`) `.tar.gz` diagnostics & tech-support bundle pull with `MANIFEST.json` SHA-256 checksums, automatic secret redaction (keys, passwords, PSKs, API keys, SNMP communities), and live read-only collectors (live-verified on PAN-OS, FortiGate FIPS-CC, and F5 BIG-IP).

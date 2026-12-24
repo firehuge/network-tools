@@ -25664,6 +25664,74 @@
         ]
       }
     },
+    "/api/v1/contracts/federal-register": {
+      "get": {
+        "description": "Returns cached and optionally live-refreshed (?refresh=1&term=FAR+DFARS+CMMC) Federal Register proposed rules, final rules, and notices from www.federalregister.gov.",
+        "operationId": "listFederalRegisterRules",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Live Federal Register FAR/DFARS/CMMC regulatory rule-change watch",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/past-performance": {
       "get": {
         "description": "List tenant-scoped Past Performance & CPARS citations for Proposal Volume III.",
@@ -26376,6 +26444,74 @@
           }
         ],
         "summary": "Match Past Performance citations against an RFP (FAR 15.305)",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
+    "/api/v1/contracts/proposal-boe-pack": {
+      "get": {
+        "description": "Aggregates capture compliance matrix, pricing/BOE models, BLS CPI-U escalation, US Treasury CAS 414 FCCM rates, past performance/CPARS, eCFR Title 48/32 currency, and Federal Register rule watch into a scored evidence pack (?opp_id=&format=markdown).",
+        "operationId": "exportProposalBoeEvidencePack",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "proposals:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Export 1-click Red-Team / DCAA Proposal & BOE Evidence Pack (JSON or Markdown)",
         "tags": [
           "Contracts"
         ]
@@ -45739,6 +45875,132 @@
         "summary": "Analyze security-relevant network config drift between two versions",
         "tags": [
           "Assets"
+        ]
+      }
+    },
+    "/api/v1/network/compliance/evidence-bundle": {
+      "get": {
+        "description": "Aggregates live NIST SP 800-41 firewall policy scores, external perimeter BOD 18-01/NIST 800-52/OWASP scorecards, BGP/MANRS audits, and threat EDLs into a CMMC Level 2 & FedRAMP evidence bundle with auto-generated POA&M items.",
+        "operationId": "getNetworkComplianceEvidenceBundle",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "org_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "bundle_id": {
+                      "description": "Deterministic SHA-256 evidence bundle fingerprint",
+                      "type": "string"
+                    },
+                    "cmmc_l2_ready": {
+                      "description": "Whether all critical CMMC L2 network/boundary practices pass",
+                      "type": "boolean"
+                    },
+                    "fedramp_ready": {
+                      "description": "Whether all critical FedRAMP SC/AU/CM/SI network controls pass",
+                      "type": "boolean"
+                    },
+                    "generated_at": {
+                      "description": "UTC ISO timestamp when the evidence bundle was generated",
+                      "type": "string"
+                    },
+                    "org_id": {
+                      "description": "Organization ID evaluated",
+                      "type": "integer"
+                    },
+                    "overall_grade": {
+                      "description": "Composite readiness letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "overall_score": {
+                      "description": "Composite CMMC L2 / FedRAMP network readiness score (0-100)",
+                      "type": "integer"
+                    },
+                    "poam_items": {
+                      "description": "Auto-generated Plan of Action & Milestones (POA&M) remediation items",
+                      "type": "array"
+                    },
+                    "practices": {
+                      "description": "Control-by-control CMMC L2 & FedRAMP network evidence records",
+                      "type": "array"
+                    },
+                    "sources": {
+                      "description": "Underlying live subsystem scores and counts",
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Generate unified CMMC L2 & FedRAMP network/firewall compliance evidence bundle with POA&M items",
+        "tags": [
+          "Firewall"
         ]
       }
     },

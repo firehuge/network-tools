@@ -340,5 +340,11 @@
     "match": "exact",
     "kind": "file",
     "reason": "Per-case vendor diagnostics tarball download linked from /cases/{cid}"
+  },
+  {
+    "path": "/network/compliance/evidence-bundle.md",
+    "match": "prefix",
+    "kind": "api",
+    "reason": "Downloadable Markdown CMMC L2 & FedRAMP network/firewall evidence bundle triggered from Network Intelligence."
   }
 ]
