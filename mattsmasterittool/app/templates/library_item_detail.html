@@ -6,7 +6,7 @@
     <p class="muted">{{ item.kind }} &middot; Owner: {{ item.owner }} {% if item.approved_by %}&middot; Approved by: {{ item.approved_by }}{% endif %}</p>
   </div>
   <div class="row tight">
-    <a class="btn sm sec" href="/library">Back to Library</a>
+    <a class="btn sm sec" href="/proposals/content">Back to Library</a>
     {% if can_approve and item.status != 'Approved' %}
     <form method="post" action="/library/items/{{ item.id }}/approve"><button class="btn sm">Approve v{{ item.version }}</button></form>
     {% endif %}

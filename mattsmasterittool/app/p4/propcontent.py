@@ -637,7 +637,7 @@ def detect_key_personnel_conflicts(org_id: int) -> list[dict]:
 
 
 # ---------------------------------------------------------------- Web UI routes
-@router.get("/library", response_class=HTMLResponse)
+@router.get("/proposals/content", response_class=HTMLResponse)
 def library_page(request: Request, u=Depends(user), kind: str = "", status: str = "", tag: str = "", search: str = ""):
     _gate_read(u)
     org_id = _web_org_id(u)

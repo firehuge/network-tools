@@ -16,7 +16,7 @@
 {% endif %}
 
 <section class="card">
-  <form method="get" action="/library" class="row tight">
+  <form method="get" action="/proposals/content" class="row tight">
     <label>Kind
       <select name="kind"><option value="">All</option>{% for k in kinds %}<option value="{{ k }}"{% if filters.kind == k %} selected{% endif %}>{{ k }}</option>{% endfor %}</select>
     </label>

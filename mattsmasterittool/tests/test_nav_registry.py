@@ -41,7 +41,7 @@ def test_hub_tabs_config_evidence():
     # Compliance phase 2: the evidence pages are details under Compliance > Devices; their tab bar is the Compliance area
     t = nav.hub_tabs(ADMIN, "/linux-evidence")
     labels = [x["l"] for x in t]
-    assert labels == ["Overview", "Findings", "Devices", "Controls", "Exceptions & POA&M", "Scans & imports"], labels
+    assert labels == ["Overview", "Findings", "Devices", "Controls", "Exceptions & POA&M", "Scans & imports", "Control libraries"], labels
     assert [x["h"] for x in t if x["on"]] == ["/compliance/devices"], t
     assert nav.HUBS["compliance"][0] == ("/compliance/hub", "Overview")
     ok("evidence pages open under Compliance > Devices: 6 tabs in task order; parent tab marked")

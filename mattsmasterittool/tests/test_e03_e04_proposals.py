@@ -616,7 +616,7 @@ def test_e04_resumes_lcat_match_pii_guard_and_key_personnel_conflicts(app_env):
 
     # Customer-side account gets 403 on all E-04 routes
     cust_cl = app_env["login"]("cust_user")
-    for path in ("/library", "/library/past-performance", "/library/resumes", f"/proposals/{opp_a}/key-personnel"):
+    for path in ("/proposals/content", "/library/past-performance", "/library/resumes", f"/proposals/{opp_a}/key-personnel"):
         assert cust_cl.get(path).status_code == 403
 
 

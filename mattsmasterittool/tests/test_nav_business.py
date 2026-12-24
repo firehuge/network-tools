@@ -10,7 +10,7 @@ secs = {s["key"]: s for s in M["sections"]}
 assert [s["name"] for s in M["sections"]] == ["Service Desk", "Assets", "Network & Servers", "Security & Compliance", "Business", "Admin"]
 assert M["reports"] and M["reports"][1] == "Reports"; ok("B-70: Home + six sections; Reports in the top bar")
 biz = secs["biz"]
-assert [l for _h, l in biz["links"]] == ["Opportunities", "Contracts", "Finance", "Purchasing", "Time", "Projects", "People & HR"], biz["links"]
+assert [l for _h, l in biz["links"]] == ["Opportunities", "Proposals & pricing", "Contracts", "Finance", "Purchasing", "Time", "Projects", "People & HR"], biz["links"]
 ok("Business section lists hubs in task order (Proposals & pricing hidden until its pages exist)")
 assert "/projects" not in dict(secs["itsm"]["links"]) and "Contacts & vendors" in [l for _h, l in secs["itsm"]["links"]]; ok("Projects in Business; vendor cases under Contacts & vendors")
 assert ("/stockroom", "Stockroom") in nav.HUBS["stock_property"]; ok("Stockroom under Assets > Stock & property")

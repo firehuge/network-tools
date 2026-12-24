@@ -201,6 +201,7 @@ PAGES = (
     Page('/compliance/controls', 'Controls', 'sec', 'compliance', roles=None),
     Page('/compliance/exceptions', 'Exceptions & POA&M', 'sec', 'compliance', roles=None),
     Page('/compliance/scans', 'Scans & imports', 'sec', 'compliance', roles=None),
+    Page('/library', 'Control libraries', 'sec', 'compliance', roles=None),
     # Vulnerabilities (one merged page, 2 views)
     Page('/vulnerabilities', 'By vulnerability', 'sec', 'vulnerabilities', roles=None),
     Page('/vulnerabilities/by-device', 'By device', 'sec', 'vulnerabilities', roles=None),
@@ -239,11 +240,12 @@ PAGES = (
     Page('/proposals/forecasts/import', 'Import forecasts', 'biz', 'opportunities', roles=('BD', 'Executive', 'Proposal')),
     Page('/intel/recompetes', 'Market intel', 'biz', 'opportunities', roles=('BD', 'Executive', 'Proposal')),
     # Proposals & pricing
-    Page('/library', 'Content library', 'biz', 'proposals_pricing', roles=None),
+    Page('/proposals/content', 'Content library', 'biz', 'proposals_pricing', roles=('Proposal', 'BD', 'PM', 'Executive')),
     Page('/library/past-performance', 'Past performance', 'biz', 'proposals_pricing', roles=('Proposal', 'BD', 'PM', 'Executive')),
     Page('/library/resumes', 'Resumes', 'biz', 'proposals_pricing', roles=('Proposal', 'BD', 'PM', 'Executive')),
     Page('/pricing/rates', 'Rates and pricing', 'biz', 'proposals_pricing', roles=('Pricing', 'Executive')),
     Page('/pricing/lcats', 'Labor categories', 'biz', 'proposals_pricing', roles=('Pricing', 'Executive')),
+    Page('/pricing/per-diem', 'Travel & per diem', 'biz', 'proposals_pricing', roles=('Pricing', 'Executive')),
     Page('/teaming', 'Teaming', 'biz', 'proposals_pricing', roles=('Contracts', 'Pricing', 'Executive', 'BD', 'Proposal')),
     # Contracts
     Page('/contracts', 'Contracts', 'biz', 'contracts', roles=('Contracts', 'Executive', 'Finance', 'PM')),
@@ -251,6 +253,7 @@ PAGES = (
     Page('/contracts/vehicles', 'Contract vehicles', 'biz', 'contracts', roles=('Contracts', 'Executive', 'Finance', 'PM'), kind='redirect', reason='the register lives at /proposals/vehicles (one home)'),
     # Finance
     Page('/exec', 'Executive dashboard', 'biz', 'finance', roles=('Executive',)),
+    Page('/executive/posture', 'Executive posture', 'biz', 'finance', roles=('Executive', 'ISSO', 'Auditor')),
     Page('/portfolio', 'Portfolio rollup', 'biz', 'finance', roles=('Executive',)),
     Page('/finance', 'Overview', 'biz', 'finance', roles=None),
     Page('/finance/budget', 'Budget', 'biz', 'finance', roles=('Executive', 'Finance')),
