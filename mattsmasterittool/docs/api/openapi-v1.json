@@ -25907,6 +25907,74 @@
         ]
       }
     },
+    "/api/v1/contracts/evm-dcaa-audit": {
+      "get": {
+        "description": "Audits price_rates indirect wrap multipliers, k_evm CPI/SPI/EAC variances, and k_clins FAR 52.232-22 75% limitation-of-funds alerts (?contract_id=&wrap_ceiling=2.8&format=markdown).",
+        "operationId": "getEvmDcaaAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "proposals:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "DCAA provisional indirect wrap-rate, EIA-748 EVM CPI/SPI, and FAR 52.232-22 CLIN funding audit (JSON or Markdown)",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/federal-register": {
       "get": {
         "description": "Returns cached and optionally live-refreshed (?refresh=1&term=FAR+DFARS+CMMC) Federal Register proposed rules, final rules, and notices from www.federalregister.gov.",

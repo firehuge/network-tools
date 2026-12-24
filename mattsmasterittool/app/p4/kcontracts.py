@@ -2380,3 +2380,205 @@ def api_contracts_subcontractor_audit(request: Request):
             headers={"Content-Disposition": 'attachment; filename="mmit-subcontractor-cpsr-audit.md"'},
         )
     return JSONResponse(rep)
+
+
+# ── v0.84: DCAA Provisional Indirect Rate, EIA-748 EVM Variance & FAR 52.232-22 CLIN Funding Auditor ──
+
+def _safe_float(v, default: float = 0.0) -> float:
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return default
+
+
+def build_evm_dcaa_audit(contract_id: int | None = None, wrap_ceiling: float = 2.8) -> dict:
+    """Audit DCAA provisional indirect wrap rates, EIA-748 EVM CPI/SPI health, and FAR 52.232-22 CLIN funding."""
+    now = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    ceiling_cap = max(1.2, min(float(wrap_ceiling or 2.8), 5.0))
+
+    rates = _safe_rows("SELECT id, name, pool, fringe_pct, overhead_pct, ga_pct FROM price_rates ORDER BY id ASC")
+    if contract_id is not None:
+        evm_rows = _safe_rows(
+            "SELECT id, contract_id, period, bac, pv, ev, ac, note FROM k_evm WHERE contract_id=? ORDER BY period DESC",
+            (int(contract_id),),
+        )
+        clin_rows = _safe_rows(
+            "SELECT id, contract_id, clin, description, type, period, ceiling, funded FROM k_clins WHERE contract_id=? ORDER BY clin ASC",
+            (int(contract_id),),
+        )
+    else:
+        evm_rows = _safe_rows("SELECT id, contract_id, period, bac, pv, ev, ac, note FROM k_evm ORDER BY period DESC LIMIT 100")
+        clin_rows = _safe_rows("SELECT id, contract_id, clin, description, type, period, ceiling, funded FROM k_clins ORDER BY contract_id ASC, clin ASC LIMIT 200")
+
+    findings = []
+
+    # 1. DCAA Indirect Rate & Wrap-Rate audit
+    audited_rates = []
+    rates_ok = 0
+    for r in rates:
+        fr = _safe_float(r.get("fringe_pct"))
+        oh = _safe_float(r.get("overhead_pct"))
+        ga = _safe_float(r.get("ga_pct"))
+        # Normalize percentages entered as 30.0 vs 0.30
+        fr_d = fr / 100.0 if fr > 1.0 else fr
+        oh_d = oh / 100.0 if oh > 1.0 else oh
+        ga_d = ga / 100.0 if ga > 1.0 else ga
+        wrap = round((1.0 + fr_d) * (1.0 + oh_d) * (1.0 + ga_d), 4)
+        ok = (wrap >= 1.0) and (wrap <= ceiling_cap)
+        if ok:
+            rates_ok += 1
+        else:
+            findings.append({
+                "domain": "DCAA Indirect Rates",
+                "severity": "high",
+                "subject": r.get("name") or f"Rate #{r['id']}",
+                "issue": f"Effective wrap multiplier {wrap}x exceeds threshold {ceiling_cap}x",
+            })
+        audited_rates.append({
+            "id": r["id"],
+            "name": r.get("name") or "",
+            "pool": r.get("pool") or "onsite",
+            "fringe_pct": round(fr_d * 100.0, 2),
+            "overhead_pct": round(oh_d * 100.0, 2),
+            "ga_pct": round(ga_d * 100.0, 2),
+            "wrap_multiplier": wrap,
+            "compliant": ok,
+        })
+
+    # 2. EIA-748 EVM CPI/SPI Variance audit
+    audited_evm = []
+    evm_healthy = 0
+    for e in evm_rows:
+        bac = _safe_float(e.get("bac"))
+        pv = _safe_float(e.get("pv"))
+        ev = _safe_float(e.get("ev"))
+        ac = _safe_float(e.get("ac"))
+        cpi = round(ev / ac, 3) if ac > 0 else 1.0
+        spi = round(ev / pv, 3) if pv > 0 else 1.0
+        cv = round(ev - ac, 2)
+        sv = round(ev - pv, 2)
+        eac = round(bac / cpi, 2) if (bac > 0 and cpi > 0) else round(bac, 2)
+        vac = round(bac - eac, 2)
+        status = "green" if (cpi >= 0.95 and spi >= 0.95) else ("yellow" if (cpi >= 0.90 and spi >= 0.90) else "red")
+        if status != "red":
+            evm_healthy += 1
+        else:
+            findings.append({
+                "domain": "EIA-748 EVM",
+                "severity": "high",
+                "subject": f"Contract #{e['contract_id']} ({e.get('period')})",
+                "issue": f"CPI={cpi} / SPI={spi} below 0.90 federal threshold (CV=${cv:,.2f}, SV=${sv:,.2f})",
+            })
+        audited_evm.append({
+            "contract_id": e["contract_id"],
+            "period": e.get("period") or "",
+            "bac": round(bac, 2),
+            "pv": round(pv, 2),
+            "ev": round(ev, 2),
+            "ac": round(ac, 2),
+            "cpi": cpi,
+            "spi": spi,
+            "cv": cv,
+            "sv": sv,
+            "eac": eac,
+            "vac": vac,
+            "status": status,
+        })
+
+    # 3. FAR 52.232-22 Limitation of Funds (75% CLIN Funding Alert)
+    audited_clins = []
+    lof_alerts = 0
+    total_ceiling = 0.0
+    total_funded = 0.0
+    for cl in clin_rows:
+        ceil_v = _safe_float(cl.get("ceiling"))
+        fund_v = _safe_float(cl.get("funded"))
+        total_ceiling += ceil_v
+        total_funded += fund_v
+        funded_pct = round((fund_v / ceil_v) * 100.0, 1) if ceil_v > 0 else 0.0
+        lof_alert = (ceil_v > 0) and (funded_pct >= 75.0)
+        if lof_alert:
+            lof_alerts += 1
+            findings.append({
+                "domain": "FAR 52.232-22 Limitation of Funds",
+                "severity": "medium" if funded_pct < 90.0 else "high",
+                "subject": f"Contract #{cl['contract_id']} CLIN {cl.get('clin')}",
+                "issue": f"CLIN funded at {funded_pct}% of ceiling (${fund_v:,.2f} / ${ceil_v:,.2f}) — review 75% CO notification",
+            })
+        audited_clins.append({
+            "contract_id": cl["contract_id"],
+            "clin": cl.get("clin") or "",
+            "description": cl.get("description") or "",
+            "type": cl.get("type") or "",
+            "period": cl.get("period") or "Base",
+            "ceiling": round(ceil_v, 2),
+            "funded": round(fund_v, 2),
+            "funded_pct": funded_pct,
+            "far_52_232_22_alert": lof_alert,
+        })
+
+    # Composite DCAA / EVM Audit Score (0-100)
+    rate_score = round((rates_ok / len(audited_rates)) * 100.0, 1) if audited_rates else 50.0
+    evm_score = round((evm_healthy / len(audited_evm)) * 100.0, 1) if audited_evm else 50.0
+    clin_score = round(((len(audited_clins) - lof_alerts) / len(audited_clins)) * 100.0, 1) if audited_clins else 50.0
+    overall = round((rate_score * 0.35) + (evm_score * 0.40) + (clin_score * 0.25), 1)
+
+    return {
+        "generated_at": now,
+        "contract_id": contract_id,
+        "wrap_ceiling": ceiling_cap,
+        "dcaa_evm_score": overall,
+        "dcaa_evm_grade": _letter_grade(overall),
+        "summary": {
+            "rate_pools_audited": len(audited_rates),
+            "rate_pools_compliant": rates_ok,
+            "evm_snapshots_audited": len(audited_evm),
+            "evm_healthy": evm_healthy,
+            "clins_audited": len(audited_clins),
+            "far_52_232_22_alerts": lof_alerts,
+            "total_clin_ceiling": round(total_ceiling, 2),
+            "total_clin_funded": round(total_funded, 2),
+        },
+        "findings": findings[:50],
+        "indirect_rates": audited_rates[:50],
+        "evm_snapshots": audited_evm[:50],
+        "clins": audited_clins[:100],
+    }
+
+
+def render_evm_dcaa_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    lines = [
+        f"# DCAA Indirect Rate, EIA-748 EVM & CLIN Funding Audit — Grade {rep['dcaa_evm_grade']} ({rep['dcaa_evm_score']}%)",
+        f"- Generated: {rep['generated_at']}",
+        f"- Indirect Rate Pools: {s['rate_pools_compliant']}/{s['rate_pools_audited']} within {rep['wrap_ceiling']}x wrap ceiling",
+        f"- EIA-748 EVM Snapshots: {s['evm_healthy']}/{s['evm_snapshots_audited']} healthy (CPI/SPI >= 0.90)",
+        f"- CLIN Funding (FAR 52.232-22): ${s['total_clin_funded']:,.2f} funded / ${s['total_clin_ceiling']:,.2f} ceiling ({s['far_52_232_22_alerts']} >=75% alerts)",
+    ]
+    if rep["findings"]:
+        lines.extend(["", "## Audit Findings"])
+        for f in rep["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] **{f['domain']}** ({f['subject']}): {f['issue']}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/evm-dcaa-audit")
+def api_contracts_evm_dcaa_audit(request: Request):
+    apiq.authenticate(request, "proposals:read")
+    p = request.query_params
+    cid_raw = str(p.get("contract_id") or "").strip()
+    cid = int(cid_raw) if cid_raw.isdigit() else None
+    try:
+        wrap_cap = float(p.get("wrap_ceiling") or 2.8)
+    except ValueError:
+        wrap_cap = 2.8
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_evm_dcaa_audit(contract_id=cid, wrap_ceiling=wrap_cap)
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_evm_dcaa_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-dcaa-evm-audit.md"'},
+        )
+    return JSONResponse(rep)

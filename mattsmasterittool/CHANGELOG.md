@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 0.84.0-beta.1 (2026-12-24)
+- Added DCAA Provisional Indirect Rate, EIA-748 EVM Variance & FAR 52.232-22 CLIN Funding Auditor (`GET /api/v1/contracts/evm-dcaa-audit`, JSON & Markdown).
+
 ## 0.83.0-beta.1 (2026-12-24)
 - Added automated NIST SP 800-53 CP-9/CP-10 Backup Restore-Test Compliance & RTO Verifier (`POST/GET /api/v1/compliance/backup-restore-tests`).
 
