@@ -443,3 +443,39 @@ def test_mitre_attack_matrix_offline_sync_and_coverage(monkeypatch):
         assert c2["source"] == "cache"
         assert c2["total_techniques"] == 3
         assert all(t["tactic"] == "Command and Control" for t in c2["techniques"])
+
+
+def test_github_meta_cloud_feed_and_cloud_egress_edl(monkeypatch):
+    with tempfile.TemporaryDirectory() as td:
+        _use_temp_db(monkeypatch, os.path.join(td, "netintel_cloud_edl.db"))
+        from app.db import conn
+        from app.p4 import net_intel as N
+
+        with conn() as c:
+            c.executescript(N.SCHEMA)
+
+        def fake_github_meta(_url: str):
+            return {
+                "verifiable_password_authentication": True,
+                "hooks": ["192.0.2.0/26"],
+                "actions": ["198.51.100.0/25", "2001:db8:1::/48"],
+                "git": ["203.0.113.0/26"],
+            }
+
+        res = N.sync_cloud_prefixes("github", fetcher=fake_github_meta)
+        assert res["provider"] == "github" and res["prefix_count"] == 4
+
+        matched = N.match_ip_against_cloud_prefixes("192.0.2.15", provider="github")
+        assert matched["matched"] is True and matched["matches"][0]["service"] == "hooks"
+
+        panos_body, panos_n = N.render_cloud_egress_edl(provider="github", ip_version=4, fmt="panos")
+        assert panos_n == 3 and "192.0.2.0/26" in panos_body and "2001:db8" not in panos_body
+
+        hooks_body, hooks_n = N.render_cloud_egress_edl(provider="github", service="hooks", fmt="vyos")
+        assert hooks_n == 1 and "set firewall group network-group MMIT-CLOUD-ALLOW-GITHUB network 192.0.2.0/26" in hooks_body
+
+        mk_body, mk_n = N.render_cloud_egress_edl(provider="github", fmt="mikrotik")
+        assert mk_n == 3 and "list=MMIT-CLOUD-ALLOW-GITHUB" in mk_body
+
+        ios_body, ios_n = N.render_cloud_egress_edl(provider="github", service="git", fmt="iosxe")
+        assert ios_n == 1 and "object-group network MMIT-CLOUD-ALLOW-GITHUB" in ios_body and "203.0.113.0 255.255.255.192" in ios_body

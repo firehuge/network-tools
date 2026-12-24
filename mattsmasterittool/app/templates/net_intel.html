@@ -58,7 +58,8 @@
       <label>Lookup type
         <select name="action">
           <option value="asn" {% if form_action == 'asn' %}selected{% endif %}>BGP ASN Overview &amp; Prefixes (RIPEstat)</option>
-          <option value="cloud_match" {% if form_action == 'cloud_match' %}selected{% endif %}>Cloud Egress Prefix Match (AWS / GCP / Cloudflare)</option>
+          <option value="cloud_edl" {% if form_action == 'cloud_edl' %}selected{% endif %}>Cloud Egress Allowlist EDL Generator (AWS / GCP / Cloudflare / GitHub)</option>
+          <option value="cloud_match" {% if form_action == 'cloud_match' %}selected{% endif %}>Cloud Egress Prefix Match (AWS / GCP / Cloudflare / GitHub)</option>
           <option value="domain_posture" {% if form_action == 'domain_posture' %}selected{% endif %}>Domain &amp; Email Security Posture (DNSSEC / CAA / SPF / DMARC)</option>
           <option value="perimeter_audit" {% if form_action == 'perimeter_audit' %}selected{% endif %}>External Perimeter 1-Click Scorecard (BOD 18-01 + NIST 800-52 + OWASP)</option>
           <option value="edl" {% if form_action == 'edl' %}selected{% endif %}>Firewall EDL / IOC Blocklist Generator</option>

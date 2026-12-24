@@ -324,7 +324,7 @@ table.dense td{white-space:nowrap;vertical-align:middle}table.dense td.nm{displa
 /* B-70: top-bar Reports button and marked cross-link hub tabs */
 .topbar .topbtn{padding:6px 10px;border-radius:6px;text-decoration:none;color:inherit;font-weight:600}
 .topbar .topbtn:hover,.topbar .topbtn.on{background:var(--hover,rgba(127,127,127,.15))}
-.hubtabs a.xlink{font-style:italic}
+.hubtabs a.xlink{font-style:italic;border-style:dashed}
 
 /* B-70 item 14: shared empty state */
 .empty-state{margin:8px 0}.empty-state .es-title{margin:0 0 6px}.empty-state .es-why{margin:0 0 10px}.empty-state .es-acts{margin:0;align-items:center}.empty-state .es-how{margin-left:8px}

@@ -839,3 +839,177 @@ def api_sbom_openssf_scorecard(request: Request, repo: str = "", refresh: int = 
         if view is None or (r.get("org_id") is not None and int(r["org_id"]) in view)
     ]
     return JSONResponse({"scorecards": items, "count": len(items)})
+
+
+# ------------------------------------------------------------------ PyPI & npm Registry Version Drift + License Checker
+
+_DRIFT_SCHEMA = """
+CREATE TABLE IF NOT EXISTS sbom_registry_drift (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER,
+    ecosystem TEXT NOT NULL,
+    pkg_name TEXT NOT NULL,
+    installed_version TEXT NOT NULL DEFAULT '',
+    latest_version TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'unknown',
+    license TEXT NOT NULL DEFAULT '',
+    checked_at TEXT NOT NULL DEFAULT '',
+    UNIQUE(ecosystem, pkg_name)
+);
+CREATE INDEX IF NOT EXISTS idx_sbom_drift_org ON sbom_registry_drift(org_id, status);
+"""
+
+_DRIFT_ALLOWED_HOSTS = frozenset({"pypi.org", "registry.npmjs.org"})
+_DRIFT_MAX_BYTES = 2 * 1024 * 1024
+
+
+def ensure_drift_schema() -> None:
+    from .. import db as _db
+    with _db.conn() as c:
+        c.executescript(_DRIFT_SCHEMA)
+
+
+def fetch_registry_latest(ecosystem: str, pkg_name: str, *, base_url: str = "", timeout: int = 10) -> dict:
+    """Fetch latest version and license metadata for a PyPI or npm package over allow-listed HTTPS."""
+    import re
+    import urllib.parse
+    import httpx
+
+    eco = (ecosystem or "").strip().lower()
+    pkg = (pkg_name or "").strip()
+    if eco not in ("pypi", "npm"):
+        raise ValueError("ecosystem must be 'pypi' or 'npm'")
+    if not re.fullmatch(r"[@A-Za-z0-9._/-]{1,120}", pkg) or ".." in pkg:
+        raise ValueError("invalid package name")
+
+    if eco == "pypi":
+        url = (base_url or "https://pypi.org").rstrip("/") + f"/pypi/{urllib.parse.quote(pkg, safe='')}/json"
+    else:
+        url = (base_url or "https://registry.npmjs.org").rstrip("/") + f"/{urllib.parse.quote(pkg, safe='@/')}/latest"
+
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme != "https" or (parsed.hostname or "").lower() not in _DRIFT_ALLOWED_HOSTS:
+        raise ValueError("Registry URL must be on https://pypi.org or https://registry.npmjs.org")
+
+    with httpx.Client(timeout=timeout, follow_redirects=False) as client:
+        with client.stream(
+            "GET",
+            url,
+            headers={"Accept": "application/json", "User-Agent": "MMIT-SBOM-Drift/1.0"},
+        ) as resp:
+            resp.raise_for_status()
+            buf = bytearray()
+            for chunk in resp.iter_bytes():
+                buf.extend(chunk)
+                if len(buf) > _DRIFT_MAX_BYTES:
+                    raise ValueError("Registry response exceeded 2 MiB safety limit")
+            payload = json.loads(buf.decode("utf-8", errors="replace"))
+
+    if eco == "pypi":
+        info = payload.get("info") or {}
+        lic = str(info.get("license_expression") or info.get("license") or "")[:80].splitlines()[0] if (info.get("license_expression") or info.get("license")) else ""
+        return {"latest_version": str(info.get("version") or ""), "license": lic}
+    lic_raw = payload.get("license")
+    lic = lic_raw.get("type", "") if isinstance(lic_raw, dict) else str(lic_raw or "")
+    return {"latest_version": str(payload.get("version") or ""), "license": lic[:80]}
+
+
+def check_registry_drift(
+    ecosystem: str,
+    pkg_name: str,
+    installed_version: str = "",
+    *,
+    org_id: int | None = None,
+    fetcher=None,
+    audit_user=None,
+) -> dict:
+    """Compare installed version against live PyPI/npm latest release and persist to sbom_registry_drift."""
+    ensure_drift_schema()
+    eco = (ecosystem or "").strip().lower()
+    pkg = (pkg_name or "").strip()
+    fn = fetcher or fetch_registry_latest
+    meta = fn(eco, pkg)
+    latest = str(meta.get("latest_version") or "").strip()
+    lic = str(meta.get("license") or "").strip()
+    inst = (installed_version or "").strip()
+    if not latest:
+        status = "unknown"
+    elif not inst:
+        status = "tracked"
+    elif inst == latest:
+        status = "up_to_date"
+    else:
+        status = "outdated"
+    ts = now()
+    _W(
+        "INSERT INTO sbom_registry_drift(org_id, ecosystem, pkg_name, installed_version, latest_version, status, license, checked_at) "
+        "VALUES(?,?,?,?,?,?,?,?) "
+        "ON CONFLICT(ecosystem, pkg_name) DO UPDATE SET org_id=excluded.org_id, installed_version=excluded.installed_version, "
+        "latest_version=excluded.latest_version, status=excluded.status, license=excluded.license, checked_at=excluded.checked_at",
+        (org_id, eco, pkg, inst, latest, status, lic, ts),
+    )
+    if audit_user is not None:
+        audit(audit_user, f"SBOM registry drift: {eco}/{pkg} installed={inst or '-'} latest={latest} status={status}")
+    return {
+        "provider": f"registry/{eco}",
+        "ecosystem": eco,
+        "pkg_name": pkg,
+        "installed_version": inst,
+        "latest_version": latest,
+        "status": status,
+        "license": lic,
+        "checked_at": ts,
+    }
+
+
+@router.get("/api/v1/sbom/registry-drift")
+def api_sbom_registry_drift(
+    request: Request,
+    ecosystem: str = "",
+    pkg: str = "",
+    installed: str = "",
+    refresh: int = 0,
+    org: int = 0,
+):
+    from . import apiq
+    from .apiq import ApiError
+
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        tok = apiq.authenticate(request, "compliance:read")
+        allowed = set(apiq.allowed_orgs(tok))
+        if not allowed:
+            raise ApiError(403, "forbidden", "Token has no organization access")
+        view = None if 0 in allowed else allowed
+        write_org = next(iter(allowed), None) if allowed and 0 not in allowed else None
+    else:
+        u = user(request)
+        require(u, *VIEW)
+        v = _ten().view_orgs(u, org)
+        view = None if v is None else set(v)
+        write_org = org or None
+
+    ensure_drift_schema()
+    if ecosystem.strip() and pkg.strip():
+        eco = ecosystem.strip().lower()
+        name = pkg.strip()
+        existing = _R("SELECT * FROM sbom_registry_drift WHERE ecosystem=? AND pkg_name=?", (eco, name))
+        if existing and not refresh:
+            return JSONResponse(dict(existing[0]))
+        try:
+            return JSONResponse(check_registry_drift(eco, name, installed, org_id=write_org))
+        except ValueError as exc:
+            raise ApiError(400, "invalid_request", str(exc))
+        except Exception as exc:
+            raise ApiError(502, "upstream_error", f"Registry lookup failed: {str(exc)[:120]}")
+
+    rows = _R(
+        "SELECT org_id, ecosystem, pkg_name, installed_version, latest_version, status, license, checked_at "
+        "FROM sbom_registry_drift ORDER BY CASE status WHEN 'outdated' THEN 0 WHEN 'tracked' THEN 1 ELSE 2 END, pkg_name ASC LIMIT 100",
+        (),
+    )
+    items = [
+        dict(r) for r in rows
+        if view is None or (r.get("org_id") is not None and int(r["org_id"]) in view)
+    ]
+    return JSONResponse({"packages": items, "count": len(items)})

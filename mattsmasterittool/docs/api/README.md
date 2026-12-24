@@ -269,6 +269,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/netbox/sites` | `inventory:read` | List NetBox sites |
 | `GET /api/v1/netcfg/{aid}/security-diff` | `assets:read` | Analyze security-relevant network config drift between two versions |
 | `GET /api/v1/network/intel/asn` | `compliance:read` | Look up BGP ASN holder and announced prefixes via RIPEstat |
+| `GET /api/v1/network/intel/cloud-edl` | `compliance:read` | Export vendor-native Official Cloud Egress Allowlist EDL (AWS, GCP, Cloudflare, GitHub) |
 | `GET /api/v1/network/intel/cloud-match` | `compliance:read` | Match IP or CIDR against official AWS, Google Cloud, and Cloudflare prefix feeds |
 | `GET /api/v1/network/intel/domain-posture` | `compliance:read` | Evaluate domain and email security posture (DNSSEC, CAA, SPF, DMARC, MTA-STS, CISA BOD 18-01) |
 | `GET /api/v1/network/intel/edl` | `compliance:read` | Export vendor-native Firewall External Dynamic List (EDL) or CLI blocklist |
@@ -351,6 +352,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/reports/{rid}` | `reports:read` | Get one report snapshot |
 | `GET /api/v1/sbom/agent-osv` | `compliance:read` | List Agent 2.5.0 SBOM OSV.dev findings prioritized by CISA KEV and FIRST.org EPSS |
 | `GET /api/v1/sbom/openssf-scorecard` | `compliance:read` | Query or refresh OpenSSF Scorecard OSS supply-chain security scores for GitHub dependencies |
+| `GET /api/v1/sbom/registry-drift` | `compliance:read` | Check PyPI and npm registry version drift and SPDX license metadata for SBOM dependencies |
 | `GET /api/v1/security/access-reviews` | `compliance:read` | List privileged access review campaigns and NIST AC-2/AC-6 summary |
 | `POST /api/v1/security/access-reviews` | `compliance:write` | Create an access review campaign, add a directory roster item, or decide a non-self item |
 | `GET /api/v1/security/cert-radar` | `compliance:read` | List correlated certificate and TLS lifecycle / weak-cipher findings |

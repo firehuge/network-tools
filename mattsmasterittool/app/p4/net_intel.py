@@ -225,6 +225,10 @@ PROVIDERS: dict[str, dict[str, str]] = {
         "label": "Google Cloud (GCP)",
         "url": "https://www.gstatic.com/ipranges/cloud.json",
     },
+    "github": {
+        "label": "GitHub Meta (Actions / Hooks / Git)",
+        "url": "https://api.github.com/meta",
+    },
 }
 
 _RIPESTAT_RPKI_BASE = "https://stat.ripe.net/data/rpki-validation/data.json"
@@ -329,6 +333,16 @@ def parse_cloud_feed(provider: str, payload: dict[str, Any]) -> tuple[str, list[
             rows.append({"cidr": cidr, "ip_version": 4, "service": "Cloudflare Edge", "region": "global"})
         for cidr in res.get("ipv6_cidrs") or []:
             rows.append({"cidr": cidr, "ip_version": 6, "service": "Cloudflare Edge", "region": "global"})
+        return tok, rows
+    if p == "github":
+        tok = str(payload.get("verifiable_password_authentication", "")) or "github-meta"
+        for cat in ("hooks", "web", "api", "git", "packages", "actions", "dependabot"):
+            for raw_cidr in payload.get(cat) or []:
+                try:
+                    net = ipaddress.ip_network(str(raw_cidr).strip(), strict=False)
+                except ValueError:
+                    continue
+                rows.append({"cidr": str(net), "ip_version": net.version, "service": cat, "region": "global"})
         return tok, rows
     raise ValueError(f"Unsupported cloud provider '{provider}'")
 
@@ -1248,6 +1262,110 @@ def api_network_intel_ioc_sync(request: Request, feed: str = "all", days: int = 
     except Exception as exc:
         raise ApiError(502, "upstream_error", f"abuse.ch IOC sync failed: {exc}")
     return JSONResponse(res)
+
+
+
+def render_cloud_egress_edl(
+    provider: str = "",
+    *,
+    service: str = "",
+    ip_version: int = 4,
+    fmt: str = "panos",
+    limit: int = 1000,
+) -> tuple[str, int]:
+    """Render cached official cloud egress prefixes (AWS, GCP, Cloudflare, GitHub) as a vendor-native Firewall EDL."""
+    prov = (provider or "").strip().lower()
+    if prov and prov not in PROVIDERS:
+        raise ValueError(f"Unsupported provider '{provider}'; choose one of: {', '.join(sorted(PROVIDERS))}")
+    f = (fmt or "panos").strip().lower()
+    if f not in EDL_FORMATS:
+        raise ValueError(f"Unsupported EDL format: {fmt}")
+    ipv = int(ip_version)
+    if ipv not in (0, 4, 6):
+        raise ValueError("ip_version must be 4, 6, or 0 (both)")
+    if f in ("mikrotik", "vyos", "iosxe") and ipv == 6:
+        raise ValueError(f"Format '{f}' requires IPv4 prefixes (ip_version=4)")
+    lim = max(1, min(int(limit), 5000))
+    svc = (service or "").strip().lower()
+
+    clauses: list[str] = []
+    params: list[Any] = []
+    if prov:
+        clauses.append("provider=?")
+        params.append(prov)
+    if ipv in (4, 6):
+        clauses.append("ip_version=?")
+        params.append(ipv)
+    elif f in ("mikrotik", "vyos", "iosxe"):
+        clauses.append("ip_version=4")
+    if svc:
+        clauses.append("LOWER(service)=?")
+        params.append(svc)
+    where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
+    params.append(lim)
+
+    with conn() as c:
+        rows = c.execute(
+            f"SELECT cidr, provider, service, region FROM net_intel_cloud_prefixes{where} "
+            "ORDER BY provider ASC, service ASC, cidr ASC LIMIT ?",
+            params,
+        ).fetchall()
+
+    seen: set[str] = set()
+    uniq: list[tuple[str, str, str]] = []
+    for r in rows:
+        cidr = str(r["cidr"])
+        if cidr not in seen:
+            seen.add(cidr)
+            uniq.append((cidr, str(r["provider"]), str(r["service"] or "")))
+
+    group_tag = f"MMIT-CLOUD-ALLOW-{(prov or 'ALL').upper()}"
+    if f in ("plain", "panos", "fortigate", "pfsense"):
+        body = "\n".join(c for c, _, _ in uniq) + ("\n" if uniq else "")
+        return body, len(uniq)
+    if f == "mikrotik":
+        lines = [
+            f'/ip firewall address-list add list={group_tag} address={c} comment="{pr}:{re.sub(r"[^A-Za-z0-9._-]+", "-", sv)[:28]}"'
+            for c, pr, sv in uniq
+        ]
+        return ("\n".join(lines) + ("\n" if lines else "")), len(uniq)
+    if f == "vyos":
+        lines = [f"set firewall group network-group {group_tag} network {c}" for c, _, _ in uniq]
+        return ("\n".join(lines) + ("\n" if lines else "")), len(uniq)
+    # iosxe
+    lines = [f"object-group network {group_tag}"]
+    for c, _, _ in uniq:
+        net = ipaddress.ip_network(c, strict=False)
+        lines.append(f" {net.network_address} {net.netmask}")
+    return ("\n".join(lines) + ("\n" if uniq else "")), len(uniq)
+
+
+@router.get("/api/v1/network/intel/cloud-edl")
+def api_network_intel_cloud_edl(
+    request: Request,
+    provider: str = "",
+    service: str = "",
+    ip_version: int = 4,
+    fmt: str = "panos",
+    limit: int = 1000,
+):
+    tok = apiq.authenticate(request, "compliance:read")
+    if not apiq.allowed_orgs(tok):
+        raise ApiError(403, "forbidden", "Token has no organization access")
+    try:
+        body, count = render_cloud_egress_edl(
+            provider=provider, service=service, ip_version=ip_version, fmt=fmt, limit=limit
+        )
+    except ValueError as exc:
+        raise ApiError(400, "invalid_parameter", str(exc))
+    return PlainTextResponse(
+        body,
+        headers={
+            "X-MMIT-EDL-Count": str(count),
+            "X-MMIT-EDL-Format": fmt.strip().lower(),
+            "X-MMIT-Cloud-Provider": (provider or "all").strip().lower(),
+        },
+    )
 
 
 @router.get("/api/v1/network/intel/edl")
@@ -2384,6 +2502,9 @@ def ui_network_intel_post(
         elif action == "edl":
             edl_body, edl_count = render_firewall_edl(kind=edl_kind, fmt=edl_fmt)
             result = {"kind": edl_kind, "format": edl_fmt, "count": edl_count, "preview": edl_body[:4000]}
+        elif action == "cloud_edl":
+            edl_body, edl_count = render_cloud_egress_edl(provider=provider, fmt=edl_fmt)
+            result = {"provider": provider or "all", "format": edl_fmt, "count": edl_count, "preview": edl_body[:4000]}
         elif action == "sync_cloud":
             targets = [provider.strip().lower()] if provider.strip() else sorted(PROVIDERS.keys())
             result = {"synced": [sync_cloud_prefixes(p) for p in targets]}

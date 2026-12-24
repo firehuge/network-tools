@@ -149,3 +149,37 @@ def test_openssf_scorecard_audit_and_allowlist(monkeypatch):
         assert res["score"] == 7.6
         assert res["grade"] == "B"
         assert "Signed-Releases (0/10)" in res["top_risks"]
+
+
+def test_registry_drift_pypi_npm_and_allowlist(monkeypatch):
+    with tempfile.TemporaryDirectory(prefix="mmit-drift-") as td:
+        db_file = os.path.join(td, "itops.db")
+        import app.db as db_mod
+        import app.main  # noqa: F401
+        monkeypatch.setenv("ITOPS_DB", db_file)
+        monkeypatch.setattr(db_mod, "DB_PATH", db_file)
+        db_mod.init()
+        from app.p4 import init13, sbom
+        init13()
+
+        with pytest.raises(ValueError):
+            sbom.fetch_registry_latest("cargo", "serde")
+        with pytest.raises(ValueError):
+            sbom.fetch_registry_latest("pypi", "fastapi", base_url="https://172.16.0.10")
+
+        r1 = sbom.check_registry_drift(
+            "pypi",
+            "fastapi",
+            "0.110.0",
+            fetcher=lambda eco, pkg: {"latest_version": "0.115.6", "license": "MIT"},
+        )
+        assert r1["status"] == "outdated"
+        assert r1["license"] == "MIT"
+
+        r2 = sbom.check_registry_drift(
+            "npm",
+            "lodash",
+            "4.17.21",
+            fetcher=lambda eco, pkg: {"latest_version": "4.17.21", "license": "MIT"},
+        )
+        assert r2["status"] == "up_to_date"
