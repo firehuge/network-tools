@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 1.6.0-beta.1 (2026-12-24)
+- Added Unified 19-Domain Enterprise Network & Firewall Security Posture Index (`POST /api/v1/network/enterprise-posture/audit` & `.md`, aggregating all 19 multi-vendor firewall, cloud VPC, OT/ICS, Wi-Fi, IPv6, and management-plane auditors).
+- Added FAR 52.227 / DFARS 252.227-7013, 7014, 7017, 7018 & 7037 Intellectual Property, Technical Data Rights (GPR/LR/RR), Pre-Award Assertions & SBIR Protection Auditor (`GET /api/v1/contracts/data-rights-ip-audit`, JSON & Markdown, `seed_130_data_rights_ip_demo`).
+- Added NIST SI-4/AU-6/CA-7/CP-9, SOC 2 CC7.2/A1.2 & ISO 27001 Enterprise Monitoring, Watched Service Availability, Alert Routing/Suppression Governance & Backup RPO Resilience Auditor (`GET /api/v1/compliance/monitoring-availability-audit`, JSON & Markdown).
+
 ## 1.5.0-beta.1 (2026-12-24)
 - Added Kubernetes NetworkPolicy, Ingress TLS & Service-Mesh mTLS Auditor (`POST /api/v1/network/k8s-netpol-mesh/audit` & `.md`, NSA/CISA K8s Hardening Guide / NIST SP 800-190 & 800-204 across K8s NetworkPolicy, Istio, Cilium, Calico & Linkerd).
 - Added FAR 52.203-13 Contractor Code of Business Ethics, OIG Mandatory Disclosure, Anti-Kickback, Byrd Anti-Lobbying & FAR 52.209-6 SAM Suspension/Debarment Screening Auditor (`GET /api/v1/contracts/ethics-mandatory-disclosure-audit`, JSON & Markdown, `seed_120_ethics_compliance_demo`).

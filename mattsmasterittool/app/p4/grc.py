@@ -3017,3 +3017,329 @@ def api_dcim_physical_power_audit(request: Request, max_poll_age_hours: int = 24
     if str(format or "").lower() in ("md", "markdown"):
         return PlainTextResponse(_dcim_physical_power_markdown(report), media_type="text/markdown; charset=utf-8")
     return JSONResponse(report)
+
+
+def audit_monitoring_availability(
+    max_maint_hours: int = 72,
+    max_self_backup_age_hours: int = 48,
+) -> dict:
+    """NIST SP 800-53 SI-4/AU-6/CA-7/CP-9, SOC 2 CC7.2/A1.2 & ISO 27001 A.8.13/A.8.16 Monitoring, Availability & Backup Resilience Auditor."""
+    from datetime import datetime, timezone
+
+    now = datetime.now(timezone.utc)
+    now_iso = now.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    max_maint_hours = max(1, min(int(max_maint_hours or 72), 720))
+    max_self_backup_age_hours = max(1, min(int(max_self_backup_age_hours or 48), 720))
+
+    def _safe_rows(sql: str) -> list:
+        try:
+            return q(sql) or []
+        except Exception:
+            return []
+
+    def _parse_ts(val: str):
+        s = str(val or "").strip()
+        if not s:
+            return None
+        try:
+            dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
+            return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+        except Exception:
+            return None
+
+    watch_rows = _safe_rows("SELECT asset_id, names FROM asset_watch_services ORDER BY asset_id")
+    svc_rows = _safe_rows("SELECT asset_id, name, status, start_type, last_seen FROM asset_services")
+    thresholds = _safe_rows("SELECT id, metric, enabled FROM mon_thresholds WHERE enabled = 1")
+    maint_rows = _safe_rows("SELECT id, name, start, end, enabled, reason FROM maint_windows WHERE enabled = 1 ORDER BY id")
+    suppressions = _safe_rows("SELECT id, ts, asset_id, kind, severity, reason FROM alert_suppressions ORDER BY id DESC LIMIT 200")
+    routes = _safe_rows("SELECT id, name, target_type, enabled FROM notify_routes WHERE enabled = 1")
+    route_logs = _safe_rows("SELECT id, ts, route_id, kind, result FROM notify_route_log ORDER BY id DESC LIMIT 100")
+    bk_sources = _safe_rows("SELECT id, name, vendor, verify_tls, enabled, last_error FROM backup_sources WHERE enabled = 1 ORDER BY id")
+    bk_jobs = _safe_rows("SELECT id, source_id, name, target, status, last_run, last_success, rpo_hours, failing_since FROM backup_jobs ORDER BY id")
+    sb_rows = _safe_rows("SELECT id, ts, kind, name, ok, note FROM sb_log ORDER BY id DESC LIMIT 25")
+
+    findings: list[dict] = []
+    penalty = 0
+
+    def _add(severity: str, control: str, code: str, resource: str, detail: str, remediation: str):
+        nonlocal penalty
+        weights = {"critical": 15, "high": 10, "medium": 5, "low": 2}
+        penalty += weights.get(severity, 2)
+        findings.append(
+            {
+                "severity": severity,
+                "control": control,
+                "code": code,
+                "resource": resource,
+                "detail": detail,
+                "remediation": remediation,
+            }
+        )
+
+    # 1. Watched Critical Services & Availability (SI-4 / SOC 2 A1.2)
+    svc_map: dict[tuple[int, str], dict] = {}
+    for s in svc_rows:
+        svc_map[(int(s["asset_id"]), str(s["name"] or "").strip().lower())] = dict(s)
+
+    watched_total = 0
+    watched_down = 0
+    watched_missing = 0
+    for wr in watch_rows:
+        aid = int(wr["asset_id"])
+        names = [n.strip() for n in str(wr.get("names") or "").replace(chr(10), ",").split(",") if n.strip()]
+        for sname in names:
+            watched_total += 1
+            rec = svc_map.get((aid, sname.lower()))
+            if not rec:
+                watched_missing += 1
+                _add(
+                    "high",
+                    "SI-4 / SOC 2 A1.2",
+                    "WATCHED_SERVICE_MISSING",
+                    f"asset-{aid}:{sname}",
+                    f"Watched critical service {sname} on asset-{aid} is not reporting in asset_services inventory.",
+                    "Confirm service name spelling and verify endpoint service monitoring agent telemetry.",
+                )
+            else:
+                st = str(rec.get("status") or "").strip().lower()
+                if st not in ("running", "active", "started", "ok", "up"):
+                    watched_down += 1
+                    _add(
+                        "critical",
+                        "SI-4 / SOC 2 A1.2",
+                        "WATCHED_SERVICE_DOWN",
+                        f"asset-{aid}:{sname}",
+                        f"Watched critical service {sname} on asset-{aid} is in status '{st or 'unknown'}'.",
+                        "Investigate service crash logs and restore the critical service immediately.",
+                    )
+
+    # 2. Alert Routing, Maintenance Windows & Suppression Governance (AU-6 / CA-7 / CC7.2)
+    if thresholds and not routes:
+        _add(
+            "high",
+            "AU-6 / SOC 2 CC7.2",
+            "NOTIFY_ROUTES_MISSING",
+            "monitoring",
+            f"{len(thresholds)} active monitoring threshold(s) exist but zero enabled notification routes are configured.",
+            "Configure at least one enabled alert notification route (email, Slack, Teams, PagerDuty, or webhook).",
+        )
+
+    notify_failures = 0
+    for rl in route_logs:
+        res_txt = str(rl.get("result") or "").strip().lower()
+        if any(tok in res_txt for tok in ("err", "fail", "timeout", "denied", "500", "403", "401")):
+            notify_failures += 1
+    if notify_failures > 0:
+        _add(
+            "medium",
+            "AU-6 / CC7.2",
+            "NOTIFY_DELIVERY_FAILED",
+            "notify_route_log",
+            f"{notify_failures} recent alert notification delivery failure(s) recorded in notify_route_log.",
+            "Check webhook/SMTP credentials and target reachability so operational alerts are not silently dropped.",
+        )
+
+    excessive_maint = 0
+    for mw in maint_rows:
+        s_dt = _parse_ts(mw.get("start"))
+        e_dt = _parse_ts(mw.get("end"))
+        if s_dt and e_dt and e_dt > s_dt:
+            dur_h = (e_dt - s_dt).total_seconds() / 3600.0
+            if dur_h > max_maint_hours:
+                excessive_maint += 1
+                _add(
+                    "medium",
+                    "SI-4 / CA-7",
+                    "MAINT_WINDOW_EXCESSIVE",
+                    str(mw.get("name") or f"maint-{mw['id']}"),
+                    f"Maintenance window '{mw.get('name')}' spans {round(dur_h, 1)}h (threshold {max_maint_hours}h), suppressing operational alerts.",
+                    "Shorten maintenance windows to approved change durations so monitoring blindness is avoided.",
+                )
+
+    recent_suppressions = 0
+    for sp in suppressions:
+        dt = _parse_ts(sp.get("ts"))
+        if dt is None or (now - dt).total_seconds() <= 86400:
+            recent_suppressions += 1
+    if recent_suppressions >= 25:
+        _add(
+            "medium",
+            "SI-4 / CC7.2",
+            "EXCESSIVE_ALERT_SUPPRESSIONS",
+            "alert_suppressions",
+            f"{recent_suppressions} alerts suppressed in the last 24h; review for alert storm or overly broad suppression rules.",
+            "Audit active maintenance windows and parent-child alert suppression rules.",
+        )
+
+    # 3. Enterprise Backup Sources, RPO SLA & Self-Backup Resilience (CP-9 / ISO 27001 A.8.13)
+    tls_unverified_sources = 0
+    source_errors = 0
+    for bs in bk_sources:
+        bname = str(bs.get("name") or f"backup-src-{bs['id']}")
+        if not int(bs.get("verify_tls") or 0):
+            tls_unverified_sources += 1
+            _add(
+                "high",
+                "SC-8 / CP-9",
+                "BACKUP_SOURCE_TLS_UNVERIFIED",
+                bname,
+                f"Backup source '{bname}' ({bs.get('vendor') or 'generic'}) has TLS certificate verification disabled.",
+                "Install the backup appliance CA certificate and enable verify_tls=1.",
+            )
+        if str(bs.get("last_error") or "").strip():
+            source_errors += 1
+            _add(
+                "medium",
+                "CP-9",
+                "BACKUP_SOURCE_POLL_ERROR",
+                bname,
+                f"Backup source '{bname}' reported poll error: {bs.get('last_error')}.",
+                "Verify API credentials and connectivity to the backup management server.",
+            )
+
+    failed_bk_jobs = 0
+    rpo_breached_jobs = 0
+    for bj in bk_jobs:
+        jname = str(bj.get("name") or f"backup-job-{bj['id']}")
+        st = str(bj.get("status") or "").strip().lower()
+        rpo_h = max(1, int(bj.get("rpo_hours") or 26))
+        if st in ("failed", "error", "critical", "missed"):
+            failed_bk_jobs += 1
+            _add(
+                "critical",
+                "CP-9 / SOC 2 A1.2",
+                "BACKUP_JOB_FAILED",
+                jname,
+                f"Backup job '{jname}' (target: {bj.get('target') or 'n/a'}) is in status '{st}'.",
+                "Investigate backup job failure logs and run an immediate ad-hoc backup.",
+            )
+        ls_dt = _parse_ts(bj.get("last_success"))
+        if ls_dt is None or (now - ls_dt).total_seconds() / 3600.0 > rpo_h:
+            rpo_breached_jobs += 1
+            age_txt = "never" if ls_dt is None else f"{round((now - ls_dt).total_seconds() / 3600.0, 1)}h ago"
+            _add(
+                "high",
+                "CP-9 / ISO 27001 A.8.13",
+                "BACKUP_RPO_BREACHED",
+                jname,
+                f"Backup job '{jname}' last succeeded {age_txt}, breaching its {rpo_h}h RPO SLA.",
+                "Restore scheduled backup execution to return within RPO targets.",
+            )
+
+    sb_failed = 0
+    sb_stale = False
+    if sb_rows:
+        latest_sb = sb_rows[0]
+        if not int(latest_sb.get("ok") or 0):
+            sb_failed += 1
+            _add(
+                "high",
+                "CP-9",
+                "SELF_BACKUP_FAILED",
+                str(latest_sb.get("name") or "self-backup"),
+                f"Latest MMIT platform self-backup failed ({latest_sb.get('note') or 'ok=0'}).",
+                "Check backup destination disk space and permissions, then re-run self-backup.",
+            )
+        sb_dt = _parse_ts(latest_sb.get("ts"))
+        if sb_dt is not None and (now - sb_dt).total_seconds() / 3600.0 > max_self_backup_age_hours:
+            sb_stale = True
+            _add(
+                "medium",
+                "CP-9",
+                "SELF_BACKUP_STALE",
+                str(latest_sb.get("name") or "self-backup"),
+                f"Latest MMIT platform self-backup is {round((now - sb_dt).total_seconds() / 3600.0, 1)}h old (threshold {max_self_backup_age_hours}h).",
+                "Confirm the scheduled self-backup timer/job is running cleanly.",
+            )
+
+    score = max(0, min(100, 100 - penalty))
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    sev_counts = {
+        s: sum(1 for f in findings if f["severity"] == s)
+        for s in ("critical", "high", "medium", "low")
+    }
+
+    return {
+        "audited_at": now_iso,
+        "frameworks": [
+            "NIST SP 800-53 SI-4 / AU-6 / CA-7 / CP-9",
+            "SOC 2 CC7.2 / CC7.3 / A1.2",
+            "ISO/IEC 27001 A.8.13 / A.8.16",
+        ],
+        "thresholds": {
+            "max_maint_hours": max_maint_hours,
+            "max_self_backup_age_hours": max_self_backup_age_hours,
+        },
+        "summary": {
+            "score": score,
+            "grade": grade,
+            "watched_services_total": watched_total,
+            "watched_services_down": watched_down,
+            "watched_services_missing": watched_missing,
+            "active_thresholds": len(thresholds),
+            "enabled_notify_routes": len(routes),
+            "notify_delivery_failures": notify_failures,
+            "excessive_maint_windows": excessive_maint,
+            "recent_suppressions_24h": recent_suppressions,
+            "backup_sources_total": len(bk_sources),
+            "backup_sources_tls_unverified": tls_unverified_sources,
+            "backup_source_errors": source_errors,
+            "backup_jobs_total": len(bk_jobs),
+            "backup_jobs_failed": failed_bk_jobs,
+            "backup_jobs_rpo_breached": rpo_breached_jobs,
+            "self_backup_failed": sb_failed,
+            "self_backup_stale": sb_stale,
+            "findings_total": len(findings),
+            "severity_counts": sev_counts,
+        },
+        "findings": findings,
+    }
+
+
+def _monitoring_availability_markdown(report: dict) -> str:
+    s = report["summary"]
+    lines = [
+        "# Enterprise Monitoring, Service Availability & Backup Resilience Audit",
+        "",
+        f"- **Audited At:** {report['audited_at']}",
+        f"- **Score:** {s['score']}/100 (Grade {s['grade']})",
+        f"- **Critical Services:** {s['watched_services_total']} watched ({s['watched_services_down']} down, {s['watched_services_missing']} missing)",
+        f"- **Alerting & Governance:** {s['active_thresholds']} thresholds, {s['enabled_notify_routes']} notify routes, {s['notify_delivery_failures']} delivery failures, {s['excessive_maint_windows']} excessive maint windows",
+        f"- **Backup Resilience:** {s['backup_jobs_total']} jobs ({s['backup_jobs_failed']} failed, {s['backup_jobs_rpo_breached']} RPO breached), {s['backup_sources_tls_unverified']} unverified TLS sources",
+        f"- **Findings:** {s['findings_total']} total (critical: {s['severity_counts']['critical']}, high: {s['severity_counts']['high']}, medium: {s['severity_counts']['medium']}, low: {s['severity_counts']['low']})",
+        "",
+        "## Findings",
+        "",
+        "| Severity | Control | Code | Resource | Detail |",
+        "|---|---|---|---|---|",
+    ]
+    for f in report["findings"]:
+        lines.append(f"| {f['severity']} | {f['control']} | {f['code']} | {f['resource']} | {f['detail']} |")
+    if not report["findings"]:
+        lines.append("| clean | SI-4/AU-6/CP-9 | CLEAN | operations | Zero monitoring, service availability, or backup resilience findings |")
+    return chr(10).join(lines) + chr(10)
+
+
+@router.get("/api/v1/compliance/monitoring-availability-audit")
+def api_monitoring_availability_audit(
+    request: Request,
+    max_maint_hours: int = 72,
+    max_self_backup_age_hours: int = 48,
+    format: str = "json",
+):
+    from . import apiq
+
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        u = user(request)
+        require(u, *VIEW)
+
+    report = audit_monitoring_availability(
+        max_maint_hours=max_maint_hours,
+        max_self_backup_age_hours=max_self_backup_age_hours,
+    )
+    if str(format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_monitoring_availability_markdown(report), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(report)

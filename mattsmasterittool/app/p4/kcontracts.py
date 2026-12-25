@@ -380,9 +380,32 @@ CREATE TABLE IF NOT EXISTS k_ethics_compliance_controls (
 """
 
 
+IP_DATA_RIGHTS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_ip_data_rights (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER NOT NULL,
+    asset_name TEXT NOT NULL,
+    ip_category TEXT NOT NULL DEFAULT 'computer_software',
+    asserted_rights TEXT NOT NULL DEFAULT 'restricted',
+    preaward_7017_filed INTEGER NOT NULL DEFAULT 1,
+    marking_legend_verified INTEGER NOT NULL DEFAULT 1,
+    private_expense_documented INTEGER NOT NULL DEFAULT 1,
+    copyleft_oss_conflict INTEGER NOT NULL DEFAULT 0,
+    challenge_status TEXT NOT NULL DEFAULT 'none',
+    challenge_due_ts TEXT DEFAULT '',
+    sbir_expiry_ts TEXT DEFAULT '',
+    estimated_ip_value_dollars REAL NOT NULL DEFAULT 0.0,
+    notes TEXT DEFAULT '',
+    created_ts TEXT DEFAULT (datetime('now'))
+);
+"""
+
+
 def migrate():
     with conn() as c:
         c.executescript(SCHEMA)
+        c.executescript(IP_DATA_RIGHTS_SCHEMA)
         c.executescript(ETHICS_COMPLIANCE_SCHEMA)
         c.executescript(CAS_ICS_SCHEMA)
         c.executescript(EXPORT_FOCI_SCHEMA)
@@ -7952,6 +7975,310 @@ def api_contracts_ethics_disclosure_audit(request: Request):
             render_ethics_disclosure_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-ethics-mandatory-disclosure-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+IP_DATA_RIGHTS_REFERENCES = [
+    {"citation": "FAR 52.227-14", "title": "Rights in Data - General", "relevance": "Unlimited, limited and restricted rights in data delivered under civilian agency contracts, and restrictive legends"},
+    {"citation": "DFARS 252.227-7013", "title": "Rights in Technical Data - Other Than Commercial Products and Commercial Services", "relevance": "Unlimited, government purpose, limited and restricted rights in noncommercial technical data; marking requirements at 7013(f)"},
+    {"citation": "DFARS 252.227-7014", "title": "Rights in Other Than Commercial Computer Software and Other Than Commercial Computer Software Documentation", "relevance": "Unlimited, government purpose and restricted rights in noncommercial computer software; marking requirements at 7014(f)"},
+    {"citation": "DFARS 252.227-7017", "title": "Identification and Assertion of Use, Release, or Disclosure Restrictions", "relevance": "Pre-award identification and assertion of restrictions on technical data and computer software"},
+    {"citation": "DFARS 252.227-7018", "title": "Rights in Other Than Commercial Technical Data and Computer Software - Small Business Innovation Research (SBIR) Program", "relevance": "SBIR data rights protection period and government rights after the protection period expires"},
+    {"citation": "DFARS 252.227-7037", "title": "Validation of Restrictive Markings on Technical Data", "relevance": "Government challenge of restrictive markings; contractor written response due within 60 days"},
+]
+
+
+def ensure_ip_data_rights_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(IP_DATA_RIGHTS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _ip_int(v, default: int = 0) -> int:
+    try:
+        return int(v if v is not None else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def _ip_date(v):
+    s = str(v or "").strip()
+    if not s:
+        return None
+    try:
+        return dt.date.fromisoformat(s[:10])
+    except ValueError:
+        return None
+
+
+_IP_REMEDIATION = {
+    "missing_preaward_7017_assertion": ("Add the asset to the DFARS 252.227-7017 identification and assertion list (or submit a post-award assertion with justification) before delivery.", "DFARS 252.227-7017"),
+    "missing_restrictive_marking_legend": ("Apply and verify the correct restrictive legend on every delivered copy of the technical data or computer software.", "DFARS 252.227-7013(f) / 7014(f)"),
+    "open_dfars_7037_rights_challenge": ("Prepare and submit the written justification of the restrictive marking within the 60-day DFARS 252.227-7037 response window.", "DFARS 252.227-7037"),
+    "missing_private_expense_evidence": ("Assemble the private-expense development ledger (funding source, cost records) supporting the limited, restricted or commercial rights assertion.", "DFARS 252.227-7013 / 7014"),
+    "copyleft_oss_ip_contamination": ("Replace or isolate the copyleft open-source component, or re-baseline the rights assertion, so delivered software is not subject to copyleft obligations.", "DFARS 252.227-7014"),
+    "sbir_protection_expired": ("Confirm the SBIR protection period end date and mark deliverables for the government rights that apply after expiry.", "DFARS 252.227-7018"),
+    "sbir_protection_expiring_soon": ("Plan SBIR data protection close-out: confirm extension eligibility, update markings, and brief the program office before expiry.", "DFARS 252.227-7018"),
+}
+
+
+_IP_ORDER = list(_IP_REMEDIATION)
+
+
+def build_data_rights_ip_audit(contract_id: int = 0, sbir_warn_days: int = 180) -> dict:
+    """Audit FAR 52.227 / DFARS 252.227 IP and technical data rights: pre-award assertions, restrictive markings, private-expense evidence, copyleft conflicts, 7037 challenges and SBIR protection expiry."""
+    ensure_ip_data_rights_table()
+    now_s = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    today = dt.date.today()
+    warn_days = _ip_int(sbir_warn_days, 180)
+    if warn_days < 0:
+        warn_days = 180
+    cid_filter = max(0, _ip_int(contract_id, 0))
+
+    rows = _safe_rows(
+        "SELECT id, org_id, contract_id, asset_name, ip_category, asserted_rights, preaward_7017_filed, marking_legend_verified, "
+        "private_expense_documented, copyleft_oss_conflict, challenge_status, challenge_due_ts, sbir_expiry_ts, "
+        "estimated_ip_value_dollars, notes FROM k_ip_data_rights ORDER BY contract_id, id"
+    )
+    cmap = {int(r["id"]): r for r in _safe_rows("SELECT id, name, contract_no, status FROM fin_customer_contracts")}
+    if cid_filter > 0:
+        rows = [r for r in rows if _ip_int(r.get("contract_id"), 0) == cid_filter]
+
+    def cinfo(cid):
+        c = cmap.get(cid) or {}
+        return {
+            "contract_no": str(c.get("contract_no") or ""),
+            "contract_name": str(c.get("name") or (f"Contract #{cid}" if cid else "Unassigned")),
+        }
+
+    findings: list[dict] = []
+    assets: list[dict] = []
+    by_contract: dict[int, dict] = {}
+    total_value = 0.0
+    at_risk_ids: set[int] = set()
+    marking_ok = 0
+    preaward_ok = 0
+
+    for r in rows:
+        aid = int(r["id"])
+        cid = _ip_int(r.get("contract_id"), 0)
+        name = str(r.get("asset_name") or f"Asset #{aid}").strip()
+        cat = str(r.get("ip_category") or "computer_software").strip().lower()
+        rights = str(r.get("asserted_rights") or "restricted").strip().lower()
+        pre = 1 if _ip_int(r.get("preaward_7017_filed"), 1) == 1 else 0
+        mark = 1 if _ip_int(r.get("marking_legend_verified"), 1) == 1 else 0
+        priv = 1 if _ip_int(r.get("private_expense_documented"), 1) == 1 else 0
+        copyleft = 1 if _ip_int(r.get("copyleft_oss_conflict"), 0) == 1 else 0
+        chal = str(r.get("challenge_status") or "none").strip().lower()
+        chal_due = _ip_date(r.get("challenge_due_ts"))
+        sbir_exp = _ip_date(r.get("sbir_expiry_ts"))
+        value = _safe_float(r.get("estimated_ip_value_dollars"))
+        ci = cinfo(cid)
+        row_codes: list[str] = []
+        row_sev: list[str] = []
+
+        def add(severity, code, detail, clause):
+            f = {"severity": severity, "code": code, "asset_id": aid, "asset_name": name, "contract_id": cid or None,
+                 "asserted_rights": rights, "ip_category": cat, "detail": detail, "clause": clause,
+                 "ip_value_dollars": round(value, 2)}
+            f.update(ci)
+            findings.append(f)
+            row_codes.append(code)
+            row_sev.append(severity)
+
+        restricted_assertion = rights != "unlimited"
+        if restricted_assertion and pre == 0:
+            add("CRITICAL", "missing_preaward_7017_assertion", f"{name}: {rights} rights asserted but no DFARS 252.227-7017 pre-award assertion is on file", "DFARS 252.227-7017")
+        if restricted_assertion and mark == 0:
+            add("CRITICAL", "missing_restrictive_marking_legend", f"{name}: {rights} rights asserted but the restrictive marking legend is not verified", "DFARS 252.227-7013(f) / 7014(f)")
+        if rights in ("limited", "restricted", "commercial") and priv == 0:
+            add("HIGH", "missing_private_expense_evidence", f"{name}: {rights} rights asserted without documented private-expense development evidence", "DFARS 252.227-7013 / 7014")
+        if restricted_assertion and copyleft == 1:
+            add("HIGH", "copyleft_oss_ip_contamination", f"{name}: copyleft open-source license conflict inside an asset asserted as {rights}", "DFARS 252.227-7014")
+        if chal == "open_challenge":
+            due_txt = ""
+            if chal_due is not None:
+                dd = (chal_due - today).days
+                due_txt = f"; response due {chal_due.isoformat()} ({dd} day(s) remaining)" if dd >= 0 else f"; response was due {chal_due.isoformat()} ({abs(dd)} day(s) ago)"
+            add("CRITICAL", "open_dfars_7037_rights_challenge", f"{name}: open government challenge to restrictive markings under DFARS 252.227-7037{due_txt}", "DFARS 252.227-7037")
+        sbir_days = None
+        if rights == "sbir" and sbir_exp is not None:
+            sbir_days = (sbir_exp - today).days
+            if sbir_days < 0:
+                add("HIGH", "sbir_protection_expired", f"{name}: SBIR data rights protection expired {abs(sbir_days)} day(s) ago ({sbir_exp.isoformat()})", "DFARS 252.227-7018")
+            elif sbir_days <= warn_days:
+                add("MEDIUM", "sbir_protection_expiring_soon", f"{name}: SBIR data rights protection expires in {sbir_days} day(s) ({sbir_exp.isoformat()}), within the {warn_days}-day warning window", "DFARS 252.227-7018")
+
+        total_value += value
+        if any(s in ("CRITICAL", "HIGH") for s in row_sev):
+            at_risk_ids.add(aid)
+        m_ok = (not restricted_assertion) or mark == 1
+        p_ok = (not restricted_assertion) or pre == 1
+        marking_ok += 1 if m_ok else 0
+        preaward_ok += 1 if p_ok else 0
+
+        bc = by_contract.setdefault(cid, {
+            "contract_id": cid or None, **ci, "assets": 0, "ip_portfolio_value_dollars": 0.0, "ip_value_at_risk_dollars": 0.0,
+            "asserted_rights": [], "critical": 0, "high": 0, "medium": 0,
+        })
+        bc["assets"] += 1
+        bc["ip_portfolio_value_dollars"] += value
+        if aid in at_risk_ids:
+            bc["ip_value_at_risk_dollars"] += value
+        if rights not in bc["asserted_rights"]:
+            bc["asserted_rights"].append(rights)
+        for s in row_sev:
+            bc[s.lower()] += 1
+
+        assets.append({
+            "asset_id": aid, "contract_id": cid or None, **ci, "asset_name": name, "ip_category": cat, "asserted_rights": rights,
+            "preaward_7017_filed": pre, "marking_legend_verified": mark, "private_expense_documented": priv,
+            "copyleft_oss_conflict": copyleft, "challenge_status": chal,
+            "challenge_due": chal_due.isoformat() if chal_due else "",
+            "challenge_days_remaining": (chal_due - today).days if chal_due else None,
+            "sbir_expiry": sbir_exp.isoformat() if sbir_exp else "", "sbir_days_remaining": sbir_days,
+            "estimated_ip_value_dollars": round(value, 2), "at_risk": aid in at_risk_ids,
+            "marking_compliant": m_ok, "preaward_7017_compliant": p_ok, "finding_codes": row_codes,
+        })
+
+    order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2}
+    findings.sort(key=lambda f: (order.get(f["severity"], 9), f["asset_name"], f["asset_id"]))
+    crit = sum(1 for f in findings if f["severity"] == "CRITICAL")
+    high = sum(1 for f in findings if f["severity"] == "HIGH")
+    med = sum(1 for f in findings if f["severity"] == "MEDIUM")
+    score = round(max(0.0, min(100.0, 100.0 - 20.0 * crit - 10.0 * high - 4.0 * med)), 1)
+    grade = _letter_grade(score)
+    if crit:
+        risk = "Critical \u2014 Unlimited Rights Forfeiture Risk"
+    elif high or med:
+        risk = "Elevated"
+    else:
+        risk = "Low"
+    n = len(rows)
+    value_at_risk = round(sum(_safe_float(r.get("estimated_ip_value_dollars")) for r in rows if int(r["id"]) in at_risk_ids), 2)
+    marking_pct = round(marking_ok / n * 100.0, 1) if n else 100.0
+    preaward_pct = round(preaward_ok / n * 100.0, 1) if n else 100.0
+
+    remediation = []
+    for cde in _IP_ORDER:
+        hits = [f for f in findings if f["code"] == cde]
+        if hits:
+            action, clause = _IP_REMEDIATION[cde]
+            remediation.append({
+                "priority": 0, "code": cde, "severity": hits[0]["severity"], "affected_findings": len(hits),
+                "assets": sorted({h["asset_name"] for h in hits}),
+                "ip_value_dollars": round(sum({h["asset_id"]: h["ip_value_dollars"] for h in hits}.values()), 2),
+                "action": action, "clause": clause,
+            })
+    remediation.sort(key=lambda x: order.get(x["severity"], 9))
+    for i, x in enumerate(remediation, 1):
+        x["priority"] = i
+
+    contracts_out = []
+    for bc in sorted(by_contract.values(), key=lambda x: (x["contract_id"] or 0)):
+        bc["ip_portfolio_value_dollars"] = round(bc["ip_portfolio_value_dollars"], 2)
+        bc["ip_value_at_risk_dollars"] = round(bc["ip_value_at_risk_dollars"], 2)
+        contracts_out.append(bc)
+
+    return {
+        "generated_at": now_s,
+        "contract_id_filter": cid_filter or None,
+        "sbir_warn_days": warn_days,
+        "ip_protection_score": score,
+        "grade": grade,
+        "ip_forfeiture_risk_level": risk,
+        "total_ip_portfolio_value_dollars": round(total_value, 2),
+        "ip_value_at_risk_dollars": value_at_risk,
+        "marking_compliant_pct": marking_pct,
+        "preaward_7017_pct": preaward_pct,
+        "summary": {
+            "assets_audited": n,
+            "contracts_audited": len(by_contract),
+            "assets_at_risk": len(at_risk_ids),
+            "total_ip_portfolio_value_dollars": round(total_value, 2),
+            "ip_value_at_risk_dollars": value_at_risk,
+            "marking_compliant_pct": marking_pct,
+            "preaward_7017_pct": preaward_pct,
+            "ip_protection_score": score,
+            "grade": grade,
+            "ip_forfeiture_risk_level": risk,
+            "findings_total": len(findings),
+            "critical_findings": crit,
+            "high_findings": high,
+            "medium_findings": med,
+        },
+        "by_contract": contracts_out,
+        "assets": assets,
+        "findings": findings[:300],
+        "remediation_plan": remediation,
+        "references": IP_DATA_RIGHTS_REFERENCES,
+    }
+
+
+def render_data_rights_ip_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    lines = [
+        f"# Executive IP & Technical Data Rights Protection Report \u2014 Grade {rep['grade']} ({rep['ip_protection_score']}/100)",
+        f"- Generated: {rep['generated_at']}",
+        f"- IP Forfeiture Risk Level: **{rep['ip_forfeiture_risk_level']}**",
+        f"- Assets Audited: **{s['assets_audited']}** across **{s['contracts_audited']}** contract(s) | Assets at Risk: **{s['assets_at_risk']}**",
+        f"- IP Portfolio Value: **${rep['total_ip_portfolio_value_dollars']:,.2f}** | IP Value at Risk: **${rep['ip_value_at_risk_dollars']:,.2f}**",
+        f"- Marking Legend Compliant: **{rep['marking_compliant_pct']:.1f}%** | Pre-Award 7017 Assertion Compliant: **{rep['preaward_7017_pct']:.1f}%**",
+        f"- Findings: **{s['critical_findings']}** critical | **{s['high_findings']}** high | **{s['medium_findings']}** medium | SBIR warning window: {rep['sbir_warn_days']} days",
+    ]
+    if rep["by_contract"]:
+        lines.extend(["", "## Contract Breakdown", "", "| Contract | Number | Assets | Rights Asserted | Portfolio Value | Value at Risk | Crit | High | Med |", "|---|---|---:|---|---:|---:|---:|---:|---:|"])
+        for b in rep["by_contract"]:
+            lines.append(f"| {b['contract_name']} | {b['contract_no'] or '-'} | {b['assets']} | {', '.join(b['asserted_rights'])} | ${b['ip_portfolio_value_dollars']:,.2f} | ${b['ip_value_at_risk_dollars']:,.2f} | {b['critical']} | {b['high']} | {b['medium']} |")
+    if rep["assets"]:
+        lines.extend(["", "## IP Asset Register", "", "| Asset | Contract | Category | Asserted Rights | 7017 Filed | Legend Verified | Private Expense | Copyleft | Challenge | SBIR Expiry | Value |", "|---|---|---|---|---|---|---|---|---|---|---:|"])
+        for a in rep["assets"]:
+            yn = lambda v: "Yes" if v else "No"
+            lines.append(
+                f"| {a['asset_name']} | {a['contract_name']} | {a['ip_category']} | {a['asserted_rights']} | {yn(a['preaward_7017_filed'])} | {yn(a['marking_legend_verified'])} | "
+                f"{yn(a['private_expense_documented'])} | {yn(a['copyleft_oss_conflict'])} | {a['challenge_status']} | {a['sbir_expiry'] or '-'} | ${a['estimated_ip_value_dollars']:,.2f} |"
+            )
+    lines.extend(["", "## Findings"])
+    if rep["findings"]:
+        lines.extend(["", "| Severity | Code | Asset | Contract | Detail | Clause |", "|---|---|---|---|---|---|"])
+        for f in rep["findings"]:
+            lines.append(f"| {f['severity']} | {f['code']} | {f['asset_name']} | {f['contract_name']} | {f['detail']} | {f['clause']} |")
+    else:
+        lines.append("No findings. IP and technical data rights records meet the audited checks.")
+    lines.extend(["", "## Remediation Checklist"])
+    if rep["remediation_plan"]:
+        for x in rep["remediation_plan"]:
+            lines.append(f"- [ ] {x['priority']}. **[{x['severity']}] {x['code']}** ({x['affected_findings']} finding(s), {x['clause']}): {x['action']}")
+    else:
+        lines.append("No remediation required.")
+    lines.extend(["", "## References"])
+    for x in rep["references"]:
+        lines.append(f"- **{x['citation']}** \u2014 {x['title']}: {x['relevance']}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/data-rights-ip-audit")
+def api_contracts_data_rights_ip_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    try:
+        cid = int(p.get("contract_id") or 0)
+    except Exception:
+        cid = 0
+    try:
+        warn = int(p.get("sbir_warn_days") if p.get("sbir_warn_days") not in (None, "") else 180)
+    except Exception:
+        warn = 180
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_data_rights_ip_audit(contract_id=cid, sbir_warn_days=warn)
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_data_rights_ip_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-data-rights-ip-audit.md"'},
         )
     return JSONResponse(rep)
 

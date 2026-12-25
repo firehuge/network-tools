@@ -1,0 +1,244 @@
+"""Unified 19-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Posture Index.
+
+Aggregates all 19 MMIT multi-vendor network and firewall security auditors into a single
+boardroom-ready executive posture index (supporting either a unified config export,
+a domain subset, or per-domain exports via `configs_by_domain`):
+1. Zero-Trust Micro-Segmentation (NIST SP 800-207)
+2. IPsec & IKEv2 FIPS 140-3 Crypto (NIST SP 800-77)
+3. NAT/VIP Exposure (CISA BOD 23-02)
+4. Object Hygiene (unused/duplicate/broad objects)
+5. HA & DR Failover Readiness (NIST SP 800-34)
+6. SIEM & Event Logging (OMB M-21-31 / NIST SP 800-92)
+7. BGP Routing & RPKI Security (RFC 7454 / NIST SP 800-189)
+8. Protective DNS & Egress Filtering (CISA Protective DNS / NIST SP 800-81-2)
+9. TLS Decryption & Cipher Inspection (NIST SP 800-52r2)
+10. L2 Switchport & 802.1X NAC Hardening (DISA STIG L2S)
+11. DDoS & Flood Protection (NIST SP 800-53 SC-5)
+12. SD-WAN & SASE Edge Security (NIST SP 800-207 / CISA Cloud TRA)
+13. WAF & OWASP API Security (PCI-DSS 4.0 Req 6.4.2)
+14. ZTNA & Remote-Access VPN (CISA ZTMM / OMB M-22-09)
+15. Multi-Cloud VPC / SG / NACL / NSG (CIS Cloud / NIST SC-7)
+16. OT / ICS / SCADA Purdue-Model Segmentation (IEC 62443-3-3 / NIST SP 800-82r3)
+17. Enterprise Wi-Fi & WPA3-Enterprise (NIST SP 800-153 / PCI-DSS 4.0)
+18. IPv6 & Dual-Stack Security (OMB M-21-07 / RFC 4890)
+19. Network Management-Plane, SNMPv3, NTP & OOB (DISA STIG / NIST CM-7 & AU-8)
+"""
+from __future__ import annotations
+
+from typing import Any, Callable
+
+from fastapi import APIRouter, Depends, Request
+from fastapi.responses import JSONResponse, Response
+
+from ..db import now
+from ..main import audit, user
+from . import (
+    apiq,
+    fw_bgp_routing,
+    fw_cloud_vpc_sg,
+    fw_ddos_protection,
+    fw_dns_egress,
+    fw_ha_dr,
+    fw_ipv6_dualstack,
+    fw_l2_nac_security,
+    fw_mgmt_plane,
+    fw_nat_exposure,
+    fw_object_hygiene,
+    fw_ot_ics_purdue,
+    fw_sdwan_edge,
+    fw_segmentation,
+    fw_siem_logging,
+    fw_tls_inspect,
+    fw_vpn_fips,
+    fw_waf_api_shield,
+    fw_wifi_wpa3,
+    fw_ztna_remote_access,
+)
+from .apiq import ApiError
+
+router = APIRouter()
+
+COLS_ENTERPRISE_NET_POSTURE = (
+    ("domains_evaluated", "Number of network & firewall security domains audited", "int"),
+    ("overall_score", "Unified 0-100 Enterprise Network & Firewall Security Posture Score", "int"),
+    ("overall_grade", "Executive letter grade (A-F)"),
+    ("enterprise_ready", "Whether overall score >= 80 with zero failing (<60) domains", "bool"),
+    ("ready_domains", "Count of domains passing their compliance baseline", "int"),
+    ("at_risk_domains", "Count of domains scoring below 80", "int"),
+    ("domains", "Per-domain scores, grades, and compliance readiness", "list"),
+    ("top_recommendations", "Deduplicated top cross-domain hardening actions", "list"),
+    ("generated_at", "UTC ISO timestamp of evaluation"),
+)
+
+
+def _grade(score: int) -> str:
+    if score >= 90:
+        return "A"
+    if score >= 80:
+        return "B"
+    if score >= 70:
+        return "C"
+    if score >= 60:
+        return "D"
+    return "F"
+
+
+# (domain_key, human_label, runner_fn, score_key, ready_key_or_none)
+_DOMAIN_REGISTRY: list[tuple[str, str, Callable[[str, str], dict[str, Any]], str, str | None]] = [
+    ("segmentation", "Zero-Trust Micro-Segmentation (NIST 800-207)", lambda t, v: fw_segmentation.audit_zero_trust_segmentation(t, vendor=v), "zero_trust_score", None),
+    ("vpn_fips", "IPsec/IKEv2 FIPS 140-3 Crypto (NIST 800-77)", lambda t, v: fw_vpn_fips.audit_vpn_fips(t, vendor=v), "fips_score", None),
+    ("nat_exposure", "NAT/VIP Exposure (CISA BOD 23-02)", lambda t, v: fw_nat_exposure.audit_nat_exposure(t, vendor=v), "exposure_score", None),
+    ("object_hygiene", "Object Hygiene & Bloat Control", lambda t, v: fw_object_hygiene.audit_object_hygiene(t, vendor=v), "hygiene_score", None),
+    ("ha_dr", "HA & DR Failover Readiness (NIST 800-34)", lambda t, v: fw_ha_dr.audit_ha_dr_readiness(t, vendor=v), "ha_score", None),
+    ("siem_logging", "SIEM Logging & Telemetry (OMB M-21-31)", lambda t, v: fw_siem_logging.audit_siem_logging(t, vendor=v), "logging_score", None),
+    ("bgp_routing", "BGP Routing & RPKI (RFC 7454)", lambda t, v: fw_bgp_routing.audit_bgp_routing(t, vendor=v), "routing_score", None),
+    ("dns_egress", "Protective DNS & Egress (CISA PDNS)", lambda t, v: fw_dns_egress.audit_dns_egress(t, vendor=v), "dns_egress_score", "protective_dns_ready"),
+    ("tls_inspect", "TLS Decryption & Ciphers (NIST 800-52r2)", lambda t, v: fw_tls_inspect.audit_tls_inspect(t, vendor=v), "tls_inspect_score", "nist_800_52_ready"),
+    ("l2_nac", "L2 Switchport & 802.1X NAC (DISA STIG)", lambda t, v: fw_l2_nac_security.audit_l2_nac_security(t, vendor=v), "l2_nac_score", "disa_stig_l2_ready"),
+    ("ddos_protection", "DDoS & Flood Protection (NIST SC-5)", lambda t, v: fw_ddos_protection.audit_ddos_protection(t, vendor=v), "ddos_score", "sc5_ddos_ready"),
+    ("sdwan_edge", "SD-WAN & SASE Edge (CISA Cloud TRA)", lambda t, v: fw_sdwan_edge.audit_sdwan_edge(t, vendor=v), "sdwan_score", "sase_edge_ready"),
+    ("waf_api", "WAF & OWASP API Security (PCI-DSS 4.0)", lambda t, v: fw_waf_api_shield.audit_waf_api_shield(t, vendor=v), "waf_score", "pci_waf_ready"),
+    ("ztna_remote_access", "ZTNA & Remote Access (CISA ZTMM)", lambda t, v: fw_ztna_remote_access.audit_ztna_remote_access(t, vendor=v), "ztna_score", "ztna_ready"),
+    ("cloud_vpc_sg", "Multi-Cloud VPC/SG/NSG (CIS Cloud)", lambda t, v: fw_cloud_vpc_sg.audit_cloud_vpc_sg(t, provider=v), "cloud_fw_score", "cis_cloud_ready"),
+    ("ot_ics_purdue", "OT/ICS Purdue Segmentation (IEC 62443)", lambda t, v: fw_ot_ics_purdue.audit_ot_ics_purdue(t, vendor=v), "ot_purdue_score", "iec62443_ready"),
+    ("wifi_wpa3", "Enterprise Wi-Fi & WPA3 (NIST 800-153)", lambda t, v: fw_wifi_wpa3.audit_wifi_wpa3(t, vendor=v), "wifi_score", "nist_wifi_ready"),
+    ("ipv6_dualstack", "IPv6 & Dual-Stack (OMB M-21-07)", lambda t, v: fw_ipv6_dualstack.audit_ipv6_dualstack(t, vendor=v), "ipv6_score", "omb_m2107_ready"),
+    ("mgmt_plane", "Management-Plane, SNMPv3 & OOB (DISA STIG)", lambda t, v: fw_mgmt_plane.audit_mgmt_plane(t, vendor=v), "mgmt_score", "stig_mgmt_ready"),
+]
+
+_DOMAIN_MAP = {row[0]: row for row in _DOMAIN_REGISTRY}
+
+
+def build_enterprise_network_posture(
+    config_text: str = "",
+    *,
+    vendor: str = "",
+    domains: list[str] | None = None,
+    configs_by_domain: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """Run up to 19 multi-vendor network/firewall security auditors and return a unified posture index."""
+    base_text = (config_text or "").strip()
+    by_dom = {str(k).strip().lower(): str(v or "").strip() for k, v in (configs_by_domain or {}).items() if str(v or "").strip()}
+
+    if not base_text and not by_dom:
+        raise ValueError("Provide non-empty config_text or configs_by_domain mapping")
+
+    if domains:
+        selected_keys = [str(d).strip().lower() for d in domains if str(d).strip().lower() in _DOMAIN_MAP]
+        if not selected_keys:
+            raise ValueError(f"No valid domain keys specified; available: {', '.join(_DOMAIN_MAP)}")
+    elif by_dom and not base_text:
+        selected_keys = [k for k in by_dom if k in _DOMAIN_MAP]
+        if not selected_keys:
+            raise ValueError(f"No valid domain keys in configs_by_domain; available: {', '.join(_DOMAIN_MAP)}")
+    else:
+        selected_keys = list(_DOMAIN_MAP.keys())
+
+    domain_rows: list[dict[str, Any]] = []
+    recs_seen: set[str] = set()
+    top_recs: list[str] = []
+
+    for key in selected_keys:
+        _, label, runner, score_key, ready_key = _DOMAIN_MAP[key]
+        cfg = by_dom.get(key) or base_text
+        if not cfg:
+            continue
+        res = runner(cfg, vendor)
+        sc = int(res.get(score_key, 0))
+        ready = bool(res.get(ready_key)) if ready_key else (sc >= 80)
+        domain_rows.append(
+            {
+                "domain": key,
+                "label": label,
+                "score": sc,
+                "grade": _grade(sc),
+                "ready": ready,
+            }
+        )
+        for rec in res.get("recommendations") or []:
+            r_str = str(rec).strip()
+            if r_str and r_str not in recs_seen and len(top_recs) < 12:
+                recs_seen.add(r_str)
+                top_recs.append(f"[{key}] {r_str}")
+
+    if not domain_rows:
+        raise ValueError("No domains were evaluated")
+
+    overall = round(sum(r["score"] for r in domain_rows) / len(domain_rows))
+    ready_count = sum(1 for r in domain_rows if r["ready"])
+    at_risk_count = sum(1 for r in domain_rows if r["score"] < 80)
+    enterprise_ready = overall >= 80 and all(r["score"] >= 60 for r in domain_rows)
+
+    return {
+        "domains_evaluated": len(domain_rows),
+        "overall_score": overall,
+        "overall_grade": _grade(overall),
+        "enterprise_ready": enterprise_ready,
+        "ready_domains": ready_count,
+        "at_risk_domains": at_risk_count,
+        "domains": domain_rows,
+        "top_recommendations": top_recs,
+        "generated_at": now(),
+    }
+
+
+def render_enterprise_network_posture_markdown(res: dict[str, Any]) -> str:
+    lines = [
+        "# Unified 19-Domain Enterprise Network & Firewall Security Posture Index",
+        "",
+        f"- **Overall Posture Score:** **{res['overall_score']} / 100 ({res['overall_grade']})** across `{res['domains_evaluated']}` domains",
+        f"- **Enterprise Ready:** `{'YES' if res['enterprise_ready'] else 'NO'}` | **Passing Domains:** `{res['ready_domains']}` | **At-Risk (<80):** `{res['at_risk_domains']}`",
+        "",
+        "| Domain | Score | Grade | Baseline Ready |",
+        "| --- | ---: | :---: | :---: |",
+    ]
+    for d in res.get("domains") or []:
+        lines.append(f"| {d['label']} (`{d['domain']}`) | {d['score']} | {d['grade']} | {'YES' if d['ready'] else 'NO'} |")
+    if res.get("top_recommendations"):
+        lines.extend(["", "## Top Cross-Domain Hardening Actions", ""])
+        for r in res["top_recommendations"]:
+            lines.append(f"- {r}")
+    lines.append("")
+    return "\n".join(lines)
+
+
+@router.post("/api/v1/network/enterprise-posture/audit")
+async def api_network_enterprise_posture_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    if not apiq.allowed_orgs(tok):
+        raise ApiError(403, "forbidden", "Token has no organization access")
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    try:
+        doms = body.get("domains")
+        if doms is not None and not isinstance(doms, list):
+            doms = None
+        by_dom = body.get("configs_by_domain")
+        if by_dom is not None and not isinstance(by_dom, dict):
+            by_dom = None
+        res = build_enterprise_network_posture(
+            str(body.get("config_text") or ""),
+            vendor=str(body.get("vendor") or ""),
+            domains=doms,
+            configs_by_domain=by_dom,
+        )
+    except ValueError as exc:
+        raise ApiError(400, "invalid_parameter", str(exc))
+    return JSONResponse(res)
+
+
+@router.post("/network/enterprise-posture/audit.md")
+async def ui_network_enterprise_posture_md(request: Request, u=Depends(user)):
+    form = await request.form()
+    res = build_enterprise_network_posture(
+        str(form.get("config_text") or ""),
+        vendor=str(form.get("vendor") or ""),
+    )
+    audit(u, f"Exported 19-Domain Enterprise Network Posture Index ({res['overall_score']}/100, {res['domains_evaluated']} domains)")
+    return Response(
+        render_enterprise_network_posture_markdown(res),
+        media_type="text/markdown; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="mmit-enterprise-network-posture.md"'},
+    )
