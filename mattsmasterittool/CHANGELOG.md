@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 25.0.0-beta.1 (2026-12-25)
+
+### Highlights (Ed25519-Signed Landmark Release — 1,475 Combined Posture & 902 Modules)
+- **GovCon Buy American Act (FAR 52.225-1), Trade Agreements Act (FAR 52.225-5) & Berry Amendment (DFARS 252.225-7012) Domestic Sourcing Auditor (`v2350-govcon-baa-taa-berry-domestic-sourcing-audit`):**
+  - Added `k_govcon_domestic_sourcing_items` and `GET /api/v1/contracts/govcon-baa-taa-berry-sourcing-audit` auditing country-of-origin, TAA designated-country compliance, and Berry Amendment domestic specialty-metals/textiles requirements.
+- **Enterprise Firewall Suite `FWV138A`–`FWV138D` (`v2480-fw-rsh514-soapxxe-ssti1336-clickjack1021-suite`):**
+  - Added Legacy Berkeley `rsh`/`rlogin`/`rexec` (TCP 512–514) Cleartext FW, SOAP 1.1/1.2 XML XXE (`CWE-611`) & Billion Laughs WAF, Server-Side Template Injection (`SSTI` / `CWE-1336`) WAF, and HTTP Clickjacking (`CWE-1021` `XFO`/`CSP`/`COOP`/`CORP`) WAF guards.
+
 ## 24.9.0-beta.1 (2026-12-25)
 
 ### Highlights

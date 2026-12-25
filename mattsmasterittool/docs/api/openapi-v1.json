@@ -134953,6 +134953,74 @@
         ]
       }
     },
+    "/api/v1/contracts/govcon-baa-taa-berry-sourcing-audit": {
+      "get": {
+        "description": "Audits k_govcon_domestic_sourcing_items rows from the caller's organization for Trade Agreements Act end products from non-designated countries, Buy American Act end products below the 65 percent domestic content threshold, Berry Amendment specialty metals and textile breaches, expired or soon-expiring non-availability waivers, and missing, expired or soon-expiring bill-of-materials country-of-origin certifications (FAR 52.225-1, FAR 52.225-5, DFARS 252.225-7012). Optional regime (BAA, TAA, BERRY) and status (compliant, at_risk, non_compliant) filters.",
+        "operationId": "getGovconBaaTaaBerrySourcingAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Enterprise GovCon Buy American Act (BAA / FAR 52.225-1), Trade Agreements Act (TAA / FAR 52.225-5) & Berry Amendment (DFARS 252.225-7012) Country-of-Origin & Domestic Sourcing Compliance auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/govcon-cpars-fapiis-past-performance-cure-audit": {
       "get": {
         "description": "Audits k_govcon_cpars_evaluations rows from the caller's organization for active FAR 49.402-3 show-cause notices, adverse FAPIIS / SAM.gov responsibility entries, Unsatisfactory and Marginal CPARS factor ratings, active FAR 49.607 cure notices, missed or soon-closing FAR 42.1503 14-day contractor comment windows, Would Not Recommend decisions, unapproved remediation plans and pending rating disputes (FAR Subpart 42.15, FAR 42.1503, FAR 9.104 / FAPIIS, FAR Subpart 49.4).",
@@ -188364,6 +188432,104 @@
         ]
       }
     },
+    "/api/v1/network/http-clickjacking-xfo-coop-sec/audit": {
+      "post": {
+        "operationId": "auditHttpClickjackingXfoCoopSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "failed_controls": {
+                      "description": "Count of failed security controls",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed remediation findings",
+                      "type": "array"
+                    },
+                    "grade": {
+                      "description": "Letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "ip": {
+                      "description": "Management or VIP address (RFC 5737)",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Weighted compliance score (0-100)",
+                      "type": "integer"
+                    },
+                    "status": {
+                      "description": "Pass or Fail compliance verdict",
+                      "type": "string"
+                    },
+                    "target": {
+                      "description": "Audited firewall, WAF, or gateway hostname",
+                      "type": "string"
+                    },
+                    "zone": {
+                      "description": "Security zone or VRF",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit edge WAFs and CDNs for CWE-1021 clickjacking defenses, enforcing X-Frame-Options DENY/SAMEORIGIN paired with CSP frame-ancestors, setting COOP/CORP cross-origin isolation headers, and rejecting legacy ALLOW-FROM",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/http-cookie-rfc6265-samesite-sec/audit": {
       "post": {
         "operationId": "auditHttpCookieRfc6265SamesiteSec",
@@ -189405,6 +189571,104 @@
           }
         ],
         "summary": "Audit WAF and reverse-proxy HTTP Range (RFC 9110) overlapping-range DoS limits, max-ranges caps, and 206 cache-key isolation",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/http-ssti-template-cwe1336-sec/audit": {
+      "post": {
+        "operationId": "auditHttpSstiTemplateCwe1336Sec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "failed_controls": {
+                      "description": "Count of failed security controls",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed remediation findings",
+                      "type": "array"
+                    },
+                    "grade": {
+                      "description": "Letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "ip": {
+                      "description": "Management or VIP address (RFC 5737)",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Weighted compliance score (0-100)",
+                      "type": "integer"
+                    },
+                    "status": {
+                      "description": "Pass or Fail compliance verdict",
+                      "type": "string"
+                    },
+                    "target": {
+                      "description": "Audited firewall, WAF, or gateway hostname",
+                      "type": "string"
+                    },
+                    "zone": {
+                      "description": "Security zone or VRF",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit edge WAFs and API gateways for CWE-1336 Server-Side Template Injection defenses across Jinja2, Twig, Freemarker, Velocity, and EL expressions, blocking class-introspection RCE chains and raw template uploads",
         "tags": [
           "Firewall"
         ]
@@ -223139,6 +223403,104 @@
         ]
       }
     },
+    "/api/v1/network/rsh-rlogin-rexec-cleartext-sec/audit": {
+      "post": {
+        "operationId": "auditRshRloginRexecCleartextSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "failed_controls": {
+                      "description": "Count of failed security controls",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed remediation findings",
+                      "type": "array"
+                    },
+                    "grade": {
+                      "description": "Letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "ip": {
+                      "description": "Management or VIP address (RFC 5737)",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Weighted compliance score (0-100)",
+                      "type": "integer"
+                    },
+                    "status": {
+                      "description": "Pass or Fail compliance verdict",
+                      "type": "string"
+                    },
+                    "target": {
+                      "description": "Audited firewall, WAF, or gateway hostname",
+                      "type": "string"
+                    },
+                    "zone": {
+                      "description": "Security zone or VRF",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit perimeter and management firewalls for blocking legacy Berkeley rsh/rlogin/rexec TCP 512-514, preventing IP-spoofed .rhosts trust bypass, enforcing SSHv2 Ed25519/FIPS replacement, and logging residual r-service SYN attempts",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/rsvp-te-mpls-rfc2747-frr-sec/audit": {
       "post": {
         "description": "Evaluates MPLS-TE/RSVP backbone security against IETF RFC 2747 and RFC 4090.",
@@ -229093,6 +229455,104 @@
           }
         ],
         "summary": "Audit SNMPv3 authPriv, gNMI/NETCONF & Streaming Telemetry Security (NIST CM-7 / DISA STIG)",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/soap-xml-xxe-billion-laughs-sec/audit": {
+      "post": {
+        "operationId": "auditSoapXmlXxeBillionLaughsSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "failed_controls": {
+                      "description": "Count of failed security controls",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed remediation findings",
+                      "type": "array"
+                    },
+                    "grade": {
+                      "description": "Letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "ip": {
+                      "description": "Management or VIP address (RFC 5737)",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Weighted compliance score (0-100)",
+                      "type": "integer"
+                    },
+                    "status": {
+                      "description": "Pass or Fail compliance verdict",
+                      "type": "string"
+                    },
+                    "target": {
+                      "description": "Audited firewall, WAF, or gateway hostname",
+                      "type": "string"
+                    },
+                    "zone": {
+                      "description": "Security zone or VRF",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit XML gateways and edge WAFs for blocking SOAP DTD/XXE CWE-611 payloads, capping XML nesting depth and entity expansion against Billion Laughs DoS, enforcing WS-Security SHA-256+ signatures, and blocking XSLT/XPath injection",
         "tags": [
           "Firewall"
         ]

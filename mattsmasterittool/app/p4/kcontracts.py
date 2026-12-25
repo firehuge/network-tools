@@ -647,6 +647,7 @@ def migrate():
         ensure_fedramp_conmon_poam_packages_table()
         c.executescript(PCI_V4_CDE_ENCLAVES_SCHEMA)
         ensure_hipaa_ephi_systems_table()
+        ensure_govcon_domestic_sourcing_items_table()
         ensure_govcon_gfp_property_records_table()
         ensure_govcon_prevailing_wage_contracts_table()
         ensure_govcon_nispom_facilities_table()
@@ -50411,3 +50412,310 @@ def api_contracts_govcon_gfp_iuid_pmsa_audit(request: Request):
     p = request.query_params
     return JSONResponse(build_govcon_gfp_iuid_pmsa_audit(
         org_id=org_id, category=p.get("category") or "", status=p.get("status") or ""))
+
+# ---------------- v23.50 enterprise GovCon Buy American Act (BAA / FAR 52.225-1), Trade Agreements Act (TAA / FAR 52.225-5) and Berry Amendment (DFARS 252.225-7012) country-of-origin and domestic sourcing compliance auditor ----------------
+GOVCON_DOMESTIC_SOURCING_ITEMS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_domestic_sourcing_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    item_code TEXT NOT NULL,
+    contract_number TEXT NOT NULL,
+    product_name TEXT NOT NULL,
+    regime TEXT NOT NULL,
+    country_of_origin TEXT NOT NULL,
+    taa_designated_country INTEGER NOT NULL DEFAULT 1,
+    domestic_content_pct REAL NOT NULL,
+    berry_compliant INTEGER NOT NULL DEFAULT 1,
+    bom_origin_cert_on_file INTEGER NOT NULL DEFAULT 1,
+    cert_expiry_date TEXT,
+    waiver_approved INTEGER NOT NULL DEFAULT 0,
+    waiver_expiry_date TEXT,
+    contract_value_usd REAL NOT NULL,
+    supplier_name TEXT NOT NULL,
+    sourcing_owner TEXT NOT NULL,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_domestic_sourcing_items_org_code
+    ON k_govcon_domestic_sourcing_items (org_id, item_code);
+"""
+
+
+GOVCON_DS_REGIMES = ("BAA", "TAA", "BERRY")
+
+
+GOVCON_DS_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_DS_BAA_MIN_DOMESTIC_PCT = 65.0
+
+
+GOVCON_DS_SOON_DAYS = 60
+
+
+GOVCON_DS_PENALTIES = {
+    "taa_non_designated_country": 40,
+    "baa_domestic_content_below_threshold": 35,
+    "berry_amendment_breach": 40,
+    "waiver_expired": 20,
+    "waiver_expiring_soon": 10,
+    "bom_origin_cert_missing": 15,
+    "origin_cert_expired": 15,
+    "origin_cert_expiring_soon": 10,
+}
+
+
+GOVCON_DS_NONCOMPLIANT_FLAGS = (
+    "taa_non_designated_country", "baa_domestic_content_below_threshold", "berry_amendment_breach",
+)
+
+
+GOVCON_DS_FAR_CLAUSES = [
+    "FAR 52.225-1 (BAA)",
+    "FAR 52.225-2 Buy American Certificate",
+    "FAR 52.225-5 (TAA)",
+    "FAR 52.225-6 Trade Agreements Certificate",
+    "DFARS 252.225-7012 (Berry)",
+    "DFARS 252.225-7001 Buy American and Balance of Payments Program",
+]
+
+
+def ensure_govcon_domestic_sourcing_items_table() -> None:
+    """Create k_govcon_domestic_sourcing_items if missing."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_DOMESTIC_SOURCING_ITEMS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _ds_org_int(org_id):
+    if org_id is None or str(org_id).strip() == "":
+        return None
+    try:
+        return int(str(org_id).strip())
+    except (TypeError, ValueError):
+        return -1
+
+
+def _ds_flag(v, default: int = 0) -> int:
+    return 1 if _ci_int(v, default) == 1 else 0
+
+
+def _ds_float(v, default: float = 0.0) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def _ds_date(v):
+    """Parse a strict YYYY-MM-DD date string; return None when empty or invalid."""
+    s = str(v or "").strip()
+    if len(s) != 10 or s[4] != "-" or s[7] != "-":
+        return None
+    try:
+        d = dt.date.fromisoformat(s)
+    except ValueError:
+        return None
+    return d if d.isoformat() == s else None
+
+
+def build_govcon_baa_taa_berry_sourcing_audit(org_id=None, regime: str = "", status: str = "") -> dict:
+    """Audit GovCon supplied end products for Buy American Act (FAR 52.225-1) domestic content below 65 percent, Trade Agreements Act (FAR 52.225-5) products from non-designated countries, Berry Amendment (DFARS 252.225-7012) specialty-metals and textile breaches, expired or soon-expiring non-availability waivers, and missing or expired bill-of-materials country-of-origin certifications."""
+    ensure_govcon_domestic_sourcing_items_table()
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    soon = today + dt.timedelta(days=GOVCON_DS_SOON_DAYS)
+    org_filter = _ds_org_int(org_id)
+    regime_filter = str(regime or "").strip().upper()
+    if regime_filter not in GOVCON_DS_REGIMES:
+        regime_filter = ""
+    status_filter = str(status or "").strip().lower().replace("-", "_")
+    if status_filter not in GOVCON_DS_STATUSES:
+        status_filter = ""
+    if org_filter is None:
+        rows = []
+    else:
+        rows = _safe_rows(
+            "SELECT id, org_id, item_code, contract_number, product_name, regime, country_of_origin, "
+            "taa_designated_country, domestic_content_pct, berry_compliant, bom_origin_cert_on_file, "
+            "cert_expiry_date, waiver_approved, waiver_expiry_date, contract_value_usd, supplier_name, "
+            "sourcing_owner, notes, updated_at "
+            "FROM k_govcon_domestic_sourcing_items WHERE org_id = ? ORDER BY item_code, id",
+            (org_filter,),
+        )
+
+    items: list[dict] = []
+    for r in rows:
+        code = str(r.get("item_code") or "").strip()
+        contract_no = str(r.get("contract_number") or "").strip()
+        product = str(r.get("product_name") or "").strip()
+        reg = str(r.get("regime") or "").strip().upper()
+        origin = str(r.get("country_of_origin") or "").strip().upper()
+        label = f"{code} {product}".strip()
+        designated = _ds_flag(r.get("taa_designated_country"), 1)
+        domestic_pct = _ds_float(r.get("domestic_content_pct"))
+        berry_ok = _ds_flag(r.get("berry_compliant"), 1)
+        cert_on_file = _ds_flag(r.get("bom_origin_cert_on_file"), 1)
+        cert_raw = str(r.get("cert_expiry_date") or "").strip()
+        cert_d = _ds_date(cert_raw)
+        waiver_ok = _ds_flag(r.get("waiver_approved"), 0)
+        waiver_raw = str(r.get("waiver_expiry_date") or "").strip()
+        waiver_d = _ds_date(waiver_raw)
+        value = max(0.0, _ds_float(r.get("contract_value_usd")))
+
+        waiver_expired = bool(waiver_ok == 1 and waiver_d is not None and waiver_d < today)
+        waiver_active = bool(waiver_ok == 1 and not waiver_expired)
+        waiver_soon = bool(waiver_active and waiver_d is not None and today <= waiver_d <= soon)
+        days_to_waiver_expiry = (waiver_d - today).days if waiver_d is not None else None
+        days_to_cert_expiry = (cert_d - today).days if cert_d is not None else None
+
+        flags = {
+            "taa_non_designated_country": bool(reg == "TAA" and designated == 0 and not waiver_active),
+            "baa_domestic_content_below_threshold": bool(
+                reg == "BAA" and domestic_pct < GOVCON_DS_BAA_MIN_DOMESTIC_PCT and not waiver_active),
+            "berry_amendment_breach": bool(reg == "BERRY" and berry_ok == 0 and not waiver_active),
+            "waiver_expired": waiver_expired,
+            "waiver_expiring_soon": waiver_soon,
+            "bom_origin_cert_missing": bool(cert_on_file == 0),
+            "origin_cert_expired": bool(cert_on_file == 1 and cert_d is not None and cert_d < today),
+            "origin_cert_expiring_soon": bool(cert_on_file == 1 and cert_d is not None and today <= cert_d <= soon),
+        }
+
+        found: list[dict] = []
+
+        def add(flag, severity, message, clause):
+            found.append({"code": flag, "severity": severity, "item_code": code, "product_name": product,
+                          "message": message, "far_clause": clause, "penalty": GOVCON_DS_PENALTIES[flag]})
+
+        if flags["taa_non_designated_country"]:
+            add("taa_non_designated_country", "critical",
+                f"{label}: country of origin {origin or 'unknown'} is not a TAA designated country and no active "
+                f"waiver is on file", "FAR 52.225-5 (TAA)")
+        if flags["baa_domestic_content_below_threshold"]:
+            add("baa_domestic_content_below_threshold", "critical",
+                f"{label}: domestic content {domestic_pct:.1f}% is below the Buy American "
+                f"{GOVCON_DS_BAA_MIN_DOMESTIC_PCT:.0f}% threshold and no active waiver is on file",
+                "FAR 52.225-1 (BAA)")
+        if flags["berry_amendment_breach"]:
+            add("berry_amendment_breach", "critical",
+                f"{label}: Berry Amendment specialty metals, textile or clothing domestic-source requirement not met "
+                f"and no active waiver is on file", "DFARS 252.225-7012 (Berry)")
+        if flags["waiver_expired"]:
+            add("waiver_expired", "high",
+                f"{label}: approved non-availability waiver expired on {waiver_raw} "
+                f"({-days_to_waiver_expiry} days ago)", "FAR 25.103 / DFARS 225.103")
+        if flags["waiver_expiring_soon"]:
+            add("waiver_expiring_soon", "medium",
+                f"{label}: approved non-availability waiver expires on {waiver_raw} "
+                f"(in {days_to_waiver_expiry} days)", "FAR 25.103 / DFARS 225.103")
+        if flags["bom_origin_cert_missing"]:
+            add("bom_origin_cert_missing", "medium",
+                f"{label}: bill-of-materials country-of-origin certification is not on file",
+                "FAR 52.225-2 / FAR 52.225-6")
+        if flags["origin_cert_expired"]:
+            add("origin_cert_expired", "medium",
+                f"{label}: bill-of-materials country-of-origin certification expired on {cert_raw} "
+                f"({-days_to_cert_expiry} days ago)", "FAR 52.225-2 / FAR 52.225-6")
+        if flags["origin_cert_expiring_soon"]:
+            add("origin_cert_expiring_soon", "low",
+                f"{label}: bill-of-materials country-of-origin certification expires on {cert_raw} "
+                f"(in {days_to_cert_expiry} days)", "FAR 52.225-2 / FAR 52.225-6")
+
+        risk = min(100, sum(f["penalty"] for f in found))
+        if any(flags[k] for k in GOVCON_DS_NONCOMPLIANT_FLAGS):
+            comp = "non_compliant"
+        elif found:
+            comp = "at_risk"
+        else:
+            comp = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _ds_org_int(r.get("org_id")),
+            "item_code": code,
+            "contract_number": contract_no,
+            "product_name": product,
+            "regime": reg,
+            "country_of_origin": origin,
+            "taa_designated_country": designated,
+            "domestic_content_pct": domestic_pct,
+            "baa_domestic_content_threshold_pct": GOVCON_DS_BAA_MIN_DOMESTIC_PCT,
+            "berry_compliant": berry_ok,
+            "bom_origin_cert_on_file": cert_on_file,
+            "cert_expiry_date": cert_raw or None,
+            "days_to_cert_expiry": days_to_cert_expiry,
+            "waiver_approved": waiver_ok,
+            "waiver_expiry_date": waiver_raw or None,
+            "days_to_waiver_expiry": days_to_waiver_expiry,
+            "waiver_active": 1 if waiver_active else 0,
+            "contract_value_usd": value,
+            "supplier_name": str(r.get("supplier_name") or "").strip(),
+            "sourcing_owner": str(r.get("sourcing_owner") or "").strip(),
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["risk_score"] = risk
+        item["compliance_status"] = comp
+        items.append(item)
+
+    if regime_filter:
+        items = [p for p in items if p["regime"] == regime_filter]
+    if status_filter:
+        items = [p for p in items if p["compliance_status"] == status_filter]
+
+    findings = [f for p in items for f in p["findings"]]
+    n = len(items)
+    compliant_n = sum(1 for p in items if p["compliance_status"] == "compliant")
+    at_risk_n = sum(1 for p in items if p["compliance_status"] == "at_risk")
+    non_compliant_n = sum(1 for p in items if p["compliance_status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "non_compliant"
+    elif at_risk_n:
+        overall = "at_risk"
+    else:
+        overall = "compliant"
+    summary = {
+        "total_items": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "baa_count": sum(1 for p in items if p["regime"] == "BAA"),
+        "taa_count": sum(1 for p in items if p["regime"] == "TAA"),
+        "berry_count": sum(1 for p in items if p["regime"] == "BERRY"),
+        "taa_breach_count": sum(1 for p in items if p["taa_non_designated_country"]),
+        "baa_shortfall_count": sum(1 for p in items if p["baa_domestic_content_below_threshold"]),
+        "berry_breach_count": sum(1 for p in items if p["berry_amendment_breach"]),
+        "cert_gap_count": sum(1 for p in items if p["bom_origin_cert_missing"] or p["origin_cert_expired"]),
+        "active_waiver_count": sum(1 for p in items if p["waiver_active"] == 1),
+        "total_contract_value_usd": round(sum(p["contract_value_usd"] for p in items), 2),
+        "at_risk_value_usd": round(sum(p["contract_value_usd"] for p in items
+                                       if p["compliance_status"] != "compliant"), 2),
+        "overall_readiness_pct": round(sum(100 - p["risk_score"] for p in items) / n, 1) if n else 100.0,
+        "overall_status": overall,
+        "far_clauses": list(GOVCON_DS_FAR_CLAUSES),
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"regime": regime_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "items": items,
+        "findings": findings,
+        "far_clauses": list(GOVCON_DS_FAR_CLAUSES),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-baa-taa-berry-sourcing-audit")
+def api_contracts_govcon_baa_taa_berry_sourcing_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_baa_taa_berry_sourcing_audit(
+        org_id=org_id, regime=p.get("regime") or "", status=p.get("status") or ""))
