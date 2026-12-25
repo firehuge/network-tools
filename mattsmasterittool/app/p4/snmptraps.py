@@ -136,3 +136,109 @@ def v2c_save(u=Depends(user), sites: str = Form(""), community: str = Form(""), 
     traprx.set_v2c(lst, community.strip() or None)
     audit(u, "SNMPv1/v2c trap opt-in " + (f"enabled for sites: {', '.join(lst)}" if lst else "switched off"))
     return go("/monitoring/traps", "SNMPv1/v2c traps allowed for: " + ", ".join(lst) + ". A finding was raised." if lst else "SNMPv1/v2c traps are refused again (SNMPv3 only)")
+
+
+# ---------------------------------------------------------------------------
+# Pillar 78: SNMPv3 Trap Ingestion Security & Drop-Rate Auditor
+# ---------------------------------------------------------------------------
+def audit_snmp_trap_security(org_id=None) -> dict:
+    """Audit SNMP trap protocol versions (v1/v2c vs v3 authPriv) and trap drop/rejection bursts."""
+    from datetime import datetime, timezone
+    from app.db import q as _q
+
+    now = datetime.now(timezone.utc)
+
+    def _safe(sql, p=()):
+        try:
+            return _q(sql, p) or []
+        except Exception:
+            return []
+
+    traps = _safe("SELECT id, src_ip, version, sec_level, outcome FROM snmp_traps ORDER BY id DESC LIMIT 500", ())
+    drops = _safe("SELECT day, src_ip, reason, n FROM snmp_trap_drops ORDER BY n DESC LIMIT 100", ())
+
+    findings = []
+    score = 100
+
+    legacy_sources = set()
+    weak_v3_sources = set()
+    for t in traps:
+        ver = (t.get("version") or "").lower().strip()
+        sec = (t.get("sec_level") or "").lower().strip()
+        src = t.get("src_ip") or "unknown"
+        if ver in ("1", "v1", "2", "2c", "v2c"):
+            legacy_sources.add(src)
+        elif ver in ("3", "v3") and sec and sec != "authpriv":
+            weak_v3_sources.add(src)
+
+    if legacy_sources:
+        score -= min(30, len(legacy_sources) * 15)
+        findings.append({
+            "severity": "critical",
+            "code": "SNMP_LEGACY_V1_V2C_TRAPS",
+            "sources": sorted(legacy_sources)[:10],
+            "detail": f"{len(legacy_sources)} source(s) sent cleartext SNMPv1/v2c traps.",
+            "remediation": "Migrate all trap senders to SNMPv3 authPriv (SHA-256 + AES-128/256).",
+        })
+    if weak_v3_sources:
+        score -= min(20, len(weak_v3_sources) * 10)
+        findings.append({
+            "severity": "high",
+            "code": "SNMPV3_WEAK_SECURITY_LEVEL",
+            "sources": sorted(weak_v3_sources)[:10],
+            "detail": f"{len(weak_v3_sources)} source(s) sent SNMPv3 traps without authPriv encryption.",
+            "remediation": "Enforce SNMPv3 authPriv on all trap engines (NIST SC-8).",
+        })
+
+    total_drops = sum(int(d.get("n") or 0) for d in drops)
+    if total_drops > 0:
+        score -= min(20, 10 if total_drops < 50 else 20)
+        findings.append({
+            "severity": "high" if total_drops >= 50 else "medium",
+            "code": "SNMP_TRAP_DROPS_DETECTED",
+            "total_drops": total_drops,
+            "detail": f"{total_drops} SNMP trap(s) were dropped across {len(drops)} source/reason bucket(s).",
+            "remediation": "Review snmp_trap_drops for misconfigured engine IDs, invalid USM credentials, or flood sources.",
+        })
+
+    score = max(0, min(100, score))
+    return {
+        "audited_at": now.isoformat(),
+        "frameworks": ["NIST SP 800-53 SC-8", "NIST SP 800-53 AU-9", "DISA STIG SNMPv3", "CIS Control 4"],
+        "summary": {
+            "score": score,
+            "grade": "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F"))),
+            "traps_sampled": len(traps),
+            "legacy_v1_v2c_sources": len(legacy_sources),
+            "weak_v3_sources": len(weak_v3_sources),
+            "total_drops": total_drops,
+            "findings_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+from fastapi import Request
+
+@router.get("/api/v1/compliance/snmp-trap-security-audit")
+def api_v1_snmp_trap_security_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from app.p4.tenancy import api_auth
+    tok = api_auth(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    rep = audit_snmp_trap_security(org_id=org_id)
+    if (format or "").lower() == "md":
+        s = rep["summary"]
+        lines = [
+            "# SNMPv3 Trap Ingestion Security & Drop-Rate Audit",
+            f"- **Score:** {s['score']}/100 (Grade {s['grade']})",
+            f"- **Sampled Traps:** {s['traps_sampled']} | **Legacy v1/v2c Sources:** {s['legacy_v1_v2c_sources']} | **Weak v3 Sources:** {s['weak_v3_sources']} | **Total Drops:** {s['total_drops']}",
+            "",
+            "## Findings",
+        ]
+        for f in rep["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] `{f['code']}`: {f['detail']}")
+        if not rep["findings"]:
+            lines.append("- None (compliant)")
+        return PlainTextResponse("\n".join(lines))
+    return JSONResponse(rep)

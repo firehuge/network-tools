@@ -537,6 +537,7 @@ def migrate():
         c.executescript(SCRM_FLOWDOWN_SCHEMA)
         c.executescript(SOVEREIGN_CLOUD_ENCLAVE_SCHEMA)
         c.executescript(TECH_DEBT_SCHEMA)
+        c.executescript(WORKFORCE_8140_SCHEMA)
         c.execute("CREATE TABLE IF NOT EXISTS fin_customer_contracts(id INTEGER PRIMARY KEY, org_id INTEGER, opp_id INTEGER, name TEXT, kind TEXT, start TEXT, end_date TEXT, value REAL, status TEXT DEFAULT 'Active', notes TEXT, created TEXT)")
         have = {r[1] for r in c.execute("PRAGMA table_info(fin_customer_contracts)").fetchall()}
         for col, decl in K_COLS:
@@ -15989,5 +15990,371 @@ def api_contracts_tech_debt_fitara_modernization_audit(request: Request):
             render_tech_debt_fitara_modernization_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-tech-debt-fitara-modernization-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+WORKFORCE_8140_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_workforce_8140_assignments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    assignment_code TEXT UNIQUE NOT NULL,
+    role_title TEXT NOT NULL,
+    personnel_handle TEXT NOT NULL,
+    work_role_code TEXT NOT NULL,
+    proficiency_level TEXT NOT NULL,
+    contract_id INTEGER,
+    is_key_personnel INTEGER NOT NULL DEFAULT 0,
+    co_substitution_approved INTEGER NOT NULL DEFAULT 1,
+    required_cert_name TEXT NOT NULL,
+    cert_held INTEGER NOT NULL DEFAULT 1,
+    cert_expiry_date TEXT,
+    cpe_credits_completed INTEGER NOT NULL DEFAULT 40,
+    cpe_credits_required INTEGER NOT NULL DEFAULT 40,
+    backup_bench_count INTEGER NOT NULL DEFAULT 2,
+    monthly_billable_value_usd REAL NOT NULL DEFAULT 0.0,
+    status TEXT NOT NULL DEFAULT 'active',
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+"""
+
+
+WF8_LEVELS = ("basic", "intermediate", "advanced", "iat_ii", "iat_iii", "iam_iii")
+
+
+WF8_STATUSES = ("active", "vacant", "substitution_pending", "transitioning")
+
+
+WF8_VACANT_STATES = ("vacant", "substitution_pending")
+
+
+WF8_EXPIRING_DAYS = 60
+
+
+WF8_RENEWAL_DAYS = 120
+
+
+WF8_CPE_WINDOW_DAYS = 90
+
+
+WF8_REFERENCES = [
+    {"citation": "DoD Directive 8140.01 / DoDM 8140.03 Cyberspace Workforce Qualification & Management", "title": "DoD Cyberspace Workforce Management and Qualification Program", "relevance": "Qualification requirements, foundational and residential training, and continuing professional development for personnel in DoD cyber work roles"},
+    {"citation": "NIST SP 800-181r1 NICE Workforce Framework for Cybersecurity", "title": "Workforce Framework for Cybersecurity (NICE Framework)", "relevance": "Common taxonomy of cyber work roles, tasks, knowledge and skills used to map personnel qualifications to assigned work roles"},
+    {"citation": "FAR / Agency Key-Personnel Substitution & Notice Clauses", "title": "Contract Key Personnel clauses and substitution approval requirements", "relevance": "Named Key Personnel must be maintained or replaced only with prior written Contracting Officer approval, with prompt notice of vacancy or substitution"},
+    {"citation": "DCAA Labor Qualification & Unallowable Billing Prevention", "title": "DCAA Contract Audit Manual labor qualification and billing review guidance", "relevance": "Labor billed for personnel who do not meet contract qualification requirements may be questioned or disallowed"},
+]
+
+
+WF8_REMEDIATION = {
+    "required_cert_not_held": ("Assign a qualified person who holds the required DoD 8140 / baseline credential, or obtain and record the credential before further billing", "DoD Directive 8140.01 / DoDM 8140.03 Cyberspace Workforce Qualification & Management"),
+    "required_cert_expired": ("Renew the expired required credential immediately and review billed labor for possible disallowance until the credential is current", "DCAA Labor Qualification & Unallowable Billing Prevention"),
+    "key_personnel_substitution_unapproved": ("Notify the Contracting Officer and obtain written approval for the Key Personnel vacancy or substitution before the replacement performs", "FAR / Agency Key-Personnel Substitution & Notice Clauses"),
+    "cert_expiring_within_60_days": ("Start the credential renewal now so the required credential is renewed before it expires within 60 days", "DoD Directive 8140.01 / DoDM 8140.03 Cyberspace Workforce Qualification & Management"),
+    "key_personnel_zero_backup_bench": ("Identify, qualify and clear at least one backup for the Key Personnel role to remove the single-point attrition risk", "FAR / Agency Key-Personnel Substitution & Notice Clauses"),
+    "cpe_deficit_near_renewal": ("Complete the outstanding continuing education CPE credits before the credential renewal due within 90 days", "DoD Directive 8140.01 / DoDM 8140.03 Cyberspace Workforce Qualification & Management"),
+    "cert_expiring_within_120_days": ("Schedule the credential renewal ahead of the expiry date, which is within 120 days", "DoD Directive 8140.01 / DoDM 8140.03 Cyberspace Workforce Qualification & Management"),
+    "cpe_credits_behind_target": ("Plan and complete the remaining annual continuing education CPE credits to reach the required target", "NIST SP 800-181r1 NICE Workforce Framework for Cybersecurity"),
+    "work_role_zero_backup_bench": ("Identify at least one qualified backup for the cyber work role and record the bench assignment", "NIST SP 800-181r1 NICE Workforce Framework for Cybersecurity"),
+}
+
+
+WF8_ORDER = list(WF8_REMEDIATION)
+
+
+def ensure_workforce_8140_assignment_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(WORKFORCE_8140_SCHEMA)
+    except Exception:
+        pass
+
+
+def _wf8_grade(score: float, crit: int, high: int) -> str:
+    if crit > 0 or score < 60.0:
+        return "FAIL"
+    if score < 85.0 or high > 0:
+        return "WARN"
+    return "PASS"
+
+
+def _wf8_norm(v) -> str:
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_")
+
+
+def _wf8_float(v, default: float) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def _wf8_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def build_workforce_8140_key_personnel_audit(proficiency_level: str = "", status: str = "", key_personnel_only=None, noncompliant_only=None, contract_id: int = 0) -> dict:
+    """Audit DoD 8140 / NICE cyber-workforce certification compliance and contract Key Personnel bench readiness."""
+    ensure_workforce_8140_assignment_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    level_filter = _wf8_norm(proficiency_level)
+    if level_filter not in WF8_LEVELS:
+        level_filter = ""
+    status_filter = _wf8_norm(status)
+    if status_filter not in WF8_STATUSES:
+        status_filter = ""
+    key_filter = _vt_bool_filter(key_personnel_only) == 1
+    noncompliant_filter = _vt_bool_filter(noncompliant_only) == 1
+    cid_filter = max(0, _ci_int(contract_id, 0))
+
+    rows = _safe_rows(
+        "SELECT id, assignment_code, role_title, personnel_handle, work_role_code, proficiency_level, contract_id, "
+        "is_key_personnel, co_substitution_approved, required_cert_name, cert_held, cert_expiry_date, "
+        "cpe_credits_completed, cpe_credits_required, backup_bench_count, monthly_billable_value_usd, status, notes, "
+        "created_at, updated_at FROM k_workforce_8140_assignments ORDER BY assignment_code, id"
+    )
+    if cid_filter > 0:
+        rows = [r for r in rows if _ci_int(r.get("contract_id"), 0) == cid_filter]
+    if level_filter:
+        rows = [r for r in rows if _wf8_norm(r.get("proficiency_level")) == level_filter]
+    if status_filter:
+        rows = [r for r in rows if _wf8_norm(r.get("status")) == status_filter]
+
+    findings: list[dict] = []
+    assignments: list[dict] = []
+
+    for r in rows:
+        aid = int(r["id"])
+        raw_cid = r.get("contract_id")
+        cid = _ci_int(raw_cid, 0) if raw_cid is not None else 0
+        code = str(r.get("assignment_code") or "").strip()
+        title = str(r.get("role_title") or "").strip()
+        handle = str(r.get("personnel_handle") or "").strip()
+        role = str(r.get("work_role_code") or "").strip()
+        level = _wf8_norm(r.get("proficiency_level"))
+        st = _wf8_norm(r.get("status")) or "active"
+        key = _bcp_flag(r.get("is_key_personnel"), 0)
+        co_ok = _bcp_flag(r.get("co_substitution_approved"), 1)
+        cert_name = str(r.get("required_cert_name") or "").strip()
+        held = _bcp_flag(r.get("cert_held"), 1)
+        exp_raw = str(r.get("cert_expiry_date") or "").strip()
+        exp = _vt_date(exp_raw)
+        days = (exp - today).days if exp is not None else None
+        cpe_done = _ci_int(r.get("cpe_credits_completed"), 40)
+        cpe_req = _ci_int(r.get("cpe_credits_required"), 40)
+        cpe_deficit = max(0, cpe_req - cpe_done)
+        bench = max(0, _ci_int(r.get("backup_bench_count"), 2))
+        monthly = max(0.0, _wf8_float(r.get("monthly_billable_value_usd"), 0.0))
+        label = f"{code} {title}".strip()
+        row_findings: list[dict] = []
+        near_renewal = days is not None and 0 <= days <= WF8_CPE_WINDOW_DAYS
+        unapproved_sub = bool(key and st in WF8_VACANT_STATES and not co_ok)
+
+        def add(severity, fcode, detail):
+            f = {
+                "severity": severity, "code": fcode, "assignment_id": aid, "assignment_code": code, "role_title": title,
+                "personnel_handle": handle, "work_role_code": role, "proficiency_level": level, "status": st,
+                "contract_id": cid or None, "detail": detail, "clause": WF8_REMEDIATION[fcode][1],
+            }
+            findings.append(f)
+            row_findings.append(f)
+
+        if not held:
+            add("CRITICAL", "required_cert_not_held", f"{label} ({handle}): assigned personnel lacks the required DoD 8140 / baseline qualification credential {cert_name or 'required credential'}")
+        if days is not None and days < 0:
+            add("CRITICAL", "required_cert_expired", f"{label} ({handle}): required DoD 8140 / baseline credential {cert_name or 'required credential'} expired {-days} day(s) ago, immediate billable-rate disallowance risk")
+        if unapproved_sub:
+            add("CRITICAL", "key_personnel_substitution_unapproved", f"{label}: contract Key Personnel slot is {st} without Contracting Officer written approval")
+
+        if days is not None and 0 <= days <= WF8_EXPIRING_DAYS:
+            add("HIGH", "cert_expiring_within_60_days", f"{label} ({handle}): required credential {cert_name} expires in {days} day(s), within 60 days, renewal window urgent")
+        if key and bench == 0:
+            add("HIGH", "key_personnel_zero_backup_bench", f"{label}: Key Personnel role has zero qualified backup bench, single-point attrition risk")
+        if cpe_deficit > 0 and near_renewal:
+            add("HIGH", "cpe_deficit_near_renewal", f"{label} ({handle}): continuing education CPE deficit of {cpe_deficit} credit(s) within 90 days of credential renewal")
+
+        if days is not None and WF8_EXPIRING_DAYS < days <= WF8_RENEWAL_DAYS:
+            add("MEDIUM", "cert_expiring_within_120_days", f"{label} ({handle}): required credential {cert_name} expires in {days} day(s), within 120 days, schedule renewal")
+        if cpe_deficit > 0 and not near_renewal:
+            add("MEDIUM", "cpe_credits_behind_target", f"{label} ({handle}): annual continuing education CPE credits behind target by {cpe_deficit} credit(s)")
+        if not key and bench == 0:
+            add("MEDIUM", "work_role_zero_backup_bench", f"{label}: no qualified backup bench identified for cyber work role {role or 'unknown'}")
+
+        crit = sum(1 for f in row_findings if f["severity"] == "CRITICAL")
+        high = sum(1 for f in row_findings if f["severity"] == "HIGH")
+        med = sum(1 for f in row_findings if f["severity"] == "MEDIUM")
+        score = round(max(0.0, 100.0 - 25.0 * crit - 12.0 * high - 5.0 * med), 1)
+        grade = _wf8_grade(score, crit, high)
+        at_risk = round(monthly, 2) if crit > 0 else 0.0
+
+        assignments.append({
+            "assignment_id": aid, "contract_id": cid or None, "assignment_code": code, "role_title": title,
+            "personnel_handle": handle, "work_role_code": role, "proficiency_level": level, "status": st,
+            "is_key_personnel": 1 if key else 0, "co_substitution_approved": 1 if co_ok else 0,
+            "required_cert_name": cert_name, "cert_held": 1 if held else 0,
+            "cert_expiry_date": exp_raw or None, "days_to_cert_expiry": days,
+            "cpe_credits_completed": cpe_done, "cpe_credits_required": cpe_req, "cpe_deficit": cpe_deficit,
+            "backup_bench_count": bench, "monthly_billable_value_usd": round(monthly, 2),
+            "revenue_at_risk_usd": at_risk,
+            "unapproved_key_substitution": unapproved_sub,
+            "notes": str(r.get("notes") or ""),
+            "created_at": str(r.get("created_at") or "") or None, "updated_at": str(r.get("updated_at") or "") or None,
+            "critical_findings": crit, "high_findings": high, "medium_findings": med,
+            "readiness_score": score, "risk_grade": grade,
+            "has_findings": bool(row_findings), "finding_codes": [f["code"] for f in row_findings],
+        })
+
+    if key_filter:
+        assignments = [x for x in assignments if x["is_key_personnel"]]
+    if noncompliant_filter:
+        assignments = [x for x in assignments if x["risk_grade"] != "PASS"]
+    keep = {x["assignment_id"] for x in assignments}
+    findings = [f for f in findings if f["assignment_id"] in keep]
+
+    order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2}
+    findings.sort(key=lambda f: (order.get(f["severity"], 9), f["assignment_code"], f["assignment_id"]))
+    crit = sum(1 for f in findings if f["severity"] == "CRITICAL")
+    high = sum(1 for f in findings if f["severity"] == "HIGH")
+    med = sum(1 for f in findings if f["severity"] == "MEDIUM")
+    average = round(sum(x["readiness_score"] for x in assignments) / len(assignments), 1) if assignments else 100.0
+    overall = _wf8_grade(average, crit, high)
+
+    remediation = []
+    for fcode in WF8_ORDER:
+        hits = [f for f in findings if f["code"] == fcode]
+        if hits:
+            action, clause = WF8_REMEDIATION[fcode]
+            remediation.append({
+                "priority": 0, "code": fcode, "severity": hits[0]["severity"], "affected_findings": len(hits),
+                "assignments": sorted({h["assignment_code"] or h["role_title"] for h in hits}),
+                "action": action, "clause": clause,
+            })
+    remediation.sort(key=lambda x: order.get(x["severity"], 9))
+    for i, x in enumerate(remediation, 1):
+        x["priority"] = i
+
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "proficiency_level": level_filter or None,
+            "status": status_filter or None,
+            "key_personnel_only": key_filter,
+            "noncompliant_only": noncompliant_filter,
+            "contract_id": cid_filter or None,
+        },
+        "summary": {
+            "total_assignments": len(assignments),
+            "pass_count": sum(1 for x in assignments if x["risk_grade"] == "PASS"),
+            "warn_count": sum(1 for x in assignments if x["risk_grade"] == "WARN"),
+            "fail_count": sum(1 for x in assignments if x["risk_grade"] == "FAIL"),
+            "overall_grade": overall,
+            "average_score": average,
+            "key_personnel_count": sum(1 for x in assignments if x["is_key_personnel"]),
+            "unapproved_key_sub_count": sum(1 for x in assignments if x["unapproved_key_substitution"]),
+            "expired_or_missing_cert_count": sum(1 for x in assignments if not x["cert_held"] or (x["days_to_cert_expiry"] is not None and x["days_to_cert_expiry"] < 0)),
+            "expiring_60d_count": sum(1 for x in assignments if x["days_to_cert_expiry"] is not None and 0 <= x["days_to_cert_expiry"] <= WF8_EXPIRING_DAYS),
+            "zero_bench_count": sum(1 for x in assignments if x["backup_bench_count"] == 0),
+            "total_monthly_billable_usd": round(sum(x["monthly_billable_value_usd"] for x in assignments), 2),
+            "monthly_revenue_at_risk_usd": round(sum(x["revenue_at_risk_usd"] for x in assignments), 2),
+            "critical_findings": crit,
+            "high_findings": high,
+            "medium_findings": med,
+        },
+        "assignments": assignments,
+        "findings": findings,
+        "prioritized_remediation": remediation,
+        "calculation_notes": [
+            "days_to_cert_expiry = cert_expiry_date - local date.today(), or null when the date is missing or invalid",
+            "cpe_deficit = max(0, cpe_credits_required - cpe_credits_completed)",
+            "monthly_billable_value_usd is clamped to a minimum of 0.0",
+            "revenue_at_risk_usd = monthly_billable_value_usd when the assignment has any Critical finding, else 0.0",
+            "unapproved_key_substitution is true when a Key Personnel slot is vacant or substitution_pending without Contracting Officer written approval",
+            "key_personnel_only keeps assignments with is_key_personnel set",
+            "noncompliant_only keeps assignments whose risk_grade is WARN or FAIL",
+            "readiness_score = max(0, 100 - 25 * critical - 12 * high - 5 * medium); FAIL if any critical or score < 60, WARN if score < 85 or any high, else PASS",
+            "overall_grade applies the same grade rule to average_score and the findings across the filtered assignments",
+        ],
+        "standards_references": [dict(x) for x in WF8_REFERENCES],
+    }
+
+
+def render_workforce_8140_key_personnel_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    lines = [
+        "# Executive DoD 8140 / NICE Cyber-Workforce Certification Compliance & Contract Key-Personnel Bench Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Overall grade: **{s['overall_grade']}** (average score {s['average_score']})",
+        f"- Assignments audited: {s['total_assignments']} (PASS {s['pass_count']}, WARN {s['warn_count']}, FAIL {s['fail_count']})",
+        f"- Findings: Critical {s['critical_findings']}, High {s['high_findings']}, Medium {s['medium_findings']}",
+        f"- Key Personnel assignments: {s['key_personnel_count']}",
+        f"- Unapproved Key Personnel vacancies or substitutions: {s['unapproved_key_sub_count']}",
+        f"- Expired or missing required credentials: {s['expired_or_missing_cert_count']}",
+        f"- Credentials expiring within 60 days: {s['expiring_60d_count']}",
+        f"- Assignments with zero backup bench: {s['zero_bench_count']}",
+        f"- Total monthly billable value: ${s['total_monthly_billable_usd']:,.2f}",
+        f"- Monthly revenue at risk: ${s['monthly_revenue_at_risk_usd']:,.2f}",
+        "",
+        "## Assignments",
+        "",
+    ]
+    if rep["assignments"]:
+        lines.append("| Assignment | Role | Handle | Work role | Level | Status | Key | CO approved | Credential | Held | Days to expiry | CPE deficit | Bench | Monthly USD | At risk USD | Score | Grade |")
+        lines.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+        for x in rep["assignments"]:
+            d = x["days_to_cert_expiry"] if x["days_to_cert_expiry"] is not None else "n/a"
+            lines.append(
+                f"| {_wf8_md(x['assignment_code'])} | {_wf8_md(x['role_title'])} | {_wf8_md(x['personnel_handle'])} | {_wf8_md(x['work_role_code'])} | "
+                f"{x['proficiency_level']} | {x['status']} | {'yes' if x['is_key_personnel'] else 'no'} | {'yes' if x['co_substitution_approved'] else 'no'} | "
+                f"{_wf8_md(x['required_cert_name'])} | {'yes' if x['cert_held'] else 'no'} | {d} | {x['cpe_deficit']} | {x['backup_bench_count']} | "
+                f"{x['monthly_billable_value_usd']:,.2f} | {x['revenue_at_risk_usd']:,.2f} | {x['readiness_score']} | {x['risk_grade']} |"
+            )
+    else:
+        lines.append("No assignments matched the selected filters.")
+    lines.extend(["", "## Findings", ""])
+    if rep["findings"]:
+        lines.append("| Severity | Code | Assignment | Status | Detail | Reference |")
+        lines.append("|---|---|---|---|---|---|")
+        for f in rep["findings"]:
+            lines.append(f"| {f['severity']} | {f['code']} | {_wf8_md(f['assignment_code'])} | {f['status']} | {_wf8_md(f['detail'])} | {f['clause']} |")
+    else:
+        lines.append("No findings. Assignments meet the audited DoD 8140 credential, expiry, CPE, Key Personnel approval and backup bench checks.")
+    lines.extend(["", "## Prioritized Remediation", ""])
+    if rep["prioritized_remediation"]:
+        for x in rep["prioritized_remediation"]:
+            lines.append(f"- [ ] {x['priority']}. **[{x['severity']}] {x['code']}** ({x['affected_findings']} finding(s), {x['clause']}): {x['action']}")
+    else:
+        lines.append("No remediation required.")
+    lines.extend(["", "## Standards References", ""])
+    for x in rep["standards_references"]:
+        lines.append(f"- **{x['citation']}** \u2014 {x['title']}: {x['relevance']}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/workforce-8140-key-personnel-audit")
+def api_contracts_workforce_8140_key_personnel_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    raw_cid = p.get("contract_id")
+    try:
+        cid = int(raw_cid) if raw_cid not in (None, "") else 0
+    except (TypeError, ValueError):
+        cid = 0
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_workforce_8140_key_personnel_audit(
+        proficiency_level=p.get("proficiency_level") or "", status=p.get("status") or "",
+        key_personnel_only=p.get("key_personnel_only"), noncompliant_only=p.get("noncompliant_only"), contract_id=cid,
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_workforce_8140_key_personnel_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-workforce-8140-key-personnel-audit.md"'},
         )
     return JSONResponse(rep)

@@ -537,3 +537,124 @@ def answers(c):
 def freeze_list(): return q("SELECT * FROM change_freeze WHERE end >= ? ORDER BY start", (now()[:16],))
 JINJA = {"chg_readiness": readiness, "chg_authority": authority_text, "chg_incidents": incidents, "chg_model": model, "chg_freezes": freezes_for,
          "chg_risk_q": RISK_Q, "chg_close_codes": CLOSE_CODES, "chg_pir_outcomes": PIR_OUTCOMES, "chg_pir_needed": pir_needed, "chg_authorized": authorized, "chg_next_states": next_states, "chg_answers": answers}
+
+
+# ---------------------------------------------------------------------------
+# Pillar 79: Change Freeze Governance, Standard Model & Change-Incident Auditor
+# ---------------------------------------------------------------------------
+def audit_change_freeze_cab(org_id=None) -> dict:
+    """Audit standard change model backout/test plan discipline, SoD, overdue reviews, and change-caused incidents."""
+    from datetime import datetime, timezone
+    from app.db import q as _q
+
+    now = datetime.now(timezone.utc)
+    today_iso = now.date().isoformat()
+
+    def _safe(sql, p=()):
+        try:
+            return _q(sql, p) or []
+        except Exception:
+            return []
+
+    models = _safe("SELECT id, name, backout, test_plan, status, created_by, approved_by, review_due FROM change_models", ())
+    freezes = _safe("SELECT id, name, start, end FROM change_freeze", ())
+    chg_incs = _safe("SELECT change_id, ticket_id, ts FROM change_incidents", ())
+
+    findings = []
+    score = 100
+
+    incomplete_models = 0
+    overdue_models = 0
+    sod_models = 0
+    for m in models:
+        st = (m.get("status") or "").lower()
+        if st in ("retired", "archived"):
+            continue
+        if not (m.get("backout") or "").strip() or not (m.get("test_plan") or "").strip():
+            incomplete_models += 1
+            score -= 12
+            findings.append({
+                "severity": "high",
+                "code": "CHG_MODEL_MISSING_BACKOUT_OR_TEST",
+                "model_id": m.get("id"),
+                "detail": f"Change model '{m.get('name')}' lacks a documented backout or test plan.",
+                "remediation": "Require verified backout and post-change test plans on all standard change models.",
+            })
+        rd = (m.get("review_due") or "").strip()[:10]
+        if rd and rd < today_iso:
+            overdue_models += 1
+            score -= 8
+            findings.append({
+                "severity": "medium",
+                "code": "CHG_MODEL_REVIEW_OVERDUE",
+                "model_id": m.get("id"),
+                "detail": f"Change model '{m.get('name')}' periodic review was due on {rd}.",
+                "remediation": "Re-validate and re-approve standard change model through CAB.",
+            })
+        cb = (m.get("created_by") or "").strip().lower()
+        ab = (m.get("approved_by") or "").strip().lower()
+        if st == "approved" and cb and ab and cb == ab:
+            sod_models += 1
+            score -= 20
+            findings.append({
+                "severity": "critical",
+                "code": "CHG_MODEL_SELF_APPROVED_SOD",
+                "model_id": m.get("id"),
+                "detail": f"Approved change model '{m.get('name')}' was self-approved by '{m.get('approved_by')}'.",
+                "remediation": "Enforce CAB separation of duties between change author and approver (SOC 2 CC8.1).",
+            })
+
+    if len(chg_incs) > 0:
+        score -= min(24, len(chg_incs) * 8)
+        findings.append({
+            "severity": "high" if len(chg_incs) >= 3 else "medium",
+            "code": "CHG_CAUSED_INCIDENTS_RECORDED",
+            "count": len(chg_incs),
+            "detail": f"{len(chg_incs)} production incident(s) are linked as change-caused.",
+            "remediation": "Conduct post-implementation reviews and tighten pre-change validation gates.",
+        })
+
+    score = max(0, min(100, score))
+    return {
+        "audited_at": now.isoformat(),
+        "frameworks": ["ITIL v4 Change Enablement", "SOC 2 CC8.1", "NIST SP 800-53 CM-3"],
+        "summary": {
+            "score": score,
+            "grade": "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F"))),
+            "change_models": len(models),
+            "incomplete_models": incomplete_models,
+            "overdue_models": overdue_models,
+            "sod_violations": sod_models,
+            "freeze_windows": len(freezes),
+            "change_caused_incidents": len(chg_incs),
+            "findings_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+from fastapi import Request
+
+@router.get("/api/v1/compliance/change-freeze-cab-audit")
+def api_v1_change_freeze_cab_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from app.p4.tenancy import api_auth
+    tok = api_auth(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    rep = audit_change_freeze_cab(org_id=org_id)
+    if (format or "").lower() == "md":
+        s = rep["summary"]
+        lines = [
+            "# Change Freeze Governance, Standard Model & Change-Incident Audit",
+            f"- **Score:** {s['score']}/100 (Grade {s['grade']})",
+            f"- **Change Models:** {s['change_models']} (Incomplete: {s['incomplete_models']}, Overdue: {s['overdue_models']}, SoD Violations: {s['sod_violations']})",
+            f"- **Freeze Windows:** {s['freeze_windows']} | **Change-Caused Incidents:** {s['change_caused_incidents']}",
+            "",
+            "## Findings",
+        ]
+        for f in rep["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] `{f['code']}`: {f['detail']}")
+        if not rep["findings"]:
+            lines.append("- None (compliant)")
+        return PlainTextResponse("\n".join(lines))
+    return JSONResponse(rep)

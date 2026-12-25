@@ -1532,3 +1532,142 @@ def issue_pqc_winrm(plan: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]
         raise RuntimeError("PQC CA returned an unreadable certificate")
     facts = parse_issued_cert(leaf)
     return {"leaf_pem": leaf, "chain_pem": chain, "key": k, "source": "pqc-ca", "facts": facts, "tier": tier}
+
+
+# ---------------------------------------------------------------------------
+# Pillar 77: Self-Service Server Provisioning, CA Profile & Access Grant Auditor
+# ---------------------------------------------------------------------------
+def audit_server_catalog_provisioning(org_id=None) -> dict:
+    """Audit catalog CA profile transport, PQC CA TLS verification, DNS zone verification, and access grants."""
+    from datetime import datetime, timezone
+    from app.db import q as _q
+
+    now = datetime.now(timezone.utc)
+    today_iso = now.date().isoformat()
+    params = (org_id,) if org_id is not None else ()
+    where = " WHERE org_id=?" if org_id is not None else ""
+
+    def _safe(sql, p=()):
+        try:
+            return _q(sql, p) or []
+        except Exception:
+            return []
+
+    zones = _safe(f"SELECT id, zone, provider, verified FROM catfulfill_dns_zones{where}", params)
+    cas = _safe(f"SELECT id, name, kind, endpoint, enabled FROM catfulfill_ca_profiles{where}", params)
+    pqc_cas = _safe(f"SELECT id, name, host, use_https, verify_tls FROM catfulfill_pqc_ca{where}", params)
+    grants = _safe(f"SELECT id, username, system, role, until, granted_by FROM catfulfill_access_grants{where}", params)
+
+    findings = []
+    score = 100
+
+    unverified_zones = 0
+    for z in zones:
+        if int(z.get("verified") if z.get("verified") is not None else 1) == 0:
+            unverified_zones += 1
+            score -= 8
+            findings.append({
+                "severity": "medium",
+                "code": "CATALOG_DNS_ZONE_UNVERIFIED",
+                "zone": z.get("zone"),
+                "detail": f"Provisioning DNS zone '{z.get('zone')}' ({z.get('provider')}) is not verified.",
+                "remediation": "Verify DNS zone ownership and credentials before automated record fulfillment.",
+            })
+
+    for ca in cas:
+        if not int(ca.get("enabled") or 0):
+            continue
+        ep = (ca.get("endpoint") or "").strip().lower()
+        if ep and not ep.startswith("https://"):
+            score -= 20
+            findings.append({
+                "severity": "critical",
+                "code": "CATALOG_CA_INSECURE_ENDPOINT",
+                "ca": ca.get("name"),
+                "detail": f"Enabled CA profile '{ca.get('name')}' uses non-HTTPS endpoint.",
+                "remediation": "Require HTTPS TLS 1.2+ for all certificate authority enrollment endpoints.",
+            })
+
+    for pca in pqc_cas:
+        if int(pca.get("use_https") if pca.get("use_https") is not None else 1) == 0 or int(pca.get("verify_tls") or 0) == 0:
+            score -= 18
+            findings.append({
+                "severity": "high",
+                "code": "CATALOG_PQC_CA_TLS_WEAK",
+                "ca": pca.get("name"),
+                "detail": f"PQC CA '{pca.get('name') or pca.get('host')}' has use_https={pca.get('use_https')} / verify_tls={pca.get('verify_tls')}.",
+                "remediation": "Enable HTTPS and strict TLS certificate verification for PQC CA WinRM/API transport.",
+            })
+
+    expired_grants = 0
+    sod_grants = 0
+    for g in grants:
+        until = (g.get("until") or "").strip()[:10]
+        if until and until < today_iso:
+            expired_grants += 1
+            score -= 15
+            findings.append({
+                "severity": "high",
+                "code": "CATALOG_ACCESS_GRANT_EXPIRED",
+                "grant_id": g.get("id"),
+                "detail": f"Access grant for '{g.get('username')}' on '{g.get('system')}' ({g.get('role')}) expired on {until} and remains active.",
+                "remediation": "Revoke expired JIT/catalog access grant immediately (NIST AC-2).",
+            })
+        u = (g.get("username") or "").strip().lower()
+        gb = (g.get("granted_by") or "").strip().lower()
+        if u and gb and u == gb:
+            sod_grants += 1
+            score -= 20
+            findings.append({
+                "severity": "critical",
+                "code": "CATALOG_ACCESS_GRANT_SELF_APPROVED",
+                "grant_id": g.get("id"),
+                "detail": f"Access grant #{g.get('id')} for '{g.get('username')}' on '{g.get('system')}' was self-granted.",
+                "remediation": "Enforce independent approver separation of duties for server access grants.",
+            })
+
+    score = max(0, min(100, score))
+    return {
+        "audited_at": now.isoformat(),
+        "frameworks": ["NIST SP 800-53 CM-2", "NIST SP 800-53 AC-2", "NIST SP 800-53 IA-5", "SOC 2 CC6.2"],
+        "summary": {
+            "score": score,
+            "grade": "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F"))),
+            "dns_zones": len(zones),
+            "unverified_zones": unverified_zones,
+            "ca_profiles": len(cas),
+            "pqc_cas": len(pqc_cas),
+            "access_grants": len(grants),
+            "expired_grants": expired_grants,
+            "sod_violations": sod_grants,
+            "findings_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+from fastapi import Request
+
+@router.get("/api/v1/compliance/server-catalog-provisioning-audit")
+def api_v1_server_catalog_provisioning_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from app.p4.tenancy import api_auth
+    tok = api_auth(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    rep = audit_server_catalog_provisioning(org_id=org_id)
+    if (format or "").lower() == "md":
+        s = rep["summary"]
+        lines = [
+            "# Self-Service Server Provisioning, CA Profile & Access Grant Audit",
+            f"- **Score:** {s['score']}/100 (Grade {s['grade']})",
+            f"- **DNS Zones:** {s['dns_zones']} (Unverified: {s['unverified_zones']}) | **CA Profiles:** {s['ca_profiles']} | **PQC CAs:** {s['pqc_cas']}",
+            f"- **Access Grants:** {s['access_grants']} (Expired: {s['expired_grants']}, SoD Violations: {s['sod_violations']})",
+            "",
+            "## Findings",
+        ]
+        for f in rep["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] `{f['code']}`: {f['detail']}")
+        if not rep["findings"]:
+            lines.append("- None (compliant)")
+        return PlainTextResponse("\n".join(lines))
+    return JSONResponse(rep)

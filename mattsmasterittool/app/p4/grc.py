@@ -2388,7 +2388,7 @@ def _extract_pillar_metrics(raw: dict) -> tuple[int, list[dict]]:
 
 
 def audit_enterprise_server_posture(top_n: int = 15) -> dict:
-    """Unified 75-Pillar Enterprise Server & Compliance Executive Posture Scorecard
+    """Unified 80-Pillar Enterprise Server & Compliance Executive Posture Scorecard
     aggregating Fleet Drift, PKI/TLS, Containers 800-190, Zero Trust Identity,
     Change Control, Incident/Vuln SLA, Vendor SCRM, Audit-Log Retention,
     Cryptographic Posture, DR RTO/RPO, OS Hardening Baseline, and Access Review/Policy/CAPA."""
@@ -2409,6 +2409,11 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
     from . import supplychain as _scrm
     from . import statuspage as _spage
     from . import cfgexport as _cfgexp
+    from . import aieval as _aieval
+    from . import catfulfill_server as _catfs
+    from . import snmptraps as _snmp
+    from . import chgctl as _chgctl
+    from . import cisrollup as _cisr
 
     limit_n = max(5, min(int(top_n or 15), 50))
     now_dt = datetime.now(timezone.utc)
@@ -2489,6 +2494,11 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("supply_chain_ndaa_taa", "Supply Chain NDAA 889, TAA & SCRM Waiver Governance", "NDAA Sec 889 / TAA / NIST 800-161 SR-3", "/api/v1/compliance/supply-chain-ndaa-taa-audit", lambda: _scrm.audit_supply_chain_ndaa_taa()),
         ("statuspage_sla_incident_comms", "Status Page SLA, Incident Comms & Upstream Health", "SOC 2 A1.2 / ISO 22301 / ITIL v4", "/api/v1/compliance/statuspage-sla-comms-audit", lambda: _spage.audit_statuspage_sla_comms()),
         ("config_export_backup_hygiene", "Automated Config Export Encryption & Backup Hygiene", "NIST SP 800-53 CP-9/CM-3 / CIS 11", "/api/v1/compliance/config-export-hygiene-audit", lambda: _cfgexp.audit_config_export_hygiene()),
+        ("ai_model_eval_guardrails", "AI Model Evaluation Drift & Citation Guardrails", "NIST AI RMF 1.0 / OMB M-24-10", "/api/v1/compliance/ai-eval-guardrails-audit", lambda: _aieval.audit_ai_eval_guardrails()),
+        ("server_catalog_provisioning", "Server Catalog Provisioning, CA & Access Grants", "NIST SP 800-53 CM-2/AC-2/IA-5", "/api/v1/compliance/server-catalog-provisioning-audit", lambda: _catfs.audit_server_catalog_provisioning()),
+        ("snmp_trap_ingestion_security", "SNMPv3 Trap Ingestion Security & Drop Rate", "NIST SP 800-53 SC-8/AU-9 / DISA STIG", "/api/v1/compliance/snmp-trap-security-audit", lambda: _snmp.audit_snmp_trap_security()),
+        ("change_freeze_cab_discipline", "Change Freeze Governance, Standard Models & CAB", "ITIL v4 / SOC 2 CC8.1 / NIST CM-3", "/api/v1/compliance/change-freeze-cab-audit", lambda: _chgctl.audit_change_freeze_cab()),
+        ("cis_controls_v8_rollup", "CIS Controls v8 IG1-IG3 Mapping & Rollup Freshness", "CIS Controls v8 / NIST CSF 2.0", "/api/v1/compliance/cis-controls-rollup-audit", lambda: _cisr.audit_cis_controls_rollup()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -2569,7 +2579,7 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
 def _enterprise_server_posture_markdown(report: dict) -> str:
     s = report["summary"]
     lines = [
-        "# 75-Pillar Enterprise Server & Compliance Executive Posture Scorecard",
+        "# 80-Pillar Enterprise Server & Compliance Executive Posture Scorecard",
         "",
         f"- **Audited At:** {report['audited_at']}",
         f"- **Overall Enterprise Score:** {s['overall_score']}/100 (Grade {s['overall_grade']})",

@@ -165,7 +165,7 @@ def test_75_pillar_server_posture_milestone(tmp_path, monkeypatch):
 
         # Unified 75-pillar Enterprise Server Posture Index
         idx = mods["app.p4.grc"].audit_enterprise_server_posture(top_n=10)
-        assert len(idx["pillars"]) == 75
+        assert len(idx["pillars"]) >= 75
         pillar_keys = {p["key"] for p in idx["pillars"]}
         for key in (
             "agent_telemetry_hygiene",

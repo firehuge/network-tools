@@ -344,3 +344,131 @@ def rebuild(u=Depends(user)):
 
 try: register_report()
 except Exception: pass
+
+
+# ---------------------------------------------------------------------------
+# Pillar 80: CIS Controls v8 IG1/IG2/IG3 Mapping Coverage & Rollup Freshness Auditor
+# ---------------------------------------------------------------------------
+def audit_cis_controls_rollup(org_id=None) -> dict:
+    """Audit CIS Controls v8 catalog safeguard mapping coverage and periodic rollup freshness."""
+    from datetime import datetime, timezone
+    from app.db import q as _q
+
+    now = datetime.now(timezone.utc)
+    params = (org_id,) if org_id is not None else ()
+    where = " WHERE org_id=?" if org_id is not None else ""
+
+    def _safe(sql, p=()):
+        try:
+            return _q(sql, p) or []
+        except Exception:
+            return []
+
+    catalog = _safe("SELECT safeguard, control_no, ig1, ig2, ig3 FROM cis_controls_catalog", ())
+    mapped = _safe("SELECT DISTINCT safeguard FROM cis_ctrl_map", ())
+    runs = _safe(f"SELECT id, ig, scope, ts FROM cis_rollup_runs{where} ORDER BY id DESC LIMIT 20", params)
+
+    findings = []
+    score = 100
+
+    mapped_set = {m["safeguard"] for m in mapped if m.get("safeguard")}
+    cat_total = len(catalog)
+    mapped_count = sum(1 for c in catalog if c.get("safeguard") in mapped_set)
+    coverage_pct = round((mapped_count / cat_total) * 100.0, 1) if cat_total > 0 else 100.0
+
+    ig1_total = sum(1 for c in catalog if int(c.get("ig1") or 0) == 1)
+    ig1_mapped = sum(1 for c in catalog if int(c.get("ig1") or 0) == 1 and c.get("safeguard") in mapped_set)
+    ig1_unmapped = ig1_total - ig1_mapped
+
+    if cat_total > 0 and coverage_pct < 80.0:
+        score -= 20 if coverage_pct < 50.0 else 12
+        findings.append({
+            "severity": "high" if coverage_pct < 50.0 else "medium",
+            "code": "CIS_SAFEGUARD_COVERAGE_LOW",
+            "coverage_pct": coverage_pct,
+            "detail": f"Only {mapped_count}/{cat_total} ({coverage_pct}%) CIS Controls v8 safeguards are mapped to compliance checks.",
+            "remediation": "Map remaining CIS v8 safeguards (prioritizing IG1) in cis_ctrl_map.",
+        })
+    if ig1_unmapped > 0:
+        score -= min(20, ig1_unmapped * 4)
+        findings.append({
+            "severity": "high",
+            "code": "CIS_IG1_SAFEGUARDS_UNMAPPED",
+            "unmapped_ig1": ig1_unmapped,
+            "detail": f"{ig1_unmapped} essential cyber-hygiene CIS IG1 safeguard(s) have no mapped control checks.",
+            "remediation": "Achieve 100% CIS Implementation Group 1 (IG1) mapping coverage.",
+        })
+
+    stale_rollup = False
+    if cat_total > 0 and not runs:
+        stale_rollup = True
+        score -= 15
+        findings.append({
+            "severity": "high",
+            "code": "CIS_ROLLUP_NEVER_RUN",
+            "detail": "CIS Controls v8 catalog is populated but no compliance rollup run has been recorded.",
+            "remediation": "Execute a CIS Controls v8 rollup snapshot and schedule monthly refresh.",
+        })
+    elif runs:
+        ts_raw = (runs[0].get("ts") or "").strip()
+        if ts_raw:
+            try:
+                dt = datetime.fromisoformat(ts_raw.replace("Z", "+00:00"))
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=timezone.utc)
+                age_d = (now - dt).days
+                if age_d > 30:
+                    stale_rollup = True
+                    score -= 12
+                    findings.append({
+                        "severity": "medium",
+                        "code": "CIS_ROLLUP_STALE",
+                        "detail": f"Latest CIS Controls v8 rollup run is {age_d}d old (>30d).",
+                        "remediation": "Refresh CIS Controls v8 rollup monthly to maintain continuous monitoring.",
+                    })
+            except Exception:
+                pass
+
+    score = max(0, min(100, score))
+    return {
+        "audited_at": now.isoformat(),
+        "frameworks": ["CIS Critical Security Controls v8", "NIST CSF 2.0", "ISO 27001:2022"],
+        "summary": {
+            "score": score,
+            "grade": "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F"))),
+            "catalog_safeguards": cat_total,
+            "mapped_safeguards": mapped_count,
+            "coverage_pct": coverage_pct,
+            "ig1_unmapped": ig1_unmapped,
+            "rollup_runs": len(runs),
+            "rollup_stale": stale_rollup,
+            "findings_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+from fastapi import Request
+
+@router.get("/api/v1/compliance/cis-controls-rollup-audit")
+def api_v1_cis_controls_rollup_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from app.p4.tenancy import api_auth
+    tok = api_auth(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    rep = audit_cis_controls_rollup(org_id=org_id)
+    if (format or "").lower() == "md":
+        s = rep["summary"]
+        lines = [
+            "# CIS Critical Security Controls v8 Mapping & Rollup Freshness Audit",
+            f"- **Score:** {s['score']}/100 (Grade {s['grade']})",
+            f"- **Coverage:** {s['mapped_safeguards']}/{s['catalog_safeguards']} ({s['coverage_pct']}%) | **Unmapped IG1:** {s['ig1_unmapped']} | **Rollup Runs:** {s['rollup_runs']}",
+            "",
+            "## Findings",
+        ]
+        for f in rep["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] `{f['code']}`: {f['detail']}")
+        if not rep["findings"]:
+            lines.append("- None (compliant)")
+        return PlainTextResponse("\n".join(lines))
+    return JSONResponse(rep)

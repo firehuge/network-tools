@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 8.1.0-beta.1 (2026-12-25)
+- **80-Pillar Enterprise Server Posture Milestone (`v810-server-posture-80p-milestone` — 180 Combined Network + Server Posture Domains & Pillars):** Wired Pillars 76–80 into `GET /api/v1/compliance/enterprise-server-posture` (AI Eval Guardrails & Golden-Set, Server Catalog Provisioning & Access-Grant, SNMPv3 Trap Security & Drop-Rate, Change Freeze/CAB Model & Rollback-Incident, CIS Controls v8 IG1–IG3 Rollup & Mapping Coverage).
+- **DoD 8140 / NICE Cyber-Workforce Certification & Contract Key-Personnel Bench Auditor (`v790-workforce-8140-key-personnel-audit`):** Added `GET /api/v1/contracts/workforce-8140-key-personnel-audit` (JSON + `?format=md`), key-personnel bench coverage, and seeded demo data.
+- **Firewall Mgmt-Plane, SSL/TLS Decryption Privacy, L2 Switch & Multi-Cloud Security Group Suite (`v810-fw-mgmt-tls-l2-cloud-suite`):** Added 4 enterprise network/firewall auditors with full OpenAPI v1 schemas.
+
 ## 8.0.0-beta.1 (2026-12-25) — Ed25519-Signed Milestone
 - **Enterprise & Federal Technical Debt, EoS Legacy Retirement & FITARA / OMB A-11 Modernization Auditor (`v770-tech-debt-fitara-modernization-audit`):** Added `GET /api/v1/contracts/tech-debt-fitara-modernization-audit` (JSON + `?format=md`), `k_tech_debt_modernization_apps`, and 6 seeded enterprise/federal legacy apps.
 - **Signed Milestone Rollup (`7.6.0-beta.1` → `8.0.0-beta.1`):** Consolidates the 75-Pillar Enterprise Server Posture Milestone (175 combined Network + Server domains & pillars), Sovereign Cloud IL4–IL6 / ITAR Geo-Fencing Auditor, K8s CNI / Enterprise Wi-Fi 802.1X / SOC OMB M-21-31 Telemetry, SASE/SSE/CASB / API WAF OWASP / NSA CNSA 2.0 PQC Crypto-Agility, Campus NAC 802.1X / SD-WAN Overlay / OOB BMC Air-Gap, and IPv6 Dual-Stack / Service Mesh mTLS / Firewall HA Firmware-CVE / Network DR Tabletop Scorer.

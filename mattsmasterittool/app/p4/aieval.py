@@ -715,3 +715,132 @@ def api_ai_kill(request: Request, body: AiKillIn):
         return 200, res, {}
 
     return apiq.idempotent(request, tok, payload, _run)
+
+
+# ---------------------------------------------------------------------------
+# Pillar 76: AI Model Evaluation Drift, Citation Guardrails & Golden Benchmark Auditor
+# ---------------------------------------------------------------------------
+def audit_ai_eval_guardrails(org_id=None) -> dict:
+    """Audit AI evaluation run failures, citation/schema rejections, and golden benchmark regressions."""
+    from datetime import datetime, timezone
+    from app.db import q as _q
+
+    now = datetime.now(timezone.utc)
+
+    def _safe(sql, p=()):
+        try:
+            return _q(sql, p) or []
+        except Exception:
+            return []
+
+    runs = _safe("SELECT id, ts, model, state FROM ai_runs ORDER BY id DESC LIMIT 200", ())
+    golden = _safe("SELECT id, family, ts, model, cases, agree, citation_fail, pass FROM ai_golden_runs ORDER BY id DESC LIMIT 50", ())
+
+    findings = []
+    score = 100
+
+    rejected = sum(1 for r in runs if (r.get("state") or "") in ("rejected_citations", "rejected_schema", "conflict"))
+    errored = sum(1 for r in runs if (r.get("state") or "") == "error")
+    if rejected > 0:
+        score -= min(24, rejected * 8)
+        findings.append({
+            "severity": "high" if rejected >= 3 else "medium",
+            "code": "AI_EVAL_GUARDRAIL_REJECTIONS",
+            "count": rejected,
+            "detail": f"{rejected} recent AI evaluation run(s) were rejected for citation, schema, or conflict violations.",
+            "remediation": "Inspect rejected AI outputs and tighten prompt/citation grounding templates.",
+        })
+    if errored > 0:
+        score -= min(20, errored * 5)
+        findings.append({
+            "severity": "medium",
+            "code": "AI_EVAL_RUN_ERRORS",
+            "count": errored,
+            "detail": f"{errored} recent AI evaluation run(s) ended in error.",
+            "remediation": "Verify model provider reachability, timeouts, and token budgets.",
+        })
+
+    failed_golden = 0
+    for g in golden:
+        if int(g.get("pass") if g.get("pass") is not None else 1) == 0:
+            failed_golden += 1
+            score -= 20
+            findings.append({
+                "severity": "critical",
+                "code": "AI_GOLDEN_BENCHMARK_FAILED",
+                "run_id": g.get("id"),
+                "detail": f"Golden benchmark run #{g.get('id')} ({g.get('family')}/{g.get('model')}) failed ({g.get('agree')}/{g.get('cases')} agree, {g.get('citation_fail')} citation fails).",
+                "remediation": "Hold model/template promotion until golden evaluation suite passes.",
+            })
+        elif int(g.get("citation_fail") or 0) > 0:
+            score -= 10
+            findings.append({
+                "severity": "high",
+                "code": "AI_GOLDEN_CITATION_FAIL",
+                "run_id": g.get("id"),
+                "detail": f"Golden run #{g.get('id')} recorded {g.get('citation_fail')} citation verification failure(s).",
+                "remediation": "Enforce strict evidence citation verification before promoting AI templates.",
+            })
+
+    if golden:
+        ts_raw = (golden[0].get("ts") or "").strip()
+        if ts_raw:
+            try:
+                dt = datetime.fromisoformat(ts_raw.replace("Z", "+00:00"))
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=timezone.utc)
+                age_d = (now - dt).days
+                if age_d > 30:
+                    score -= 10
+                    findings.append({
+                        "severity": "medium",
+                        "code": "AI_GOLDEN_BENCHMARK_STALE",
+                        "detail": f"Most recent golden AI benchmark run is {age_d}d old (>30d).",
+                        "remediation": "Re-run golden evaluation suite at least every 30 days (NIST AI RMF MEASURE).",
+                    })
+            except Exception:
+                pass
+
+    score = max(0, min(100, score))
+    return {
+        "audited_at": now.isoformat(),
+        "frameworks": ["NIST AI RMF 1.0 (MEASURE/GOVERN)", "OMB M-24-10", "ISO/IEC 42001"],
+        "summary": {
+            "score": score,
+            "grade": "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F"))),
+            "recent_runs": len(runs),
+            "rejected_runs": rejected,
+            "errored_runs": errored,
+            "golden_runs": len(golden),
+            "failed_golden_runs": failed_golden,
+            "findings_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+from fastapi import Request
+
+@router.get("/api/v1/compliance/ai-eval-guardrails-audit")
+def api_v1_ai_eval_guardrails_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from app.p4.tenancy import api_auth
+    tok = api_auth(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    rep = audit_ai_eval_guardrails(org_id=org_id)
+    if (format or "").lower() == "md":
+        s = rep["summary"]
+        lines = [
+            "# AI Model Evaluation Drift & Guardrails Audit",
+            f"- **Score:** {s['score']}/100 (Grade {s['grade']})",
+            f"- **Recent Runs:** {s['recent_runs']} (Rejected: {s['rejected_runs']}, Errored: {s['errored_runs']})",
+            f"- **Golden Runs:** {s['golden_runs']} (Failed: {s['failed_golden_runs']})",
+            "",
+            "## Findings",
+        ]
+        for f in rep["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] `{f['code']}`: {f['detail']}")
+        if not rep["findings"]:
+            lines.append("- None (compliant)")
+        return PlainTextResponse("\n".join(lines))
+    return JSONResponse(rep)
