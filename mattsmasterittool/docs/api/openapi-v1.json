@@ -34865,6 +34865,83 @@
         ]
       }
     },
+    "/api/v1/compliance/server-ansible-automation-drift-hygiene-audit": {
+      "get": {
+        "operationId": "getServerAnsibleAutomationDriftHygieneAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Untracked live Ansible playbook mutation & empty failed-run diagnostics audit (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/server-backup-dr-rto-rpo-readiness-audit": {
       "get": {
         "operationId": "getServerBackupDrRtoRpoReadinessAudit",
@@ -35721,6 +35798,83 @@
         ]
       }
     },
+    "/api/v1/compliance/server-pki-key-crypto-hygiene-synthesis-audit": {
+      "get": {
+        "operationId": "getServerPkiKeyCryptoHygieneSynthesisAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Server PKI weak crypto, ACME auto_renew missing deploy_hook & 14d expiry audit (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/server-readiness-bundle": {
       "get": {
         "operationId": "getServerReadinessBundle",
@@ -35875,6 +36029,83 @@
         ]
       }
     },
+    "/api/v1/compliance/server-snmp-monitoring-telemetry-coverage-audit": {
+      "get": {
+        "operationId": "getServerSnmpMonitoringTelemetryCoverageAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "CMDB telemetry blind-spot & default cleartext SNMP community audit (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/server-syslog-hygiene-audit": {
       "get": {
         "operationId": "getServerSyslogHygieneAudit",
@@ -35952,6 +36183,83 @@
         ]
       }
     },
+    "/api/v1/compliance/server-timekeeping-project-effort-integrity-audit": {
+      "get": {
+        "operationId": "getServerTimekeepingProjectEffortIntegrityAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "IT project WBS task effort burn-rate overrun & timekeeping attribution audit (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/server-tls-cert-inventory-audit": {
       "get": {
         "operationId": "getServerTlsCertInventoryAudit",
@@ -36024,6 +36332,83 @@
           }
         ],
         "summary": "Server TLS certificate expiration, key strength & sig-alg auditor (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/server-vendor-sla-rma-escalation-audit": {
+      "get": {
+        "operationId": "getServerVendorSlaRmaEscalationAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Degraded/down carrier circuit escalation & vendor case contact completeness audit (JSON or Markdown)",
         "tags": [
           "Compliance"
         ]
@@ -44164,6 +44549,74 @@
           }
         ],
         "summary": "NERC CIP (CIP-002 through CIP-014) Critical Infrastructure BES Cyber System, Electronic/Physical Security Perimeter (ESP/PSP), 35-Day Patch Evaluation & CIP-013 Supply-Chain Risk auditor (JSON or Markdown)",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
+    "/api/v1/contracts/nis2-ukcaf-entity-audit": {
+      "get": {
+        "description": "Audits k_nis2_ukcaf_entities of EU NIS2 essential and important entities and UK NCSC CAF operators of essential services and relevant digital service providers, including Art. 27 national CSIRT registry registration, Art. 20 management body approval and mandatory executive cyber training, the Art. 21(2) ten minimum cyber risk-management measures, Art. 23(4)(a) 24-hour CSIRT early warning, Art. 23(4)(b) 72-hour incident notification and Art. 23(4)(d) 30-day final report, Art. 21(2)(d) critical supplier assessments, Art. 21(2)(h)/(j) cryptography and multi-factor authentication, Art. 21(2)(c) business continuity and crisis drills, UK NCSC CAF v3.2 Objectives A-D profile level and open supervisory findings; stores only directive, framework and crosswalk identifiers, with no licensed text; flags missing CSIRT registration, a management body approval missing or older than 365 days, management body training below 80%, fewer than 8 of 10 Art. 21 measures, an early warning above 24 hours, an incident notification above 72 hours, a final report above 30 days, cryptography or MFA not enforced, a UK CAF profile not achieved for UK or dual EU/UK entities and supplier assessments below 75%, and warns on a management body approval older than 300 days, training between 80% and 100%, 8 or 9 of 10 Art. 21 measures, supplier assessments between 75% and 100%, a crisis drill missing or older than 365 days and open supervisory findings; returns per-entity score (100 minus 25 per fail finding and 8 per warn finding, floor 0), pass/warn/fail status, findings, days since management body approval and crisis drill, summary rollups with jurisdiction breakdown, and crosswalk identifiers (?jurisdiction=eu_nis2|uk_ncsc_caf|dual_eu_uk&entity_class=essential|important|oes_uk|rdsp_uk&status=pass|warn|fail&essential_only=1|true|0|false&sla_breach_only=1|true|0|false&contract_id=&format=md).",
+        "operationId": "getNis2UkCafEntityAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "EU NIS2 Directive (2022/2555) & UK NCSC CAF v3.2 Essential/Important Entity 24h Early-Warning / 72h Incident Notification, Management-Body Liability & Supply-Chain Security auditor (JSON or Markdown)",
         "tags": [
           "Contracts"
         ]
@@ -68796,6 +69249,113 @@
         ]
       }
     },
+    "/api/v1/network/bms-bacnet-physical-sec-iso/audit": {
+      "post": {
+        "description": "Evaluates building automation and physical-security network isolation against NIST SP 800-82 Rev 3 and CISA Guidance.",
+        "operationId": "auditBmsBacnetPhysicalSecIso",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "bms_anomaly_alerts_siem": {
+                      "description": "Unauthorized BACnet writes, unplugged exterior PoE jacks & scans alert SIEM",
+                      "type": "boolean"
+                    },
+                    "bms_site_zone": {
+                      "description": "Enterprise building automation (BMS/HVAC) or physical-security VLAN",
+                      "type": "string"
+                    },
+                    "bms_systems": {
+                      "description": "Connected Systems (BACnet/IP HVAC, PoE CCTV, Lenel/HID Badge Access)",
+                      "type": "string"
+                    },
+                    "direct_internet_egress_blocked": {
+                      "description": "Direct internet egress denied (prevents camera/HVAC botnet & cloud exfil)",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified smart-building BMS & physical-security network isolation findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "isolated_from_corp_ad_servers": {
+                      "description": "BMS & camera VLANs strictly isolated by firewall from corp AD & server subnets",
+                      "type": "boolean"
+                    },
+                    "poe_port_security_nac_bound": {
+                      "description": "Exterior PoE camera/badge jacks enforce NAC profiling & sticky MAC port-security",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "zero_default_vendor_creds": {
+                      "description": "Default OEM passwords & unencrypted Telnet/HTTP disabled on controllers/NVRs",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit smart-building BMS (BACnet HVAC, PoE cameras & badge access) for firewall isolation from corp AD, blocked internet egress & NAC PoE port-security",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/bms-pacs-poe-isolation/audit": {
       "post": {
         "description": "Audits Cisco Catalyst/ISE, Aruba CX/ClearPass, Juniper EX/Mist, and FortiSwitch facility configs for dedicated BMS/PACS/CCTV VLAN/VRF isolation, BACnet/SC TLS, PoE 802.1X/MACsec, CCTV egress-deny, and physical tamper SIEM alerts.",
@@ -70011,6 +70571,113 @@
           }
         ],
         "summary": "Audit CDN edge WAF, bot management & origin-shield lockdown (NIST SC-5/SC-7)",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/cdn-origin-mtls-lock-poison/audit": {
+      "post": {
+        "description": "Evaluates enterprise CDN origin isolation and edge cache security against OWASP Web Cache Poisoning/Deception and NIST SC-7.",
+        "operationId": "auditCdnOriginMtlsLockPoison",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "cdn_property": {
+                      "description": "Enterprise CDN-fronted web property or API origin tier",
+                      "type": "string"
+                    },
+                    "cdn_provider": {
+                      "description": "CDN Provider (Cloudflare Enterprise, Akamai, Fastly, AWS CloudFront)",
+                      "type": "string"
+                    },
+                    "direct_origin_probe_siem": {
+                      "description": "Blocked direct-to-origin IP probes and cache-poison anomalies alert SIEM",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified CDN origin lockdown, mTLS & cache-poisoning findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "origin_fw_ip_and_mtls_locked": {
+                      "description": "Origin firewall drops non-CDN IPs AND requires CDN Authenticated Origin Pull mTLS",
+                      "type": "boolean"
+                    },
+                    "origin_shield_collapse_enabled": {
+                      "description": "Origin Shield / tiered caching absorbs traffic spikes before reaching origin",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "unkeyed_header_cache_poison_blk": {
+                      "description": "Strict cache-key normalization strips unkeyed X-Forwarded-Host/X-Original-URL",
+                      "type": "boolean"
+                    },
+                    "web_cache_deception_guarded": {
+                      "description": "Authenticated/dynamic routes enforce Cache-Control: private, no-store (no WCD)",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit CDN-fronted apps for origin-firewall IP lockdown + mTLS Authenticated Origin Pulls, unkeyed-header cache-poison blocks & Web Cache Deception guards",
         "tags": [
           "Firewall"
         ]
@@ -84755,6 +85422,113 @@
         ]
       }
     },
+    "/api/v1/network/macsec-8021ae-mka-cak-rot/audit": {
+      "post": {
+        "description": "Evaluates Layer-2 hardware link encryption and MKA key rotation against IEEE 802.1AE-2018, NIST SP 800-53 SC-8 and NSA Guidance.",
+        "operationId": "auditMacsec8021aeMkaCakRot",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "dci_and_closet_uplinks_covered": {
+                      "description": "100% of external dark-fiber DCI & wiring-closet uplinks protected by MACsec",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified MACsec (802.1AE) L2 link encryption & MKA rotation findings",
+                      "type": "string"
+                    },
+                    "gcm_aes256_xpn_line_rate": {
+                      "description": "Hardware line-rate IEEE 802.1AE GCM-AES-256 / XPN-256 encryption active",
+                      "type": "boolean"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "mka_cak_rotation_automated": {
+                      "description": "MKA Connectivity Association Keys (CAK) rotate automatically via key-chain/EAP",
+                      "type": "boolean"
+                    },
+                    "mka_drop_replay_alerts_siem": {
+                      "description": "MKA session drops, replay-window violations and tamper flaps alert SIEM",
+                      "type": "boolean"
+                    },
+                    "must_secure_no_cleartext_fb": {
+                      "description": "Strict must-secure policy enforced (never falls back to unencrypted L2 frames)",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "switch_stack": {
+                      "description": "Switch/Router Stack (Cisco Catalyst 9k/Nexus, Arista 7280R3, Juniper QFX)",
+                      "type": "string"
+                    },
+                    "trunk_group": {
+                      "description": "Enterprise DCI, spine-leaf or campus-uplink Ethernet trunk group",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit DCI & campus fiber trunks for IEEE 802.1AE GCM-AES-256/XPN-256 MACsec, strict must-secure enforcement & automated MKA CAK rotation",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/macsec-link-encryption/audit": {
       "post": {
         "description": "Audits Cisco IOS-XE/NX-OS, Arista EOS, and Juniper Junos for GCM-AES-256/XPN-256 MACsec cipher enforcement, strict MKA must-secure policy, replay protection, CAK key-chain/EAP-TLS rotation, full-frame confidentiality offset 0, and SIEM logging.",
@@ -91848,6 +92622,113 @@
           }
         ],
         "summary": "Audit edge TLS 1.3 & IPsec VPNs for FIPS 203 hybrid X25519MLKEM768, RFC 9370 IKEv2 PQC, live CBOM inventory & PQC MTU readiness",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/pqc-mlkem-tls-ikev2-readiness/audit": {
+      "post": {
+        "description": "Evaluates enterprise post-quantum TLS 1.3 and IPsec HNDL defenses against NIST FIPS 203/204, NSA CNSA 2.0 and OMB M-23-02.",
+        "operationId": "auditPqcMlkemTlsIkev2Readiness",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "cbom_rsa_ecc_inventory_fresh": {
+                      "description": "Cryptographic Bill of Materials (CBOM) tracks every RSA/ECC cert & cipher endpoint",
+                      "type": "boolean"
+                    },
+                    "crypto_perimeter": {
+                      "description": "Enterprise TLS gateway, ADC or IPsec VPN perimeter name",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "Identified post-quantum TLS/IPsec network readiness findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "ikev2_ppk_rfc8784_active": {
+                      "description": "Site-to-site IPsec tunnels enforce RFC 8784/9370 IKEv2 PPK (HNDL defense)",
+                      "type": "boolean"
+                    },
+                    "legacy_handshake_alerts_siem": {
+                      "description": "Non-PQC fallback handshakes and deprecated TLS/IKE negotiations logged to SIEM",
+                      "type": "boolean"
+                    },
+                    "mlkem768_hybrid_tls13_on": {
+                      "description": "External TLS 1.3 VIPs negotiate X25519MLKEM768 hybrid post-quantum key exchange",
+                      "type": "boolean"
+                    },
+                    "pqc_hw_firmware_capable": {
+                      "description": "Firewall/ADC hardware & OS verified capable of FIPS 203/204 hybrid negotiation",
+                      "type": "boolean"
+                    },
+                    "pqc_platform": {
+                      "description": "Perimeter Stack (Cloudflare/F5 ML-KEM-768, PAN-OS IKEv2 PPK, FortiGate PQC)",
+                      "type": "string"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit TLS gateways & IPsec VPNs for NIST FIPS 203 X25519MLKEM768 hybrid key exchange, RFC 8784 IKEv2 PPK & cryptographic CBOM readiness",
         "tags": [
           "Firewall"
         ]

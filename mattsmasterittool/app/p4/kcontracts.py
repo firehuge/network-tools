@@ -554,6 +554,7 @@ def migrate():
         c.executescript(NERC_CIP_SCHEMA)
         c.executescript(EU_AI_ACT_SCHEMA)
         c.executescript(FDA_GXP_SCHEMA)
+        c.executescript(NIS2_UKCAF_SCHEMA)
         c.execute("CREATE TABLE IF NOT EXISTS fin_customer_contracts(id INTEGER PRIMARY KEY, org_id INTEGER, opp_id INTEGER, name TEXT, kind TEXT, start TEXT, end_date TEXT, value REAL, status TEXT DEFAULT 'Active', notes TEXT, created TEXT)")
         have = {r[1] for r in c.execute("PRAGMA table_info(fin_customer_contracts)").fetchall()}
         for col, decl in K_COLS:
@@ -22950,5 +22951,424 @@ def api_contracts_fda_21cfr11_gxp_eres_audit(request: Request):
             render_fda_21cfr11_gxp_eres_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-fda-21cfr11-gxp-eres-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+NIS2_UKCAF_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_nis2_ukcaf_entities (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER,
+    contract_id INTEGER,
+    entity_code TEXT NOT NULL,
+    entity_name TEXT NOT NULL,
+    jurisdiction TEXT NOT NULL DEFAULT 'eu_nis2',
+    entity_class TEXT NOT NULL DEFAULT 'important',
+    sector_annex TEXT NOT NULL DEFAULT 'energy',
+    csirt_registered INTEGER NOT NULL DEFAULT 1,
+    mgmt_body_approved_date TEXT,
+    mgmt_body_trained_pct REAL NOT NULL DEFAULT 100.0,
+    art21_measures_implemented INTEGER NOT NULL DEFAULT 10,
+    early_warning_sla_hours INTEGER NOT NULL DEFAULT 24,
+    incident_notify_sla_hours INTEGER NOT NULL DEFAULT 72,
+    final_report_sla_days INTEGER NOT NULL DEFAULT 30,
+    supply_chain_assessed_pct REAL NOT NULL DEFAULT 100.0,
+    uk_caf_profile_level TEXT NOT NULL DEFAULT 'n/a',
+    last_bcp_crisis_drill_date TEXT,
+    crypto_mfa_enforced INTEGER NOT NULL DEFAULT 1,
+    open_supervisory_findings INTEGER NOT NULL DEFAULT 0,
+    entity_owner TEXT,
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+"""
+
+
+NIS2_UKCAF_JURISDICTIONS = ("eu_nis2", "uk_ncsc_caf", "dual_eu_uk")
+
+
+NIS2_UKCAF_UK_SCOPE = ("uk_ncsc_caf", "dual_eu_uk")
+
+
+NIS2_UKCAF_ENTITY_CLASSES = ("essential", "important", "oes_uk", "rdsp_uk")
+
+
+NIS2_UKCAF_ESSENTIAL_CLASSES = ("essential", "oes_uk")
+
+
+NIS2_UKCAF_SECTORS = ("energy", "transport", "banking_fmi", "health", "digital_infra", "managed_ict", "manufacturing")
+
+
+NIS2_UKCAF_PROFILE_LEVELS = ("enhanced", "baseline", "not_achieved", "n/a")
+
+
+NIS2_UKCAF_STATUSES = ("pass", "warn", "fail")
+
+
+NIS2_UKCAF_CROSSWALK_IDS = [
+    "EU NIS2 Directive (2022/2555)",
+    "UK NCSC CAF v3.2",
+    "EU DORA (Reg 2022/2554)",
+    "ISO/IEC 27001:2022",
+    "NIST CSF 2.0",
+]
+
+
+NIS2_UKCAF_FAIL_PENALTY = 25
+
+
+NIS2_UKCAF_WARN_PENALTY = 8
+
+
+NIS2_UKCAF_MGMT_APPROVAL_FAIL_DAYS = 365
+
+
+NIS2_UKCAF_MGMT_APPROVAL_WARN_DAYS = 300
+
+
+NIS2_UKCAF_CRISIS_DRILL_WARN_DAYS = 365
+
+
+NIS2_UKCAF_TRAINED_FAIL_PCT = 80.0
+
+
+NIS2_UKCAF_SUPPLY_CHAIN_FAIL_PCT = 75.0
+
+
+NIS2_UKCAF_ART21_FAIL_MIN = 8
+
+
+NIS2_UKCAF_ART21_TOTAL = 10
+
+
+NIS2_UKCAF_EARLY_WARNING_HOURS = 24
+
+
+NIS2_UKCAF_INCIDENT_NOTIFY_HOURS = 72
+
+
+NIS2_UKCAF_FINAL_REPORT_DAYS = 30
+
+
+def ensure_nis2_ukcaf_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(NIS2_UKCAF_SCHEMA)
+    except Exception:
+        pass
+
+
+def _nis2_ukcaf_age(raw, today):
+    d = _vt_date(raw)
+    if d is None:
+        return None
+    return max(0, (today - d).days)
+
+
+def _nis2_ukcaf_pct(v, default: float = 0.0) -> float:
+    try:
+        x = float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+    return min(100.0, max(0.0, x))
+
+
+def _nis2_ukcaf_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def build_nis2_ukcaf_entity_audit(jurisdiction: str = "", entity_class: str = "", status: str = "",
+                                  essential_only=None, sla_breach_only=None, contract_id: int = 0) -> dict:
+    """Audit EU NIS2 and UK NCSC CAF essential and important entities for CSIRT registration, management-body accountability, Art. 21 measures, Art. 23 notification SLAs and supply-chain security."""
+    ensure_nis2_ukcaf_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    juris_filter = str(jurisdiction or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if juris_filter not in NIS2_UKCAF_JURISDICTIONS:
+        juris_filter = ""
+    class_filter = str(entity_class or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if class_filter not in NIS2_UKCAF_ENTITY_CLASSES:
+        class_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in NIS2_UKCAF_STATUSES:
+        status_filter = ""
+    essential_filter = _vt_bool_filter(essential_only) == 1
+    sla_filter = _vt_bool_filter(sla_breach_only) == 1
+    cid_filter = max(0, _ci_int(contract_id, 0))
+
+    rows = _safe_rows(
+        "SELECT id, org_id, contract_id, entity_code, entity_name, jurisdiction, entity_class, sector_annex, "
+        "csirt_registered, mgmt_body_approved_date, mgmt_body_trained_pct, art21_measures_implemented, "
+        "early_warning_sla_hours, incident_notify_sla_hours, final_report_sla_days, supply_chain_assessed_pct, "
+        "uk_caf_profile_level, last_bcp_crisis_drill_date, crypto_mfa_enforced, open_supervisory_findings, "
+        "entity_owner, notes, created_at, updated_at "
+        "FROM k_nis2_ukcaf_entities ORDER BY entity_code, id"
+    )
+
+    entities: list[dict] = []
+    for r in rows:
+        eid = int(r["id"])
+        raw_cid = r.get("contract_id")
+        cid = _ci_int(raw_cid, 0) if raw_cid is not None else 0
+        code = str(r.get("entity_code") or "").strip()
+        name = str(r.get("entity_name") or "").strip()
+        juris = str(r.get("jurisdiction") or "").strip().lower().replace("-", "_").replace(" ", "_")
+        eclass = str(r.get("entity_class") or "").strip().lower().replace("-", "_").replace(" ", "_")
+        sector = str(r.get("sector_annex") or "").strip().lower().replace("-", "_").replace(" ", "_")
+        profile = str(r.get("uk_caf_profile_level") or "").strip().lower().replace("-", "_").replace(" ", "_")
+        uk_in = juris in NIS2_UKCAF_UK_SCOPE
+        essential = eclass in NIS2_UKCAF_ESSENTIAL_CLASSES
+        label = f"{code} {name}".strip()
+        found: list[dict] = []
+
+        def add(severity, fcode, ref, detail):
+            found.append({"severity": severity, "code": fcode, "reference": ref, "detail": detail})
+
+        csirt = 1 if _bcp_flag(r.get("csirt_registered"), 1) else 0
+        if csirt == 0:
+            add("fail", "csirt_not_registered", "NIS2 Art. 27",
+                f"{label}: not registered with the national competent authority or CSIRT registry (NIS2 Art. 27)")
+
+        mgmt_raw = str(r.get("mgmt_body_approved_date") or "").strip()
+        days_mgmt = _nis2_ukcaf_age(mgmt_raw, today)
+        mgmt_gap = False
+        if days_mgmt is None:
+            mgmt_gap = True
+            add("fail", "mgmt_body_approval_missing", "NIS2 Art. 20",
+                f"{label}: management body approval of cyber risk-management measures is missing or invalid (NIS2 Art. 20)")
+        elif days_mgmt > NIS2_UKCAF_MGMT_APPROVAL_FAIL_DAYS:
+            mgmt_gap = True
+            add("fail", "mgmt_body_approval_stale", "NIS2 Art. 20",
+                f"{label}: management body approval of cyber risk-management measures was {days_mgmt} days ago, more than 365 days (NIS2 Art. 20)")
+        elif days_mgmt > NIS2_UKCAF_MGMT_APPROVAL_WARN_DAYS:
+            add("warn", "mgmt_body_approval_due_soon", "NIS2 Art. 20",
+                f"{label}: management body approval of cyber risk-management measures was {days_mgmt} days ago, more than 300 days")
+
+        trained = _nis2_ukcaf_pct(r.get("mgmt_body_trained_pct"), 0.0)
+        if trained < NIS2_UKCAF_TRAINED_FAIL_PCT:
+            mgmt_gap = True
+            add("fail", "mgmt_body_training_gap", "NIS2 Art. 20",
+                f"{label}: {trained:g}% of management body members completed mandatory cyber training, below 80% (NIS2 Art. 20)")
+        elif trained < 100.0:
+            add("warn", "mgmt_body_training_incomplete", "NIS2 Art. 20",
+                f"{label}: {trained:g}% of management body members completed mandatory cyber training, below 100% (NIS2 Art. 20)")
+
+        measures = max(0, _ci_int(r.get("art21_measures_implemented"), 0))
+        if measures < NIS2_UKCAF_ART21_FAIL_MIN:
+            add("fail", "art21_measures_missing", "NIS2 Art. 21(2)",
+                f"{label}: {measures} of 10 minimum cyber risk-management measures implemented, below 8 (NIS2 Art. 21(2))")
+        elif measures < NIS2_UKCAF_ART21_TOTAL:
+            add("warn", "art21_measures_incomplete", "NIS2 Art. 21(2)",
+                f"{label}: {measures} of 10 minimum cyber risk-management measures implemented (NIS2 Art. 21(2))")
+
+        early_h = max(0, _ci_int(r.get("early_warning_sla_hours"), 0))
+        notify_h = max(0, _ci_int(r.get("incident_notify_sla_hours"), 0))
+        final_d = max(0, _ci_int(r.get("final_report_sla_days"), 0))
+        sla_breach = False
+        if early_h > NIS2_UKCAF_EARLY_WARNING_HOURS:
+            sla_breach = True
+            add("fail", "early_warning_sla_breach", "NIS2 Art. 23(4)(a)",
+                f"{label}: CSIRT early-warning time is {early_h} hours, above the 24-hour SLA (NIS2 Art. 23(4)(a))")
+        if notify_h > NIS2_UKCAF_INCIDENT_NOTIFY_HOURS:
+            sla_breach = True
+            add("fail", "incident_notify_sla_breach", "NIS2 Art. 23(4)(b)",
+                f"{label}: formal incident notification time is {notify_h} hours, above the 72-hour SLA (NIS2 Art. 23(4)(b))")
+        if final_d > NIS2_UKCAF_FINAL_REPORT_DAYS:
+            sla_breach = True
+            add("fail", "final_report_sla_breach", "NIS2 Art. 23(4)(d)",
+                f"{label}: final incident report time is {final_d} days, above the 30-day SLA (NIS2 Art. 23(4)(d))")
+
+        crypto = 1 if _bcp_flag(r.get("crypto_mfa_enforced"), 1) else 0
+        if crypto == 0:
+            add("fail", "crypto_mfa_not_enforced", "NIS2 Art. 21(2)(h)/(j)",
+                f"{label}: cryptography, encryption or multi-factor authentication is not enforced (NIS2 Art. 21(2)(h)/(j))")
+
+        caf_gap = uk_in and profile == "not_achieved"
+        if caf_gap:
+            add("fail", "uk_caf_profile_not_achieved", "UK NCSC CAF v3.2",
+                f"{label}: UK NCSC CAF v3.2 profile is not achieved across Objectives A to D")
+
+        supply = _nis2_ukcaf_pct(r.get("supply_chain_assessed_pct"), 0.0)
+        if supply < NIS2_UKCAF_SUPPLY_CHAIN_FAIL_PCT:
+            add("fail", "supply_chain_assessment_gap", "NIS2 Art. 21(2)(d)",
+                f"{label}: {supply:g}% of critical suppliers have a security assessment, below 75% (NIS2 Art. 21(2)(d))")
+        elif supply < 100.0:
+            add("warn", "supply_chain_assessment_incomplete", "NIS2 Art. 21(2)(d)",
+                f"{label}: {supply:g}% of critical suppliers have a security assessment, below 100% (NIS2 Art. 21(2)(d))")
+
+        drill_raw = str(r.get("last_bcp_crisis_drill_date") or "").strip()
+        days_drill = _nis2_ukcaf_age(drill_raw, today)
+        if days_drill is None:
+            add("warn", "crisis_drill_stale", "NIS2 Art. 21(2)(c)",
+                f"{label}: business continuity and crisis management drill date is missing or invalid (NIS2 Art. 21(2)(c))")
+        elif days_drill > NIS2_UKCAF_CRISIS_DRILL_WARN_DAYS:
+            add("warn", "crisis_drill_stale", "NIS2 Art. 21(2)(c)",
+                f"{label}: last business continuity and crisis management drill was {days_drill} days ago, more than 365 days (NIS2 Art. 21(2)(c))")
+
+        supervisory = max(0, _ci_int(r.get("open_supervisory_findings"), 0))
+        if supervisory > 0:
+            add("warn", "open_supervisory_findings", "NIS2 Art. 32/33",
+                f"{label}: {supervisory} supervisory finding(s) from the competent authority remain open")
+
+        fails = sum(1 for f in found if f["severity"] == "fail")
+        warns = sum(1 for f in found if f["severity"] == "warn")
+        score = max(0, 100 - NIS2_UKCAF_FAIL_PENALTY * fails - NIS2_UKCAF_WARN_PENALTY * warns)
+        computed = "fail" if fails else ("warn" if warns else "pass")
+
+        entities.append({
+            "entity_id": eid, "org_id": r.get("org_id"), "contract_id": cid or None,
+            "entity_code": code, "entity_name": name,
+            "jurisdiction": juris, "entity_class": eclass, "sector_annex": sector,
+            "essential": bool(essential), "uk_scope": bool(uk_in),
+            "csirt_registered": csirt,
+            "mgmt_body_approved_date": mgmt_raw or None,
+            "days_since_mgmt_approval": days_mgmt,
+            "mgmt_body_trained_pct": trained,
+            "mgmt_liability_gap": bool(mgmt_gap),
+            "art21_measures_implemented": measures,
+            "early_warning_sla_hours": early_h,
+            "incident_notify_sla_hours": notify_h,
+            "final_report_sla_days": final_d,
+            "sla_breach": bool(sla_breach),
+            "supply_chain_assessed_pct": supply,
+            "uk_caf_profile_level": profile,
+            "uk_caf_gap": bool(caf_gap),
+            "last_bcp_crisis_drill_date": drill_raw or None,
+            "days_since_crisis_drill": days_drill,
+            "crypto_mfa_enforced": crypto,
+            "open_supervisory_findings": supervisory,
+            "entity_owner": str(r.get("entity_owner") or "").strip(),
+            "notes": str(r.get("notes") or ""),
+            "updated_at": str(r.get("updated_at") or "") or None,
+            "fail_findings": fails, "warn_findings": warns,
+            "score": score, "status": computed,
+            "findings": found,
+        })
+
+    if cid_filter > 0:
+        entities = [x for x in entities if _ci_int(x.get("contract_id"), 0) == cid_filter]
+    if juris_filter:
+        entities = [x for x in entities if x["jurisdiction"] == juris_filter]
+    if class_filter:
+        entities = [x for x in entities if x["entity_class"] == class_filter]
+    if status_filter:
+        entities = [x for x in entities if x["status"] == status_filter]
+    if essential_filter:
+        entities = [x for x in entities if x["essential"]]
+    if sla_filter:
+        entities = [x for x in entities if x["sla_breach"]]
+
+    n = len(entities)
+    breakdown = {k: sum(1 for x in entities if x["jurisdiction"] == k) for k in NIS2_UKCAF_JURISDICTIONS}
+    other = sum(1 for x in entities if x["jurisdiction"] not in NIS2_UKCAF_JURISDICTIONS)
+    if other:
+        breakdown["other"] = other
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "jurisdiction": juris_filter or None,
+            "entity_class": class_filter or None,
+            "status": status_filter or None,
+            "essential_only": essential_filter,
+            "sla_breach_only": sla_filter,
+            "contract_id": cid_filter or None,
+        },
+        "summary": {
+            "total_entities": n,
+            "pass_count": sum(1 for x in entities if x["status"] == "pass"),
+            "warn_count": sum(1 for x in entities if x["status"] == "warn"),
+            "fail_count": sum(1 for x in entities if x["status"] == "fail"),
+            "avg_score": round(sum(x["score"] for x in entities) / n, 1) if n else 100.0,
+            "essential_count": sum(1 for x in entities if x["essential"]),
+            "unregistered_csirt_count": sum(1 for x in entities if x["csirt_registered"] == 0),
+            "sla_breach_count": sum(1 for x in entities if x["sla_breach"]),
+            "mgmt_liability_gap_count": sum(1 for x in entities if x["mgmt_liability_gap"]),
+            "total_supervisory_findings": sum(x["open_supervisory_findings"] for x in entities),
+            "jurisdiction_breakdown": breakdown,
+        },
+        "entities": entities,
+        "crosswalk_ids": list(NIS2_UKCAF_CROSSWALK_IDS),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "score starts at 100, subtracts 25 per fail finding and 8 per warn finding, floored at 0",
+            "status is fail when any fail finding exists, warn when only warn findings exist, else pass",
+            "NIS2 Art. 20 management body approval fails when missing or older than 365 days and warns when older than 300 days",
+            "NIS2 Art. 23 incident handling fails when the CSIRT early warning exceeds 24 hours, the incident notification exceeds 72 hours or the final report exceeds 30 days",
+            "UK NCSC CAF v3.2 profile not_achieved fails only for uk_ncsc_caf and dual_eu_uk entities",
+            "essential_only keeps entities whose entity_class is essential or oes_uk",
+        ],
+    }
+
+
+def render_nis2_ukcaf_entity_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _nis2_ukcaf_md
+    lines = [
+        "# Executive EU NIS2 Directive and UK NCSC CAF Essential and Important Entity Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Entities in scope: {s['total_entities']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Average score: {s['avg_score']} / 100",
+        f"- Essential entities and UK operators of essential services: {s['essential_count']}",
+        f"- Entities not registered with the CSIRT or national registry: {s['unregistered_csirt_count']}",
+        f"- Art. 23 24h / 72h / 30-day notification SLA breaches: {s['sla_breach_count']}",
+        f"- Art. 20 management body liability gaps: {s['mgmt_liability_gap_count']}",
+        f"- Open supervisory findings: {s['total_supervisory_findings']}",
+        "- Jurisdiction breakdown: " + ", ".join(f"{k} {v}" for k, v in s["jurisdiction_breakdown"].items()),
+        "",
+        "## Entities",
+        "",
+        "| Entity | Name | Jurisdiction | Class | Score | Status | Days since mgmt approval | Days since crisis drill |",
+        "|---|---|---|---|---|---|---|---|",
+    ]
+
+    def dv(v):
+        return md(v) if v is not None else "-"
+
+    for x in rep["entities"]:
+        lines.append(
+            f"| {md(x['entity_code'])} | {md(x['entity_name'])} | {md(x['jurisdiction'])} | {md(x['entity_class'])} | "
+            f"{x['score']} | {x['status']} | {dv(x['days_since_mgmt_approval'])} | {dv(x['days_since_crisis_drill'])} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["entities"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['entity_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/nis2-ukcaf-entity-audit")
+def api_contracts_nis2_ukcaf_entity_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    raw_cid = p.get("contract_id")
+    try:
+        cid = int(raw_cid) if raw_cid not in (None, "") else 0
+    except (TypeError, ValueError):
+        cid = 0
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_nis2_ukcaf_entity_audit(
+        jurisdiction=p.get("jurisdiction") or "", entity_class=p.get("entity_class") or "",
+        status=p.get("status") or "", essential_only=p.get("essential_only"),
+        sla_breach_only=p.get("sla_breach_only"), contract_id=cid,
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_nis2_ukcaf_entity_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-nis2-ukcaf-entity-audit.md"'},
         )
     return JSONResponse(rep)

@@ -2625,6 +2625,11 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("server_capacity_budget_forecast_drift", "Server Multi-Resource Capacity & FY Budget Forecast Drift", "ITIL Capacity & Financial Mgmt / FinOps", "/api/v1/compliance/server-capacity-budget-forecast-drift-audit", lambda: audit_server_capacity_budget_forecast_drift()),
         ("server_identity_rbac_session_audit", "Server Identity Hygiene, Privileged Audit & Access SLA", "NIST AC-2 / AC-6 / AU-2", "/api/v1/compliance/server-identity-rbac-session-audit", lambda: audit_server_identity_rbac_session_audit()),
         ("server_fleet_lifecycle_decommission_hygiene", "Zombie EOL Server Decommission Drift (IP/Cert/Entitlement)", "NIST CM-8 / SA-22 / CIS Control 1", "/api/v1/compliance/server-fleet-lifecycle-decommission-hygiene-audit", lambda: audit_server_fleet_lifecycle_decommission_hygiene()),
+        ("server_snmp_monitoring_telemetry_coverage", "Server Telemetry Blind-Spot & Legacy SNMP Coverage", "NIST SI-4 / CIS Control 8", "/api/v1/compliance/server-snmp-monitoring-telemetry-coverage-audit", lambda: audit_server_snmp_monitoring_telemetry_coverage()),
+        ("server_ansible_automation_drift_hygiene", "Untracked Ansible Prod Mutations & Diagnostic Hygiene", "NIST CM-3 / CM-6 / Automation Governance", "/api/v1/compliance/server-ansible-automation-drift-hygiene-audit", lambda: audit_server_ansible_automation_drift_hygiene()),
+        ("server_vendor_sla_rma_escalation_audit", "Vendor RMA Escalation & Degraded Circuit Coverage", "ITIL Supplier Management / NIST SR-6", "/api/v1/compliance/server-vendor-sla-rma-escalation-audit", lambda: audit_server_vendor_sla_rma_escalation_audit()),
+        ("server_timekeeping_project_effort_integrity", "IT Project Burn-Rate Overrun & Effort Integrity", "PMBOK Cost/Effort / DCAA Timekeeping", "/api/v1/compliance/server-timekeeping-project-effort-integrity-audit", lambda: audit_server_timekeeping_project_effort_integrity()),
+        ("server_pki_key_crypto_hygiene_synthesis", "Server PKI Crypto Strength, ACME Deploy-Hook & CVE Risk", "NIST SP 800-52r2 / SC-12 / CNSA 2.0", "/api/v1/compliance/server-pki-key-crypto-hygiene-synthesis-audit", lambda: audit_server_pki_key_crypto_hygiene_synthesis()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -6813,4 +6818,310 @@ def api_server_fleet_lifecycle_decommission_hygiene_audit(request: Request, form
     data = audit_server_fleet_lifecycle_decommission_hygiene()
     if format.lower() in ("md", "markdown"):
         return PlainTextResponse(_render_core_ops_md("Zombie EOL Server Decommission Hygiene Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_snmp_monitoring_telemetry_coverage() -> dict:
+    """Detect CMDB assets lacking metrics telemetry blind spots and legacy SNMPv1/v2c communities."""
+    from ..db import q as _q
+    findings = []
+    assets = _q("SELECT id, name, snmp_community FROM assets")
+    metric_assets = {r["asset_id"] for r in _q("SELECT DISTINCT asset_id FROM metrics")}
+
+    blind_spots = 0
+    legacy_snmp = 0
+    for a in assets:
+        if a["id"] not in metric_assets:
+            blind_spots += 1
+            findings.append({
+                "severity": "medium",
+                "code": "ASSET_MISSING_TELEMETRY_COVERAGE",
+                "resource": f"asset:{a['id']}",
+                "detail": f"CMDB asset '{a['name']}' has zero recorded telemetry metrics (monitoring blind spot).",
+            })
+        comm = (a["snmp_community"] or "").strip().lower()
+        if comm in ("public", "private"):
+            legacy_snmp += 1
+            findings.append({
+                "severity": "high",
+                "code": "ASSET_DEFAULT_SNMP_COMMUNITY",
+                "resource": f"asset:{a['id']}",
+                "detail": f"CMDB asset '{a['name']}' uses default cleartext SNMP community '{comm}'.",
+            })
+
+    ded = sum(18 if f["severity"] == "high" else 10 for f in findings)
+    score = max(0, 100 - ded)
+    return {
+        "pillar": "server_snmp_monitoring_telemetry_coverage",
+        "score": score,
+        "status": "pass" if score >= 80 else ("warn" if score >= 60 else "fail"),
+        "summary": {
+            "assets_total": len(assets),
+            "blind_spots": blind_spots,
+            "legacy_snmp": legacy_snmp,
+            "findings_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+def audit_server_ansible_automation_drift_hygiene() -> dict:
+    """Detect untracked live Ansible playbook runs without change_id and failed runs missing diagnostics."""
+    from ..db import q as _q
+    findings = []
+    jobs = _q("SELECT id, change_id, playbook, status, check_mode, output FROM ansible_jobs")
+
+    untracked_live = 0
+    failed_no_output = 0
+    for j in jobs:
+        cm = int(j["check_mode"] or 0)
+        if cm == 0 and not j["change_id"]:
+            untracked_live += 1
+            findings.append({
+                "severity": "high",
+                "code": "ANSIBLE_LIVE_RUN_WITHOUT_CHANGE_ID",
+                "resource": f"ansible_job:{j['id']}",
+                "detail": f"Live Ansible playbook '{j['playbook']}' (check_mode=0) ran with no linked change_id.",
+            })
+        if (j["status"] or "").strip().lower() in ("failed", "error") and not (j["output"] or "").strip():
+            failed_no_output += 1
+            findings.append({
+                "severity": "medium",
+                "code": "ANSIBLE_FAILED_JOB_NO_DIAGNOSTICS",
+                "resource": f"ansible_job:{j['id']}",
+                "detail": f"Failed Ansible playbook '{j['playbook']}' recorded empty diagnostic output.",
+            })
+
+    ded = sum(18 if f["severity"] == "high" else 10 for f in findings)
+    score = max(0, 100 - ded)
+    return {
+        "pillar": "server_ansible_automation_drift_hygiene",
+        "score": score,
+        "status": "pass" if score >= 80 else ("warn" if score >= 60 else "fail"),
+        "summary": {
+            "jobs_total": len(jobs),
+            "untracked_live": untracked_live,
+            "failed_no_output": failed_no_output,
+            "findings_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+def audit_server_vendor_sla_rma_escalation_audit() -> dict:
+    """Correlate degraded/down circuits without open vendor cases and critical vendor cases missing RMA/contact."""
+    from ..db import q as _q
+    findings = []
+    circuits = _q("SELECT id, carrier, circuit_id, status FROM circuits")
+    vcases = _q("SELECT id, vendor_id, circuit_id, rma_no, severity, status FROM vendor_cases")
+    vendors = {v["id"]: v for v in _q("SELECT id, name, phone, email FROM vendors")}
+
+    open_case_circuits = {vc["circuit_id"] for vc in vcases if vc["circuit_id"] and (vc["status"] or "").strip().lower() not in ("closed", "resolved", "canceled")}
+    untracked_down_circuits = 0
+    for c in circuits:
+        if (c["status"] or "").strip().lower() in ("down", "degraded", "outage") and c["id"] not in open_case_circuits:
+            untracked_down_circuits += 1
+            findings.append({
+                "severity": "high",
+                "code": "DOWN_CIRCUIT_NO_VENDOR_CASE",
+                "resource": f"circuit:{c['circuit_id'] or c['id']}",
+                "detail": f"Carrier circuit '{c['carrier']}' is '{c['status']}' with no open vendor escalation case.",
+            })
+
+    missing_vendor_contact = 0
+    for vc in vcases:
+        if (vc["status"] or "").strip().lower() in ("closed", "resolved", "canceled"):
+            continue
+        v = vendors.get(vc["vendor_id"])
+        if v and not ((v["phone"] or "").strip() or (v["email"] or "").strip()):
+            missing_vendor_contact += 1
+            findings.append({
+                "severity": "medium",
+                "code": "VENDOR_CASE_MISSING_VENDOR_CONTACT",
+                "resource": f"vendor_case:{vc['id']}",
+                "detail": f"Open vendor case {vc['id']} references vendor '{v['name']}' with no phone or email.",
+            })
+
+    ded = sum(18 if f["severity"] == "high" else 10 for f in findings)
+    score = max(0, 100 - ded)
+    return {
+        "pillar": "server_vendor_sla_rma_escalation_audit",
+        "score": score,
+        "status": "pass" if score >= 80 else ("warn" if score >= 60 else "fail"),
+        "summary": {
+            "circuits_total": len(circuits),
+            "vendor_cases_total": len(vcases),
+            "untracked_down_circuits": untracked_down_circuits,
+            "missing_vendor_contact": missing_vendor_contact,
+            "findings_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+def audit_server_timekeeping_project_effort_integrity() -> dict:
+    """Correlate WBS task estimated hours against logged time_entries for burn-rate overruns and blank actors."""
+    from ..db import q as _q
+    findings = []
+    tasks = _q("SELECT id, name, pct, est_hours FROM tasks")
+    entries = _q("SELECT id, task_id, who, hours FROM time_entries")
+
+    hours_by_task = {}
+    invalid_entries = 0
+    for te in entries:
+        h = float(te["hours"] or 0.0)
+        hours_by_task[te["task_id"]] = hours_by_task.get(te["task_id"], 0.0) + h
+        if h <= 0 or not (te["who"] or "").strip():
+            invalid_entries += 1
+            findings.append({
+                "severity": "medium",
+                "code": "TIME_ENTRY_INVALID_OR_UNATTRIBUTED",
+                "resource": f"time_entry:{te['id']}",
+                "detail": f"Time entry {te['id']} has non-positive hours ({h}) or missing actor.",
+            })
+
+    overrun_tasks = 0
+    for tk in tasks:
+        est = float(tk["est_hours"] or 0.0)
+        actual = hours_by_task.get(tk["id"], 0.0)
+        if est > 0 and actual >= est * 1.25:
+            overrun_tasks += 1
+            findings.append({
+                "severity": "high",
+                "code": "TASK_EFFORT_BURN_OVERRUN",
+                "resource": f"task:{tk['id']}",
+                "detail": f"Task '{tk['name']}' logged {actual:.1f}h vs {est:.1f}h estimate (>=125% overrun).",
+            })
+
+    ded = sum(18 if f["severity"] == "high" else 10 for f in findings)
+    score = max(0, 100 - ded)
+    return {
+        "pillar": "server_timekeeping_project_effort_integrity",
+        "score": score,
+        "status": "pass" if score >= 80 else ("warn" if score >= 60 else "fail"),
+        "summary": {
+            "tasks_total": len(tasks),
+            "entries_total": len(entries),
+            "overrun_tasks": overrun_tasks,
+            "invalid_entries": invalid_entries,
+            "findings_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+def audit_server_pki_key_crypto_hygiene_synthesis() -> dict:
+    """Audit server PKI certs for weak crypto, auto_renew without deploy_hook, and imminent expiry."""
+    from ..db import q as _q
+    from datetime import date, timedelta
+    findings = []
+    certs = _q("SELECT id, name, host, key_type, key_size, sig_alg, not_after, auto_renew, deploy_hook FROM certs")
+
+    horizon = date.today() + timedelta(days=14)
+    broken_acme = 0
+    weak_crypto = 0
+    imminent_expiry = 0
+    for c in certs:
+        kt = (c["key_type"] or "").strip().upper()
+        ks = int(c["key_size"] or 0)
+        sa = (c["sig_alg"] or "").strip().lower()
+        if (kt == "RSA" and 0 < ks < 2048) or "sha1" in sa or "md5" in sa:
+            weak_crypto += 1
+            findings.append({
+                "severity": "high",
+                "code": "PKI_CERT_WEAK_CRYPTO_PARAMETERS",
+                "resource": f"cert:{c['id']}",
+                "detail": f"Certificate '{c['name']}' uses weak crypto ({kt} {ks}-bit, {c['sig_alg']}).",
+            })
+        if int(c["auto_renew"] or 0) == 1 and not (c["deploy_hook"] or "").strip():
+            broken_acme += 1
+            findings.append({
+                "severity": "medium",
+                "code": "ACME_AUTO_RENEW_MISSING_DEPLOY_HOOK",
+                "resource": f"cert:{c['id']}",
+                "detail": f"Certificate '{c['name']}' has auto_renew=1 but no configured deploy_hook.",
+            })
+        na = (c["not_after"] or "").strip()[:10]
+        if na:
+            try:
+                if date.fromisoformat(na) <= horizon:
+                    imminent_expiry += 1
+                    findings.append({
+                        "severity": "high",
+                        "code": "PKI_CERT_IMMINENT_14D_EXPIRY",
+                        "resource": f"cert:{c['id']}",
+                        "detail": f"Certificate '{c['name']}' ({c['host']}) expires on {na} (<=14d window).",
+                    })
+            except ValueError:
+                pass
+
+    ded = sum(18 if f["severity"] == "high" else 10 for f in findings)
+    score = max(0, 100 - ded)
+    return {
+        "pillar": "server_pki_key_crypto_hygiene_synthesis",
+        "score": score,
+        "status": "pass" if score >= 80 else ("warn" if score >= 60 else "fail"),
+        "summary": {
+            "certs_total": len(certs),
+            "weak_crypto": weak_crypto,
+            "broken_acme": broken_acme,
+            "imminent_expiry": imminent_expiry,
+            "findings_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-snmp-monitoring-telemetry-coverage-audit")
+def api_server_snmp_monitoring_telemetry_coverage_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_snmp_monitoring_telemetry_coverage()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Server Telemetry & SNMP Coverage Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+@router.get("/api/v1/compliance/server-ansible-automation-drift-hygiene-audit")
+def api_server_ansible_automation_drift_hygiene_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ansible_automation_drift_hygiene()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Ansible Automation Governance & Drift Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+@router.get("/api/v1/compliance/server-vendor-sla-rma-escalation-audit")
+def api_server_vendor_sla_rma_escalation_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_vendor_sla_rma_escalation_audit()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Vendor RMA & Circuit Escalation Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+@router.get("/api/v1/compliance/server-timekeeping-project-effort-integrity-audit")
+def api_server_timekeeping_project_effort_integrity_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_timekeeping_project_effort_integrity()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("IT Project Effort & Timekeeping Integrity Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+@router.get("/api/v1/compliance/server-pki-key-crypto-hygiene-synthesis-audit")
+def api_server_pki_key_crypto_hygiene_synthesis_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_pki_key_crypto_hygiene_synthesis()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Server PKI Crypto & ACME Deploy-Hook Audit", data), media_type="text/markdown")
     return JSONResponse(data)

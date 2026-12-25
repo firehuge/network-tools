@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 12.9.0-beta.1 (2026-12-25) — Triple-Bot Sweep (310 Combined Posture Domains & Pillars + EU NIS2/UK-CAF + PQC/MACsec/BMS/CDN Suite)
+
+### Highlights
+- **210-Pillar Enterprise Server Posture Milestone — 310 Combined Posture Domains & Pillars (100 Network + 210 Server, `v1280-server-posture-210p-milestone`):**
+  - Added Server Pillars 206–210: SNMP/Telemetry Coverage, Ansible Drift Remediation, Vendor RMA Escalation, Effort/Time Integrity, and PKI/ACME Renewal Health.
+- **EU NIS2 Directive (2022/2555) & UK NCSC CAF v3.2 Auditor (`v1270-nis2-ukcaf-entity-audit`):**
+  - Added EU NIS2 & UK NCSC CAF v3.2 Essential/Important Entity 24h/72h Incident Notification, Management-Body Liability & Supply-Chain Security Auditor (`GET /api/v1/contracts/nis2-ukcaf-entity-audit` + `?format=md`), backed by `k_nis2_ukcaf_entities` and demo seed data.
+- **Enterprise Network & Firewall PQC / MACsec / BMS / CDN Suite (`v1280-fw-pqc-macsec-bms-cdn-suite`):**
+  - Post-Quantum (ML-KEM-768 Hybrid TLS 1.3 & IKEv2 PPK) Network Readiness Auditor.
+  - MACsec (IEEE 802.1AE) L2 Link Encryption & MKA CAK-Rotation Auditor.
+  - Smart-Building BMS (BACnet/HVAC, PoE Cameras & Badge Access) Isolation Auditor.
+  - CDN Origin-Shield mTLS, Direct-Origin IP Lockdown & Cache-Poisoning Auditor.
+
 ## 12.8.0-beta.1 (2026-12-25) — Triple-Bot Sweep (305 Combined Posture Domains & Pillars + FDA 21 CFR Part 11/GxP + ADC/IGP/Multicast/GitOps Suite)
 
 ### Highlights
