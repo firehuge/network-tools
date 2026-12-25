@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 22.1.0-beta.1 (2026-12-25)
+
+### Highlights
+- **Enterprise Server Posture 760P Cross-Table Correlation Milestone (`v2180-server-posture-760p-xcorr-milestone`):**
+  - Added 13 cross-table security correlation posture audit pillars (`748`–`760`), advancing MMIT to **860 combined posture domains & pillars (`760 Server + 100 Network`)** with full OpenAPI v1 coverage.
+- **Enterprise Zero-Trust Architecture Auditor (`v2110-zero-trust-nist800207-cisa-ztmm-audit`):**
+  - Added NIST SP 800-207 / CISA ZTMM v2.0 / OMB M-22-09 / DoD Zero-Trust Strategy phishing-resistant FIDO2 MFA, micro-segmentation, continuous device-posture & mTLS PEP auditor (`k_zero_trust_ztmm_domains`, `GET /api/v1/contracts/zero-trust-nist800207-cisa-ztmm-audit`, JSON + `?format=md`, 7 filters, demo-seeded `ZTA-01`..`ZTA-06`).
+
 ## 22.0.0-beta.1 (2026-12-25) — Ed25519-Signed Landmark Milestone: 100% Server Schema Coverage (847 Combined Posture), Cert Pack v19, SOX/GDPR/OT-ICS & FWV110A–D
 
 ### Highlights

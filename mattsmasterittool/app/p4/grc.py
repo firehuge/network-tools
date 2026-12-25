@@ -3167,6 +3167,19 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("server_webauthn_challenges", "Server WebAuthn Challenge Expiry Integrity Audit", "Identity & Access", "/api/v1/compliance/server-webauthn-challenges-audit", lambda: audit_server_webauthn_challenges()),
         ("server_webauthn_creds", "Server WebAuthn FIDO2 Credential & Clone Audit", "Identity & Access", "/api/v1/compliance/server-webauthn-creds-audit", lambda: audit_server_webauthn_creds()),
         ("server_webauthn_handles", "Server WebAuthn User Handle Integrity Audit", "Identity & Access", "/api/v1/compliance/server-webauthn-handles-audit", lambda: audit_server_webauthn_handles()),
+        ("server_xcorr_agent_telemetry_coverage", "Server Cross-Table Agent Telemetry & Listener Coverage Audit", "Endpoint & Fleet", "/api/v1/compliance/server-xcorr-agent-telemetry-coverage-audit", lambda: audit_server_xcorr_agent_telemetry_coverage()),
+        ("server_xcorr_patch_kev_exposure", "Server Cross-Table Patch & CISA KEV Exposure Audit", "Vulnerability & Patching", "/api/v1/compliance/server-xcorr-patch-kev-exposure-audit", lambda: audit_server_xcorr_patch_kev_exposure()),
+        ("server_xcorr_cert_pqc_expiry_blast", "Server Cross-Table Certificate Expiry & Auto-Renewal Blast Audit", "Cryptography & PKI", "/api/v1/compliance/server-xcorr-cert-pqc-expiry-blast-audit", lambda: audit_server_xcorr_cert_pqc_expiry_blast()),
+        ("server_xcorr_backup_dr_rpo_assurance", "Server Cross-Table Backup Restore & DR RTO/RPO Assurance Audit", "Resilience & DR", "/api/v1/compliance/server-xcorr-backup-dr-rpo-assurance-audit", lambda: audit_server_xcorr_backup_dr_rpo_assurance()),
+        ("server_xcorr_container_workload_risk", "Server Cross-Table Container Workload & Runtime Risk Audit", "Containers & Cloud", "/api/v1/compliance/server-xcorr-container-workload-risk-audit", lambda: audit_server_xcorr_container_workload_risk()),
+        ("server_xcorr_sbom_supply_chain_vuln", "Server Cross-Table SBOM & OSV Supply-Chain Correlation Audit", "Supply Chain & SBOM", "/api/v1/compliance/server-xcorr-sbom-supply-chain-vuln-audit", lambda: audit_server_xcorr_sbom_supply_chain_vuln()),
+        ("server_xcorr_pam_webauthn_mfa_gap", "Server Cross-Table Admin WebAuthn MFA & PAM Checkout Audit", "Identity & Access", "/api/v1/compliance/server-xcorr-pam-webauthn-mfa-gap-audit", lambda: audit_server_xcorr_pam_webauthn_mfa_gap()),
+        ("server_xcorr_rbac_sod_session_drift", "Server Cross-Table RBAC Privilege & Inactive Session Drift Audit", "Identity & Access", "/api/v1/compliance/server-xcorr-rbac-sod-session-drift-audit", lambda: audit_server_xcorr_rbac_sod_session_drift()),
+        ("server_xcorr_stig_scap_evidence_gap", "Server Cross-Table STIG Finding & SCAP Evidence Gap Audit", "Compliance & GRC", "/api/v1/compliance/server-xcorr-stig-scap-evidence-gap-audit", lambda: audit_server_xcorr_stig_scap_evidence_gap()),
+        ("server_xcorr_ad_stepup_identity_risk", "Server Cross-Table AD Directory TLS & Step-Up Auth Risk Audit", "Identity & Access", "/api/v1/compliance/server-xcorr-ad-stepup-identity-risk-audit", lambda: audit_server_xcorr_ad_stepup_identity_risk()),
+        ("server_xcorr_vs_epss_prioritization", "Server Cross-Table Vuln Scanner High-EPSS & Target Drift Audit", "Vulnerability & Patching", "/api/v1/compliance/server-xcorr-vs-epss-prioritization-audit", lambda: audit_server_xcorr_vs_epss_prioritization()),
+        ("server_xcorr_warroom_sla_ticket_breach", "Server Cross-Table Incident War-Room, Alert & SLA Linkage Audit", "Incident & Ops", "/api/v1/compliance/server-xcorr-warroom-sla-ticket-breach-audit", lambda: audit_server_xcorr_warroom_sla_ticket_breach()),
+        ("server_xcorr_audit_chain_bundle_integrity", "Server Cross-Table Audit Chain Anchor & Evidence Bundle Integrity Audit", "Governance & Risk", "/api/v1/compliance/server-xcorr-audit-chain-bundle-integrity-audit", lambda: audit_server_xcorr_audit_chain_bundle_integrity()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -29073,3 +29086,371 @@ async def api_server_webauthn_handles_audit(request: Request, format: str = "jso
     _ten.api_auth(request, "compliance:read")
     data = audit_server_webauthn_handles()
     return PlainTextResponse(_render_core_ops_md("Server WebAuthn User Handle Integrity Audit", data), media_type="text/markdown") if format == "md" else JSONResponse(data)
+
+def audit_server_xcorr_agent_telemetry_coverage() -> dict:
+    """Pillar 748: Cross-correlate server assets, enrolled agents, high hygiene findings, and wildcard listeners."""
+    assets = _q580("SELECT id, name, type FROM assets WHERE lower(coalesce(type,'')) IN ('server','vm','linux','windows','host')")
+    enrolled = {r.get("asset_id") for r in _q580("SELECT asset_id FROM agents WHERE asset_id IS NOT NULL")}
+    hygiene = _q580("SELECT id, asset_id, severity, kind FROM agent_hygiene WHERE lower(coalesce(severity,'')) IN ('critical','high')")
+    listeners = _q580("SELECT id, asset_id, bind_addr, port, proto FROM agent_listeners WHERE bind_addr IN ('0.0.0.0','::','*')")
+    findings = []
+    for a in assets:
+        if a.get("id") not in enrolled:
+            findings.append({"severity": "high", "code": "XCORR_SERVER_NO_AGENT", "resource": f"asset:{a.get('id')}",
+                             "detail": f"Server asset {a.get('name') or a.get('id')} has no enrolled MMIT telemetry agent."})
+    for h in hygiene[:20]:
+        findings.append({"severity": "high", "code": "XCORR_AGENT_HYGIENE_HIGH", "resource": f"agent_hygiene:{h.get('id')}",
+                         "detail": f"Asset {h.get('asset_id')} has {h.get('severity')} agent hygiene finding ({h.get('kind')})."})
+    for l in listeners[:20]:
+        if int(l.get("port") or 0) in (21, 23, 445, 3389, 5900):
+            findings.append({"severity": "medium", "code": "XCORR_RISKY_WILDCARD_LISTENER", "resource": f"agent_listeners:{l.get('id')}",
+                             "detail": f"Asset {l.get('asset_id')} exposes {l.get('proto')}/{l.get('port')} on {l.get('bind_addr')}."})
+    return _mk_p747("server_xcorr_agent_telemetry_coverage", "server_assets_checked", len(assets), findings)
+
+
+@router.get("/api/v1/compliance/server-xcorr-agent-telemetry-coverage-audit")
+async def api_server_xcorr_agent_telemetry_coverage_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_xcorr_agent_telemetry_coverage()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Cross-Table Agent Telemetry & Listener Coverage Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_xcorr_patch_kev_exposure() -> dict:
+    """Pillar 749: Cross-correlate asset CVEs against CISA KEV catalog, pending security patches, and patch jobs."""
+    kev_hits = _q580(
+        "SELECT c.asset_id, c.cve_id, c.status, k.due_date, k.known_ransomware_use "
+        "FROM asset_cves c JOIN kev_catalog_entries k ON c.cve_id = k.cve_id "
+        "WHERE lower(coalesce(c.status,'')) NOT IN ('patched','resolved','mitigated','closed')"
+    )
+    pending = _q580("SELECT asset_id, os_name, pending_security FROM asset_patch_status WHERE coalesce(pending_security,0) > 0")
+    ok_jobs = {r.get("asset_id") for r in _q580("SELECT asset_id FROM patch_jobs WHERE lower(coalesce(status,'')) IN ('completed','ok','succeeded')")}
+    findings = []
+    for r in kev_hits:
+        findings.append({"severity": "high", "code": "XCORR_OPEN_KEV_CVE", "resource": f"asset:{r.get('asset_id')}:{r.get('cve_id')}",
+                         "detail": f"Asset {r.get('asset_id')} has active CISA KEV {r.get('cve_id')} (due {r.get('due_date') or 'unset'})."})
+    for p in pending:
+        if p.get("asset_id") not in ok_jobs:
+            findings.append({"severity": "medium", "code": "XCORR_SEC_PATCH_NO_JOB", "resource": f"asset_patch_status:{p.get('asset_id')}",
+                             "detail": f"Asset {p.get('asset_id')} ({p.get('os_name')}) has {p.get('pending_security')} pending security patches with no completed patch job."})
+    return _mk_p747("server_xcorr_patch_kev_exposure", "kev_and_patch_items", len(kev_hits) + len(pending), findings)
+
+
+@router.get("/api/v1/compliance/server-xcorr-patch-kev-exposure-audit")
+async def api_server_xcorr_patch_kev_exposure_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_xcorr_patch_kev_exposure()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Cross-Table Patch & CISA KEV Exposure Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_xcorr_cert_pqc_expiry_blast() -> dict:
+    """Pillar 750: Cross-correlate expiring local/network certs against renewal milestones and failing certauto runs."""
+    local_exp = _q580("SELECT id, asset_id, path, subject, days_left FROM agent_local_certs WHERE days_left IS NOT NULL AND days_left <= 30")
+    weak_certs = _q580("SELECT id, name, host, key_type, key_size FROM certs WHERE lower(coalesce(key_type,'')) = 'rsa' AND coalesce(key_size,0) > 0 AND key_size < 2048")
+    milestones = {r.get("cert_name") for r in _q580("SELECT cert_name FROM cert_renewal_milestones WHERE lower(coalesce(status,'')) NOT IN ('closed','done','completed')")}
+    bad_runs = _q580("SELECT id, asset_id, host, verdict FROM certauto_runs WHERE lower(coalesce(verdict,'')) IN ('fail','failed','error')")
+    findings = []
+    for c in local_exp:
+        findings.append({"severity": "high" if int(c.get("days_left") or 0) <= 7 else "medium",
+                         "code": "XCORR_LOCAL_CERT_EXPIRING", "resource": f"agent_local_certs:{c.get('id')}",
+                         "detail": f"Asset {c.get('asset_id')} local cert {c.get('path')} expires in {c.get('days_left')}d."})
+    for c in weak_certs:
+        if c.get("name") not in milestones:
+            findings.append({"severity": "high", "code": "XCORR_WEAK_CERT_NO_MILESTONE", "resource": f"certs:{c.get('id')}",
+                             "detail": f"Weak RSA-{c.get('key_size')} cert {c.get('name')} on {c.get('host')} has no active renewal milestone."})
+    for r in bad_runs[:20]:
+        findings.append({"severity": "medium", "code": "XCORR_CERTAUTO_RUN_FAIL", "resource": f"certauto_runs:{r.get('id')}",
+                         "detail": f"Certificate automation run {r.get('id')} for {r.get('host')} returned verdict {r.get('verdict')}."})
+    return _mk_p747("server_xcorr_cert_pqc_expiry_blast", "cert_signals_evaluated", len(local_exp) + len(weak_certs) + len(bad_runs), findings)
+
+
+@router.get("/api/v1/compliance/server-xcorr-cert-pqc-expiry-blast-audit")
+async def api_server_xcorr_cert_pqc_expiry_blast_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_xcorr_cert_pqc_expiry_blast()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Cross-Table Certificate Expiry & Auto-Renewal Blast Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_xcorr_backup_dr_rpo_assurance() -> dict:
+    """Pillar 751: Cross-correlate backup jobs, restore integrity tests, DR targets, and DR exercise RTO/RPO actuals."""
+    bad_jobs = _q580("SELECT id, name, asset_id, status FROM backup_jobs WHERE lower(coalesce(status,'')) IN ('failed','error','stale')")
+    bad_restores = _q580("SELECT id, backup_name, status, integrity_ok FROM backup_restore_tests WHERE integrity_ok = 0 OR lower(coalesce(status,'')) IN ('failed','error')")
+    dr_breaches = _q580(
+        "SELECT e.id, t.service_name, t.target_rto_minutes, e.actual_rto_minutes, t.target_rpo_minutes, e.actual_rpo_minutes "
+        "FROM dr_exercises e JOIN dr_service_targets t ON e.target_id = t.id "
+        "WHERE (e.actual_rto_minutes IS NOT NULL AND t.target_rto_minutes IS NOT NULL AND e.actual_rto_minutes > t.target_rto_minutes) "
+        "OR (e.actual_rpo_minutes IS NOT NULL AND t.target_rpo_minutes IS NOT NULL AND e.actual_rpo_minutes > t.target_rpo_minutes)"
+    )
+    findings = []
+    for j in bad_jobs:
+        findings.append({"severity": "high", "code": "XCORR_BACKUP_JOB_FAIL", "resource": f"backup_jobs:{j.get('id')}",
+                         "detail": f"Backup job {j.get('name')} (asset {j.get('asset_id')}) is in status {j.get('status')}."})
+    for rt in bad_restores:
+        findings.append({"severity": "high", "code": "XCORR_RESTORE_INTEGRITY_FAIL", "resource": f"backup_restore_tests:{rt.get('id')}",
+                         "detail": f"Restore test {rt.get('backup_name')} failed integrity verification."})
+    for b in dr_breaches:
+        findings.append({"severity": "high", "code": "XCORR_DR_RTO_RPO_BREACH", "resource": f"dr_exercises:{b.get('id')}",
+                         "detail": f"DR exercise for {b.get('service_name')} breached target RTO/RPO ({b.get('actual_rto_minutes')}/{b.get('actual_rpo_minutes')}m vs {b.get('target_rto_minutes')}/{b.get('target_rpo_minutes')}m)."})
+    return _mk_p747("server_xcorr_backup_dr_rpo_assurance", "resilience_signals", len(bad_jobs) + len(bad_restores) + len(dr_breaches), findings)
+
+
+@router.get("/api/v1/compliance/server-xcorr-backup-dr-rpo-assurance-audit")
+async def api_server_xcorr_backup_dr_rpo_assurance_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_xcorr_backup_dr_rpo_assurance()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Cross-Table Backup Restore & DR RTO/RPO Assurance Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_xcorr_container_workload_risk() -> dict:
+    """Pillar 752: Cross-correlate container workloads, open high/critical findings, and check-in telemetry."""
+    open_f = _q580(
+        "SELECT f.id, f.rule_id, f.severity, f.title, w.cluster_name, w.container_name "
+        "FROM container_findings f LEFT JOIN container_workloads w ON f.workload_id = w.id "
+        "WHERE lower(coalesce(f.status,'open')) = 'open' AND lower(coalesce(f.severity,'')) IN ('critical','high')"
+    )
+    checkins = _q580("SELECT id, cluster_name, findings_count, scrubbed_env_count FROM container_checkins WHERE coalesce(findings_count,0) > 0")
+    findings = []
+    for r in open_f:
+        findings.append({"severity": "high", "code": "XCORR_CONTAINER_OPEN_HIGH", "resource": f"container_findings:{r.get('id')}",
+                         "detail": f"Workload {r.get('cluster_name')}/{r.get('container_name')} has open {r.get('severity')} rule {r.get('rule_id')}: {r.get('title')}."})
+    for c in checkins[:20]:
+        if int(c.get("scrubbed_env_count") or 0) > 0:
+            findings.append({"severity": "medium", "code": "XCORR_CONTAINER_SECRET_ENV_SCRUBBED", "resource": f"container_checkins:{c.get('id')}",
+                             "detail": f"Cluster {c.get('cluster_name')} check-in required scrubbing {c.get('scrubbed_env_count')} env vars with {c.get('findings_count')} findings."})
+    return _mk_p747("server_xcorr_container_workload_risk", "container_signals", len(open_f) + len(checkins), findings)
+
+
+@router.get("/api/v1/compliance/server-xcorr-container-workload-risk-audit")
+async def api_server_xcorr_container_workload_risk_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_xcorr_container_workload_risk()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Cross-Table Container Workload & Runtime Risk Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_xcorr_sbom_supply_chain_vuln() -> dict:
+    """Pillar 753: Cross-correlate agent SBOM snapshots, OSV findings, and uploaded SBOM document provenance."""
+    osv_hits = _q580("SELECT id, asset_id, ecosystem, pkg_name, pkg_version, vuln_count FROM sbom_osv_findings WHERE coalesce(vuln_count,0) > 0")
+    orphan_docs = _q580("SELECT id, product, version FROM sbom_docs WHERE vendor_id IS NULL OR trim(coalesce(fmt,'')) = ''")
+    findings = []
+    for o in osv_hits[:25]:
+        findings.append({"severity": "high" if int(o.get("vuln_count") or 0) >= 3 else "medium",
+                         "code": "XCORR_SBOM_OSV_VULNS", "resource": f"sbom_osv_findings:{o.get('id')}",
+                         "detail": f"Asset {o.get('asset_id')} package {o.get('ecosystem')}/{o.get('pkg_name')}@{o.get('pkg_version')} has {o.get('vuln_count')} OSV vulnerabilities."})
+    for d in orphan_docs:
+        findings.append({"severity": "medium", "code": "XCORR_SBOM_DOC_NO_PROVENANCE", "resource": f"sbom_docs:{d.get('id')}",
+                         "detail": f"SBOM doc {d.get('id')} ({d.get('product')} {d.get('version')}) lacks vendor_id or format metadata."})
+    return _mk_p747("server_xcorr_sbom_supply_chain_vuln", "sbom_signals", len(osv_hits) + len(orphan_docs), findings)
+
+
+@router.get("/api/v1/compliance/server-xcorr-sbom-supply-chain-vuln-audit")
+async def api_server_xcorr_sbom_supply_chain_vuln_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_xcorr_sbom_supply_chain_vuln()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Cross-Table SBOM & OSV Supply-Chain Correlation Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_xcorr_pam_webauthn_mfa_gap() -> dict:
+    """Pillar 754: Cross-correlate active platform admins against hardware WebAuthn credentials and open PAM checkouts."""
+    admins = _q580("SELECT id, username FROM users WHERE coalesce(platform_admin,0) = 1 AND coalesce(active,1) = 1")
+    fido_uids = {r.get("user_id") for r in _q580("SELECT user_id FROM webauthn_credentials WHERE revoked_at IS NULL")} | {
+        r.get("user_id") for r in _q580("SELECT user_id FROM webauthn_creds")
+    }
+    open_pam = _q580("SELECT id, cred_id, who, ticket_id, status FROM pam_checkouts WHERE in_ts IS NULL AND lower(coalesce(status,'')) NOT IN ('returned','closed','revoked')")
+    findings = []
+    for a in admins:
+        if a.get("id") not in fido_uids:
+            findings.append({"severity": "high", "code": "XCORR_ADMIN_NO_WEBAUTHN", "resource": f"users:{a.get('id')}",
+                             "detail": f"Active platform admin {a.get('username')} has no enrolled WebAuthn/FIDO2 hardware key."})
+    for p in open_pam:
+        if not (p.get("ticket_id") or "").strip():
+            findings.append({"severity": "high", "code": "XCORR_PAM_CHECKOUT_NO_TICKET", "resource": f"pam_checkouts:{p.get('id')}",
+                             "detail": f"Open PAM checkout {p.get('id')} by {p.get('who')} has no linked change/incident ticket."})
+    return _mk_p747("server_xcorr_pam_webauthn_mfa_gap", "admins_and_pam_checked", len(admins) + len(open_pam), findings)
+
+
+@router.get("/api/v1/compliance/server-xcorr-pam-webauthn-mfa-gap-audit")
+async def api_server_xcorr_pam_webauthn_mfa_gap_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_xcorr_pam_webauthn_mfa_gap()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Cross-Table Admin WebAuthn MFA & PAM Checkout Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_xcorr_rbac_sod_session_drift() -> dict:
+    """Pillar 755: Cross-correlate inactive users against active RBAC assignments, permissions, and open sessions."""
+    stale_assign = _q580(
+        "SELECT r.username, r.template_key FROM rbac_assign r JOIN users u ON r.username = u.username WHERE coalesce(u.active,1) = 0"
+    )
+    stale_sess = _q580(
+        "SELECT s.sid, u.username FROM user_sessions s JOIN users u ON s.uid = u.id WHERE coalesce(u.active,1) = 0"
+    )
+    findings = []
+    for r in stale_assign:
+        findings.append({"severity": "high", "code": "XCORR_INACTIVE_USER_RBAC", "resource": f"rbac_assign:{r.get('username')}",
+                         "detail": f"Inactive user {r.get('username')} still holds RBAC template {r.get('template_key')}."})
+    for s in stale_sess:
+        findings.append({"severity": "high", "code": "XCORR_INACTIVE_USER_SESSION", "resource": f"user_sessions:{s.get('sid')}",
+                         "detail": f"Inactive user {s.get('username')} still has an active session row."})
+    return _mk_p747("server_xcorr_rbac_sod_session_drift", "drift_rows", len(stale_assign) + len(stale_sess), findings)
+
+
+@router.get("/api/v1/compliance/server-xcorr-rbac-sod-session-drift-audit")
+async def api_server_xcorr_rbac_sod_session_drift_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_xcorr_rbac_sod_session_drift()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Cross-Table RBAC Privilege & Inactive Session Drift Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_xcorr_stig_scap_evidence_gap() -> dict:
+    """Pillar 756: Cross-correlate open STIG reviews against STIG evidence artifacts and SSG content integrity."""
+    open_stigs = _q580("SELECT id, asset_id, rule_ver, status FROM stig_reviews WHERE lower(coalesce(status,'')) IN ('open','not_reviewed')")
+    art_assets = {r.get("asset_id") for r in _q580("SELECT asset_id FROM stv_artifacts WHERE asset_id IS NOT NULL")}
+    bad_ssg = _q580("SELECT id, version FROM ssg_content_log WHERE trim(coalesce(sha256,'')) = ''")
+    findings = []
+    for s in open_stigs[:25]:
+        if s.get("asset_id") not in art_assets:
+            findings.append({"severity": "high", "code": "XCORR_STIG_OPEN_NO_EVIDENCE", "resource": f"stig_reviews:{s.get('id')}",
+                             "detail": f"Asset {s.get('asset_id')} STIG rule {s.get('rule_ver')} ({s.get('status')}) has no stv_artifacts evidence."})
+    for g in bad_ssg:
+        findings.append({"severity": "medium", "code": "XCORR_SSG_MISSING_HASH", "resource": f"ssg_content_log:{g.get('id')}",
+                         "detail": f"SSG content log {g.get('id')} ({g.get('version')}) is missing sha256 verification."})
+    return _mk_p747("server_xcorr_stig_scap_evidence_gap", "stig_and_ssg_checked", len(open_stigs) + len(bad_ssg), findings)
+
+
+@router.get("/api/v1/compliance/server-xcorr-stig-scap-evidence-gap-audit")
+async def api_server_xcorr_stig_scap_evidence_gap_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_xcorr_stig_scap_evidence_gap()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Cross-Table STIG Finding & SCAP Evidence Gap Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_xcorr_ad_stepup_identity_risk() -> dict:
+    """Pillar 757: Cross-correlate AD directories missing TLS CA pinning, failed AD audit events, and step-up failures."""
+    dirs = _q580("SELECT id, name, url, ca_file FROM ad_dirs")
+    ad_fails = _q580("SELECT id, actor, action, result FROM ad_audit WHERE lower(coalesce(result,'')) IN ('fail','failed','denied','error')")
+    step_fails = _q580("SELECT username, count(*) AS cnt FROM ad_stepup_fail GROUP BY username HAVING count(*) >= 3")
+    findings = []
+    for d in dirs:
+        url = (d.get("url") or "").lower()
+        if url.startswith("ldap://") or not (d.get("ca_file") or "").strip():
+            findings.append({"severity": "high", "code": "XCORR_AD_DIR_WEAK_TLS", "resource": f"ad_dirs:{d.get('id')}",
+                             "detail": f"AD directory {d.get('name')} uses cleartext LDAP or lacks pinned ca_file."})
+    for f in ad_fails[:15]:
+        findings.append({"severity": "medium", "code": "XCORR_AD_AUDIT_FAIL", "resource": f"ad_audit:{f.get('id')}",
+                         "detail": f"AD audit action {f.get('action')} by {f.get('actor')} ended with {f.get('result')}."})
+    for sf in step_fails:
+        findings.append({"severity": "high", "code": "XCORR_AD_STEPUP_BRUTE", "resource": f"ad_stepup_fail:{sf.get('username')}",
+                         "detail": f"User {sf.get('username')} accumulated {sf.get('cnt')} AD step-up auth failures."})
+    return _mk_p747("server_xcorr_ad_stepup_identity_risk", "ad_signals", len(dirs) + len(ad_fails) + len(step_fails), findings)
+
+
+@router.get("/api/v1/compliance/server-xcorr-ad-stepup-identity-risk-audit")
+async def api_server_xcorr_ad_stepup_identity_risk_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_xcorr_ad_stepup_identity_risk()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Cross-Table AD Directory TLS & Step-Up Auth Risk Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_xcorr_vs_epss_prioritization() -> dict:
+    """Pillar 758: Cross-correlate vuln scanner targets, high-EPSS/CVSS findings, and failed scan runs."""
+    hi_f = _q580("SELECT id, target_id, cve, pkg, cvss, epss FROM vs_findings WHERE coalesce(cvss,0) >= 9.0 OR coalesce(epss,0) >= 0.5")
+    bad_t = _q580("SELECT id, host, last_status FROM vs_targets WHERE coalesce(enabled,1) = 1 AND lower(coalesce(last_status,'')) IN ('fail','failed','error')")
+    findings = []
+    for f in hi_f[:25]:
+        findings.append({"severity": "high", "code": "XCORR_VS_CRITICAL_EPSS", "resource": f"vs_findings:{f.get('id')}",
+                         "detail": f"Target {f.get('target_id')} pkg {f.get('pkg')} has {f.get('cve')} (CVSS {f.get('cvss')}, EPSS {f.get('epss')})."})
+    for t in bad_t:
+        findings.append({"severity": "medium", "code": "XCORR_VS_TARGET_SCAN_FAIL", "resource": f"vs_targets:{t.get('id')}",
+                         "detail": f"Enabled vuln scanner target {t.get('host')} last scan status is {t.get('last_status')}."})
+    return _mk_p747("server_xcorr_vs_epss_prioritization", "vs_signals", len(hi_f) + len(bad_t), findings)
+
+
+@router.get("/api/v1/compliance/server-xcorr-vs-epss-prioritization-audit")
+async def api_server_xcorr_vs_epss_prioritization_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_xcorr_vs_epss_prioritization()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Cross-Table Vuln Scanner High-EPSS & Target Drift Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_xcorr_warroom_sla_ticket_breach() -> dict:
+    """Pillar 759: Cross-correlate critical unresolved alerts without linked tickets and unlinked war-room events."""
+    orphan_alerts = _q580("SELECT id, kind, severity, asset_id FROM alerts WHERE resolved_ts IS NULL AND ticket_id IS NULL AND lower(coalesce(severity,'')) IN ('critical','high')")
+    orphan_wr = _q580("SELECT id, kind, author FROM war_room_events WHERE ticket_id IS NULL")
+    findings = []
+    for a in orphan_alerts[:25]:
+        findings.append({"severity": "high", "code": "XCORR_ALERT_NO_TICKET", "resource": f"alerts:{a.get('id')}",
+                         "detail": f"Unresolved {a.get('severity')} alert {a.get('id')} ({a.get('kind')}) on asset {a.get('asset_id')} has no linked ticket."})
+    for w in orphan_wr[:15]:
+        findings.append({"severity": "medium", "code": "XCORR_WARROOM_UNLINKED", "resource": f"war_room_events:{w.get('id')}",
+                         "detail": f"War-room event {w.get('id')} ({w.get('kind')}) by {w.get('author')} has no ticket_id linkage."})
+    return _mk_p747("server_xcorr_warroom_sla_ticket_breach", "ops_signals", len(orphan_alerts) + len(orphan_wr), findings)
+
+
+@router.get("/api/v1/compliance/server-xcorr-warroom-sla-ticket-breach-audit")
+async def api_server_xcorr_warroom_sla_ticket_breach_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_xcorr_warroom_sla_ticket_breach()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Cross-Table Incident War-Room, Alert & SLA Linkage Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_xcorr_audit_chain_bundle_integrity() -> dict:
+    """Pillar 760: Cross-correlate audit log head against cryptographic anchors, unsigned bundles, and open PBC items."""
+    max_audit = (_q580("SELECT max(id) AS mid FROM audit") or [{}])[0].get("mid") or 0
+    max_anchor = (_q580("SELECT max(last_id) AS lid FROM audit_anchors") or [{}])[0].get("lid") or 0
+    unsigned_b = _q580("SELECT id, filename FROM audit_bundle_runs WHERE coalesce(signed,0) = 0")
+    open_pbc = _q580("SELECT id, ref_code, status FROM audit_pbc_item WHERE lower(coalesce(status,'')) IN ('overdue','rejected','blocked')")
+    findings = []
+    if int(max_audit) > int(max_anchor) and int(max_audit) > 0:
+        findings.append({"severity": "medium", "code": "XCORR_AUDIT_TAIL_UNANCHORED", "resource": f"audit:{max_audit}",
+                         "detail": f"Audit log head id {max_audit} exceeds latest cryptographic anchor {max_anchor}."})
+    for b in unsigned_b:
+        findings.append({"severity": "high", "code": "XCORR_BUNDLE_UNSIGNED", "resource": f"audit_bundle_runs:{b.get('id')}",
+                         "detail": f"Audit evidence bundle {b.get('filename') or b.get('id')} is unsigned."})
+    for p in open_pbc:
+        findings.append({"severity": "high", "code": "XCORR_PBC_ITEM_BLOCKED", "resource": f"audit_pbc_item:{p.get('id')}",
+                         "detail": f"Audit PBC item {p.get('ref_code') or p.get('id')} is in status {p.get('status')}."})
+    return _mk_p747("server_xcorr_audit_chain_bundle_integrity", "integrity_signals", len(unsigned_b) + len(open_pbc) + (1 if int(max_audit) > 0 else 0), findings)
+
+
+@router.get("/api/v1/compliance/server-xcorr-audit-chain-bundle-integrity-audit")
+async def api_server_xcorr_audit_chain_bundle_integrity_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_xcorr_audit_chain_bundle_integrity()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Cross-Table Audit Chain Anchor & Evidence Bundle Integrity Audit", data), media_type="text/markdown")
+    return JSONResponse(data)

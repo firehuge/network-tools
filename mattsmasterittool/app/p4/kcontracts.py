@@ -647,6 +647,7 @@ def migrate():
         ensure_fedramp_conmon_poam_packages_table()
         c.executescript(PCI_V4_CDE_ENCLAVES_SCHEMA)
         ensure_hipaa_ephi_systems_table()
+        ensure_zero_trust_ztmm_domains_table()
         ensure_ot_ics_purdue_zones_table()
         ensure_privacy_ropa_dsar_systems_table()
         ensure_sox_itgc_financial_apps_table()
@@ -45054,5 +45055,350 @@ def api_contracts_ot_ics_iec62443_nerc_cip_purdue_audit(request: Request):
             render_ot_ics_iec62443_nerc_cip_purdue_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-ot-ics-iec62443-nerc-cip-purdue-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+# ---------------- v21.10 enterprise Zero-Trust Architecture (NIST SP 800-207 / CISA ZTMM v2.0 / OMB M-22-09 / DoD ZT Strategy) phishing-resistant FIDO2 MFA, micro-segmentation, continuous device-posture and mTLS PEP auditor ----------------
+ZERO_TRUST_ZTMM_DOMAINS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_zero_trust_ztmm_domains (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    domain_code TEXT NOT NULL,
+    domain_name TEXT NOT NULL,
+    ztmm_pillar TEXT NOT NULL,
+    maturity_stage TEXT NOT NULL,
+    protected_workloads INTEGER NOT NULL DEFAULT 0,
+    fido2_phishing_resistant_mfa INTEGER NOT NULL DEFAULT 0,
+    device_posture_pep_enforced INTEGER NOT NULL DEFAULT 0,
+    microsegmentation_default_deny INTEGER NOT NULL DEFAULT 0,
+    mtls_east_west_enforced INTEGER NOT NULL DEFAULT 0,
+    legacy_vpn_bypass_paths INTEGER NOT NULL DEFAULT 0,
+    unmanaged_device_exceptions INTEGER NOT NULL DEFAULT 0,
+    pdp_policy_enforcement_pct REAL NOT NULL DEFAULT 0.0,
+    last_zt_redteam_date TEXT,
+    owner_team TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(org_id, domain_code)
+);
+"""
+
+
+ZT_PILLARS = ("identity", "devices", "networks", "applications_workloads", "data")
+
+
+ZT_STAGES = ("traditional", "initial", "advanced", "optimal")
+
+
+ZT_VERDICTS = ("fail", "warn", "pass")
+
+
+ZT_PDP_FAIL_PCT = 85.0
+
+
+ZT_PDP_PASS_PCT = 95.0
+
+
+ZT_REDTEAM_WARN_DAYS = 330
+
+
+ZT_REDTEAM_FAIL_DAYS = 365
+
+
+ZT_CROSSWALK = [
+    "NIST-SP-800-207-ZTA",
+    "CISA-ZTMM-V2.0",
+    "OMB-M-22-09",
+    "DOD-ZT-STRATEGY-2027",
+    "EO-14028-SEC3-ZTA",
+    "NIST-SP-800-63B-AAL3-FIDO2",
+]
+
+
+def ensure_zero_trust_ztmm_domains_table() -> None:
+    """Create k_zero_trust_ztmm_domains if missing."""
+    try:
+        with conn() as c:
+            c.executescript(ZERO_TRUST_ZTMM_DOMAINS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _zt_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def _zt_only_filter(v) -> bool:
+    return str(v if v is not None else "").strip().lower() in ("1", "true", "yes")
+
+
+def build_zero_trust_nist800207_cisa_ztmm_audit(ztmm_pillar: str = "", maturity_stage: str = "", status: str = "",
+                                                fido2_only=None, vpn_bypass_only=None, unmanaged_exceptions_only=None,
+                                                org_id=None) -> dict:
+    """Audit Zero-Trust domains for ZTMM maturity stage, phishing-resistant FIDO2 MFA, continuous device-posture PEP enforcement, default-deny micro-segmentation, east-west mTLS, legacy VPN bypass paths, unmanaged device exceptions, PDP policy enforcement and Zero-Trust red-team assessment freshness."""
+    ensure_zero_trust_ztmm_domains_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    pillar_filter = str(ztmm_pillar or "").strip().lower()
+    if pillar_filter not in ZT_PILLARS:
+        pillar_filter = ""
+    stage_filter = str(maturity_stage or "").strip().lower()
+    if stage_filter not in ZT_STAGES:
+        stage_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in ZT_VERDICTS:
+        status_filter = ""
+    fido2_filter = _zt_only_filter(fido2_only)
+    vpn_filter = _zt_only_filter(vpn_bypass_only)
+    unmanaged_filter = _zt_only_filter(unmanaged_exceptions_only)
+    org_filter = None if org_id is None or org_id == "" else str(org_id).strip()
+
+    rows = _safe_rows(
+        "SELECT id, org_id, domain_code, domain_name, ztmm_pillar, maturity_stage, protected_workloads, "
+        "fido2_phishing_resistant_mfa, device_posture_pep_enforced, microsegmentation_default_deny, "
+        "mtls_east_west_enforced, legacy_vpn_bypass_paths, unmanaged_device_exceptions, pdp_policy_enforcement_pct, "
+        "last_zt_redteam_date, owner_team, notes FROM k_zero_trust_ztmm_domains ORDER BY domain_code, id"
+    )
+
+    domains: list[dict] = []
+    for r in rows:
+        if org_filter is not None and str(r.get("org_id")).strip() != org_filter:
+            continue
+        code = str(r.get("domain_code") or "").strip()
+        name = str(r.get("domain_name") or "").strip()
+        label = f"{code} {name}".strip()
+        pillar = str(r.get("ztmm_pillar") or "").strip().lower()
+        stage = str(r.get("maturity_stage") or "").strip().lower()
+        workloads = max(0, _ci_int(r.get("protected_workloads"), 0))
+        fido2 = 1 if _bcp_flag(r.get("fido2_phishing_resistant_mfa"), 0) else 0
+        devpep = 1 if _bcp_flag(r.get("device_posture_pep_enforced"), 0) else 0
+        microseg = 1 if _bcp_flag(r.get("microsegmentation_default_deny"), 0) else 0
+        mtls = 1 if _bcp_flag(r.get("mtls_east_west_enforced"), 0) else 0
+        vpn = max(0, _ci_int(r.get("legacy_vpn_bypass_paths"), 0))
+        unmanaged = max(0, _ci_int(r.get("unmanaged_device_exceptions"), 0))
+        pdp = _safe_float(r.get("pdp_policy_enforcement_pct"), 0.0)
+
+        rt_raw = str(r.get("last_zt_redteam_date") or "").strip()
+        rt_d = _vt_date(rt_raw)
+        rt_age = (today - rt_d).days if rt_d is not None else None
+
+        fail_gaps: list[str] = []
+        warn_gaps: list[str] = []
+        details: dict[str, str] = {}
+        if stage == "traditional":
+            fail_gaps.append("ztmm_stage_traditional_legacy")
+            details["ztmm_stage_traditional_legacy"] = f"{label}: the ZTMM maturity stage is traditional, relying on legacy perimeter controls"
+        if not fido2:
+            fail_gaps.append("phishing_resistant_fido2_missing")
+            details["phishing_resistant_fido2_missing"] = f"{label}: phishing-resistant FIDO2 multi-factor authentication is not enforced"
+        if not devpep:
+            fail_gaps.append("device_posture_pep_unenforced")
+            details["device_posture_pep_unenforced"] = f"{label}: continuous device-posture checks are not enforced at the policy enforcement point"
+        if not microseg:
+            fail_gaps.append("microsegmentation_default_deny_missing")
+            details["microsegmentation_default_deny_missing"] = f"{label}: default-deny micro-segmentation is not in place"
+        if not mtls:
+            fail_gaps.append("east_west_mtls_missing")
+            details["east_west_mtls_missing"] = f"{label}: mutual TLS is not enforced for east-west traffic"
+        if vpn > 0:
+            fail_gaps.append("legacy_vpn_bypass_exposed")
+            details["legacy_vpn_bypass_exposed"] = f"{label}: {vpn} legacy VPN bypass path(s) remain exposed"
+        if pdp < ZT_PDP_FAIL_PCT:
+            fail_gaps.append("pdp_enforcement_critical")
+            details["pdp_enforcement_critical"] = f"{label}: policy decision point enforcement is {pdp}%, below the 85% critical floor"
+        elif pdp < ZT_PDP_PASS_PCT:
+            warn_gaps.append("pdp_enforcement_partial")
+            details["pdp_enforcement_partial"] = f"{label}: policy decision point enforcement is {pdp}%, below the 95% target"
+        if rt_age is None:
+            fail_gaps.append("zt_redteam_assessment_overdue")
+            details["zt_redteam_assessment_overdue"] = f"{label}: no Zero-Trust red-team assessment date is recorded"
+        elif rt_age > ZT_REDTEAM_FAIL_DAYS:
+            fail_gaps.append("zt_redteam_assessment_overdue")
+            details["zt_redteam_assessment_overdue"] = f"{label}: last Zero-Trust red-team assessment was {rt_age} day(s) ago, more than 365 days"
+        elif rt_age > ZT_REDTEAM_WARN_DAYS:
+            warn_gaps.append("zt_redteam_assessment_due_soon")
+            details["zt_redteam_assessment_due_soon"] = f"{label}: last Zero-Trust red-team assessment was {rt_age} day(s) ago, more than 330 days"
+        if stage == "initial":
+            warn_gaps.append("ztmm_stage_initial_only")
+            details["ztmm_stage_initial_only"] = f"{label}: the ZTMM maturity stage is initial only"
+        if unmanaged > 0:
+            warn_gaps.append("unmanaged_device_exceptions_open")
+            details["unmanaged_device_exceptions_open"] = f"{label}: {unmanaged} unmanaged device exception(s) remain open"
+
+        if fail_gaps:
+            verdict = "fail"
+        elif warn_gaps:
+            verdict = "warn"
+        else:
+            verdict = "pass"
+        gaps = fail_gaps + warn_gaps
+        findings = [{"severity": "critical", "code": g, "detail": details[g]} for g in fail_gaps]
+        findings += [{"severity": "medium", "code": g, "detail": details[g]} for g in warn_gaps]
+
+        domains.append({
+            "domain_id": int(r["id"]), "org_id": r.get("org_id"),
+            "domain_code": code, "domain_name": name,
+            "ztmm_pillar": pillar,
+            "maturity_stage": stage,
+            "protected_workloads": workloads,
+            "fido2_phishing_resistant_mfa": fido2,
+            "device_posture_pep_enforced": devpep,
+            "microsegmentation_default_deny": microseg,
+            "mtls_east_west_enforced": mtls,
+            "legacy_vpn_bypass_paths": vpn,
+            "unmanaged_device_exceptions": unmanaged,
+            "pdp_policy_enforcement_pct": pdp,
+            "last_zt_redteam_date": rt_raw or None,
+            "redteam_age_days": rt_age,
+            "owner_team": str(r.get("owner_team") or ""),
+            "status": verdict,
+            "verdict": verdict,
+            "gaps": gaps,
+            "fail_gaps": fail_gaps,
+            "warn_gaps": warn_gaps,
+            "findings": findings,
+            "notes": str(r.get("notes") or ""),
+        })
+
+    if pillar_filter:
+        domains = [x for x in domains if x["ztmm_pillar"] == pillar_filter]
+    if stage_filter:
+        domains = [x for x in domains if x["maturity_stage"] == stage_filter]
+    if status_filter:
+        domains = [x for x in domains if x["status"] == status_filter]
+    if fido2_filter:
+        domains = [x for x in domains if x["fido2_phishing_resistant_mfa"] == 1]
+    if vpn_filter:
+        domains = [x for x in domains if x["legacy_vpn_bypass_paths"] > 0]
+    if unmanaged_filter:
+        domains = [x for x in domains if x["unmanaged_device_exceptions"] > 0]
+
+    n = len(domains)
+    pass_n = sum(1 for x in domains if x["status"] == "pass")
+    warn_n = sum(1 for x in domains if x["status"] == "warn")
+    fail_n = sum(1 for x in domains if x["status"] == "fail")
+    if fail_n:
+        overall = "fail"
+    elif warn_n:
+        overall = "warn"
+    else:
+        overall = "pass"
+    summary = {
+        "total_domains": n,
+        "total_protected_workloads": sum(x["protected_workloads"] for x in domains),
+        "pass_count": pass_n,
+        "warn_count": warn_n,
+        "fail_count": fail_n,
+        "traditional_stage_count": sum(1 for x in domains if x["maturity_stage"] == "traditional"),
+        "fido2_missing_count": sum(1 for x in domains if x["fido2_phishing_resistant_mfa"] != 1),
+        "device_pep_missing_count": sum(1 for x in domains if x["device_posture_pep_enforced"] != 1),
+        "microseg_missing_count": sum(1 for x in domains if x["microsegmentation_default_deny"] != 1),
+        "mtls_missing_count": sum(1 for x in domains if x["mtls_east_west_enforced"] != 1),
+        "domains_with_vpn_bypass": sum(1 for x in domains if x["legacy_vpn_bypass_paths"] > 0),
+        "total_legacy_vpn_bypass_paths": sum(x["legacy_vpn_bypass_paths"] for x in domains),
+        "total_unmanaged_device_exceptions": sum(x["unmanaged_device_exceptions"] for x in domains),
+        "avg_pdp_enforcement_pct": round(sum(x["pdp_policy_enforcement_pct"] for x in domains) / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "compliance_crosswalk": list(ZT_CROSSWALK),
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "ztmm_pillar": pillar_filter or None,
+            "maturity_stage": stage_filter or None,
+            "status": status_filter or None,
+            "fido2_only": True if fido2_filter else None,
+            "vpn_bypass_only": True if vpn_filter else None,
+            "unmanaged_exceptions_only": True if unmanaged_filter else None,
+        },
+        "summary": summary,
+        "domains": domains,
+        "crosswalk": list(ZT_CROSSWALK),
+        "crosswalk_ids": list(ZT_CROSSWALK),
+        "compliance_crosswalk": list(ZT_CROSSWALK),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "status is fail when the ZTMM maturity stage is traditional, phishing-resistant FIDO2 MFA is missing, device-posture PEP enforcement is missing, default-deny micro-segmentation is missing, east-west mTLS is missing, a legacy VPN bypass path is exposed, PDP policy enforcement is below 85%, or the Zero-Trust red-team assessment date is missing or more than 365 days old",
+            "status is warn when not fail and the ZTMM maturity stage is initial, unmanaged device exceptions are open, PDP policy enforcement is at least 85% and below 95%, or the Zero-Trust red-team assessment is more than 330 and at most 365 days old; otherwise pass",
+            "warn gap flags are still recorded on a domain whose status is fail",
+            "averages are the unweighted mean across the domains returned",
+            "overall_status is fail when any domain fails, warn when none fail and any domain warns, otherwise pass",
+            "crosswalk identifiers only; no licensed standard text is stored",
+        ],
+    }
+
+
+def render_zero_trust_nist800207_cisa_ztmm_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _zt_md
+    dv = lambda v: v if v is not None and v != "" else "-"
+    lines = [
+        "# Enterprise Zero-Trust Architecture (NIST SP 800-207 / CISA ZTMM v2.0 / OMB M-22-09 / DoD ZT Strategy) Phishing-Resistant FIDO2 MFA, Micro-Segmentation, Continuous Device-Posture & mTLS PEP Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Domains audited: {s['total_domains']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Overall status: {s['overall_status']}",
+        f"- Protected workloads: {s['total_protected_workloads']}",
+        f"- Domains at the traditional ZTMM stage: {s['traditional_stage_count']}",
+        f"- Domains missing phishing-resistant FIDO2 MFA: {s['fido2_missing_count']}",
+        f"- Domains without device-posture PEP enforcement: {s['device_pep_missing_count']}",
+        f"- Domains without default-deny micro-segmentation: {s['microseg_missing_count']}",
+        f"- Domains without east-west mTLS: {s['mtls_missing_count']}",
+        f"- Domains with legacy VPN bypass paths: {s['domains_with_vpn_bypass']}",
+        f"- Legacy VPN bypass paths: {s['total_legacy_vpn_bypass_paths']}",
+        f"- Open unmanaged device exceptions: {s['total_unmanaged_device_exceptions']}",
+        f"- Average PDP policy enforcement: {s['avg_pdp_enforcement_pct']}%",
+        "",
+        "## Domains",
+        "",
+        "| Domain | Name | Pillar | Stage | Workloads | FIDO2 MFA | Device PEP | Micro-seg | East-west mTLS | VPN bypass | Unmanaged exceptions | PDP % | Last red-team | Red-team age (days) | Status | Gaps |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+    for x in rep["domains"]:
+        lines.append(
+            f"| {md(x['domain_code'])} | {md(x['domain_name'])} | {md(x['ztmm_pillar'])} | {md(x['maturity_stage'])} | "
+            f"{x['protected_workloads']} | {x['fido2_phishing_resistant_mfa']} | {x['device_posture_pep_enforced']} | "
+            f"{x['microsegmentation_default_deny']} | {x['mtls_east_west_enforced']} | {x['legacy_vpn_bypass_paths']} | "
+            f"{x['unmanaged_device_exceptions']} | {x['pdp_policy_enforcement_pct']} | {dv(x['last_zt_redteam_date'])} | "
+            f"{dv(x['redteam_age_days'])} | {x['status']} | {md(', '.join(x['gaps'])) or '-'} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["domains"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['domain_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings. Domains meet the audited ZTMM maturity, phishing-resistant FIDO2 MFA, device-posture PEP, default-deny micro-segmentation, east-west mTLS, legacy VPN bypass, unmanaged device exception, PDP policy enforcement and Zero-Trust red-team assessment checks.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/zero-trust-nist800207-cisa-ztmm-audit")
+def api_contracts_zero_trust_nist800207_cisa_ztmm_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    fmt = str(p.get("format") or "json").strip().lower()
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    rep = build_zero_trust_nist800207_cisa_ztmm_audit(
+        ztmm_pillar=p.get("ztmm_pillar") or "", maturity_stage=p.get("maturity_stage") or "",
+        status=p.get("status") or "", fido2_only=p.get("fido2_only"),
+        vpn_bypass_only=p.get("vpn_bypass_only"),
+        unmanaged_exceptions_only=p.get("unmanaged_exceptions_only"),
+        org_id=org_id,
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_zero_trust_nist800207_cisa_ztmm_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-zero-trust-nist800207-cisa-ztmm-audit.md"'},
         )
     return JSONResponse(rep)

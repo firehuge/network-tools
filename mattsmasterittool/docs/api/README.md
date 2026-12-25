@@ -893,6 +893,19 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/compliance/server-webauthn-handles-audit` | `compliance:read` | Audit WebAuthn user handle mappings for blank handles. |
 | `GET /api/v1/compliance/server-webauthn-passkey-hygiene-and-revocation-audit` | `compliance:read` | WebAuthn passkey hygiene & revocation posture audit (JSON or Markdown) |
 | `GET /api/v1/compliance/server-webhook-security-and-tls-audit` | `compliance:read` | Outbound webhook cleartext HTTP, missing HMAC secret & empty event filter audit (JSON or Markdown) |
+| `GET /api/v1/compliance/server-xcorr-ad-stepup-identity-risk-audit` | `compliance:read` | Cross-correlate AD directories, failed directory audit actions, step-up failures, and SSO replays. |
+| `GET /api/v1/compliance/server-xcorr-agent-telemetry-coverage-audit` | `compliance:read` | Cross-correlate server assets, enrolled agents, hygiene alerts, and open listeners for blindspots. |
+| `GET /api/v1/compliance/server-xcorr-audit-chain-bundle-integrity-audit` | `compliance:read` | Cross-correlate audit log head against cryptographic anchors, unsigned evidence bundles, and PBC items. |
+| `GET /api/v1/compliance/server-xcorr-backup-dr-rpo-assurance-audit` | `compliance:read` | Cross-correlate backup jobs, restore integrity tests, DR service targets, and DR exercise actuals. |
+| `GET /api/v1/compliance/server-xcorr-cert-pqc-expiry-blast-audit` | `compliance:read` | Cross-correlate expiring local/network certificates against renewal milestones and certauto runs. |
+| `GET /api/v1/compliance/server-xcorr-container-workload-risk-audit` | `compliance:read` | Cross-correlate container workloads, open high/critical findings, and check-in telemetry. |
+| `GET /api/v1/compliance/server-xcorr-pam-webauthn-mfa-gap-audit` | `compliance:read` | Cross-correlate active platform admins against hardware WebAuthn credentials and open PAM checkouts. |
+| `GET /api/v1/compliance/server-xcorr-patch-kev-exposure-audit` | `compliance:read` | Cross-correlate asset CVEs against CISA KEV catalog, pending security patches, and patch jobs. |
+| `GET /api/v1/compliance/server-xcorr-rbac-sod-session-drift-audit` | `compliance:read` | Cross-correlate inactive users against active RBAC assignments, permissions, and open user sessions. |
+| `GET /api/v1/compliance/server-xcorr-sbom-supply-chain-vuln-audit` | `compliance:read` | Cross-correlate agent SBOM snapshots, OSV findings, and uploaded SBOM document provenance. |
+| `GET /api/v1/compliance/server-xcorr-stig-scap-evidence-gap-audit` | `compliance:read` | Cross-correlate open STIG reviews against STIG evidence artifacts and SSG content currency. |
+| `GET /api/v1/compliance/server-xcorr-vs-epss-prioritization-audit` | `compliance:read` | Cross-correlate vulnerability scanner targets, high-EPSS/CVSS findings, and failed scan runs. |
+| `GET /api/v1/compliance/server-xcorr-warroom-sla-ticket-breach-audit` | `compliance:read` | Cross-correlate critical unresolved alerts, war-room events, open tickets, and SLA policies. |
 | `GET /api/v1/compliance/service-dependency-spof-audit` | `compliance:read` | Audit Service Dependency Single Points of Failure (SPOF), Circular Recovery Deadlocks & Unbacked Critical Nodes (NIST CP-2/CP-10, ISO 22301) |
 | `GET /api/v1/compliance/service-restarter-sod-audit` | `compliance:read` | Audit Service Restarter Two-Person Separation-of-Duties, Critical-Service Allowlists & Change Ticket Coverage (NIST AC-5/CM-3, SOC 2 CC8.1) |
 | `GET /api/v1/compliance/servicenow-sync-audit` | `compliance:read` | Audit NIST CM-8 / IR-6 / ITIL ServiceNow CMDB & Incident Integration Transport, Auth & Sync Reliability |
@@ -1045,6 +1058,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/contracts/workforce-8140-key-personnel-audit` | `compliance:read` | Enterprise & GovCon DoD 8140 / NICE cyber-workforce certification compliance & contract Key Personnel bench auditor (JSON or Markdown) |
 | `GET /api/v1/contracts/wrap-rate-pricing-audit` | `compliance:read` | DCAA indirect wrap-rate, labor margin & FAR 15.403-4 TINA pricing sanity auditor (JSON or Markdown) |
 | `GET /api/v1/contracts/zero-trust-m2209-governance-audit` | `compliance:read` | Enterprise & Federal Zero Trust Architecture (OMB M-22-09 / CISA ZTMM 2.0 / DoD Zero Trust FY27) executive governance & pillar maturity auditor (JSON or Markdown) |
+| `GET /api/v1/contracts/zero-trust-nist800207-cisa-ztmm-audit` | `compliance:read` | Enterprise Zero-Trust Architecture (NIST SP 800-207 / CISA ZTMM v2.0 / OMB M-22-09 / DoD ZT Strategy) Phishing-Resistant FIDO2 MFA, Micro-Segmentation, Continuous Device-Posture & mTLS PEP auditor (JSON or Markdown) |
 | `GET /api/v1/contracts/zta-cisa-ztmm-dod-m2209-audit` | `compliance:read` | Enterprise Zero Trust Architecture (ZTA) Maturity (CISA ZTMM v2.0 / DoD ZT Strategy FY27 / OMB M-22-09), Microsegmentation & Phishing-Resistant FIDO2/PIV Enforcement auditor (JSON or Markdown) |
 | `GET /api/v1/contracts/{kid}/evm` | `compliance:read` | List ANSI/EIA-748 Earned Value Management periods for a contract |
 | `POST /api/v1/contracts/{kid}/evm` | `compliance:write` | Record or update an ANSI/EIA-748 EVM reporting period on a contract |
