@@ -551,6 +551,7 @@ def migrate():
         c.executescript(ISO27001_SOC2_ISMS_SCHEMA)
         c.executescript(CJIS_IRS_SR_SCHEMA)
         c.executescript(GLBA_NYDFS_SCHEMA)
+        c.executescript(NERC_CIP_SCHEMA)
         c.execute("CREATE TABLE IF NOT EXISTS fin_customer_contracts(id INTEGER PRIMARY KEY, org_id INTEGER, opp_id INTEGER, name TEXT, kind TEXT, start TEXT, end_date TEXT, value REAL, status TEXT DEFAULT 'Active', notes TEXT, created TEXT)")
         have = {r[1] for r in c.execute("PRAGMA table_info(fin_customer_contracts)").fetchall()}
         for col, decl in K_COLS:
@@ -21751,5 +21752,423 @@ def api_contracts_glba_nydfs500_finserv_audit(request: Request):
             render_glba_nydfs500_finserv_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-glba-nydfs500-finserv-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+NERC_CIP_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_nerc_cip_bes_systems (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER,
+    contract_id INTEGER,
+    system_code TEXT NOT NULL,
+    system_name TEXT NOT NULL,
+    regional_entity TEXT NOT NULL DEFAULT 'WECC',
+    impact_rating TEXT NOT NULL DEFAULT 'low',
+    cip_senior_manager_approved_date TEXT,
+    esp_isolated INTEGER NOT NULL DEFAULT 1,
+    psp_badge_logged INTEGER NOT NULL DEFAULT 1,
+    ira_mfa_encrypted INTEGER NOT NULL DEFAULT 1,
+    last_patch_eval_date TEXT,
+    overdue_patch_mitigations INTEGER NOT NULL DEFAULT 0,
+    last_pra_review_date TEXT,
+    unrevoked_term_access_count INTEGER NOT NULL DEFAULT 0,
+    last_restoration_test_date TEXT,
+    last_baseline_change_verified_date TEXT,
+    unapproved_tca_media_events INTEGER NOT NULL DEFAULT 0,
+    cip013_supply_chain_reviewed_date TEXT,
+    cip008_incident_report_hours INTEGER NOT NULL DEFAULT 1,
+    system_owner TEXT,
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+"""
+
+
+NERC_CIP_REGIONAL_ENTITIES = ("WECC", "SERC", "RF", "MRO", "NPCC", "TRE")
+
+
+NERC_CIP_IMPACT_RATINGS = ("high", "medium_erc", "medium", "low")
+
+
+NERC_CIP_PERIMETER_IMPACTS = ("high", "medium_erc", "medium")
+
+
+NERC_CIP_STATUSES = ("pass", "warn", "fail")
+
+
+NERC_CIP_CROSSWALK_IDS = [
+    "NERC CIP-002..CIP-014",
+    "NIST SP 800-82 Rev 3",
+    "NIST SP 800-53 Rev 5",
+    "IEC 62443",
+    "TSA Pipeline/Energy Directives",
+]
+
+
+NERC_CIP_FAIL_PENALTY = 25
+
+
+NERC_CIP_WARN_PENALTY = 8
+
+
+NERC_CIP_PATCH_FAIL_DAYS = 35
+
+
+NERC_CIP_PATCH_WARN_DAYS = 28
+
+
+NERC_CIP_FIFTEEN_MONTH_FAIL_DAYS = 455
+
+
+NERC_CIP_FIFTEEN_MONTH_WARN_DAYS = 395
+
+
+NERC_CIP_BASELINE_WARN_DAYS = 30
+
+
+NERC_CIP_INCIDENT_FAIL_HOURS = 24
+
+
+NERC_CIP_INCIDENT_WARN_HOURS = 1
+
+
+def ensure_nerc_cip_bes_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(NERC_CIP_SCHEMA)
+    except Exception:
+        pass
+
+
+def _nerc_cip_age(raw, today):
+    d = _vt_date(raw)
+    if d is None:
+        return None
+    return max(0, (today - d).days)
+
+
+def _nerc_cip_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def build_nerc_cip_bes_esp_audit(impact_rating: str = "", regional_entity: str = "", status: str = "",
+                                 high_impact_only=None, patch_overdue_only=None, contract_id: int = 0) -> dict:
+    """Audit BES Cyber Systems against NERC CIP-002 through CIP-014 electronic and physical security perimeter, patch, personnel, restoration and supply-chain requirements."""
+    ensure_nerc_cip_bes_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    impact_filter = str(impact_rating or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if impact_filter not in NERC_CIP_IMPACT_RATINGS:
+        impact_filter = ""
+    region_filter = str(regional_entity or "").strip().upper()
+    if region_filter not in NERC_CIP_REGIONAL_ENTITIES:
+        region_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in NERC_CIP_STATUSES:
+        status_filter = ""
+    high_filter = _vt_bool_filter(high_impact_only) == 1
+    patch_filter = _vt_bool_filter(patch_overdue_only) == 1
+    cid_filter = max(0, _ci_int(contract_id, 0))
+
+    rows = _safe_rows(
+        "SELECT id, org_id, contract_id, system_code, system_name, regional_entity, impact_rating, "
+        "cip_senior_manager_approved_date, esp_isolated, psp_badge_logged, ira_mfa_encrypted, "
+        "last_patch_eval_date, overdue_patch_mitigations, last_pra_review_date, unrevoked_term_access_count, "
+        "last_restoration_test_date, last_baseline_change_verified_date, unapproved_tca_media_events, "
+        "cip013_supply_chain_reviewed_date, cip008_incident_report_hours, system_owner, notes, created_at, updated_at "
+        "FROM k_nerc_cip_bes_systems ORDER BY system_code, id"
+    )
+
+    systems: list[dict] = []
+    for r in rows:
+        sid = int(r["id"])
+        raw_cid = r.get("contract_id")
+        cid = _ci_int(raw_cid, 0) if raw_cid is not None else 0
+        code = str(r.get("system_code") or "").strip()
+        name = str(r.get("system_name") or "").strip()
+        region = str(r.get("regional_entity") or "").strip().upper()
+        impact = str(r.get("impact_rating") or "").strip().lower().replace("-", "_").replace(" ", "_")
+        perimeter_in = impact in NERC_CIP_PERIMETER_IMPACTS
+        high_impact = impact == "high"
+        label = f"{code} {name}".strip()
+        found: list[dict] = []
+
+        def add(severity, fcode, cip_id, detail):
+            found.append({"severity": severity, "code": fcode, "cip": cip_id, "detail": detail})
+
+        esp = 1 if _bcp_flag(r.get("esp_isolated"), 1) else 0
+        psp = 1 if _bcp_flag(r.get("psp_badge_logged"), 1) else 0
+        ira = 1 if _bcp_flag(r.get("ira_mfa_encrypted"), 1) else 0
+        if perimeter_in:
+            if esp == 0:
+                add("fail", "esp_not_isolated", "CIP-005",
+                    f"{label}: BES Cyber System is not protected inside an Electronic Security Perimeter (CIP-005)")
+            if psp == 0:
+                add("fail", "psp_badge_not_logged", "CIP-006",
+                    f"{label}: Physical Security Perimeter access is not badge controlled and logged (CIP-006)")
+            if ira == 0:
+                add("fail", "ira_mfa_encryption_gap", "CIP-005",
+                    f"{label}: Interactive Remote Access lacks multi-factor authentication or encryption (CIP-005 R2)")
+
+        patch_raw = str(r.get("last_patch_eval_date") or "").strip()
+        days_patch = _nerc_cip_age(patch_raw, today)
+        overdue_patches = max(0, _ci_int(r.get("overdue_patch_mitigations"), 0))
+        patch_overdue = False
+        if days_patch is None:
+            patch_overdue = True
+            add("fail", "patch_eval_overdue", "CIP-007",
+                f"{label}: 35-day security patch evaluation date is missing or invalid (CIP-007 R2)")
+        elif days_patch > NERC_CIP_PATCH_FAIL_DAYS:
+            patch_overdue = True
+            add("fail", "patch_eval_overdue", "CIP-007",
+                f"{label}: last security patch evaluation was {days_patch} days ago, more than 35 days (CIP-007 R2)")
+        elif days_patch > NERC_CIP_PATCH_WARN_DAYS:
+            add("warn", "patch_eval_due_soon", "CIP-007",
+                f"{label}: last security patch evaluation was {days_patch} days ago, more than 28 days")
+        if overdue_patches > 0:
+            patch_overdue = True
+            add("fail", "overdue_patch_mitigations", "CIP-007",
+                f"{label}: {overdue_patches} security patch(es) are past the mitigation plan date (CIP-007 R2)")
+
+        pra_raw = str(r.get("last_pra_review_date") or "").strip()
+        days_pra = _nerc_cip_age(pra_raw, today)
+        if days_pra is None:
+            add("warn", "pra_review_stale", "CIP-004",
+                f"{label}: personnel risk assessment or access review date is missing or invalid (CIP-004)")
+        elif days_pra > NERC_CIP_FIFTEEN_MONTH_FAIL_DAYS:
+            add("warn", "pra_review_stale", "CIP-004",
+                f"{label}: last personnel risk assessment or access review was {days_pra} days ago, more than 455 days (CIP-004)")
+        elif days_pra > NERC_CIP_FIFTEEN_MONTH_WARN_DAYS:
+            add("warn", "pra_review_due_soon", "CIP-004",
+                f"{label}: last personnel risk assessment or access review was {days_pra} days ago, more than 395 days")
+
+        term_count = max(0, _ci_int(r.get("unrevoked_term_access_count"), 0))
+        term_breach = term_count > 0
+        if term_breach:
+            add("fail", "term_access_not_revoked", "CIP-004",
+                f"{label}: {term_count} terminated account(s) still have access after the 24-hour revocation window (CIP-004)")
+
+        restore_raw = str(r.get("last_restoration_test_date") or "").strip()
+        days_restore = _nerc_cip_age(restore_raw, today)
+        if days_restore is None:
+            add("fail", "restoration_test_overdue", "CIP-009",
+                f"{label}: 15-month restoration plan test date is missing or invalid (CIP-009)")
+        elif days_restore > NERC_CIP_FIFTEEN_MONTH_FAIL_DAYS:
+            add("fail", "restoration_test_overdue", "CIP-009",
+                f"{label}: last restoration plan test was {days_restore} days ago, more than 455 days (CIP-009)")
+        elif days_restore > NERC_CIP_FIFTEEN_MONTH_WARN_DAYS:
+            add("warn", "restoration_test_due_soon", "CIP-009",
+                f"{label}: last restoration plan test was {days_restore} days ago, more than 395 days")
+
+        baseline_raw = str(r.get("last_baseline_change_verified_date") or "").strip()
+        days_baseline = _nerc_cip_age(baseline_raw, today)
+        if days_baseline is None:
+            add("warn", "baseline_verification_stale", "CIP-010",
+                f"{label}: configuration baseline change verification date is missing or invalid (CIP-010)")
+        elif days_baseline > NERC_CIP_BASELINE_WARN_DAYS:
+            add("warn", "baseline_verification_stale", "CIP-010",
+                f"{label}: last configuration baseline change verification was {days_baseline} days ago, more than 30 days (CIP-010)")
+
+        tca_events = max(0, _ci_int(r.get("unapproved_tca_media_events"), 0))
+        tca_violation = tca_events > 0
+        if tca_violation:
+            add("fail", "unapproved_tca_media_events", "CIP-010",
+                f"{label}: {tca_events} unapproved Transient Cyber Asset or removable media event(s) (CIP-010 R4)")
+
+        sc_raw = str(r.get("cip013_supply_chain_reviewed_date") or "").strip()
+        days_sc = _nerc_cip_age(sc_raw, today)
+        if days_sc is None:
+            add("fail", "cip013_review_overdue", "CIP-013",
+                f"{label}: 15-month vendor supply-chain risk plan review date is missing or invalid (CIP-013)")
+        elif days_sc > NERC_CIP_FIFTEEN_MONTH_FAIL_DAYS:
+            add("fail", "cip013_review_overdue", "CIP-013",
+                f"{label}: last vendor supply-chain risk plan review was {days_sc} days ago, more than 455 days (CIP-013)")
+        elif days_sc > NERC_CIP_FIFTEEN_MONTH_WARN_DAYS:
+            add("warn", "cip013_review_due_soon", "CIP-013",
+                f"{label}: last vendor supply-chain risk plan review was {days_sc} days ago, more than 395 days")
+
+        senior_raw = str(r.get("cip_senior_manager_approved_date") or "").strip()
+        days_senior = _nerc_cip_age(senior_raw, today)
+        if days_senior is None:
+            add("fail", "senior_manager_approval_overdue", "CIP-003",
+                f"{label}: CIP Senior Manager approval date is missing or invalid (CIP-003)")
+        elif days_senior > NERC_CIP_FIFTEEN_MONTH_FAIL_DAYS:
+            add("fail", "senior_manager_approval_overdue", "CIP-003",
+                f"{label}: CIP Senior Manager approval was {days_senior} days ago, more than 455 days (CIP-003)")
+
+        inc_hours = max(0, _ci_int(r.get("cip008_incident_report_hours"), 1))
+        if inc_hours > NERC_CIP_INCIDENT_FAIL_HOURS:
+            add("fail", "incident_report_sla_breach", "CIP-008",
+                f"{label}: incident reporting time is {inc_hours} hours, above the 24-hour E-ISAC attempt SLA (CIP-008)")
+        elif inc_hours > NERC_CIP_INCIDENT_WARN_HOURS:
+            add("warn", "incident_report_readiness_gap", "CIP-008",
+                f"{label}: incident reporting time is {inc_hours} hours, above the 1-hour reportable incident target (CIP-008)")
+
+        fails = sum(1 for f in found if f["severity"] == "fail")
+        warns = sum(1 for f in found if f["severity"] == "warn")
+        score = max(0, 100 - NERC_CIP_FAIL_PENALTY * fails - NERC_CIP_WARN_PENALTY * warns)
+        computed = "fail" if fails else ("warn" if warns else "pass")
+        esp_gap = perimeter_in and esp == 0
+
+        systems.append({
+            "system_id": sid, "org_id": r.get("org_id"), "contract_id": cid or None,
+            "system_code": code, "system_name": name,
+            "regional_entity": region, "impact_rating": impact,
+            "high_impact": high_impact, "perimeter_controls_in_scope": perimeter_in,
+            "cip_senior_manager_approved_date": senior_raw or None,
+            "days_since_senior_manager_approval": days_senior,
+            "esp_isolated": esp, "psp_badge_logged": psp, "ira_mfa_encrypted": ira,
+            "esp_gap": bool(esp_gap),
+            "last_patch_eval_date": patch_raw or None,
+            "days_since_patch_eval": days_patch,
+            "overdue_patch_mitigations": overdue_patches,
+            "patch_overdue": bool(patch_overdue),
+            "last_pra_review_date": pra_raw or None,
+            "days_since_pra_review": days_pra,
+            "unrevoked_term_access_count": term_count,
+            "term_revocation_breach": bool(term_breach),
+            "last_restoration_test_date": restore_raw or None,
+            "days_since_restoration_test": days_restore,
+            "last_baseline_change_verified_date": baseline_raw or None,
+            "days_since_baseline_verification": days_baseline,
+            "unapproved_tca_media_events": tca_events,
+            "tca_violation": bool(tca_violation),
+            "cip013_supply_chain_reviewed_date": sc_raw or None,
+            "days_since_cip013_review": days_sc,
+            "cip008_incident_report_hours": inc_hours,
+            "system_owner": str(r.get("system_owner") or "").strip(),
+            "notes": str(r.get("notes") or ""),
+            "updated_at": str(r.get("updated_at") or "") or None,
+            "fail_findings": fails, "warn_findings": warns,
+            "score": score, "status": computed,
+            "findings": found,
+        })
+
+    if cid_filter > 0:
+        systems = [x for x in systems if _ci_int(x.get("contract_id"), 0) == cid_filter]
+    if impact_filter:
+        systems = [x for x in systems if x["impact_rating"] == impact_filter]
+    if region_filter:
+        systems = [x for x in systems if x["regional_entity"] == region_filter]
+    if status_filter:
+        systems = [x for x in systems if x["status"] == status_filter]
+    if high_filter:
+        systems = [x for x in systems if x["high_impact"]]
+    if patch_filter:
+        systems = [x for x in systems if x["patch_overdue"]]
+
+    n = len(systems)
+    breakdown = {k: sum(1 for x in systems if x["impact_rating"] == k) for k in NERC_CIP_IMPACT_RATINGS}
+    other = sum(1 for x in systems if x["impact_rating"] not in NERC_CIP_IMPACT_RATINGS)
+    if other:
+        breakdown["other"] = other
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "impact_rating": impact_filter or None,
+            "regional_entity": region_filter or None,
+            "status": status_filter or None,
+            "high_impact_only": high_filter,
+            "patch_overdue_only": patch_filter,
+            "contract_id": cid_filter or None,
+        },
+        "summary": {
+            "total_systems": n,
+            "pass_count": sum(1 for x in systems if x["status"] == "pass"),
+            "warn_count": sum(1 for x in systems if x["status"] == "warn"),
+            "fail_count": sum(1 for x in systems if x["status"] == "fail"),
+            "avg_score": round(sum(x["score"] for x in systems) / n, 1) if n else 100.0,
+            "high_impact_count": sum(1 for x in systems if x["high_impact"]),
+            "esp_gap_count": sum(1 for x in systems if x["esp_gap"]),
+            "patch_overdue_count": sum(1 for x in systems if x["patch_overdue"]),
+            "term_revocation_breach_count": sum(1 for x in systems if x["term_revocation_breach"]),
+            "tca_violation_count": sum(1 for x in systems if x["tca_violation"]),
+            "impact_breakdown": breakdown,
+        },
+        "systems": systems,
+        "crosswalk_ids": list(NERC_CIP_CROSSWALK_IDS),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "score starts at 100, subtracts 25 per fail finding and 8 per warn finding, floored at 0",
+            "status is fail when any fail finding exists, warn when only warn findings exist, else pass",
+            "CIP-005 Electronic Security Perimeter, CIP-006 Physical Security Perimeter and CIP-005 R2 Interactive Remote Access checks apply when impact_rating is high, medium_erc or medium",
+            "CIP-007 security patch evaluation fails when missing or older than 35 days and warns when older than 28 days",
+            "CIP-009 restoration plan test, CIP-013 supply-chain risk plan review and CIP-003 CIP Senior Manager approval fail when missing or older than 455 days (15 months)",
+        ],
+    }
+
+
+def render_nerc_cip_bes_esp_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _nerc_cip_md
+    lines = [
+        "# Executive NERC CIP BES Cyber System, Electronic and Physical Security Perimeter Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- BES Cyber Systems in scope: {s['total_systems']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Average score: {s['avg_score']} / 100",
+        f"- High impact systems: {s['high_impact_count']}",
+        f"- Electronic Security Perimeter gaps: {s['esp_gap_count']}",
+        f"- Patch evaluation or mitigation overdue: {s['patch_overdue_count']}",
+        f"- Termination revocation breaches: {s['term_revocation_breach_count']}",
+        f"- Transient Cyber Asset or removable media violations: {s['tca_violation_count']}",
+        "- Impact breakdown: " + ", ".join(f"{k} {v}" for k, v in s["impact_breakdown"].items()),
+        "",
+        "## Systems",
+        "",
+        "| System | Name | Region | Impact | Score | Status | Days since patch eval | Days since restoration test | Days since CIP-013 review |",
+        "|---|---|---|---|---|---|---|---|---|",
+    ]
+
+    def dv(v):
+        return md(v) if v is not None else "-"
+
+    for x in rep["systems"]:
+        lines.append(
+            f"| {md(x['system_code'])} | {md(x['system_name'])} | {md(x['regional_entity'])} | {md(x['impact_rating'])} | "
+            f"{x['score']} | {x['status']} | {dv(x['days_since_patch_eval'])} | {dv(x['days_since_restoration_test'])} | "
+            f"{dv(x['days_since_cip013_review'])} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["systems"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['system_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/nerc-cip-bes-esp-audit")
+def api_contracts_nerc_cip_bes_esp_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    raw_cid = p.get("contract_id")
+    try:
+        cid = int(raw_cid) if raw_cid not in (None, "") else 0
+    except (TypeError, ValueError):
+        cid = 0
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_nerc_cip_bes_esp_audit(
+        impact_rating=p.get("impact_rating") or "", regional_entity=p.get("regional_entity") or "",
+        status=p.get("status") or "", high_impact_only=p.get("high_impact_only"),
+        patch_overdue_only=p.get("patch_overdue_only"), contract_id=cid,
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_nerc_cip_bes_esp_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-nerc-cip-bes-esp-audit.md"'},
         )
     return JSONResponse(rep)

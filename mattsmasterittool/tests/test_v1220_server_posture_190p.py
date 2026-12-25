@@ -11,7 +11,7 @@ def _boot(tmp_path, monkeypatch):
     monkeypatch.setenv("ITOPS_SCANNER", "0")
     monkeypatch.setenv("ITOPS_RUNNER", "0")
     from app import db
-    db.DB = str(db_file)
+    monkeypatch.setattr(db, "DB_PATH", str(db_file))
     db.init()
     from app.p4 import MODULES
     for m in MODULES:

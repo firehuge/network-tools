@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 12.6.0-beta.1 (2026-12-25) — Triple-Bot Sweep (295 Combined Posture Domains & Pillars + NERC CIP + Microseg/NPB/IPv6/LEO-5G Suite)
+
+### Highlights
+- **195-Pillar Enterprise Server Posture Milestone — 295 Combined Posture Domains & Pillars (100 Network + 195 Server, `v1250-server-posture-195p-milestone`):**
+  - Added Cross-Table Server Pillars 191–195: KEV Blast-Radius, EOL Compliance Exposure, Change-Incident Stability, Cloud Orphan Run-Rate, and Privileged Audit Integrity.
+- **NERC CIP (CIP-002 through CIP-014) Critical Infrastructure BES/ESP Auditor (`v1240-nerc-cip-bes-esp-audit`):**
+  - Added NERC CIP BES Cyber System, ESP/PSP Perimeter, 35-Day Patch Evaluation & CIP-013 Supply-Chain Risk Auditor (`GET /api/v1/contracts/nerc-cip-bes-esp-audit` + `?format=md`), backed by `k_nerc_cip_bes_systems` and demo seed data.
+- **Enterprise Network & Firewall Microseg / NPB-TAP / IPv6 / LEO-5G Suite (`v1250-fw-milestone-125-mega-suite`):**
+  - Zero-Trust Host Microsegmentation & Workload Firewall Policy Auditor.
+  - Network Packet Broker (NPB), Optical TAP & NDR Visibility Fabric Auditor.
+  - IPv6 Dual-Stack Firewall Policy Parity, RA-Guard & NDP Security Auditor.
+  - Satellite (LEO/Starlink) & Private 5G/LTE WAN Failover Security Auditor.
+
 ## 12.5.0-beta.1 (2026-12-25) — Ed25519-Signed Milestone (290 Combined Posture Domains & Pillars + FastAPI Lifespan Scale Fix + DDoS/RA-VPN/VoIP-SBC/802.1X NAC Suite)
 
 ### Highlights

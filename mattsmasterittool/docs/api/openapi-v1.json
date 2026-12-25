@@ -15742,6 +15742,83 @@
         ]
       }
     },
+    "/api/v1/compliance/change-incident-correlation-stability-audit": {
+      "get": {
+        "operationId": "getChangeIncidentCorrelationStabilityAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Cross-table change failure rate, unticketed emergency change & alert correlation audit (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/change-record-journal-audit": {
       "get": {
         "operationId": "getChangeRecordJournalAudit",
@@ -16955,6 +17032,83 @@
           }
         ],
         "summary": "Cisco Catalyst Center / DNAC inventory & sync hygiene auditor (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/cloud-cost-orphan-contract-governance-audit": {
+      "get": {
+        "operationId": "getCloudCostOrphanContractGovernanceAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Cross-table orphan cloud spend, errored-account billing & FY Cloud budget overrun audit (JSON or Markdown)",
         "tags": [
           "Compliance"
         ]
@@ -31635,6 +31789,83 @@
         ]
       }
     },
+    "/api/v1/compliance/privileged-access-audit-trail-integrity-audit": {
+      "get": {
+        "operationId": "getPrivilegedAccessAuditTrailIntegrityAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Cross-table privileged local auth, unattributed audit trail & non-auto-renewing cert audit (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/problem-rca-hygiene-audit": {
       "get": {
         "operationId": "getProblemRcaHygieneAudit",
@@ -34403,6 +34634,83 @@
         ]
       }
     },
+    "/api/v1/compliance/server-blast-radius-unpatched-kev-audit": {
+      "get": {
+        "operationId": "getServerBlastRadiusUnpatchedKevAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Cross-table CISA KEV blast-radius, unticketed exposure & expired-cert correlation audit (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/server-catalog-provisioning-audit": {
       "get": {
         "operationId": "auditServerCatalogProvisioning",
@@ -34629,6 +34937,83 @@
           }
         ],
         "summary": "CISA KEV due-date & open critical CVE patch SLA auditor (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/server-eol-compliance-exposure-audit": {
+      "get": {
+        "operationId": "getServerEolComplianceExposureAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Cross-table EOL asset compliance failure & unowned critical-finding exposure audit (JSON or Markdown)",
         "tags": [
           "Compliance"
         ]
@@ -42805,6 +43190,74 @@
           }
         ],
         "summary": "Enterprise & Federal Records Management, NARA M-23-07 / 36 CFR 1236, SEC 17a-4 WORM Retention & FOIA / DSR Response SLA auditor (JSON or Markdown)",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
+    "/api/v1/contracts/nerc-cip-bes-esp-audit": {
+      "get": {
+        "description": "Audits k_nerc_cip_bes_systems of Bulk Electric System Cyber Systems against NERC CIP-002 through CIP-014, including CIP-002 impact ratings, CIP-003 CIP Senior Manager approval, CIP-004 personnel risk assessments, access reviews and 24-hour termination revocation, CIP-005 Electronic Security Perimeter and Interactive Remote Access MFA with encryption, CIP-006 Physical Security Perimeter badge logging, CIP-007 R2 35-day security patch evaluation and mitigation plans, CIP-008 E-ISAC incident reporting, CIP-009 15-month restoration plan testing, CIP-010 configuration baseline verification and Transient Cyber Asset / removable media controls, and CIP-013 15-month vendor supply-chain risk plan review; stores only framework and crosswalk identifiers, with no licensed NERC text; flags for high, medium with external routable connectivity and medium impact systems an ESP that is not isolated, PSP access that is not badge logged and Interactive Remote Access without MFA or encryption, a patch evaluation missing or older than 35 days, overdue patch mitigations, terminated access not revoked, unapproved Transient Cyber Asset or removable media events, a restoration plan test, CIP-013 supply-chain review or CIP Senior Manager approval missing or older than 455 days, an incident reporting time above 24 hours, a patch evaluation older than 28 days, a restoration test or CIP-013 review older than 395 days, a personnel risk assessment review missing or older than 395 days, a baseline change verification missing or older than 30 days, and an incident reporting time above 1 hour; returns per-system score (100 minus 25 per fail finding and 8 per warn finding, floor 0), pass/warn/fail status, findings, days since patch evaluation, restoration test and CIP-013 review, summary rollups with impact breakdown, and crosswalk identifiers (?impact_rating=high|medium_erc|medium|low&regional_entity=WECC|SERC|RF|MRO|NPCC|TRE&status=pass|warn|fail&high_impact_only=1|true|0|false&patch_overdue_only=1|true|0|false&contract_id=&format=md).",
+        "operationId": "getNercCipBesEspAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "NERC CIP (CIP-002 through CIP-014) Critical Infrastructure BES Cyber System, Electronic/Physical Security Perimeter (ESP/PSP), 35-Day Patch Evaluation & CIP-013 Supply-Chain Risk auditor (JSON or Markdown)",
         "tags": [
           "Contracts"
         ]
@@ -80383,6 +80836,113 @@
         ]
       }
     },
+    "/api/v1/network/ipv6-dualstack-raguard-parity/audit": {
+      "post": {
+        "description": "Evaluates enterprise IPv6 dual-stack perimeter and FHS security against NIST SP 800-119 and RFC 4890/7113.",
+        "operationId": "auditIpv6DualstackRaguardParity",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "dualstack_domain": {
+                      "description": "Enterprise dual-stack perimeter or campus VLAN domain",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "Identified IPv6 dual-stack policy parity & RA-Guard findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "icmpv6_rfc4890_filtered": {
+                      "description": "ICMPv6 filtered & rate-limited per RFC 4890 (blocking RH0 & ND exhaustion)",
+                      "type": "boolean"
+                    },
+                    "ipv6_ipv4_fw_policy_parity": {
+                      "description": "IPv6 firewall rules match IPv4 default-deny posture (zero shadow IPv6 bypasses)",
+                      "type": "boolean"
+                    },
+                    "ipv6_stack": {
+                      "description": "Edge/Switch Platform (PAN-OS Dual-Stack, FortiGate IPv6, Cisco Catalyst FHS)",
+                      "type": "string"
+                    },
+                    "ra_guard_dhcpv6_guard_on": {
+                      "description": "First-Hop Security enforces IPv6 RA-Guard, DHCPv6-Guard & Neighbor Inspection",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "rogue_ra_ndp_alerts_siem": {
+                      "description": "Rogue IPv6 Router Advertisements and NDP spoof attempts alert SIEM",
+                      "type": "boolean"
+                    },
+                    "transition_tunnels_blocked": {
+                      "description": "Unmanaged transition tunnels (6to4, Teredo UDP/3544, ISATAP) explicitly blocked",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit dual-stack networks for IPv6/IPv4 firewall policy parity, First-Hop RA-Guard/DHCPv6-Guard, blocked Teredo/6to4 tunnels & RFC 4890 ICMPv6 filtering",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/ipv6-dualstack/audit": {
       "post": {
         "description": "Audits PAN-OS, FortiGate, Cisco, pfSense, and VyOS IPv6/dual-stack policies for unrestricted ::/0 ingress, RFC 4890 ICMPv6 filtering, RA-Guard/DHCPv6-Guard first-hop security, transition tunnel blocking (6to4/Teredo/proto 41), IPv6 uRPF, and dual-stack logging parity.",
@@ -82634,6 +83194,113 @@
           }
         ],
         "summary": "Audit Layer-2 switches for native VLAN 1, DTP, STP BPDU/Root Guard, storm control & unused ports",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/leo-sat-5g-wan-failover-sec/audit": {
+      "post": {
+        "description": "Evaluates non-terrestrial satellite and cellular 5G WAN failover security against NIST SP 800-53 CP-8/SC-8 and CISA Guidance.",
+        "operationId": "auditLeoSat5gWanFailoverSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "auto_failover_tested_under_30s": {
+                      "description": "Automated SD-WAN failover/failback verified under 30 seconds in quarterly test",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified LEO satellite & 5G/LTE WAN failover security findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "mandatory_ipsec_wg_overlay": {
+                      "description": "100% of LEO/5G WAN traffic wrapped in IPsec/WireGuard SD-WAN overlay tunnel",
+                      "type": "boolean"
+                    },
+                    "modem_bypass_no_default_wifi": {
+                      "description": "Dish/modem in bridge/bypass mode with default consumer Wi-Fi & local HTTP disabled",
+                      "type": "boolean"
+                    },
+                    "remote_wan_site": {
+                      "description": "Remote site, branch or mobile command WAN failover link",
+                      "type": "string"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "sim_imei_lock_private_apn": {
+                      "description": "Cellular SIMs locked to device IMEI with dedicated private enterprise APN",
+                      "type": "boolean"
+                    },
+                    "wan_failover_sim_alerts_siem": {
+                      "description": "WAN failover events, GPS-jamming and unauthorized SIM swaps alert SIEM",
+                      "type": "boolean"
+                    },
+                    "wan_transport": {
+                      "description": "Transport Stack (Starlink Business Bypass, Cradlepoint 5G, Private CBRS 5G)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit LEO satellite (Starlink) and 5G/LTE WAN failover links for mandatory IPsec/WireGuard overlay, SIM IMEI-lock/private APN & bypass-mode modem hardening",
         "tags": [
           "Firewall"
         ]
@@ -86130,6 +86797,113 @@
           }
         ],
         "summary": "Audit Network Packet Broker (NPB), optical TAP & NDR sensor fabrics for N-S/E-W coverage, TLS 1.3/JA4 metadata, <0.1% drop rate & OOB isolation",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/npb-tap-ndr-visibility-fabric/audit": {
+      "post": {
+        "description": "Evaluates enterprise packet-broker and NDR visibility fabric health against NIST SP 800-53 SI-4 and MITRE D3FEND.",
+        "operationId": "auditNpbTapNdrVisibilityFabric",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "dedup_zero_sensor_drops": {
+                      "description": "Packet deduplication enabled and NDR/IDS sensor drop rate stays under 0.1%",
+                      "type": "boolean"
+                    },
+                    "east_west_spine_visible": {
+                      "description": "Both north-south internet edges and east-west DC spine trunks are tapped",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified packet-broker, optical TAP & NDR visibility findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "npb_platform": {
+                      "description": "NPB / TAP Stack (Gigamon GigaVUE, Keysight Vision, Arista DANZ, Garland)",
+                      "type": "string"
+                    },
+                    "passive_failsafe_taps_used": {
+                      "description": "Critical links tapped via passive/fail-safe optical TAPs (not oversubscribed SPAN)",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "tap_drop_alerts_siem": {
+                      "description": "TAP link loss, bypass-relay flips and sensor packet-drop spikes alert SIEM",
+                      "type": "boolean"
+                    },
+                    "tls13_decrypt_broker_active": {
+                      "description": "Inline/OOB TLS decryption broker feeds unencrypted inspection stream to IDS/NDR",
+                      "type": "boolean"
+                    },
+                    "visibility_fabric": {
+                      "description": "Data-center or perimeter packet-broker visibility fabric name",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit network packet brokers & optical TAPs for fail-safe passive tapping, TLS 1.3 decrypt-broker feeds, zero sensor drops & east-west spine visibility",
         "tags": [
           "Firewall"
         ]
@@ -99816,6 +100590,113 @@
           }
         ],
         "summary": "Audit firewall and microsegmentation baselines for zero any-any/shadow rules, GitOps sync, ticket tags & east-west deny",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/zt-microseg-host-fw-policy/audit": {
+      "post": {
+        "description": "Evaluates enterprise host microsegmentation and lateral-movement controls against NIST SP 800-207 and CISA ZTMM v2.0.",
+        "operationId": "auditZtMicrosegHostFwPolicy",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "agent_health_above_98pct": {
+                      "description": "Microsegmentation host agent coverage & policy sync health above 98%",
+                      "type": "boolean"
+                    },
+                    "cmdb_label_policy_synced": {
+                      "description": "Workload security policies dynamically driven by CMDB app/env/tier labels",
+                      "type": "boolean"
+                    },
+                    "east_west_smb_rdp_blocked": {
+                      "description": "East-west lateral SMB (445), RDP (3389) and WinRM blocked between peer workloads",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified zero-trust microsegmentation & workload firewall findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "lateral_block_alerts_siem": {
+                      "description": "Blocked east-west lateral movement attempts trigger real-time SOC SIEM alerts",
+                      "type": "boolean"
+                    },
+                    "microseg_platform": {
+                      "description": "Platform (Illumio Core, Akamai Guardicore, Cisco Secure Workload, NSX DFW)",
+                      "type": "string"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "tier0_enforced_not_monitor": {
+                      "description": "Tier-0 AD, PKI and database workloads in Full Enforcement mode (not Visibility-Only)",
+                      "type": "boolean"
+                    },
+                    "workload_enclave": {
+                      "description": "Enterprise workload enclave or Tier-0 application ring",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit zero-trust host microsegmentation enclaves for Full Enforcement Tier-0 ring-fencing, east-west SMB/RDP blocks & CMDB label sync",
         "tags": [
           "Firewall"
         ]

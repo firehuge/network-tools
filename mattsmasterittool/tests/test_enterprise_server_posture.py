@@ -212,6 +212,11 @@ def test_enterprise_server_posture_aggregates_all_12_pillars_and_markdown(monkey
         "it_contract_vendor_budget_renewal",
         "it_project_task_raci_delivery",
         "alert_delivery_service_catalog_config",
+        "server_blast_radius_unpatched_kev",
+        "server_eol_compliance_exposure",
+        "change_incident_correlation_stability",
+        "cloud_cost_orphan_contract_governance",
+        "privileged_access_audit_trail_integrity",
         } == keys
 
         md = grc._enterprise_server_posture_markdown(rep)

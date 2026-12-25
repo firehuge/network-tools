@@ -2610,6 +2610,11 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("it_contract_vendor_budget_renewal", "IT Contract Renewal, Vendor Directory & FY Budget Hygiene", "ITIL Financial & Supplier Management / NIST SA-9", "/api/v1/compliance/it-contract-vendor-budget-renewal-audit", lambda: audit_it_contract_vendor_budget_renewal()),
         ("it_project_task_raci_delivery", "IT Project Delivery, WBS Task Overdue & RACI Accountability", "PMBOK / ITIL Portfolio & Project Governance", "/api/v1/compliance/it-project-task-raci-delivery-audit", lambda: audit_it_project_task_raci_delivery()),
         ("alert_delivery_service_catalog_config", "Operational Alert Delivery, Service Catalog & Settings Hygiene", "NIST IR-4 / SI-4 / ITIL Service Catalog", "/api/v1/compliance/alert-delivery-service-catalog-config-audit", lambda: audit_alert_delivery_service_catalog_config()),
+        ("server_blast_radius_unpatched_kev", "Cross-Table CISA KEV Blast-Radius & Unticketed Exposure", "CISA BOD 22-01 / NIST RA-5 / CM-8", "/api/v1/compliance/server-blast-radius-unpatched-kev-audit", lambda: audit_server_blast_radius_unpatched_kev()),
+        ("server_eol_compliance_exposure", "Cross-Table EOL Asset Compliance & Finding Exposure", "NIST SA-22 / CA-7 / SI-2", "/api/v1/compliance/server-eol-compliance-exposure-audit", lambda: audit_server_eol_compliance_exposure()),
+        ("change_incident_correlation_stability", "Cross-Table Change Failure Rate & Incident Correlation", "ITIL Change-Incident / DORA CFR", "/api/v1/compliance/change-incident-correlation-stability-audit", lambda: audit_change_incident_correlation_stability()),
+        ("cloud_cost_orphan_contract_governance", "Cross-Table Orphan Cloud Spend & FY Cloud Budget Run-Rate", "FinOps FOCUS / NIST CM-8", "/api/v1/compliance/cloud-cost-orphan-contract-governance-audit", lambda: audit_cloud_cost_orphan_contract_governance()),
+        ("privileged_access_audit_trail_integrity", "Cross-Table Privileged Auth, Audit Trail & Cert Auto-Renew", "NIST AC-2 / AU-3 / SC-12", "/api/v1/compliance/privileged-access-audit-trail-integrity-audit", lambda: audit_privileged_access_audit_trail_integrity()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -5698,4 +5703,370 @@ def api_alert_delivery_service_catalog_config_audit(request: Request, format: st
     data = audit_alert_delivery_service_catalog_config()
     if format.lower() in ("md", "markdown"):
         return PlainTextResponse(_render_core_ops_md("Alert Delivery, Service Catalog & Settings Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_blast_radius_unpatched_kev() -> dict:
+    """Correlate open CISA KEV assets against open remediation tickets and expired server TLS certs."""
+    from ..db import q as _q
+    from datetime import date
+    findings = []
+    kev_rows = _q(
+        "SELECT ac.asset_id, ac.cve_id, c.kev_due, a.name AS asset_name "
+        "FROM asset_cves ac JOIN cves c ON ac.cve_id = c.cve_id "
+        "LEFT JOIN assets a ON a.id = ac.asset_id "
+        "WHERE COALESCE(c.kev, 0) = 1 AND LOWER(COALESCE(ac.status, 'open')) IN ('open', 'active', 'new', '')"
+    )
+    open_tickets = _q("SELECT id, title, status FROM tickets WHERE LOWER(COALESCE(status, 'open')) NOT IN ('closed', 'resolved', 'done')")
+    certs = _q("SELECT id, name, host, not_after FROM certs")
+
+    today = date.today()
+    expired_hosts = set()
+    for cert in certs:
+        na = (cert["not_after"] or "").strip()[:10]
+        if na:
+            try:
+                if date.fromisoformat(na) < today:
+                    expired_hosts.add((cert["host"] or "").strip().lower())
+            except ValueError:
+                pass
+
+    unticketed_kev = 0
+    compound_kev_cert = 0
+    for row in kev_rows:
+        cve_id = row["cve_id"]
+        aname = (row["asset_name"] or f"asset-{row['asset_id']}").strip()
+        has_ticket = any(cve_id.lower() in (t["title"] or "").lower() or aname.lower() in (t["title"] or "").lower() for t in open_tickets)
+        if not has_ticket:
+            unticketed_kev += 1
+            findings.append({
+                "severity": "high",
+                "code": "KEV_ASSET_WITHOUT_REMEDIATION_TICKET",
+                "resource": f"asset:{row['asset_id']}:{cve_id}",
+                "detail": f"Asset '{aname}' has open CISA KEV {cve_id} with no matching open remediation ticket.",
+            })
+        if aname.lower() in expired_hosts:
+            compound_kev_cert += 1
+            findings.append({
+                "severity": "high",
+                "code": "KEV_AND_EXPIRED_TLS_COMPOUND_RISK",
+                "resource": f"asset:{row['asset_id']}",
+                "detail": f"Asset '{aname}' carries both open CISA KEV {cve_id} and an expired TLS certificate.",
+            })
+
+    ded = sum(20 if f["severity"] == "high" else 10 for f in findings)
+    score = max(0, 100 - ded)
+    return {
+        "pillar": "server_blast_radius_unpatched_kev",
+        "score": score,
+        "status": "pass" if score >= 80 else ("warn" if score >= 60 else "fail"),
+        "summary": {
+            "open_kev_exposures": len(kev_rows),
+            "unticketed_kev": unticketed_kev,
+            "compound_kev_cert": compound_kev_cert,
+            "findings_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+def audit_server_eol_compliance_exposure() -> dict:
+    """Correlate EOL assets with failing compliance controls and unowned high/critical findings."""
+    from ..db import q as _q
+    from datetime import date
+    findings = []
+    assets = _q("SELECT id, name, owner_group, eol_date FROM assets")
+    comp_fails = _q("SELECT asset_id, COUNT(*) AS cnt FROM compliance WHERE LOWER(COALESCE(status, '')) IN ('fail', 'failed', 'non-compliant') GROUP BY asset_id")
+    open_crit = _q("SELECT asset_id, COUNT(*) AS cnt FROM findings WHERE LOWER(COALESCE(status, 'open')) IN ('open', 'active', 'new', '') AND LOWER(COALESCE(severity, '')) IN ('critical', 'high') GROUP BY asset_id")
+
+    fail_map = {r["asset_id"]: r["cnt"] for r in comp_fails}
+    crit_map = {r["asset_id"]: r["cnt"] for r in open_crit}
+    today = date.today()
+
+    eol_with_fails = 0
+    unowned_high_risk = 0
+    for a in assets:
+        aid = a["id"]
+        is_eol = False
+        eol = (a["eol_date"] or "").strip()[:10]
+        if eol:
+            try:
+                if date.fromisoformat(eol) < today:
+                    is_eol = True
+            except ValueError:
+                pass
+        fcnt = fail_map.get(aid, 0)
+        ccnt = crit_map.get(aid, 0)
+        if is_eol and (fcnt > 0 or ccnt > 0):
+            eol_with_fails += 1
+            findings.append({
+                "severity": "high",
+                "code": "EOL_ASSET_ACTIVE_COMPLIANCE_EXPOSURE",
+                "resource": f"asset:{aid}",
+                "detail": f"EOL asset '{a['name']}' ({eol}) has {fcnt} failing control(s) and {ccnt} open critical/high finding(s).",
+            })
+        if not (a["owner_group"] or "").strip() and ccnt > 0:
+            unowned_high_risk += 1
+            findings.append({
+                "severity": "medium",
+                "code": "UNOWNED_ASSET_OPEN_CRITICAL_FINDINGS",
+                "resource": f"asset:{aid}",
+                "detail": f"Asset '{a['name']}' has {ccnt} open critical/high finding(s) with no assigned owner group.",
+            })
+
+    ded = sum(20 if f["severity"] == "high" else 10 for f in findings)
+    score = max(0, 100 - ded)
+    return {
+        "pillar": "server_eol_compliance_exposure",
+        "score": score,
+        "status": "pass" if score >= 80 else ("warn" if score >= 60 else "fail"),
+        "summary": {
+            "assets_total": len(assets),
+            "eol_with_fails": eol_with_fails,
+            "unowned_high_risk": unowned_high_risk,
+            "findings_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+def audit_change_incident_correlation_stability() -> dict:
+    """Correlate high-risk/emergency changes against linked tickets, failed Ansible jobs, and undelivered alerts."""
+    from ..db import q as _q
+    findings = []
+    changes = _q("SELECT id, title, change_type, risk, status, ticket_id FROM changes")
+    jobs = _q("SELECT id, change_id, playbook, status FROM ansible_jobs")
+    undeliv = _q("SELECT COUNT(*) AS cnt FROM alerts WHERE LOWER(COALESCE(severity, '')) IN ('critical', 'high') AND LOWER(COALESCE(delivered, '')) IN ('', '0', 'false', 'no', 'failed', 'pending')")
+
+    failed_by_chg = {}
+    for j in jobs:
+        if (j["status"] or "").strip().lower() in ("failed", "error", "aborted"):
+            failed_by_chg[j["change_id"]] = failed_by_chg.get(j["change_id"], 0) + 1
+
+    unticketed_emerg = 0
+    failed_high_risk = 0
+    for c in changes:
+        ctype = (c["change_type"] or "").strip().lower()
+        risk = (c["risk"] or "").strip().lower()
+        if ctype == "emergency" and not c["ticket_id"]:
+            unticketed_emerg += 1
+            findings.append({
+                "severity": "high",
+                "code": "EMERGENCY_CHANGE_NO_INCIDENT_TICKET",
+                "resource": f"change:{c['id']}",
+                "detail": f"Emergency change '{c['title']}' has no linked incident/ticket_id.",
+            })
+        if risk in ("high", "critical") and failed_by_chg.get(c["id"], 0) > 0:
+            failed_high_risk += 1
+            findings.append({
+                "severity": "high",
+                "code": "HIGH_RISK_CHANGE_ANSIBLE_FAILURE",
+                "resource": f"change:{c['id']}",
+                "detail": f"High-risk change '{c['title']}' suffered {failed_by_chg[c['id']]} failed Ansible playbook run(s).",
+            })
+
+    undeliv_cnt = undeliv[0]["cnt"] if undeliv else 0
+    if changes and undeliv_cnt > 0:
+        findings.append({
+            "severity": "medium",
+            "code": "CHANGES_ACTIVE_WITH_UNDELIVERED_ALERTS",
+            "resource": "alerts:pipeline",
+            "detail": f"{undeliv_cnt} critical/high alert(s) failed delivery while {len(changes)} change(s) are tracked.",
+        })
+
+    ded = sum(18 if f["severity"] == "high" else 10 for f in findings)
+    score = max(0, 100 - ded)
+    return {
+        "pillar": "change_incident_correlation_stability",
+        "score": score,
+        "status": "pass" if score >= 80 else ("warn" if score >= 60 else "fail"),
+        "summary": {
+            "changes_total": len(changes),
+            "unticketed_emerg": unticketed_emerg,
+            "failed_high_risk": failed_high_risk,
+            "undelivered_alerts": undeliv_cnt,
+            "findings_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+def audit_cloud_cost_orphan_contract_governance() -> dict:
+    """Correlate orphan cloud spend, errored cloud accounts with active resources, and FY Cloud budget run-rate."""
+    from ..db import q as _q
+    findings = []
+    accts = _q("SELECT id, provider, name, status FROM cloud_accounts")
+    resources = _q("SELECT id, account_id, rid, name, attached, est_monthly FROM cloud_resources")
+    budgets = _q("SELECT fy, category, amount FROM budgets WHERE LOWER(COALESCE(category, '')) LIKE '%cloud%'")
+
+    acct_map = {a["id"]: a for a in accts}
+    orphan_monthly = 0.0
+    errored_acct_resources = 0
+    total_monthly = 0.0
+    for r in resources:
+        cost = float(r["est_monthly"] or 0.0)
+        total_monthly += cost
+        if not int(r["attached"] or 0) and cost > 0:
+            orphan_monthly += cost
+            findings.append({
+                "severity": "medium",
+                "code": "ORPHAN_CLOUD_RESOURCE_BILLING",
+                "resource": f"cloud_resource:{r['rid'] or r['id']}",
+                "detail": f"Unattached cloud resource '{r['name']}' is incurring ${cost:.2f}/mo.",
+            })
+        acct = acct_map.get(r["account_id"])
+        if acct and (acct["status"] or "").strip().lower() in ("error", "failed", "disconnected"):
+            errored_acct_resources += 1
+            findings.append({
+                "severity": "high",
+                "code": "ERRORED_CLOUD_ACCOUNT_ACTIVE_SPEND",
+                "resource": f"cloud_account:{acct['id']}",
+                "detail": f"Cloud account '{acct['name']}' is in status '{acct['status']}' with billed resource '{r['name']}'.",
+            })
+
+    annual_run_rate = total_monthly * 12.0
+    for b in budgets:
+        amt = float(b["amount"] or 0.0)
+        if amt > 0 and annual_run_rate > amt:
+            findings.append({
+                "severity": "high",
+                "code": "CLOUD_RUN_RATE_EXCEEDS_FY_BUDGET",
+                "resource": f"budget:{b['fy']}:{b['category']}",
+                "detail": f"Annualized cloud run-rate (${annual_run_rate:.2f}) exceeds FY{b['fy']} '{b['category']}' budget (${amt:.2f}).",
+            })
+
+    ded = sum(18 if f["severity"] == "high" else 10 for f in findings)
+    score = max(0, 100 - ded)
+    return {
+        "pillar": "cloud_cost_orphan_contract_governance",
+        "score": score,
+        "status": "pass" if score >= 80 else ("warn" if score >= 60 else "fail"),
+        "summary": {
+            "cloud_accounts_total": len(accts),
+            "cloud_resources_total": len(resources),
+            "orphan_monthly_usd": round(orphan_monthly, 2),
+            "annual_run_rate_usd": round(annual_run_rate, 2),
+            "errored_acct_resources": errored_acct_resources,
+            "findings_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+def audit_privileged_access_audit_trail_integrity() -> dict:
+    """Correlate local privileged accounts, unattributed audit events, and non-auto-renewing expiring TLS certs."""
+    from ..db import q as _q
+    from datetime import date, timedelta
+    findings = []
+    users = _q("SELECT id, username, pw_hash, source FROM users")
+    audit_rows = _q("SELECT id, who, action FROM audit")
+    certs = _q("SELECT id, name, host, not_after, auto_renew FROM certs")
+
+    weak_local_admins = 0
+    for u in users:
+        src = (u["source"] or "local").strip().lower()
+        if src == "local" and not (u["pw_hash"] or "").strip():
+            weak_local_admins += 1
+            findings.append({
+                "severity": "high",
+                "code": "LOCAL_ADMIN_EMPTY_PASSWORD_HASH",
+                "resource": f"user:{u['username'] or u['id']}",
+                "detail": f"Local account '{u['username']}' has an empty password hash.",
+            })
+
+    unattributed_audit = sum(1 for a in audit_rows if not (a["who"] or "").strip())
+    if unattributed_audit:
+        findings.append({
+            "severity": "high",
+            "code": "AUDIT_LOG_UNATTRIBUTED_EVENTS",
+            "resource": "audit:trail",
+            "detail": f"{unattributed_audit} audit log event(s) have no recorded actor ('who').",
+        })
+
+    horizon = date.today() + timedelta(days=30)
+    manual_expiring_certs = 0
+    for c in certs:
+        na = (c["not_after"] or "").strip()[:10]
+        if na and not int(c["auto_renew"] or 0):
+            try:
+                if date.fromisoformat(na) <= horizon:
+                    manual_expiring_certs += 1
+                    findings.append({
+                        "severity": "medium",
+                        "code": "EXPIRING_CERT_WITHOUT_AUTO_RENEW",
+                        "resource": f"cert:{c['id']}",
+                        "detail": f"TLS certificate '{c['name']}' expires {na} with auto_renew disabled.",
+                    })
+            except ValueError:
+                pass
+
+    ded = sum(18 if f["severity"] == "high" else 10 for f in findings)
+    score = max(0, 100 - ded)
+    return {
+        "pillar": "privileged_access_audit_trail_integrity",
+        "score": score,
+        "status": "pass" if score >= 80 else ("warn" if score >= 60 else "fail"),
+        "summary": {
+            "users_total": len(users),
+            "weak_local_admins": weak_local_admins,
+            "unattributed_audit": unattributed_audit,
+            "manual_expiring_certs": manual_expiring_certs,
+            "findings_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-blast-radius-unpatched-kev-audit")
+def api_server_blast_radius_unpatched_kev_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_blast_radius_unpatched_kev()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Server CISA KEV Blast-Radius Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+@router.get("/api/v1/compliance/server-eol-compliance-exposure-audit")
+def api_server_eol_compliance_exposure_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_eol_compliance_exposure()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Server EOL Compliance Exposure Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+@router.get("/api/v1/compliance/change-incident-correlation-stability-audit")
+def api_change_incident_correlation_stability_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_change_incident_correlation_stability()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Change-Incident Correlation & Stability Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+@router.get("/api/v1/compliance/cloud-cost-orphan-contract-governance-audit")
+def api_cloud_cost_orphan_contract_governance_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_cloud_cost_orphan_contract_governance()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Cloud Orphan Spend & Budget Run-Rate Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+@router.get("/api/v1/compliance/privileged-access-audit-trail-integrity-audit")
+def api_privileged_access_audit_trail_integrity_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_privileged_access_audit_trail_integrity()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Privileged Access & Audit Trail Integrity Audit", data), media_type="text/markdown")
     return JSONResponse(data)
