@@ -525,3 +525,83 @@ def r_hold(iid: int, reason: str = Form(""), u=Depends(user)):
     ex("UPDATE linux_evid_items SET legal_hold=?, hold_reason=? WHERE id=?", (1 if on else 0, reason.strip()[:300] if on else None, iid))
     event(iid, u["username"], "hold_on" if on else "hold_off", {"reason": reason.strip()[:300]})
     return RedirectResponse(f"/evidence/{iid}?msg=Legal hold " + ("on" if on else "off"), 303)
+
+
+# ── Pillar 147: Evidence Hash-Chain Verification & Control Evaluation Hygiene ─
+
+def audit_evidence_chain_eval(*, top_n: int = 25) -> dict:
+    """Audit evidence_events and control_eval for verify_failed custody events, failing final evaluations, and controls marked needs_evidence/insufficient."""
+    from datetime import datetime, timezone
+    now_iso = datetime.now(timezone.utc).isoformat()
+    try:
+        ev = [dict(r) for r in q("SELECT id, artifact_id, kind, detail FROM evidence_events ORDER BY id DESC LIMIT 500")]
+    except Exception:
+        ev = []
+    try:
+        ce = [dict(r) for r in q("SELECT id, framework_key, ctrl_id, result, state FROM control_eval ORDER BY id DESC LIMIT 500")]
+    except Exception:
+        ce = []
+    verify_failed = [e for e in ev if (e.get("kind") or "").lower() == "verify_failed"]
+    failing_final = [c for c in ce if (c.get("state") or "").lower() == "final" and (c.get("result") or "").lower() == "fail"]
+    needs_ev = [c for c in ce if (c.get("state") or "").lower() in ("final", "proposed") and (c.get("result") or "").lower() in ("needs_evidence", "insufficient")]
+    findings = []
+    for e in verify_failed[:top_n]:
+        findings.append({
+            "severity": "critical",
+            "category": "evidence_custody_verify_failed",
+            "event_id": e.get("id"),
+            "detail": f"Evidence custody event #{e.get('id')} for artifact #{e.get('artifact_id')} recorded verify_failed.",
+        })
+    for c in failing_final[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "control_eval_final_fail",
+            "eval_id": c.get("id"),
+            "detail": f"Final control evaluation #{c.get('id')} ({c.get('framework_key')} {c.get('ctrl_id')}) failed.",
+        })
+    for c in needs_ev[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "control_eval_needs_evidence",
+            "eval_id": c.get("id"),
+            "detail": f"Control evaluation #{c.get('id')} ({c.get('framework_key')} {c.get('ctrl_id')}) is '{c.get('result')}'.",
+        })
+    score = 100
+    score -= min(45, len(verify_failed) * 25)
+    score -= min(35, len(failing_final) * 15)
+    score -= min(20, len(needs_ev) * 10)
+    score = max(0, score)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.compliance.evidence_chain_eval.v1",
+        "generated_at": now_iso,
+        "score": score,
+        "grade": grade,
+        "summary": {
+            "total_events": len(ev),
+            "verify_failed_events": len(verify_failed),
+            "total_evaluations": len(ce),
+            "failing_final_evals": len(failing_final),
+            "needs_evidence_evals": len(needs_ev),
+        },
+        "findings": findings[:top_n],
+        "findings_count": len(findings),
+    }
+
+
+@router.get("/api/v1/compliance/evidence-chain-eval-audit")
+def api_evidence_chain_eval_audit(request: Request, top_n: int = 25, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_evidence_chain_eval(top_n=max(1, min(int(top_n), 200)))
+    if (format or "").lower() == "md":
+        sm = data["summary"]
+        lines = [
+            f"# Evidence Hash-Chain Verification & Control Evaluation ({data['grade']} / {data['score']})",
+            f"- Verify Failed: {sm['verify_failed_events']} | Failing Final Evals: {sm['failing_final_evals']} | Needs Evidence: {sm['needs_evidence_evals']}",
+        ]
+        for f in data["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return JSONResponse(data)

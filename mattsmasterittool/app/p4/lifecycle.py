@@ -1072,3 +1072,88 @@ def api_lifecycle(request: Request):
                 continue
             rows.append({k: r.get(k) for k, *_ in COLS_LIFECYCLE})
     return apiq.listing_py(request, tok, "Asset lifecycle", rows, COLS_LIFECYCLE, tuple(c[0] for c in COLS_LIFECYCLE))
+
+
+# ── Pillar 150: Asset Lifecycle & End-of-Support (EOS/EOL) Governance ─────────
+
+def audit_asset_lifecycle_eos(*, top_n: int = 25) -> dict:
+    """Audit asset_lifecycle, lifecycle_flags, and lifecycle_previews for past-due EOL/EOS dates, unseen lifecycle drift flags, and pending previews."""
+    from datetime import datetime, timezone
+    now = datetime.now(timezone.utc)
+    now_iso = now.isoformat()
+    today_ymd = now.strftime("%Y-%m-%d")
+    try:
+        lc = [dict(r) for r in q("SELECT id, asset_id, scope, field, date, vendor_term FROM asset_lifecycle LIMIT 1000")]
+    except Exception:
+        lc = []
+    try:
+        flags = [dict(r) for r in q("SELECT id, asset_id, field, old_date, new_date, seen FROM lifecycle_flags LIMIT 500")]
+    except Exception:
+        flags = []
+    try:
+        previews = [dict(r) for r in q("SELECT id, asset_id, status FROM lifecycle_previews LIMIT 500")]
+    except Exception:
+        previews = []
+    past_due = [x for x in lc if (x.get("date") or "") and (x.get("date") or "")[:10] < today_ymd]
+    unseen_flags = [f for f in flags if int(f.get("seen") or 0) == 0]
+    pending_prev = [pr for pr in previews if (pr.get("status") or "").lower() == "pending"]
+    findings = []
+    for x in past_due[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "asset_lifecycle_past_eos_eol",
+            "lifecycle_id": x.get("id"),
+            "detail": f"Asset #{x.get('asset_id')} ({x.get('scope')}/{x.get('field')}) passed {x.get('vendor_term') or 'EOL/EOS'} date {x.get('date')}.",
+        })
+    for f_row in unseen_flags[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "asset_lifecycle_unseen_date_shift",
+            "flag_id": f_row.get("id"),
+            "detail": f"Unseen lifecycle date change on asset #{f_row.get('asset_id')} ({f_row.get('field')}: {f_row.get('old_date')} -> {f_row.get('new_date')}).",
+        })
+    for pr in pending_prev[:top_n]:
+        findings.append({
+            "severity": "low",
+            "category": "asset_lifecycle_preview_pending",
+            "preview_id": pr.get("id"),
+            "detail": f"Lifecycle preview #{pr.get('id')} for asset #{pr.get('asset_id')} is pending review.",
+        })
+    score = 100
+    score -= min(50, len(past_due) * 20)
+    score -= min(30, len(unseen_flags) * 15)
+    score -= min(20, len(pending_prev) * 10)
+    score = max(0, score)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.compliance.asset_lifecycle_eos.v1",
+        "generated_at": now_iso,
+        "score": score,
+        "grade": grade,
+        "summary": {
+            "total_lifecycle_records": len(lc),
+            "past_due_eos_eol": len(past_due),
+            "unseen_lifecycle_flags": len(unseen_flags),
+            "pending_previews": len(pending_prev),
+        },
+        "findings": findings[:top_n],
+        "findings_count": len(findings),
+    }
+
+
+@router.get("/api/v1/compliance/asset-lifecycle-eos-audit")
+def api_asset_lifecycle_eos_audit(request: Request, top_n: int = 25, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_asset_lifecycle_eos(top_n=max(1, min(int(top_n), 200)))
+    if (format or "").lower() == "md":
+        sm = data["summary"]
+        lines = [
+            f"# Asset Lifecycle & End-of-Support (EOS/EOL) Governance ({data['grade']} / {data['score']})",
+            f"- Records: {sm['total_lifecycle_records']} (past-due {sm['past_due_eos_eol']}) | Unseen Flags: {sm['unseen_lifecycle_flags']} | Pending Previews: {sm['pending_previews']}",
+        ]
+        for f in data["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return JSONResponse(data)

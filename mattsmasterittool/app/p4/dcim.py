@@ -362,3 +362,95 @@ def asset_location(aid):
         c["hops"] = len(h); c["end"] = (end[0]["asset"] or end[0]["label"]) if end and end[0] else None; c["end_port"] = end[1] if end else None
     return m
 JINJA = {"dcim_location": asset_location}
+
+
+# ── Pillar 146: DCIM Rack Power Capacity & Dual-Feed Redundancy Hygiene ───────
+
+def audit_dcim_rack_power_capacity(*, top_n: int = 25) -> dict:
+    """Audit dcim_racks, dcim_pdus, and dcim_mounts for single-feed racks, PDU overload (>80% of rack power_kw), and unlinked rack mounts."""
+    from datetime import datetime, timezone
+    now_iso = datetime.now(timezone.utc).isoformat()
+    try:
+        racks = [dict(r) for r in q("SELECT id, name, u_height, power_kw FROM dcim_racks LIMIT 500")]
+    except Exception:
+        racks = []
+    try:
+        pdus = [dict(r) for r in q("SELECT id, rack_id, name, feed, measured_w FROM dcim_pdus LIMIT 1000")]
+    except Exception:
+        pdus = []
+    try:
+        mounts = [dict(r) for r in q("SELECT id, rack_id, asset_id, label, power_w FROM dcim_mounts LIMIT 1000")]
+    except Exception:
+        mounts = []
+    by_rack_feeds: dict[int, set[str]] = {}
+    by_rack_w: dict[int, float] = {}
+    for pd in pdus:
+        rid = int(pd.get("rack_id") or 0)
+        by_rack_feeds.setdefault(rid, set()).add((pd.get("feed") or "A").upper())
+        by_rack_w[rid] = by_rack_w.get(rid, 0.0) + float(pd.get("measured_w") or 0.0)
+    single_feed = [r for r in racks if len(by_rack_feeds.get(int(r.get("id") or 0), set())) < 2]
+    overloaded = [
+        r for r in racks
+        if float(r.get("power_kw") or 0.0) > 0 and by_rack_w.get(int(r.get("id") or 0), 0.0) > float(r.get("power_kw") or 0.0) * 800.0
+    ]
+    unlinked = [m for m in mounts if m.get("asset_id") is None]
+    findings = []
+    for r in overloaded[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "dcim_rack_power_overload",
+            "rack_id": r.get("id"),
+            "detail": f"DCIM rack '{r.get('name')}' measured draw ({by_rack_w.get(int(r.get('id') or 0), 0.0):.0f}W) exceeds 80% of {r.get('power_kw')}kW budget.",
+        })
+    for r in single_feed[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "dcim_rack_single_power_feed",
+            "rack_id": r.get("id"),
+            "detail": f"DCIM rack '{r.get('name')}' lacks dual A/B PDU power feeds.",
+        })
+    for m in unlinked[:top_n]:
+        findings.append({
+            "severity": "low",
+            "category": "dcim_mount_unlinked_asset",
+            "mount_id": m.get("id"),
+            "detail": f"DCIM rack mount '{m.get('label')}' (#{m.get('id')}) has no linked CMDB asset_id.",
+        })
+    score = 100
+    score -= min(45, len(overloaded) * 20)
+    score -= min(35, len(single_feed) * 15)
+    score -= min(20, len(unlinked) * 5)
+    score = max(0, score)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.compliance.dcim_rack_power_capacity.v1",
+        "generated_at": now_iso,
+        "score": score,
+        "grade": grade,
+        "summary": {
+            "total_racks": len(racks),
+            "overloaded_racks": len(overloaded),
+            "single_feed_racks": len(single_feed),
+            "unlinked_mounts": len(unlinked),
+        },
+        "findings": findings[:top_n],
+        "findings_count": len(findings),
+    }
+
+
+@router.get("/api/v1/compliance/dcim-rack-power-capacity-audit")
+def api_dcim_rack_power_capacity_audit(request: Request, top_n: int = 25, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_dcim_rack_power_capacity(top_n=max(1, min(int(top_n), 200)))
+    if (format or "").lower() == "md":
+        sm = data["summary"]
+        lines = [
+            f"# DCIM Rack Power Capacity & Dual-Feed Redundancy ({data['grade']} / {data['score']})",
+            f"- Racks: {sm['total_racks']} (overloaded {sm['overloaded_racks']}, single-feed {sm['single_feed_racks']}) | Unlinked Mounts: {sm['unlinked_mounts']}",
+        ]
+        for f in data["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return JSONResponse(data)

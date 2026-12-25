@@ -381,3 +381,84 @@ def kb_share(aid: int, tid: int, u=Depends(user)):
     audit(u, f"KB #{aid} shared to ticket #{tid}"); return go(f"/tickets/{tid}#tab-related", msg)
 
 JINJA = {"kb_panel": panel, "kb_md": md, "kb_stale": is_stale}
+
+
+# ── Pillar 149: Knowledge Base & Operational Runbook Currency Hygiene ─────────
+
+def audit_kb_runbook_currency(*, top_n: int = 25) -> dict:
+    """Audit kb_articles and kb_runs for stale published articles (>180d), articles missing owner_group, and incomplete runbook executions."""
+    from datetime import datetime, timedelta, timezone
+    now = datetime.now(timezone.utc)
+    now_iso = now.isoformat()
+    stale_cutoff = (now - timedelta(days=180)).isoformat()
+    try:
+        arts = [dict(r) for r in q("SELECT id, title, kind, status, owner_group, updated FROM kb_articles LIMIT 500")]
+    except Exception:
+        arts = []
+    try:
+        runs = [dict(r) for r in q("SELECT id, article_id, done, total FROM kb_runs ORDER BY id DESC LIMIT 500")]
+    except Exception:
+        runs = []
+    stale = [a for a in arts if (a.get("status") or "").lower() == "published" and (a.get("updated") or "") and (a.get("updated") or "") < stale_cutoff]
+    unowned = [a for a in arts if (a.get("status") or "").lower() == "published" and not (a.get("owner_group") or "").strip()]
+    incomplete_runs = [r for r in runs if int(r.get("total") or 0) > 0 and int(r.get("done") or 0) < int(r.get("total") or 0)]
+    findings = []
+    for a in stale[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "kb_article_stale",
+            "article_id": a.get("id"),
+            "detail": f"Published KB {a.get('kind')} '{a.get('title')}' (#{a.get('id')}) has not been reviewed since {a.get('updated')}.",
+        })
+    for a in unowned[:top_n]:
+        findings.append({
+            "severity": "low",
+            "category": "kb_article_missing_owner_group",
+            "article_id": a.get("id"),
+            "detail": f"Published KB '{a.get('title')}' (#{a.get('id')}) has no owner_group assigned.",
+        })
+    for r in incomplete_runs[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "kb_runbook_execution_incomplete",
+            "run_id": r.get("id"),
+            "detail": f"Runbook execution #{r.get('id')} (article #{r.get('article_id')}) completed only {r.get('done')}/{r.get('total')} steps.",
+        })
+    score = 100
+    score -= min(40, len(stale) * 15)
+    score -= min(30, len(incomplete_runs) * 15)
+    score -= min(30, len(unowned) * 10)
+    score = max(0, score)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.compliance.kb_runbook_currency.v1",
+        "generated_at": now_iso,
+        "score": score,
+        "grade": grade,
+        "summary": {
+            "total_articles": len(arts),
+            "stale_published_articles": len(stale),
+            "unowned_published_articles": len(unowned),
+            "incomplete_runbook_runs": len(incomplete_runs),
+        },
+        "findings": findings[:top_n],
+        "findings_count": len(findings),
+    }
+
+
+@router.get("/api/v1/compliance/kb-runbook-currency-audit")
+def api_kb_runbook_currency_audit(request: Request, top_n: int = 25, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_kb_runbook_currency(top_n=max(1, min(int(top_n), 200)))
+    if (format or "").lower() == "md":
+        sm = data["summary"]
+        lines = [
+            f"# Knowledge Base & Operational Runbook Currency ({data['grade']} / {data['score']})",
+            f"- Articles: {sm['total_articles']} (stale {sm['stale_published_articles']}, unowned {sm['unowned_published_articles']}) | Incomplete Runbook Runs: {sm['incomplete_runbook_runs']}",
+        ]
+        for f in data["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return JSONResponse(data)

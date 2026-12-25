@@ -167,6 +167,11 @@ def test_enterprise_server_posture_aggregates_all_12_pillars_and_markdown(monkey
         "pam_checkout_hygiene",
         "server_patching_fleet",
         "os_hardening_run",
+        "dcim_rack_power_capacity",
+        "evidence_chain_eval",
+        "itsm_service_sla_governance",
+        "kb_runbook_currency",
+        "asset_lifecycle_eos",
         } == keys
 
         md = grc._enterprise_server_posture_markdown(rep)

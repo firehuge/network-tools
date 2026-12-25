@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 10.7.0-beta.1 (2026-12-25) — Historic 250 Combined Posture Domains & Pillars
+
+### Highlights (250 Combined Posture Domains & Pillars — 100 Network + 150 Server)
+- **150-Pillar Enterprise Server Posture Milestone (`v1060-server-posture-150p-milestone`, Pillars 146–150):**
+  - Pillar 146 — DCIM Rack & Power Capacity Hygiene (`app/p4/dcim.py`).
+  - Pillar 147 — Evidence Chain Evaluation Hygiene (`app/p4/evidence.py`).
+  - Pillar 148 — ITSM Service SLA Hygiene (`app/p4/itsm.py`).
+  - Pillar 149 — Knowledge Base Runbook Currency (`app/p4/kb.py`).
+  - Pillar 150 — Asset Lifecycle & EOS Risk Hygiene (`app/p4/lifecycle.py`).
+- **Firewall & Network Enterprise Suite (`v1060-fw-meshvpn-vdi-cicd-wifi6e-suite`):**
+  - WireGuard / Tailscale Mesh VPN ACL Auditor (`POST /api/v1/network/mesh-vpn-wireguard-tailscale-acl/audit` + `.md`).
+  - VDI / DaaS Citrix & AVD RDP/Clipboard Perimeter Auditor (`POST /api/v1/network/vdi-daas-citrix-avd-perimeter/audit` + `.md`).
+  - Self-Hosted CI/CD Runner Signing & Egress Perimeter Auditor (`POST /api/v1/network/selfhosted-cicd-runner-signing-perimeter/audit` + `.md`).
+  - Enterprise Wi-Fi 6E / WPA3-Enterprise & Rogue AP WIPS Auditor (`POST /api/v1/network/wifi6e-wpa3-enterprise-wips-rogue-ap/audit` + `.md`).
+
 ## 10.6.0-beta.1 (2026-12-25)
 
 ### Highlights (245 Combined Posture Domains & Pillars — 100 Network + 145 Server)

@@ -524,3 +524,82 @@ def change_itsm(cid: int, u=Depends(user), service_id: str = Form(""), alert_id:
         ex("UPDATE changes SET alert_id=? WHERE id=?", (int(alert_id), cid)); msg.append(f"linked triggering alert #{alert_id}")
     if msg: chgctl.sysnote(cid, u["username"], "; ".join(msg)); audit(u, f"change {cid}: " + "; ".join(msg))
     return go(f"/changes/{cid}", "; ".join(msg).capitalize() or "Nothing changed")
+
+
+# ── Pillar 148: ITSM Service Catalog Ownership & SLA Policy Governance ────────
+
+def audit_itsm_service_sla_governance(*, top_n: int = 25) -> dict:
+    """Audit services and sla_policies for services missing owner_group/owner_user, degraded/outage services, and missing P1 SLA policies."""
+    from datetime import datetime, timezone
+    now_iso = datetime.now(timezone.utc).isoformat()
+    try:
+        svcs = [dict(r) for r in q("SELECT id, name, owner_group, owner_user, tier, sla_policy, status FROM services LIMIT 500")]
+    except Exception:
+        svcs = []
+    try:
+        slas = [dict(r) for r in q("SELECT id, name, priority, response_min, resolve_min FROM sla_policies LIMIT 500")]
+    except Exception:
+        slas = []
+    unowned = [x for x in svcs if not (x.get("owner_group") or "").strip() and not (x.get("owner_user") or "").strip()]
+    degraded = [x for x in svcs if (x.get("status") or "").lower() in ("degraded", "outage", "major_outage", "down")]
+    bad_sla = [p for p in slas if int(p.get("response_min") or 0) <= 0 or int(p.get("resolve_min") or 0) <= 0]
+    findings = []
+    for x in degraded[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "itsm_service_degraded_or_down",
+            "service_id": x.get("id"),
+            "detail": f"ITSM service '{x.get('name')}' (#{x.get('id')}) is currently '{x.get('status')}'.",
+        })
+    for x in unowned[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "itsm_service_missing_owner",
+            "service_id": x.get("id"),
+            "detail": f"ITSM service '{x.get('name')}' (#{x.get('id')}) has neither owner_group nor owner_user.",
+        })
+    for p_row in bad_sla[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "itsm_sla_policy_incomplete",
+            "sla_id": p_row.get("id"),
+            "detail": f"SLA policy '{p_row.get('name')}' ({p_row.get('priority')}) has invalid response/resolve thresholds.",
+        })
+    score = 100
+    score -= min(40, len(degraded) * 20)
+    score -= min(35, len(unowned) * 15)
+    score -= min(25, len(bad_sla) * 10)
+    score = max(0, score)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.compliance.itsm_service_sla_governance.v1",
+        "generated_at": now_iso,
+        "score": score,
+        "grade": grade,
+        "summary": {
+            "total_services": len(svcs),
+            "unowned_services": len(unowned),
+            "degraded_services": len(degraded),
+            "incomplete_sla_policies": len(bad_sla),
+        },
+        "findings": findings[:top_n],
+        "findings_count": len(findings),
+    }
+
+
+@router.get("/api/v1/compliance/itsm-service-sla-governance-audit")
+def api_itsm_service_sla_governance_audit(request: Request, top_n: int = 25, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_itsm_service_sla_governance(top_n=max(1, min(int(top_n), 200)))
+    if (format or "").lower() == "md":
+        sm = data["summary"]
+        lines = [
+            f"# ITSM Service Catalog Ownership & SLA Governance ({data['grade']} / {data['score']})",
+            f"- Services: {sm['total_services']} (degraded {sm['degraded_services']}, unowned {sm['unowned_services']}) | Incomplete SLAs: {sm['incomplete_sla_policies']}",
+        ]
+        for f in data["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return JSONResponse(data)
