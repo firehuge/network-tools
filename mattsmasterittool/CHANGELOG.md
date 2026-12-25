@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 10.6.0-beta.1 (2026-12-25)
+
+### Highlights (245 Combined Posture Domains & Pillars — 100 Network + 145 Server)
+- **145-Pillar Enterprise Server Posture Milestone (`v1040-server-posture-145p-milestone`, Pillars 141–145):**
+  - Pillar 141 — FIM Baseline & Tamper Alert Hygiene (`app/p4/fim.py`).
+  - Pillar 142 — Host Firewall Governance Hygiene (`app/p4/hostfw.py`).
+  - Pillar 143 — PAM Checkout & Break-Glass Hygiene (`app/p4/pam.py`).
+  - Pillar 144 — Server Patching Fleet Hygiene (`app/p4/patching.py`).
+  - Pillar 145 — OS Hardening Run Hygiene (`app/p4/harden.py`).
+- **Firewall & Network Enterprise Mega-Suite (`v1050-fw-milestone-105-mega-suite`):**
+  - Enterprise MPLS / L3VPN VRF Route-Leak & Carrier-Edge Hardening Auditor (`POST /api/v1/network/mpls-l3vpn-vrf-route-leak-isolation/audit` + `.md`).
+  - CDN Cache-Poisoning, Request-Smuggling & Origin-Shield Hardening Auditor (`POST /api/v1/network/cdn-cache-poisoning-origin-shield/audit` + `.md`).
+  - Enterprise UC / SIP Trunk SBC TLS+SRTP & Toll-Fraud Perimeter Auditor (`POST /api/v1/network/uc-sip-sbc-tls-srtp-toll-fraud/audit` + `.md`).
+  - Campus 802.1X / EAP-TLS NAC & Dynamic Quarantine VLAN Enforcement Auditor (`POST /api/v1/network/campus-8021x-eaptls-nac-quarantine/audit` + `.md`).
+
 ## 10.5.0-beta.1 (2026-12-25) — Ed25519-Signed Milestone
 
 ### Highlights (240 Combined Posture Domains & Pillars — 100 Network + 140 Server)

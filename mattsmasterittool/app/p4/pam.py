@@ -157,3 +157,80 @@ def pam_audit(request: Request, u=Depends(user)):
     require(u, "ISSO")
     return render(request, "pam_audit.html", u, rows=q("SELECT * FROM audit WHERE action LIKE 'PAM:%' OR action LIKE '%vault credential%' ORDER BY id DESC LIMIT 500"),
                   hist=q("SELECT h.id, h.cred_id, h.ts, h.who, h.reason, c.name FROM pam_history h LEFT JOIN vault_creds c ON c.id=h.cred_id ORDER BY h.id DESC LIMIT 200"))
+
+
+# ── Pillar 143: Privileged Access (PAM) Checkout Expiry & Session Hygiene ─────
+
+def audit_pam_checkout_hygiene(*, top_n: int = 25) -> dict:
+    """Audit pam_checkouts for overdue active privileged checkouts and active checkouts missing ticket_id or justification reason."""
+    from datetime import datetime, timezone
+    now_iso = datetime.now(timezone.utc).isoformat()
+    try:
+        rows = [dict(r) for r in q("SELECT id, cred_id, who, reason, ticket_id, out_ts, due_ts, status, reveals FROM pam_checkouts LIMIT 500")]
+    except Exception:
+        rows = []
+    active = [r for r in rows if (r.get("status") or "").lower() == "active"]
+    overdue = [r for r in active if (r.get("due_ts") or "") and (r.get("due_ts") or "") < now_iso]
+    no_ticket = [r for r in active if r.get("ticket_id") is None]
+    no_reason = [r for r in active if not (r.get("reason") or "").strip()]
+    findings = []
+    for r in overdue[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "pam_checkout_overdue",
+            "checkout_id": r.get("id"),
+            "detail": f"Active PAM checkout #{r.get('id')} (cred #{r.get('cred_id')} by '{r.get('who')}') is overdue since {r.get('due_ts')}.",
+        })
+    for r in no_ticket[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "pam_checkout_missing_ticket",
+            "checkout_id": r.get("id"),
+            "detail": f"Active PAM checkout #{r.get('id')} by '{r.get('who')}' has no linked ticket_id.",
+        })
+    for r in no_reason[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "pam_checkout_missing_reason",
+            "checkout_id": r.get("id"),
+            "detail": f"Active PAM checkout #{r.get('id')} by '{r.get('who')}' has no justification reason.",
+        })
+    score = 100
+    score -= min(45, len(overdue) * 20)
+    score -= min(30, len(no_ticket) * 15)
+    score -= min(25, len(no_reason) * 10)
+    score = max(0, score)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.compliance.pam_checkout_hygiene.v1",
+        "generated_at": now_iso,
+        "score": score,
+        "grade": grade,
+        "summary": {
+            "total_checkouts": len(rows),
+            "active_checkouts": len(active),
+            "overdue_checkouts": len(overdue),
+            "missing_ticket_checkouts": len(no_ticket),
+            "missing_reason_checkouts": len(no_reason),
+        },
+        "findings": findings[:top_n],
+        "findings_count": len(findings),
+    }
+
+
+@router.get("/api/v1/compliance/pam-checkout-hygiene-audit")
+def api_pam_checkout_hygiene_audit(request: Request, top_n: int = 25, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_pam_checkout_hygiene(top_n=max(1, min(int(top_n), 200)))
+    if (format or "").lower() == "md":
+        sm = data["summary"]
+        lines = [
+            f"# Privileged Access (PAM) Checkout Expiry & Session Hygiene ({data['grade']} / {data['score']})",
+            f"- Active Checkouts: {sm['active_checkouts']} | Overdue: {sm['overdue_checkouts']} | Missing Ticket: {sm['missing_ticket_checkouts']} | Missing Reason: {sm['missing_reason_checkouts']}",
+        ]
+        for f in data["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return JSONResponse(data)

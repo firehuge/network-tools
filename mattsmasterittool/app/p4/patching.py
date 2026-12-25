@@ -428,3 +428,83 @@ def tick():
         for r in servers(g["id"]):
             if scope == "all" or r["os_family"] == scope: queue(r["id"], "patch_apply", "schedule", g["id"], reboot_policy=g["reboot_policy"])
         audit(None, f"patching: scheduled patch run queued for group #{g['id']} '{g['name']}'")
+
+
+# ── Pillar 144: Server Fleet Patching Job & SLA Compliance Hygiene ────────────
+
+def audit_server_patching_fleet(*, top_n: int = 25) -> dict:
+    """Audit asset_patch_status and patch_jobs for hosts with pending security updates, pending reboots, and failed patch jobs."""
+    from datetime import datetime, timezone
+    now_iso = datetime.now(timezone.utc).isoformat()
+    try:
+        statuses = [dict(r) for r in q("SELECT asset_id, os_name, pending_total, pending_security, reboot_required, pending_error FROM asset_patch_status LIMIT 500")]
+    except Exception:
+        statuses = []
+    try:
+        jobs = [dict(r) for r in q("SELECT id, asset_id, kind, status, exit_code FROM patch_jobs ORDER BY id DESC LIMIT 500")]
+    except Exception:
+        jobs = []
+    sec_pending = [x for x in statuses if int(x.get("pending_security") or 0) > 0]
+    reboot_req = [x for x in statuses if int(x.get("reboot_required") or 0) == 1]
+    failed_jobs = [j for j in jobs if (j.get("status") or "").lower() in ("failed", "error") or (j.get("exit_code") is not None and int(j.get("exit_code") or 0) != 0)]
+    findings = []
+    for x in sec_pending[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "server_pending_security_patches",
+            "asset_id": x.get("asset_id"),
+            "detail": f"Server asset #{x.get('asset_id')} ({x.get('os_name')}) has {x.get('pending_security')} pending security patches.",
+        })
+    for j in failed_jobs[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "server_patch_job_failed",
+            "job_id": j.get("id"),
+            "detail": f"Patch job #{j.get('id')} ({j.get('kind')}) on asset #{j.get('asset_id')} failed (status='{j.get('status')}', exit_code={j.get('exit_code')}).",
+        })
+    for x in reboot_req[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "server_reboot_required",
+            "asset_id": x.get("asset_id"),
+            "detail": f"Server asset #{x.get('asset_id')} ({x.get('os_name')}) requires a reboot to complete patching.",
+        })
+    score = 100
+    score -= min(40, len(sec_pending) * 15)
+    score -= min(35, len(failed_jobs) * 15)
+    score -= min(25, len(reboot_req) * 10)
+    score = max(0, score)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.compliance.server_patching_fleet.v1",
+        "generated_at": now_iso,
+        "score": score,
+        "grade": grade,
+        "summary": {
+            "tracked_assets": len(statuses),
+            "assets_pending_security": len(sec_pending),
+            "assets_reboot_required": len(reboot_req),
+            "total_patch_jobs": len(jobs),
+            "failed_patch_jobs": len(failed_jobs),
+        },
+        "findings": findings[:top_n],
+        "findings_count": len(findings),
+    }
+
+
+@router.get("/api/v1/compliance/server-patching-fleet-audit")
+def api_server_patching_fleet_audit(request: Request, top_n: int = 25, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_patching_fleet(top_n=max(1, min(int(top_n), 200)))
+    if (format or "").lower() == "md":
+        sm = data["summary"]
+        lines = [
+            f"# Server Fleet Patching Job & SLA Compliance Hygiene ({data['grade']} / {data['score']})",
+            f"- Assets: {sm['tracked_assets']} (security pending {sm['assets_pending_security']}, reboot req {sm['assets_reboot_required']}) | Failed Jobs: {sm['failed_patch_jobs']}",
+        ]
+        for f in data["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return JSONResponse(data)

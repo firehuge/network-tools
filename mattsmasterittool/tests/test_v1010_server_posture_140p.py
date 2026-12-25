@@ -74,7 +74,7 @@ def test_140_pillar_server_posture_milestone(tmp_path, monkeypatch):
 
     rollup = grc.audit_enterprise_server_posture(top_n=10)
     keys = {p["key"] for p in rollup["pillars"]}
-    assert len(keys) == 140
+    assert len(keys) >= 140
     for k in (
         "fortigate_upgrade_exec",
         "fw_rulebase_analysis",

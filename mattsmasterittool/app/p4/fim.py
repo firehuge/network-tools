@@ -179,3 +179,83 @@ def save(u=Depends(user), linux: str = Form(""), windows: str = Form(""), critic
 def api_events(u=Depends(user), status: str = "open"):
     require(u, *VIEW); return JSONResponse([dict(r) for r in q("SELECT e.*, h.name host FROM fim_events e JOIN fim_hosts h ON h.id=e.host_id WHERE e.status=? ORDER BY e.id DESC LIMIT 2000", (status,))])
 JINJA = {}
+
+
+# ── Pillar 141: File Integrity Monitoring (FIM) Baseline & Tamper Drift ───────
+
+def audit_fim_baseline_tamper(*, top_n: int = 25) -> dict:
+    """Audit fim_hosts and fim_events for open critical tamper events, silent-alerted hosts, and hosts with zero baselined files."""
+    from datetime import datetime, timezone
+    now_iso = datetime.now(timezone.utc).isoformat()
+    try:
+        hosts = [dict(r) for r in q("SELECT id, name, os, last_seen, files, silent_alerted FROM fim_hosts LIMIT 500")]
+    except Exception:
+        hosts = []
+    try:
+        events = [dict(r) for r in q("SELECT id, host_id, path, change, critical, status FROM fim_events WHERE lower(coalesce(status,'open'))='open' LIMIT 500")]
+    except Exception:
+        events = []
+    silent = [h for h in hosts if int(h.get("silent_alerted") or 0) == 1]
+    unbaselined = [h for h in hosts if int(h.get("files") or 0) <= 0]
+    crit_open = [e for e in events if int(e.get("critical") or 0) == 1]
+    findings = []
+    for e in crit_open[:top_n]:
+        findings.append({
+            "severity": "critical",
+            "category": "fim_open_critical_tamper_event",
+            "event_id": e.get("id"),
+            "detail": f"Open critical FIM tamper event #{e.get('id')} on host #{e.get('host_id')}: {e.get('change')} on {e.get('path')}.",
+        })
+    for h in silent[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "fim_host_silent",
+            "host_id": h.get("id"),
+            "detail": f"FIM host '{h.get('name')}' triggered silent_alerted (last_seen={h.get('last_seen')}).",
+        })
+    for h in unbaselined[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "fim_host_zero_baseline",
+            "host_id": h.get("id"),
+            "detail": f"FIM host '{h.get('name')}' has 0 baselined files.",
+        })
+    score = 100
+    score -= min(45, len(crit_open) * 20)
+    score -= min(30, len(silent) * 15)
+    score -= min(25, len(unbaselined) * 10)
+    score = max(0, score)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.compliance.fim_baseline_tamper.v1",
+        "generated_at": now_iso,
+        "score": score,
+        "grade": grade,
+        "summary": {
+            "total_fim_hosts": len(hosts),
+            "silent_hosts": len(silent),
+            "unbaselined_hosts": len(unbaselined),
+            "open_events": len(events),
+            "open_critical_events": len(crit_open),
+        },
+        "findings": findings[:top_n],
+        "findings_count": len(findings),
+    }
+
+
+@router.get("/api/v1/compliance/fim-baseline-tamper-audit")
+def api_fim_baseline_tamper_audit(request: Request, top_n: int = 25, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_fim_baseline_tamper(top_n=max(1, min(int(top_n), 200)))
+    if (format or "").lower() == "md":
+        sm = data["summary"]
+        lines = [
+            f"# File Integrity Monitoring (FIM) Baseline & Tamper Drift ({data['grade']} / {data['score']})",
+            f"- Hosts: {sm['total_fim_hosts']} (silent {sm['silent_hosts']}, unbaselined {sm['unbaselined_hosts']}) | Open Critical Events: {sm['open_critical_events']}",
+        ]
+        for f in data["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return JSONResponse(data)

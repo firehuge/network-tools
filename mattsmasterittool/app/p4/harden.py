@@ -516,3 +516,79 @@ def harden_writecred(request: Request, aid: int, u=Depends(user), api_key: str =
     agentless.save(aid, v, "api_write", (ro and ro["host"]) or a["ip"], (ro and ro["port"]) or 443, {"api_key": api_key.strip()}, bool(ro and ro["verify_tls"]))
     audit(u, f"hardening write credential saved for asset #{aid}")
     return go(f"/harden/{aid}", "Write credential saved (encrypted; never shown)")
+
+
+# ── Pillar 145: OS Hardening Run Execution & Remediation Hygiene ──────────────
+
+def audit_os_hardening_run(*, top_n: int = 25) -> dict:
+    """Audit harden_runs for failed hardening runs, live apply runs missing a rollback snapshot, and live apply runs missing a linked change_id."""
+    from datetime import datetime, timezone
+    now_iso = datetime.now(timezone.utc).isoformat()
+    try:
+        rows = [dict(r) for r in q("SELECT id, asset_id, vendor, mode, action, snapshot, status, change_id FROM harden_runs ORDER BY id DESC LIMIT 500")]
+    except Exception:
+        rows = []
+    failed = [r for r in rows if (r.get("status") or "").lower() in ("failed", "error", "aborted")]
+    apply_runs = [r for r in rows if (r.get("mode") or "").lower() in ("apply", "enforce", "remediate")]
+    no_snap = [r for r in apply_runs if not (r.get("snapshot") or "").strip()]
+    no_chg = [r for r in apply_runs if r.get("change_id") is None]
+    findings = []
+    for r in failed[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "hardening_run_failed",
+            "run_id": r.get("id"),
+            "detail": f"OS hardening run #{r.get('id')} ({r.get('vendor')}, asset #{r.get('asset_id')}) ended with status '{r.get('status')}'.",
+        })
+    for r in no_snap[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "hardening_apply_missing_snapshot",
+            "run_id": r.get("id"),
+            "detail": f"Live hardening apply run #{r.get('id')} on asset #{r.get('asset_id')} has no pre-change rollback snapshot.",
+        })
+    for r in no_chg[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "hardening_apply_missing_change_ticket",
+            "run_id": r.get("id"),
+            "detail": f"Live hardening apply run #{r.get('id')} on asset #{r.get('asset_id')} has no linked change_id.",
+        })
+    score = 100
+    score -= min(40, len(failed) * 15)
+    score -= min(35, len(no_snap) * 15)
+    score -= min(25, len(no_chg) * 10)
+    score = max(0, score)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.compliance.os_hardening_run.v1",
+        "generated_at": now_iso,
+        "score": score,
+        "grade": grade,
+        "summary": {
+            "total_runs": len(rows),
+            "failed_runs": len(failed),
+            "apply_missing_snapshot": len(no_snap),
+            "apply_missing_change_id": len(no_chg),
+        },
+        "findings": findings[:top_n],
+        "findings_count": len(findings),
+    }
+
+
+@router.get("/api/v1/compliance/os-hardening-run-audit")
+def api_os_hardening_run_audit(request: Request, top_n: int = 25, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_os_hardening_run(top_n=max(1, min(int(top_n), 200)))
+    if (format or "").lower() == "md":
+        sm = data["summary"]
+        lines = [
+            f"# OS Hardening Run Execution & Remediation Hygiene ({data['grade']} / {data['score']})",
+            f"- Runs: {sm['total_runs']} | Failed: {sm['failed_runs']} | Missing Snapshot: {sm['apply_missing_snapshot']} | Missing Change ID: {sm['apply_missing_change_id']}",
+        ]
+        for f in data["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return JSONResponse(data)

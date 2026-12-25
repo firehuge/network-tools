@@ -12,6 +12,6 @@ assert not [f for f in tracked_files() if f.endswith((".png", ".jpg"))  and f.st
 print("PASS no stale docs screenshots tracked")
 sys.path.insert(0, str(ROOT))
 from app import meta
-assert meta.APP_VERSION == "10.5.0-beta.1" == (ROOT / "VERSION").read_text().strip()
+assert meta.APP_VERSION == "10.6.0-beta.1" == (ROOT / "VERSION").read_text().strip()
 assert meta.LATEST_URL == "https://github.com/firehuge/network-tools/tree/main/mattsmasterittool"
-print("PASS version 10.5.0-beta.1 + public Get the latest version link")
+print("PASS version 10.6.0-beta.1 + public Get the latest version link")

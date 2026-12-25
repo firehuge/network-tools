@@ -617,3 +617,89 @@ def api_hostfw_inventory(request: Request):
                           "SELECT asset_id, org_id, mode, backend, inventory_ts, drift, inventory_json AS inventory FROM host_fw_hosts ORDER BY asset_id",
                           COLS_INVENTORY)
     return apiq.listing_py(request, tok, "host firewall inventory", rows, COLS_INVENTORY, tuple(c[0] for c in COLS_INVENTORY))
+
+
+# ── Pillar 142: Host-Based Firewall Sync & Rule Governance Hygiene ────────────
+
+def audit_host_firewall_governance(*, top_n: int = 25) -> dict:
+    """Audit host_fw_hosts and host_fw_rules for drifted hosts, monitor_only hosts, and wide-open inbound allow rules (0.0.0.0/0 or ::/0)."""
+    from datetime import datetime, timezone
+    now_iso = datetime.now(timezone.utc).isoformat()
+    try:
+        hosts = [dict(r) for r in q("SELECT asset_id, mode, backend, drift, last_status FROM host_fw_hosts LIMIT 500")]
+    except Exception:
+        hosts = []
+    try:
+        rules = [dict(r) for r in q("SELECT id, asset_id, direction, action, protocol, port, remote_cidr, status FROM host_fw_rules LIMIT 500")]
+    except Exception:
+        rules = []
+    drifted = [h for h in hosts if int(h.get("drift") or 0) == 1]
+    monitor_only = [h for h in hosts if (h.get("mode") or "").lower() == "monitor_only"]
+    wide_open = [
+        r for r in rules
+        if (r.get("direction") or "").lower() in ("in", "inbound")
+        and (r.get("action") or "").lower() in ("allow", "accept")
+        and (r.get("remote_cidr") or "").strip() in ("0.0.0.0/0", "::/0", "any")
+        and (r.get("status") or "").lower() not in ("rejected", "revoked", "removed")
+    ]
+    findings = []
+    for h in drifted[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "host_firewall_ruleset_drift",
+            "asset_id": h.get("asset_id"),
+            "detail": f"Host firewall on asset #{h.get('asset_id')} ({h.get('backend')}) has ruleset drift=1.",
+        })
+    for r in wide_open[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "host_firewall_wide_open_inbound",
+            "rule_id": r.get("id"),
+            "detail": f"Host firewall rule #{r.get('id')} on asset #{r.get('asset_id')} allows inbound {r.get('protocol')}/{r.get('port')} from {r.get('remote_cidr')}.",
+        })
+    for h in monitor_only[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "host_firewall_monitor_only",
+            "asset_id": h.get("asset_id"),
+            "detail": f"Host firewall on asset #{h.get('asset_id')} is in monitor_only mode rather than enforcing.",
+        })
+    score = 100
+    score -= min(40, len(drifted) * 15)
+    score -= min(40, len(wide_open) * 15)
+    score -= min(20, len(monitor_only) * 10)
+    score = max(0, score)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.compliance.host_firewall_governance.v1",
+        "generated_at": now_iso,
+        "score": score,
+        "grade": grade,
+        "summary": {
+            "total_hosts": len(hosts),
+            "drifted_hosts": len(drifted),
+            "monitor_only_hosts": len(monitor_only),
+            "total_rules": len(rules),
+            "wide_open_inbound_rules": len(wide_open),
+        },
+        "findings": findings[:top_n],
+        "findings_count": len(findings),
+    }
+
+
+@router.get("/api/v1/compliance/host-firewall-governance-audit")
+def api_host_firewall_governance_audit(request: Request, top_n: int = 25, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_host_firewall_governance(top_n=max(1, min(int(top_n), 200)))
+    if (format or "").lower() == "md":
+        sm = data["summary"]
+        lines = [
+            f"# Host-Based Firewall Sync & Rule Governance Hygiene ({data['grade']} / {data['score']})",
+            f"- Hosts: {sm['total_hosts']} (drifted {sm['drifted_hosts']}, monitor_only {sm['monitor_only_hosts']}) | Wide-Open Inbound Rules: {sm['wide_open_inbound_rules']}",
+        ]
+        for f in data["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return JSONResponse(data)
