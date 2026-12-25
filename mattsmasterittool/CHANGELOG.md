@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 24.1.0-beta.1 (2026-12-25)
+
+### Highlights
+- **Certification Pack v23 & Buyer GTM Docs Refresh (`v2260-cert-pack-v23-landmark-235-gtm-refresh`):**
+  - Added `v23_shipley_dcaa_ma_ai_rollups` to the executive certification pack covering Shipley Color-Team Proposal Readiness, DCAA ICS/Indirect-Rate Pools, M&A Cyber Due-Diligence & TSA Exit, and NIST AI RMF 1.0 / EU AI Act / OMB M-24-10 Governance; refreshed `EXECUTIVE-OVERVIEW.md`, `COMPETITIVE-BATTLECARD.md`, `GOVCON-CAPTURE-TO-DELIVERY.md`, and `TESTING-MATRIX.md`.
+- **Enterprise Firewall Suite `FWV129A`–`FWV129D` (`v2390-fw-dnsglue-ospfv3ipsec-httprange-raguard7113-suite`):**
+  - Added DNS NS Glue & Bailiwick Poisoning Guard (`RFC 8499` / `RFC 9471`), OSPFv3 IPsec Authentication Guard (`RFC 4552` / `RFC 7166`), HTTP `Range` Amplification & `206` Cache Isolation Guard (`RFC 9110`), and IPv6 RA-Guard Fragmentation-Bypass Guard (`RFC 6105` / `RFC 7113`).
+
 ## 24.0.0-beta.1 (2026-12-25)
 
 ### Highlights (Ed25519-Signed Landmark Release — 1,300 Combined Posture)

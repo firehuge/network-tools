@@ -132609,7 +132609,7 @@
             "bearer": []
           }
         ],
-        "summary": "Unified Enterprise & GovCon Go-Live Certification Pack & Executive Evidence Manifest across 8 readiness pillars, refreshed for the 3.0.0-beta.1 suite, the Ed25519-signed 5.0.0-beta.1 v5 milestone and the 6.5.0-beta.1 v6 milestone, refreshed for the Ed25519-signed 8.0.0-beta.1 v7 milestone and the Ed25519-signed 9.5.0-beta.1 v8 milestone, with live Section 508 / VPAT 2.5, GSA MAS PRC / MFC / IFF, NARA M-23-07 / FOIA and cloud exit portability rollups, and the Ed25519-signed 12.0.0-beta.1 v9 milestone with live SOX Section 404 ITGC, HIPAA / HITECH BAA, PCI-DSS v4.0.1, FedRAMP Rev 5 ConMon, CMMC 2.0 SPRS and ISO/IEC 27001:2022 / SOC 2 Type II regulated enterprise rollups, and the Ed25519-signed 13.0.0-beta.1 v10 milestone with live CJIS / IRS 1075 / StateRAMP, GLBA / NYDFS 500, NERC CIP, EU AI Act, FDA 21 CFR Part 11 / GxP, EU NIS2 / UK CAF and FERPA / COPPA EdTech global and regulated-sector rollups across 300+ Combined Posture Domains & Pillars, and the Ed25519-signed 14.0.0-beta.1 v11 milestone with live EU DORA ICT third-party RoI / TLPT, ITAR / EAR export control, NISPOM FCL / FOCI / DCSA SVA, CISA SSDF / EO 14028 SBOM and GDPR / CPRA privacy defense, supply-chain and global privacy rollups across 340+ Combined Posture Domains & Pillars, and the Ed25519-signed 15.0.0-beta.1 v12 milestone with live SEC 8-K / 10-K cyber disclosure, CISA CIRCIA 72h/24h & TSA SD, OMB M-22-09 / DoD ZT FY2027 / CISA ZTMM v2.0, TISAX VDA ISA 6.0 / ISO-SAE 21434 and SWIFT CSCF v2025 / ISO 20022 critical infrastructure, finance, automotive and zero trust rollups across 365+ Combined Posture Domains & Pillars, and the Ed25519-signed 15.5.0-beta.1 v13 milestone with live NDAA Section 889 / FASC ICT supply, ISO 22301:2019 BCMS BIA & RTO/RPO, FinOps FOCUS v1.1 cloud spend, cyber insurance underwriting and NIST AI RMF 1.0 / ISO/IEC 42001 AI governance resilience, FinOps and AI rollups across 400 Combined Posture Domains & Pillars (300 Server + 100 Network), and the Ed25519-signed 16.5.0-beta.1 v14 milestone with live TPRM SIG-Lite / SOC 2 / fourth-party vendor risk, ESG / CSRD IT carbon and PUE, SAM mega-vendor license audit defense, M&A IT and cyber due diligence, legal-hold WORM retention and workforce IAM joiner-mover-leaver enterprise governance and assurance rollups across 420+ Combined Posture Domains & Pillars (320+ Server + 100 Network), and the Ed25519-signed 17.5.0-beta.1 v15 milestone with live physical facility / SCIF PE, insider threat DLP / UEBA, privacy DSAR and 72h breach-notification SLA, VDP / BOD 20-01 / pentest SLA, SOX ITGC change / CAB / SoD, NIST SSDF / SLSA / SBOM provenance and DR failover immutable RTO / RPO enterprise assurance rollups across 470+ Combined Posture Domains & Pillars (370+ Server + 100 Network), and the Ed25519-signed 18.5.0-beta.1 v16 milestone with live multi-cloud IAM root MFA / OIDC federation, PKI / KMS / HSM / PQC agility, SOC / SIEM OMB M-21-31 logging, Zero Trust CISA ZTMM v2.0 / DoD FY27, OT / ICS NERC CIP / IEC 62443 and OWASP API Security Top 10 modern cloud, zero-trust, OT and API assurance rollups across 540+ Combined Posture Domains & Pillars (440+ Server + 100 Network), and the Ed25519-signed 19.0.0-beta.1 v17 milestone with live email DMARC / SPF / DKIM / MTA-STS / DANE and phishing-simulation, SaaS SSPM / SSO / SCIM / OAuth governance, endpoint EDR / MDM / FIPS full-disk encryption / CIS hardening, non-human identity secret-vault and Git secret-scanning, and security awareness / board cybersecurity governance workforce, endpoint, SaaS and NHI assurance rollups across 600+ Combined Posture Domains & Pillars (520+ Server + 100 Network), and the Ed25519-signed 20.5.0-beta.1 v18 milestone with live data residency and sovereign cloud CMEK / HYOK, multi-cloud CSPM / IMDSv2 / IaC drift, ransomware immutable clean-room, IoT and edge firmware SB-327 / CRA, and C-SCRM NDAA Section 889 hardware provenance rollups reporting pass, warn and fail tallies across 700+ Combined Posture Domains & Pillars (600+ Server + 100 Network), and the Ed25519-signed 21.5.0-beta.1 v19 milestone with live generative AI shadow LLM / DLP guardrail, DORA ICT resilience and TLPT, FedRAMP ConMon / POA&M / 3PAO, PCI DSS v4.0.1 CDE, HIPAA / HITECH ePHI, ISO/IEC 27001:2022 ISMS and SOC 2 Type II TSC regulated compliance assurance rollups reporting auditor_count = 7 and total_tracked_records across 770+ Combined Posture Domains & Pillars (670+ Server + 100 Network), and the Ed25519-signed 22.0.0-beta.1 v20 milestone with live CMMC 2.0 / NIST SP 800-171 Rev. 3 SPRS and CUI enclave, SOX 404 ITGC / PCAOB AS 2201, GDPR / CCPA-CPRA privacy DSAR / ROPA / DPIA / SCC, and NIST SP 800-82 Rev. 3 / IEC 62443 / NERC CIP OT & ICS Purdue zone rollups reporting auditor_count = 4 and total_tracked_records across 847 Combined Posture Domains & Pillars (747 Server + 100 Network), and the Ed25519-signed 22.5.0-beta.1 v21 milestone with live v21_zta_ssdf_sec_rollups for NIST SP 800-207 / CISA ZTMM v2.0 Zero-Trust domains, NIST SP 800-218 SSDF / EO 14028 / SLSA software releases, SEC Form 8-K Item 1.05 and 10-K Item 1C cyber disclosure filings, and NIST CSF 2.0 function profiles, reporting total_v21_records and auditors_populated, and the Ed25519-signed 23.0.0-beta.1 v22 milestone with live v22_kev_pqc_finops_cscrm_rollups for CISA KEV / BOD 22-01 ransomware-linked CVE remediation SLA items, NSA CNSA 2.0 / NIST FIPS 203-204-205 / OMB M-23-02 post-quantum cryptographic systems, Cloud FinOps FOCUS v1.1 commitment and waste governance records, and DFARS 252.204-7012 / NDAA Section 889 / FASC C-SCRM subtier vendors, reporting total_v22_records and auditors_populated (JSON or Markdown)",
+        "summary": "Unified Enterprise & GovCon Go-Live Certification Pack & Executive Evidence Manifest across 8 readiness pillars, refreshed for the 3.0.0-beta.1 suite, the Ed25519-signed 5.0.0-beta.1 v5 milestone and the 6.5.0-beta.1 v6 milestone, refreshed for the Ed25519-signed 8.0.0-beta.1 v7 milestone and the Ed25519-signed 9.5.0-beta.1 v8 milestone, with live Section 508 / VPAT 2.5, GSA MAS PRC / MFC / IFF, NARA M-23-07 / FOIA and cloud exit portability rollups, and the Ed25519-signed 12.0.0-beta.1 v9 milestone with live SOX Section 404 ITGC, HIPAA / HITECH BAA, PCI-DSS v4.0.1, FedRAMP Rev 5 ConMon, CMMC 2.0 SPRS and ISO/IEC 27001:2022 / SOC 2 Type II regulated enterprise rollups, and the Ed25519-signed 13.0.0-beta.1 v10 milestone with live CJIS / IRS 1075 / StateRAMP, GLBA / NYDFS 500, NERC CIP, EU AI Act, FDA 21 CFR Part 11 / GxP, EU NIS2 / UK CAF and FERPA / COPPA EdTech global and regulated-sector rollups across 300+ Combined Posture Domains & Pillars, and the Ed25519-signed 14.0.0-beta.1 v11 milestone with live EU DORA ICT third-party RoI / TLPT, ITAR / EAR export control, NISPOM FCL / FOCI / DCSA SVA, CISA SSDF / EO 14028 SBOM and GDPR / CPRA privacy defense, supply-chain and global privacy rollups across 340+ Combined Posture Domains & Pillars, and the Ed25519-signed 15.0.0-beta.1 v12 milestone with live SEC 8-K / 10-K cyber disclosure, CISA CIRCIA 72h/24h & TSA SD, OMB M-22-09 / DoD ZT FY2027 / CISA ZTMM v2.0, TISAX VDA ISA 6.0 / ISO-SAE 21434 and SWIFT CSCF v2025 / ISO 20022 critical infrastructure, finance, automotive and zero trust rollups across 365+ Combined Posture Domains & Pillars, and the Ed25519-signed 15.5.0-beta.1 v13 milestone with live NDAA Section 889 / FASC ICT supply, ISO 22301:2019 BCMS BIA & RTO/RPO, FinOps FOCUS v1.1 cloud spend, cyber insurance underwriting and NIST AI RMF 1.0 / ISO/IEC 42001 AI governance resilience, FinOps and AI rollups across 400 Combined Posture Domains & Pillars (300 Server + 100 Network), and the Ed25519-signed 16.5.0-beta.1 v14 milestone with live TPRM SIG-Lite / SOC 2 / fourth-party vendor risk, ESG / CSRD IT carbon and PUE, SAM mega-vendor license audit defense, M&A IT and cyber due diligence, legal-hold WORM retention and workforce IAM joiner-mover-leaver enterprise governance and assurance rollups across 420+ Combined Posture Domains & Pillars (320+ Server + 100 Network), and the Ed25519-signed 17.5.0-beta.1 v15 milestone with live physical facility / SCIF PE, insider threat DLP / UEBA, privacy DSAR and 72h breach-notification SLA, VDP / BOD 20-01 / pentest SLA, SOX ITGC change / CAB / SoD, NIST SSDF / SLSA / SBOM provenance and DR failover immutable RTO / RPO enterprise assurance rollups across 470+ Combined Posture Domains & Pillars (370+ Server + 100 Network), and the Ed25519-signed 18.5.0-beta.1 v16 milestone with live multi-cloud IAM root MFA / OIDC federation, PKI / KMS / HSM / PQC agility, SOC / SIEM OMB M-21-31 logging, Zero Trust CISA ZTMM v2.0 / DoD FY27, OT / ICS NERC CIP / IEC 62443 and OWASP API Security Top 10 modern cloud, zero-trust, OT and API assurance rollups across 540+ Combined Posture Domains & Pillars (440+ Server + 100 Network), and the Ed25519-signed 19.0.0-beta.1 v17 milestone with live email DMARC / SPF / DKIM / MTA-STS / DANE and phishing-simulation, SaaS SSPM / SSO / SCIM / OAuth governance, endpoint EDR / MDM / FIPS full-disk encryption / CIS hardening, non-human identity secret-vault and Git secret-scanning, and security awareness / board cybersecurity governance workforce, endpoint, SaaS and NHI assurance rollups across 600+ Combined Posture Domains & Pillars (520+ Server + 100 Network), and the Ed25519-signed 20.5.0-beta.1 v18 milestone with live data residency and sovereign cloud CMEK / HYOK, multi-cloud CSPM / IMDSv2 / IaC drift, ransomware immutable clean-room, IoT and edge firmware SB-327 / CRA, and C-SCRM NDAA Section 889 hardware provenance rollups reporting pass, warn and fail tallies across 700+ Combined Posture Domains & Pillars (600+ Server + 100 Network), and the Ed25519-signed 21.5.0-beta.1 v19 milestone with live generative AI shadow LLM / DLP guardrail, DORA ICT resilience and TLPT, FedRAMP ConMon / POA&M / 3PAO, PCI DSS v4.0.1 CDE, HIPAA / HITECH ePHI, ISO/IEC 27001:2022 ISMS and SOC 2 Type II TSC regulated compliance assurance rollups reporting auditor_count = 7 and total_tracked_records across 770+ Combined Posture Domains & Pillars (670+ Server + 100 Network), and the Ed25519-signed 22.0.0-beta.1 v20 milestone with live CMMC 2.0 / NIST SP 800-171 Rev. 3 SPRS and CUI enclave, SOX 404 ITGC / PCAOB AS 2201, GDPR / CCPA-CPRA privacy DSAR / ROPA / DPIA / SCC, and NIST SP 800-82 Rev. 3 / IEC 62443 / NERC CIP OT & ICS Purdue zone rollups reporting auditor_count = 4 and total_tracked_records across 847 Combined Posture Domains & Pillars (747 Server + 100 Network), and the Ed25519-signed 22.5.0-beta.1 v21 milestone with live v21_zta_ssdf_sec_rollups for NIST SP 800-207 / CISA ZTMM v2.0 Zero-Trust domains, NIST SP 800-218 SSDF / EO 14028 / SLSA software releases, SEC Form 8-K Item 1.05 and 10-K Item 1C cyber disclosure filings, and NIST CSF 2.0 function profiles, reporting total_v21_records and auditors_populated, and the Ed25519-signed 23.0.0-beta.1 v22 milestone with live v22_kev_pqc_finops_cscrm_rollups for CISA KEV / BOD 22-01 ransomware-linked CVE remediation SLA items, NSA CNSA 2.0 / NIST FIPS 203-204-205 / OMB M-23-02 post-quantum cryptographic systems, Cloud FinOps FOCUS v1.1 commitment and waste governance records, and DFARS 252.204-7012 / NDAA Section 889 / FASC C-SCRM subtier vendors, reporting total_v22_records and auditors_populated, and the Ed25519-signed 23.5.0-beta.1 v23 landmark milestone with live v23_shipley_dcaa_ma_ai_rollups for Shipley Capture-to-Win / FAR Part 15 proposal gates and pipeline contract value, FAR 52.216-7 / CAS 405 DCAA ICS indirect-rate pools and direct cost base, 31 CFR 800 CFIUS-FOCI enterprise M&A cyber due-diligence deals and deal value, and NIST AI RMF 1.0 / EU AI Act / OMB M-24-10 AI governance systems and monthly inference calls, beside dynamic server, network and combined posture pillar counts (JSON or Markdown)",
         "tags": [
           "Executive"
         ]
@@ -165440,6 +165440,128 @@
         ]
       }
     },
+    "/api/v1/network/dns-glue-bailiwick-rfc9471-sec/audit": {
+      "post": {
+        "operationId": "auditDnsGlueBailiwickRfc9471Sec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "device": {
+                      "description": "Audited device hostname",
+                      "type": "string"
+                    },
+                    "dnssec_parent_child_aligned": {
+                      "description": "DNSSEC parent DS and child NS delegation aligned",
+                      "type": "boolean"
+                    },
+                    "findings_count": {
+                      "description": "Number of open findings",
+                      "type": "integer"
+                    },
+                    "glue_mismatch_alerted": {
+                      "description": "Parent/child glue drift alerted to SIEM",
+                      "type": "boolean"
+                    },
+                    "in_domain_glue_verified": {
+                      "description": "In-domain glue validated against child authoritative apex",
+                      "type": "boolean"
+                    },
+                    "mgmt_ip": {
+                      "description": "RFC 5737 management or target IP",
+                      "type": "string"
+                    },
+                    "out_of_bailiwick_dropped": {
+                      "description": "Out-of-bailiwick additional glue records strictly dropped",
+                      "type": "boolean"
+                    },
+                    "passed_controls": {
+                      "description": "Number of passed controls",
+                      "type": "integer"
+                    },
+                    "risk_level": {
+                      "description": "Risk classification (low/medium/high/critical)",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Compliance score (0-100)",
+                      "type": "integer"
+                    },
+                    "sibling_glue_complete": {
+                      "description": "RFC 9471 sibling glue completeness enforced on primaries",
+                      "type": "boolean"
+                    },
+                    "total_controls": {
+                      "description": "Total controls evaluated",
+                      "type": "integer"
+                    },
+                    "vendor": {
+                      "description": "Firewall / proxy / router vendor",
+                      "type": "string"
+                    },
+                    "zone": {
+                      "description": "Security zone or peering context",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit DNS recursive resolver bailiwick scrubbing, out-of-bailiwick glue rejection, and RFC 9471 sibling-glue completeness",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/dns-keytrap-cve202350868-sec/audit": {
       "post": {
         "operationId": "auditDnsKeytrapCve202350868Sec",
@@ -174237,6 +174359,128 @@
         ]
       }
     },
+    "/api/v1/network/http-range-rfc9110-amp-sec/audit": {
+      "post": {
+        "operationId": "auditHttpRangeRfc9110AmpSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "device": {
+                      "description": "Audited device hostname",
+                      "type": "string"
+                    },
+                    "findings_count": {
+                      "description": "Number of open findings",
+                      "type": "integer"
+                    },
+                    "if_range_validator_enforced": {
+                      "description": "Strict ETag/Last-Modified validation on If-Range",
+                      "type": "boolean"
+                    },
+                    "max_byte_ranges_capped": {
+                      "description": "Maximum byte-range specifiers per Range header",
+                      "type": "integer"
+                    },
+                    "mgmt_ip": {
+                      "description": "RFC 5737 management or target IP",
+                      "type": "string"
+                    },
+                    "overlapping_ranges_blocked": {
+                      "description": "Overlapping or reverse byte-range specifiers rejected",
+                      "type": "boolean"
+                    },
+                    "passed_controls": {
+                      "description": "Number of passed controls",
+                      "type": "integer"
+                    },
+                    "range_206_cache_isolated": {
+                      "description": "206 Partial Content responses safely keyed in edge cache",
+                      "type": "boolean"
+                    },
+                    "range_abuse_logged_siem": {
+                      "description": "Excessive Range / 416 abuse alerted to SIEM",
+                      "type": "boolean"
+                    },
+                    "risk_level": {
+                      "description": "Risk classification (low/medium/high/critical)",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Compliance score (0-100)",
+                      "type": "integer"
+                    },
+                    "total_controls": {
+                      "description": "Total controls evaluated",
+                      "type": "integer"
+                    },
+                    "vendor": {
+                      "description": "Firewall / proxy / router vendor",
+                      "type": "string"
+                    },
+                    "zone": {
+                      "description": "Security zone or peering context",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit WAF and reverse-proxy HTTP Range (RFC 9110) overlapping-range DoS limits, max-ranges caps, and 206 cache-key isolation",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/http-xff-rfc7239-proxy-spoof-sec/audit": {
       "post": {
         "operationId": "auditHttpXffRfc7239ProxySpoofSec",
@@ -182677,6 +182921,128 @@
           }
         ],
         "summary": "IPv6 First-Hop Security (RA-Guard, DHCPv6-Guard, NDP Inspection, SAVI & /64 Neighbor-Cache Exhaustion) Auditor",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/ipv6-raguard-rfc7113-sec/audit": {
+      "post": {
+        "operationId": "auditIpv6RaguardRfc7113Sec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "device": {
+                      "description": "Audited device hostname",
+                      "type": "string"
+                    },
+                    "findings_count": {
+                      "description": "Number of open findings",
+                      "type": "integer"
+                    },
+                    "mgmt_ip": {
+                      "description": "RFC 5737 management or target IP",
+                      "type": "string"
+                    },
+                    "passed_controls": {
+                      "description": "Number of passed controls",
+                      "type": "integer"
+                    },
+                    "ra_prefix_and_src_validated": {
+                      "description": "Allowed RA source link-local & prefix list enforced",
+                      "type": "boolean"
+                    },
+                    "raguard_enabled_access_ports": {
+                      "description": "IPv6 RA-Guard enabled on all host/access ports",
+                      "type": "boolean"
+                    },
+                    "rfc7113_frag_ra_dropped": {
+                      "description": "RFC 7113 fragmented / ext-header-chained RAs dropped",
+                      "type": "boolean"
+                    },
+                    "risk_level": {
+                      "description": "Risk classification (low/medium/high/critical)",
+                      "type": "string"
+                    },
+                    "rogue_ra_alerted_siem": {
+                      "description": "Blocked rogue IPv6 RA attempts alerted to SIEM",
+                      "type": "boolean"
+                    },
+                    "router_role_ports_allowlisted": {
+                      "description": "Router-role RA-Guard ports restricted to authorized uplinks",
+                      "type": "boolean"
+                    },
+                    "score": {
+                      "description": "Compliance score (0-100)",
+                      "type": "integer"
+                    },
+                    "total_controls": {
+                      "description": "Total controls evaluated",
+                      "type": "integer"
+                    },
+                    "vendor": {
+                      "description": "Firewall / proxy / router vendor",
+                      "type": "string"
+                    },
+                    "zone": {
+                      "description": "Security zone or peering context",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit IPv6 RA-Guard (RFC 6105 / RFC 7113) extension-header chain inspection, fragmented-RA drops, and rogue-router MITM prevention",
         "tags": [
           "Firewall"
         ]
@@ -198519,6 +198885,128 @@
           }
         ],
         "summary": "Enterprise OSPF-TE (RFC 3630) & IS-IS TE (RFC 5305) Opaque-LSA/TLV Bandwidth, SRLG & Link-Color Hijack Guard",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/ospfv3-ipsec-rfc4552-sec/audit": {
+      "post": {
+        "operationId": "auditOspfv3IpsecRfc4552Sec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "device": {
+                      "description": "Audited device hostname",
+                      "type": "string"
+                    },
+                    "findings_count": {
+                      "description": "Number of open findings",
+                      "type": "integer"
+                    },
+                    "hmac_sha256_or_aead_only": {
+                      "description": "SHA-256+ / AES-GCM algorithms only (no SHA-1/MD5)",
+                      "type": "boolean"
+                    },
+                    "key_rollover_policy_active": {
+                      "description": "Scheduled OSPFv3 SA/keychain rollover configured",
+                      "type": "boolean"
+                    },
+                    "mgmt_ip": {
+                      "description": "RFC 5737 management or target IP",
+                      "type": "string"
+                    },
+                    "ospfv3_auth_enforced": {
+                      "description": "OSPFv3 IPsec (RFC 4552) or HMAC-SHA-256 (RFC 7166) enabled",
+                      "type": "boolean"
+                    },
+                    "ospfv3_auth_fail_siem": {
+                      "description": "OSPFv3 authentication failures and neighbor flaps alerted to SIEM",
+                      "type": "boolean"
+                    },
+                    "passed_controls": {
+                      "description": "Number of passed controls",
+                      "type": "integer"
+                    },
+                    "passive_interface_default": {
+                      "description": "OSPFv3 passive-interface default enabled on host VLANs",
+                      "type": "boolean"
+                    },
+                    "risk_level": {
+                      "description": "Risk classification (low/medium/high/critical)",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Compliance score (0-100)",
+                      "type": "integer"
+                    },
+                    "total_controls": {
+                      "description": "Total controls evaluated",
+                      "type": "integer"
+                    },
+                    "vendor": {
+                      "description": "Firewall / proxy / router vendor",
+                      "type": "string"
+                    },
+                    "zone": {
+                      "description": "Security zone or peering context",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit OSPFv3 IPsec ESP/AH authentication (RFC 4552) or HMAC-SHA-256 trailer (RFC 7166), passive-interface defaults, and LSA injection defenses",
         "tags": [
           "Firewall"
         ]

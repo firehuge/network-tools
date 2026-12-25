@@ -4110,6 +4110,92 @@ def v22_kev_pqc_finops_cscrm_rollups(org_id=None):
     return out
 
 
+
+V23_MILESTONE = "23.5.0-beta.1"
+V23_FRAMEWORKS_ADDED = [
+    "Shipley Capture-to-Win / FAR Part 15 Proposal Gates",
+    "FAR 52.216-7 / CAS 405 DCAA ICS & Indirect-Rate Pools",
+    "31 CFR 800 CFIUS-FOCI & Enterprise M&A Cyber Diligence",
+    "NIST AI RMF 1.0 / EU AI Act / OMB M-24-10 AI Governance",
+]
+# Fixed statements per register (table names are never built at runtime). Each entry is
+# (scoped to the caller organization, whole register). A register that is not provisioned yet counts as zero.
+V23_SQL = {
+    "shipley_proposal_count": (
+        "SELECT COUNT(*) AS n FROM k_govcon_shipley_proposal_gates WHERE org_id = ?",
+        "SELECT COUNT(*) AS n FROM k_govcon_shipley_proposal_gates",
+    ),
+    "shipley_pipeline_tcv_usd": (
+        "SELECT COALESCE(SUM(total_contract_value_usd), 0.0) AS n FROM k_govcon_shipley_proposal_gates WHERE org_id = ?",
+        "SELECT COALESCE(SUM(total_contract_value_usd), 0.0) AS n FROM k_govcon_shipley_proposal_gates",
+    ),
+    "dcaa_rate_pool_count": (
+        "SELECT COUNT(*) AS n FROM k_govcon_dcaa_indirect_rate_pools WHERE org_id = ?",
+        "SELECT COUNT(*) AS n FROM k_govcon_dcaa_indirect_rate_pools",
+    ),
+    "dcaa_direct_cost_base_usd": (
+        "SELECT COALESCE(SUM(direct_cost_base_usd), 0.0) AS n FROM k_govcon_dcaa_indirect_rate_pools WHERE org_id = ?",
+        "SELECT COALESCE(SUM(direct_cost_base_usd), 0.0) AS n FROM k_govcon_dcaa_indirect_rate_pools",
+    ),
+    "ma_diligence_deal_count": (
+        "SELECT COUNT(*) AS n FROM k_ma_cyber_due_diligence_deals WHERE org_id = ?",
+        "SELECT COUNT(*) AS n FROM k_ma_cyber_due_diligence_deals",
+    ),
+    "ma_deal_value_usd": (
+        "SELECT COALESCE(SUM(deal_value_usd), 0.0) AS n FROM k_ma_cyber_due_diligence_deals WHERE org_id = ?",
+        "SELECT COALESCE(SUM(deal_value_usd), 0.0) AS n FROM k_ma_cyber_due_diligence_deals",
+    ),
+    "ai_governance_system_count": (
+        "SELECT COUNT(*) AS n FROM k_ai_rmf_eu_ai_act_systems WHERE org_id = ?",
+        "SELECT COUNT(*) AS n FROM k_ai_rmf_eu_ai_act_systems",
+    ),
+    "ai_monthly_inference_calls": (
+        "SELECT COALESCE(SUM(monthly_inference_calls), 0) AS n FROM k_ai_rmf_eu_ai_act_systems WHERE org_id = ?",
+        "SELECT COALESCE(SUM(monthly_inference_calls), 0) AS n FROM k_ai_rmf_eu_ai_act_systems",
+    ),
+}
+V23_INT_KEYS = (
+    "shipley_proposal_count", "dcaa_rate_pool_count", "ma_diligence_deal_count",
+    "ai_governance_system_count", "ai_monthly_inference_calls",
+)
+V23_USD_KEYS = ("shipley_pipeline_tcv_usd", "dcaa_direct_cost_base_usd", "ma_deal_value_usd")
+
+
+def _v23_value(key, org):
+    """Run one fixed v23 rollup query; a missing register or any query error counts as zero."""
+    if org is False:
+        return 0
+    try:
+        scoped, whole = V23_SQL[key]
+        rows = q(scoped, (org,)) if isinstance(org, int) else q(whole)
+        rows = [dict(r) for r in rows]
+        val = rows[0]["n"] if rows else 0
+        if key in V23_INT_KEYS:
+            return int(val or 0)
+        return round(float(val or 0.0), 2)
+    except Exception:
+        return 0 if key in V23_INT_KEYS else 0.0
+
+
+def v23_shipley_dcaa_ma_ai_rollups(org_id=None):
+    """Live 23.5.0-beta.1 Ed25519-signed landmark rollups for the caller's organization: Shipley Capture-to-Win / FAR Part 15 proposal gates and pipeline contract value, FAR 52.216-7 / CAS 405 DCAA ICS indirect-rate pools and direct cost base, 31 CFR 800 CFIUS-FOCI enterprise M&A cyber due-diligence deals and deal value, and NIST AI RMF 1.0 / EU AI Act / OMB M-24-10 AI governance systems and monthly inference calls, beside the dynamic server, network and combined posture pillar counts. Counts are scoped to the caller organization as an INTEGER; a register that is not provisioned yet counts as zero and is never created here."""
+    org = _v21_org_int(org_id)
+    srv = _server_posture_pillars()
+    net = _network_posture_domains()
+    out = {
+        "signed_landmark_version": V23_MILESTONE,
+        "cert_pack_tier": "v23",
+        "server_posture_pillars": srv,
+        "network_posture_pillars": net,
+        "combined_posture_pillars": srv + net,
+    }
+    for key in V23_SQL:
+        out[key] = _v23_value(key, org)
+    out["frameworks_added"] = list(V23_FRAMEWORKS_ADDED)
+    out["org_id"] = org if isinstance(org, int) else None
+    return out
+
+
 def build_enterprise_certification_pack(org_label=None, org_id=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -4145,6 +4231,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
     v20 = v20_defense_icfr_privacy_ot_rollups(org_id)
     v21 = v21_zta_ssdf_sec_rollups(org_id)
     v22 = v22_kev_pqc_finops_cscrm_rollups(org_id)
+    v23 = v23_shipley_dcaa_ma_ai_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -4203,6 +4290,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v20_milestone": V20_MILESTONE,
         "v21_milestone": V21_MILESTONE,
         "v22_milestone": V22_MILESTONE,
+        "v23_milestone": V23_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -4253,6 +4341,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "total_v21_records": v21["total_v21_records"],
         "v22_kev_pqc_finops_cscrm_rollups": v22,
         "total_v22_records": v22["total_v22_records"],
+        "v23_shipley_dcaa_ma_ai_rollups": v23,
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",
