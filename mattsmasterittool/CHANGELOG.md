@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 10.1.0-beta.1 (2026-12-25)
+
+### Highlights
+- **Firewall & Network Enterprise Mega-Suite (`v1000-fw-milestone-10-mega-suite`):**
+  - SIEM / SOAR Syslog-over-TLS 1.3 & mTLS Ingestion Perimeter Auditor (`POST /api/v1/network/siem-syslog-tls-ingestion-perimeter/audit` + `.md`).
+  - eBPF Container Runtime Network & L7 Process-Identity Egress Auditor (`POST /api/v1/network/ebpf-runtime-container-network-guard/audit` + `.md`).
+  - M&A / Divestiture Untrusted Network Interconnect & Quarantine DMZ Auditor (`POST /api/v1/network/ma-untrusted-interconnect-quarantine/audit` + `.md`).
+  - Enterprise DNS RPZ, Split-Horizon & AXFR/TSIG Hardening Auditor (`POST /api/v1/network/dns-rpz-split-horizon-axfr/audit` + `.md`).
+
 ## 10.0.0-beta.1 (2026-12-25) — Ed25519-Signed Milestone
 
 ### Highlights (235 Combined Posture Domains & Pillars — 100 Network + 135 Server)

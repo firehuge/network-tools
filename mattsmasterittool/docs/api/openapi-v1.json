@@ -65399,6 +65399,113 @@
         ]
       }
     },
+    "/api/v1/network/dns-rpz-split-horizon-axfr/audit": {
+      "post": {
+        "description": "Evaluates enterprise DNS RPZ and zone-transfer hardening against NIST SP 800-81-2 and CISA Protective DNS.",
+        "operationId": "auditDnsRpzSplitHorizonAxfr",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "axfr_tsig_locked": {
+                      "description": "AXFR/IXFR zone transfers locked to TSIG-authenticated secondaries",
+                      "type": "boolean"
+                    },
+                    "dns_plane": {
+                      "description": "Enterprise DNS cluster or zone plane name",
+                      "type": "string"
+                    },
+                    "dns_query_logs_to_siem": {
+                      "description": "Full recursive and RPZ hit query logs streamed to SIEM",
+                      "type": "boolean"
+                    },
+                    "dns_vendor": {
+                      "description": "Platform (Infoblox, BIND9, Windows DNS, Route53 Resolver)",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "Identified DNS RPZ and zone-transfer findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "public_auth_no_recursion": {
+                      "description": "Recursion strictly disabled on public authoritative DNS servers",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "rpz_threat_sinkhole_active": {
+                      "description": "DNS RPZ actively sinkholes malware, phishing and C2 feeds",
+                      "type": "boolean"
+                    },
+                    "split_horizon_no_internal_leak": {
+                      "description": "Split-horizon blocks internal RFC 1918/AD hostnames on public DNS",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit enterprise DNS planes for Protective DNS RPZ sinkholing, split-horizon separation, TSIG-locked AXFR & SIEM query logs",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/dns-rpz-tunneling-defense/audit": {
       "post": {
         "description": "Audits BIND/Infoblox RPZ, Unbound, PAN-OS DNS Security, and FortiGuard DNS Filter for open-recursion/port-53 bypass prevention, RPZ malware/C2 sinkholing, DGA/tunneling/NRD blocks, RRL amplification defense, and dnstap/SIEM logging.",
@@ -65877,6 +65984,113 @@
           }
         ],
         "summary": "Audit Cloud-Native eBPF / Cilium Host-Firewall & Tetragon runtime network security against NIST SP 800-190",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/ebpf-runtime-container-network-guard/audit": {
+      "post": {
+        "description": "Evaluates eBPF container runtime network enforcement against NIST SP 800-190 and CIS Kubernetes.",
+        "operationId": "auditEbpfRuntimeContainerNetworkGuard",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "cluster_name": {
+                      "description": "Kubernetes or container runtime cluster name",
+                      "type": "string"
+                    },
+                    "ebpf_engine": {
+                      "description": "eBPF engine (Cilium + Tetragon, Falco, Calico eBPF)",
+                      "type": "string"
+                    },
+                    "ebpf_l7_identity_enforced": {
+                      "description": "eBPF L3/L4/L7 workload-identity policies enforced",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified eBPF container network findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "hostnetwork_pods_denied": {
+                      "description": "Admission policy denies hostNetwork and privileged net escapes",
+                      "type": "boolean"
+                    },
+                    "namespace_fqdn_egress_locked": {
+                      "description": "DNS-aware FQDN egress allowlists enforced per namespace",
+                      "type": "boolean"
+                    },
+                    "reverse_shell_egress_blocked": {
+                      "description": "Unexpected shell/binary outbound sockets blocked in kernel",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "runtime_net_alerts_siem": {
+                      "description": "eBPF runtime network drop/anomaly events streamed to SIEM",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Kubernetes/container clusters for eBPF L7 identity policies, kernel reverse-shell blocks, denied hostNetwork & FQDN egress",
         "tags": [
           "Firewall"
         ]
@@ -73189,6 +73403,113 @@
           }
         ],
         "summary": "Audit ADC/LB VIPs (F5/NetScaler/ALB) for TLS 1.2+/1.3, backend TLS re-encryption, HSTS & WAF",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/ma-untrusted-interconnect-quarantine/audit": {
+      "post": {
+        "description": "Evaluates M&A untrusted network interconnect quarantine against NIST SC-7 and CISA M&A Guidance.",
+        "operationId": "auditMaUntrustedInterconnectQuarantine",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "entity_stage": {
+                      "description": "Stage (Day-1 Quarantine, Integration Bridge, Divestiture TSA)",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "Identified M&A interconnect quarantine findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "interconnect_name": {
+                      "description": "M&A or divestiture network interconnect name",
+                      "type": "string"
+                    },
+                    "nat_ips_dlp_inspected": {
+                      "description": "Every bridged app flow enforces NAT, IPS, AV and DLP inspection",
+                      "type": "boolean"
+                    },
+                    "ndr_bridge_monitored": {
+                      "description": "Dedicated NDR/SIEM sensor monitors all M&A bridge traffic",
+                      "type": "boolean"
+                    },
+                    "quarantine_vrf_dmz": {
+                      "description": "Acquired WAN/VPN terminates in dedicated M&A Quarantine VRF/DMZ",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "sunset_ttl_tagged": {
+                      "description": "Temporary interconnect firewall rules carry strict expiration TTLs",
+                      "type": "boolean"
+                    },
+                    "zero_flat_ad_rfc1918": {
+                      "description": "Zero transitive AD trust or flat RFC 1918 routing into parent LAN",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit M&A/divestiture network bridges for Quarantine VRF/DMZ, zero flat AD/RFC 1918 routing, NAT+IPS+DLP & sunset TTLs",
         "tags": [
           "Firewall"
         ]
@@ -82501,6 +82822,113 @@
           }
         ],
         "summary": "Audit multi-vendor firewall logging & SIEM telemetry against OMB M-21-31 & NIST SP 800-92",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/siem-syslog-tls-ingestion-perimeter/audit": {
+      "post": {
+        "description": "Evaluates SIEM/SOAR log-pipeline network security against NIST AU-9, OMB M-21-31 and CISA Logging.",
+        "operationId": "auditSiemSyslogTlsIngestionPerimeter",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "dmz_relay_rate_limited": {
+                      "description": "DMZ log collectors isolated with flood rate-limiting",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified SIEM/SOAR log-pipeline findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "siem_pipeline": {
+                      "description": "SIEM / SOAR log ingestion pipeline name",
+                      "type": "string"
+                    },
+                    "siem_platform": {
+                      "description": "Platform (Splunk, Sentinel, Elastic SIEM, Cribl + QRadar)",
+                      "type": "string"
+                    },
+                    "silent_feed_heartbeat_alert": {
+                      "description": "Automated dead-man alert fires when any firewall log feed stops",
+                      "type": "boolean"
+                    },
+                    "soar_egress_allowlisted": {
+                      "description": "SOAR automation webhook egress restricted to strict API allowlist",
+                      "type": "boolean"
+                    },
+                    "syslog_rfc5425_tls_mtls": {
+                      "description": "RFC 5425 Syslog-over-TLS 1.3 + mTLS enforced; zero WAN UDP/514",
+                      "type": "boolean"
+                    },
+                    "worm_archive_private_ep": {
+                      "description": "Immutable WORM log archive accessed over private VPC endpoint",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit SIEM/SOAR pipelines for RFC 5425 Syslog-over-TLS/mTLS, rate-limited DMZ relays, SOAR allowlists & silent-feed alerts",
         "tags": [
           "Firewall"
         ]
