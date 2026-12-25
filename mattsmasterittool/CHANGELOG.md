@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 3.3.0-beta.1 (2026-12-25)
+- Added IEEE 802.1AE MACsec Link Encryption & MKA `must-secure` Auditor (`POST /api/v1/network/macsec-link-encryption/audit` & `.md`, NIST SC-8 / NSA CSfC) and upgraded Unified Enterprise Network & Firewall Security Posture Index to **42 domains**.
+
 ## 3.2.0-beta.1 (2026-12-25)
 - Added DHCP Snooping, DAI, IPSG, IPv6 RA-Guard, DHCP HA & IPAM Governance Auditor (`POST /api/v1/network/dhcp-ipam-security/audit` & `.md`, NIST SC-7 / RFC 6105).
 - Added Privileged/User MFA, FIDO2 Passkey Phishing-Resistance, Tenant MFA Policy & Active Session Lifetime Auditor (`GET /api/v1/compliance/mfa-passkey-session-audit`, NIST SP 800-63B AAL3, EO 14028, CMMC IA.L2-3.5.3).
