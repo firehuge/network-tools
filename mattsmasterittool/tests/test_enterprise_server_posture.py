@@ -512,6 +512,16 @@ def test_enterprise_server_posture_aggregates_all_12_pillars_and_markdown(monkey
         "server_bd_feed_items",
         "server_bd_feed_runs",
         "server_bd_gate_defs",
+        "server_bd_gates",
+        "server_bd_handoffs",
+        "server_bd_opps",
+        "server_bd_outline",
+        "server_bd_pricing",
+        "server_bd_pwin_factors",
+        "server_bd_questions",
+        "server_bd_requirement_history",
+        "server_bd_requirements",
+        "server_bd_review_comments",
         } == keys
 
         md = grc._enterprise_server_posture_markdown(rep)

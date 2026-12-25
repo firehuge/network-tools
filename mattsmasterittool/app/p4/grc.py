@@ -2910,6 +2910,16 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("server_bd_feed_items", "BD Opportunity Feed Triage Audit", "Capture & Proposal Governance", "/api/v1/compliance/server-bd-feed-items-audit", lambda: audit_server_bd_feed_items()),
         ("server_bd_feed_runs", "BD Opportunity Feed Runs Audit", "Capture & Proposal Governance", "/api/v1/compliance/server-bd-feed-runs-audit", lambda: audit_server_bd_feed_runs()),
         ("server_bd_gate_defs", "BD Gate Review Definitions Audit", "Capture & Proposal Governance", "/api/v1/compliance/server-bd-gate-defs-audit", lambda: audit_server_bd_gate_defs()),
+        ("server_bd_gates", "BD Gate Decisions Governance Audit", "Capture & Proposal Governance", "/api/v1/compliance/server-bd-gates-audit", lambda: audit_server_bd_gates()),
+        ("server_bd_handoffs", "BD Delivery Handoffs Integrity Audit", "Capture & Proposal Governance", "/api/v1/compliance/server-bd-handoffs-audit", lambda: audit_server_bd_handoffs()),
+        ("server_bd_opps", "BD Opportunity Pipeline Governance Audit", "Capture & Proposal Governance", "/api/v1/compliance/server-bd-opps-audit", lambda: audit_server_bd_opps()),
+        ("server_bd_outline", "BD Proposal Outline Readiness Audit", "Capture & Proposal Governance", "/api/v1/compliance/server-bd-outline-audit", lambda: audit_server_bd_outline()),
+        ("server_bd_pricing", "BD Pricing Sheet Controls Audit", "Capture & Proposal Governance", "/api/v1/compliance/server-bd-pricing-audit", lambda: audit_server_bd_pricing()),
+        ("server_bd_pwin_factors", "BD Win-Probability Factors Audit", "Capture & Proposal Governance", "/api/v1/compliance/server-bd-pwin-factors-audit", lambda: audit_server_bd_pwin_factors()),
+        ("server_bd_questions", "BD Solicitation Q&A Integrity Audit", "Capture & Proposal Governance", "/api/v1/compliance/server-bd-questions-audit", lambda: audit_server_bd_questions()),
+        ("server_bd_requirement_history", "BD Requirement Change Audit Trail", "Capture & Proposal Governance", "/api/v1/compliance/server-bd-requirement-history-audit", lambda: audit_server_bd_requirement_history()),
+        ("server_bd_requirements", "BD Compliance Requirements Matrix Audit", "Capture & Proposal Governance", "/api/v1/compliance/server-bd-requirements-audit", lambda: audit_server_bd_requirements()),
+        ("server_bd_review_comments", "BD Color-Team Review Comments Audit", "Capture & Proposal Governance", "/api/v1/compliance/server-bd-review-comments-audit", lambda: audit_server_bd_review_comments()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -20503,4 +20513,398 @@ async def api_server_bd_gate_defs_audit(request: Request, format: str = "json"):
     data = audit_server_bd_gate_defs()
     if format == "md":
         return PlainTextResponse(_render_core_ops_md("Server BD Gate Definitions Audit", data), media_type="text/markdown")
+    return data
+
+
+# ---------------------------------------------------------------------------
+# Pillars 491-500 (500-Pillar Server / 600 Combined Posture Landmark!)
+# ---------------------------------------------------------------------------
+
+def audit_server_bd_gates() -> dict:
+    from ..db import q as _q
+    rows = _q("SELECT id, opp_id, gate, decision, score, signer FROM bd_gates")
+    findings = []
+    no_signer = 0
+    bad_score = 0
+    blank_gate = 0
+    for r in rows:
+        res = f"bd_gate:{r['id']}"
+        if not (r["gate"] or "").strip():
+            blank_gate += 1
+            findings.append({"code": "BD_GATE_BLANK_CODE", "severity": "medium", "resource": res, "detail": "Gate decision record has a blank gate code."})
+        dec = (r["decision"] or "").strip().lower()
+        if dec in ("approved", "go", "pass") and not (r["signer"] or "").strip():
+            no_signer += 1
+            findings.append({"code": "BD_GATE_APPROVED_NO_SIGNER", "severity": "high", "resource": res, "detail": f"Approved gate decision ('{dec}') is missing signer attribution."})
+        if r["score"] is not None and (r["score"] < 0 or r["score"] > 100):
+            bad_score += 1
+            findings.append({"code": "BD_GATE_SCORE_OUT_OF_RANGE", "severity": "medium", "resource": res, "detail": f"Gate decision score ({r['score']}) is outside 0-100."})
+    score = max(0, 100 - no_signer * 20 - bad_score * 15 - blank_gate * 10)
+    status = "pass" if not findings else ("fail" if score < 60 else "warn")
+    return {
+        "pillar": "server_bd_gates",
+        "score": score,
+        "status": status,
+        "summary": {"total_gates": len(rows), "approved_without_signer": no_signer, "invalid_scores": bad_score, "blank_gate_codes": blank_gate, "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-bd-gates-audit")
+async def api_server_bd_gates_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_bd_gates()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server BD Gate Decisions Governance Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_bd_handoffs() -> dict:
+    from ..db import q as _q
+    rows = _q("SELECT id, opp_id, status, created_ids, who FROM bd_handoffs")
+    findings = []
+    failed = 0
+    missing_ids = 0
+    no_actor = 0
+    for r in rows:
+        res = f"bd_handoff:{r['id']}"
+        st = (r["status"] or "").strip().lower()
+        if st in ("failed", "error"):
+            failed += 1
+            findings.append({"code": "BD_HANDOFF_FAILED", "severity": "high", "resource": res, "detail": f"Delivery handoff failed (status={r['status']})."})
+        if st in ("complete", "completed", "done") and not (r["created_ids"] or "").strip():
+            missing_ids += 1
+            findings.append({"code": "BD_HANDOFF_NO_CREATED_IDS", "severity": "medium", "resource": res, "detail": "Completed handoff is missing created_ids provenance."})
+        if not (r["who"] or "").strip():
+            no_actor += 1
+            findings.append({"code": "BD_HANDOFF_NO_ACTOR", "severity": "medium", "resource": res, "detail": "Delivery handoff is missing actor attribution."})
+    score = max(0, 100 - failed * 25 - missing_ids * 15 - no_actor * 10)
+    status = "pass" if not findings else ("fail" if score < 60 else "warn")
+    return {
+        "pillar": "server_bd_handoffs",
+        "score": score,
+        "status": status,
+        "summary": {"total_handoffs": len(rows), "failed": failed, "missing_created_ids": missing_ids, "missing_actor": no_actor, "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-bd-handoffs-audit")
+async def api_server_bd_handoffs_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_bd_handoffs()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server BD Delivery Handoffs Integrity Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_bd_opps() -> dict:
+    from ..db import q as _q
+    rows = _q("SELECT id, number, name, owner, p_win, archived, est_value_low, est_value_high FROM bd_opps")
+    findings = []
+    no_owner = 0
+    bad_pwin = 0
+    bad_bounds = 0
+    for r in rows:
+        res = f"bd_opp:{r['id']}"
+        if (r["archived"] or 0) == 0 and not (r["owner"] or "").strip():
+            no_owner += 1
+            findings.append({"code": "BD_OPP_ACTIVE_NO_OWNER", "severity": "medium", "resource": res, "detail": f"Active opportunity '{r['name']}' has no assigned owner."})
+        if r["p_win"] is not None and (r["p_win"] < 0 or r["p_win"] > 100):
+            bad_pwin += 1
+            findings.append({"code": "BD_OPP_INVALID_PWIN", "severity": "high", "resource": res, "detail": f"Opportunity p_win ({r['p_win']}) is outside 0-100."})
+        if r["est_value_low"] is not None and r["est_value_high"] is not None and r["est_value_low"] > r["est_value_high"]:
+            bad_bounds += 1
+            findings.append({"code": "BD_OPP_INVERTED_VALUE_BOUNDS", "severity": "high", "resource": res, "detail": f"Estimated value low ({r['est_value_low']}) exceeds high ({r['est_value_high']})."})
+    score = max(0, 100 - bad_pwin * 20 - bad_bounds * 20 - no_owner * 10)
+    status = "pass" if not findings else ("fail" if score < 60 else "warn")
+    return {
+        "pillar": "server_bd_opps",
+        "score": score,
+        "status": status,
+        "summary": {"total_opps": len(rows), "active_without_owner": no_owner, "invalid_pwin": bad_pwin, "inverted_value_bounds": bad_bounds, "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-bd-opps-audit")
+async def api_server_bd_opps_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_bd_opps()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server BD Opportunity Pipeline Governance Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_bd_outline() -> dict:
+    from ..db import q as _q
+    rows = _q("SELECT id, opp_id, title, page_limit, owner, writer FROM bd_outline")
+    findings = []
+    neg_limit = 0
+    unassigned = 0
+    untitled = 0
+    for r in rows:
+        res = f"bd_outline:{r['id']}"
+        if (r["page_limit"] or 0) < 0:
+            neg_limit += 1
+            findings.append({"code": "BD_OUTLINE_NEGATIVE_PAGE_LIMIT", "severity": "high", "resource": res, "detail": f"Outline section has negative page_limit ({r['page_limit']})."})
+        if not (r["owner"] or "").strip() and not (r["writer"] or "").strip():
+            unassigned += 1
+            findings.append({"code": "BD_OUTLINE_UNASSIGNED", "severity": "medium", "resource": res, "detail": "Outline section has neither an owner nor a writer assigned."})
+        if not (r["title"] or "").strip():
+            untitled += 1
+            findings.append({"code": "BD_OUTLINE_UNTITLED", "severity": "medium", "resource": res, "detail": "Outline section is missing a title."})
+    score = max(0, 100 - neg_limit * 20 - unassigned * 10 - untitled * 10)
+    status = "pass" if not findings else ("fail" if score < 60 else "warn")
+    return {
+        "pillar": "server_bd_outline",
+        "score": score,
+        "status": status,
+        "summary": {"total_sections": len(rows), "negative_page_limits": neg_limit, "unassigned": unassigned, "untitled": untitled, "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-bd-outline-audit")
+async def api_server_bd_outline_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_bd_outline()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server BD Proposal Outline Readiness Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_bd_pricing() -> dict:
+    from ..db import q as _q
+    rows = _q("SELECT id, opp_id, description, qty, unit_cost, markup_pct FROM bd_pricing")
+    findings = []
+    bad_qty = 0
+    neg_cost = 0
+    bad_markup = 0
+    for r in rows:
+        res = f"bd_pricing:{r['id']}"
+        if r["qty"] is None or r["qty"] <= 0:
+            bad_qty += 1
+            findings.append({"code": "BD_PRICING_NONPOSITIVE_QTY", "severity": "high", "resource": res, "detail": f"Pricing line item has non-positive quantity ({r['qty']})."})
+        if r["unit_cost"] is not None and r["unit_cost"] < 0:
+            neg_cost += 1
+            findings.append({"code": "BD_PRICING_NEGATIVE_COST", "severity": "high", "resource": res, "detail": f"Pricing line item has negative unit_cost ({r['unit_cost']})."})
+        if r["markup_pct"] is not None and (r["markup_pct"] < 0 or r["markup_pct"] > 500):
+            bad_markup += 1
+            findings.append({"code": "BD_PRICING_INVALID_MARKUP", "severity": "medium", "resource": res, "detail": f"Pricing markup_pct ({r['markup_pct']}) is outside 0-500%."})
+    score = max(0, 100 - bad_qty * 20 - neg_cost * 20 - bad_markup * 15)
+    status = "pass" if not findings else ("fail" if score < 60 else "warn")
+    return {
+        "pillar": "server_bd_pricing",
+        "score": score,
+        "status": status,
+        "summary": {"total_lines": len(rows), "nonpositive_qty": bad_qty, "negative_unit_cost": neg_cost, "invalid_markup": bad_markup, "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-bd-pricing-audit")
+async def api_server_bd_pricing_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_bd_pricing()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server BD Pricing Sheet Controls Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_bd_pwin_factors() -> dict:
+    from ..db import q as _q
+    rows = _q("SELECT name, weight, active FROM bd_pwin_factors")
+    findings = []
+    unnamed = 0
+    bad_weight = 0
+    for r in rows:
+        res = f"bd_pwin_factor:{r['name']}"
+        if not (r["name"] or "").strip():
+            unnamed += 1
+            findings.append({"code": "BD_PWIN_FACTOR_UNNAMED", "severity": "medium", "resource": res, "detail": "Win-probability factor has an empty name."})
+        if (r["active"] or 0) == 1 and (r["weight"] is None or r["weight"] <= 0):
+            bad_weight += 1
+            findings.append({"code": "BD_PWIN_FACTOR_INVALID_WEIGHT", "severity": "high", "resource": res, "detail": f"Active win-probability factor has non-positive weight ({r['weight']})."})
+    score = max(0, 100 - bad_weight * 20 - unnamed * 15)
+    status = "pass" if not findings else ("fail" if score < 60 else "warn")
+    return {
+        "pillar": "server_bd_pwin_factors",
+        "score": score,
+        "status": status,
+        "summary": {"total_factors": len(rows), "unnamed": unnamed, "invalid_active_weight": bad_weight, "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-bd-pwin-factors-audit")
+async def api_server_bd_pwin_factors_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_bd_pwin_factors()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server BD Win-Probability Factors Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_bd_questions() -> dict:
+    from ..db import q as _q
+    rows = _q("SELECT id, opp_id, question, answer, answer_sha256, created_by FROM bd_questions")
+    findings = []
+    blank_q = 0
+    no_sha = 0
+    no_author = 0
+    for r in rows:
+        res = f"bd_question:{r['id']}"
+        if not (r["question"] or "").strip():
+            blank_q += 1
+            findings.append({"code": "BD_QUESTION_BLANK", "severity": "medium", "resource": res, "detail": "Solicitation question record has blank question text."})
+        if (r["answer"] or "").strip() and not (r["answer_sha256"] or "").strip():
+            no_sha += 1
+            findings.append({"code": "BD_QUESTION_ANSWER_NO_SHA256", "severity": "high", "resource": res, "detail": "Answered solicitation question is missing answer_sha256 integrity digest."})
+        if not (r["created_by"] or "").strip():
+            no_author += 1
+            findings.append({"code": "BD_QUESTION_NO_AUTHOR", "severity": "medium", "resource": res, "detail": "Solicitation question is missing created_by attribution."})
+    score = max(0, 100 - no_sha * 20 - blank_q * 10 - no_author * 10)
+    status = "pass" if not findings else ("fail" if score < 60 else "warn")
+    return {
+        "pillar": "server_bd_questions",
+        "score": score,
+        "status": status,
+        "summary": {"total_questions": len(rows), "blank_questions": blank_q, "answers_missing_sha256": no_sha, "missing_author": no_author, "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-bd-questions-audit")
+async def api_server_bd_questions_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_bd_questions()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server BD Solicitation Q&A Integrity Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_bd_requirement_history() -> dict:
+    from ..db import q as _q
+    rows = _q("SELECT id, req_id, opp_id, changed_ts, changed_by FROM bd_requirement_history")
+    findings = []
+    no_actor = 0
+    no_ts = 0
+    bad_req = 0
+    for r in rows:
+        res = f"bd_req_history:{r['id']}"
+        if not (r["changed_by"] or "").strip():
+            no_actor += 1
+            findings.append({"code": "BD_REQ_HIST_NO_ACTOR", "severity": "high", "resource": res, "detail": "Requirement revision entry is missing changed_by attribution."})
+        if not (r["changed_ts"] or "").strip():
+            no_ts += 1
+            findings.append({"code": "BD_REQ_HIST_NO_TIMESTAMP", "severity": "medium", "resource": res, "detail": "Requirement revision entry is missing changed_ts timestamp."})
+        if r["req_id"] is None or r["req_id"] <= 0:
+            bad_req += 1
+            findings.append({"code": "BD_REQ_HIST_INVALID_REQ_ID", "severity": "high", "resource": res, "detail": f"Requirement revision entry has invalid req_id ({r['req_id']})."})
+    score = max(0, 100 - no_actor * 20 - bad_req * 20 - no_ts * 10)
+    status = "pass" if not findings else ("fail" if score < 60 else "warn")
+    return {
+        "pillar": "server_bd_requirement_history",
+        "score": score,
+        "status": status,
+        "summary": {"total_revisions": len(rows), "missing_actor": no_actor, "missing_timestamp": no_ts, "invalid_req_id": bad_req, "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-bd-requirement-history-audit")
+async def api_server_bd_requirement_history_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_bd_requirement_history()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server BD Requirement Change Audit Trail", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_bd_requirements() -> dict:
+    from ..db import q as _q
+    rows = _q("SELECT id, opp_id, text, req_type, owner, compliance FROM bd_requirements")
+    findings = []
+    empty_txt = 0
+    must_no_owner = 0
+    non_compliant = 0
+    for r in rows:
+        res = f"bd_requirement:{r['id']}"
+        if not (r["text"] or "").strip():
+            empty_txt += 1
+            findings.append({"code": "BD_REQ_EMPTY_TEXT", "severity": "medium", "resource": res, "detail": "Solicitation requirement record has empty text."})
+        if (r["req_type"] or "").strip().lower() == "must" and not (r["owner"] or "").strip():
+            must_no_owner += 1
+            findings.append({"code": "BD_REQ_MANDATORY_NO_OWNER", "severity": "high", "resource": res, "detail": "Mandatory ('Must') requirement has no assigned owner."})
+        if (r["compliance"] or "").strip().lower() in ("non-compliant", "failed"):
+            non_compliant += 1
+            findings.append({"code": "BD_REQ_NON_COMPLIANT", "severity": "high", "resource": res, "detail": f"Requirement compliance status is '{r['compliance']}'."})
+    score = max(0, 100 - non_compliant * 25 - must_no_owner * 15 - empty_txt * 10)
+    status = "pass" if not findings else ("fail" if score < 60 else "warn")
+    return {
+        "pillar": "server_bd_requirements",
+        "score": score,
+        "status": status,
+        "summary": {"total_requirements": len(rows), "empty_text": empty_txt, "mandatory_without_owner": must_no_owner, "non_compliant": non_compliant, "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-bd-requirements-audit")
+async def api_server_bd_requirements_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_bd_requirements()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server BD Compliance Requirements Matrix Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_bd_review_comments() -> dict:
+    from ..db import q as _q
+    rows = _q("SELECT id, review_id, reviewer, severity, disposition, resolver FROM bd_review_comments")
+    findings = []
+    no_reviewer = 0
+    open_major = 0
+    resolved_no_resolver = 0
+    for r in rows:
+        res = f"bd_review_comment:{r['id']}"
+        if not (r["reviewer"] or "").strip():
+            no_reviewer += 1
+            findings.append({"code": "BD_REVIEW_COMMENT_NO_REVIEWER", "severity": "medium", "resource": res, "detail": "Review comment is missing reviewer attribution."})
+        sev = (r["severity"] or "").strip().lower()
+        disp = (r["disposition"] or "").strip().lower()
+        if sev in ("critical", "major", "blocker") and disp == "open":
+            open_major += 1
+            findings.append({"code": "BD_REVIEW_OPEN_MAJOR_DEFECT", "severity": "high", "resource": res, "detail": f"Open {sev} color-team review defect requires resolution."})
+        if disp in ("resolved", "closed") and not (r["resolver"] or "").strip():
+            resolved_no_resolver += 1
+            findings.append({"code": "BD_REVIEW_RESOLVED_NO_RESOLVER", "severity": "medium", "resource": res, "detail": f"Comment marked '{disp}' is missing resolver attribution."})
+    score = max(0, 100 - open_major * 25 - no_reviewer * 10 - resolved_no_resolver * 10)
+    status = "pass" if not findings else ("fail" if score < 60 else "warn")
+    return {
+        "pillar": "server_bd_review_comments",
+        "score": score,
+        "status": status,
+        "summary": {"total_comments": len(rows), "missing_reviewer": no_reviewer, "open_major_defects": open_major, "resolved_without_resolver": resolved_no_resolver, "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-bd-review-comments-audit")
+async def api_server_bd_review_comments_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_bd_review_comments()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server BD Color-Team Review Comments Audit", data), media_type="text/markdown")
     return data

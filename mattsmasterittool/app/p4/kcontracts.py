@@ -633,6 +633,8 @@ def migrate():
 
         c.executescript(SAAS_SSPM_TENANTS_SCHEMA)
 
+        c.executescript(ENDPOINT_EDR_MDM_FLEETS_SCHEMA)
+
 
 # ---------------- access ----------------
 def _gate(u):
@@ -38120,5 +38122,416 @@ def api_contracts_saas_sspm_oauth_shadow_sharing_audit(request: Request):
             render_saas_sspm_oauth_shadow_sharing_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-saas-sspm-oauth-shadow-sharing-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+# ---------------- v18.90 enterprise endpoint EDR, MDM enrollment, full-disk encryption (FDE) & CIS hardening fleet posture ----------------
+
+ENDPOINT_EDR_MDM_FLEETS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_endpoint_edr_mdm_fleets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    fleet_code TEXT NOT NULL,
+    fleet_name TEXT NOT NULL,
+    os_family TEXT NOT NULL DEFAULT 'windows',
+    fleet_tier TEXT NOT NULL DEFAULT 'corporate_standard',
+    status TEXT NOT NULL DEFAULT 'active',
+    total_endpoints INTEGER NOT NULL DEFAULT 0,
+    edr_active_pct REAL NOT NULL DEFAULT 0.0,
+    edr_tamper_protection_enabled INTEGER NOT NULL DEFAULT 0,
+    mdm_enrolled_pct REAL NOT NULL DEFAULT 0.0,
+    fde_fips_encrypted_pct REAL NOT NULL DEFAULT 0.0,
+    tpm2_secure_boot_pct REAL NOT NULL DEFAULT 0.0,
+    cis_benchmark_pass_pct REAL NOT NULL DEFAULT 0.0,
+    local_admin_removed_pct REAL NOT NULL DEFAULT 0.0,
+    critical_os_patch_sla_met INTEGER NOT NULL DEFAULT 0,
+    stale_checkin_endpoints INTEGER NOT NULL DEFAULT 0,
+    usb_removable_media_blocked INTEGER NOT NULL DEFAULT 0,
+    last_audit_date TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    UNIQUE (org_id, fleet_code)
+);
+"""
+
+
+ENDPOINT_EDR_MDM_OS_FAMILIES = ("windows", "macos", "linux", "mobile", "vdi")
+
+
+ENDPOINT_EDR_MDM_FLEET_TIERS = ("cui_regulated", "production_admin", "corporate_standard", "contractor_byod")
+
+
+ENDPOINT_EDR_MDM_STATUSES = ("active", "decommissioning", "remediating")
+
+
+ENDPOINT_EDR_MDM_USB_TIERS = ("cui_regulated", "production_admin")
+
+
+ENDPOINT_EDR_MDM_AUDIT_WARN_DAYS = 90
+
+
+ENDPOINT_EDR_MDM_AUDIT_FAIL_DAYS = 180
+
+
+ENDPOINT_EDR_MDM_CROSSWALK = [
+    "NIST-SP-800-53-CM-6",
+    "NIST-SP-800-53-CM-7",
+    "NIST-SP-800-53-MP-7",
+    "NIST-SP-800-53-SC-28",
+    "NIST-SP-800-53-SI-2",
+    "NIST-SP-800-53-SI-3",
+    "NIST-SP-800-171-CM.L2-3.4.2",
+    "NIST-SP-800-171-MP.L2-3.8.3",
+    "NIST-SP-800-171-SC.L2-3.13.16",
+    "NIST-SP-800-171-SI.L2-3.14.2",
+    "CMMC-L2-CM.L2-3.4.2",
+    "CMMC-L2-MP.L2-3.8.3",
+    "CMMC-L2-SC.L2-3.13.16",
+    "CMMC-L2-SI.L2-3.14.2",
+    "CISA-BOD-23-01",
+    "OMB-M-22-09",
+    "SOC2-CC6.1",
+    "SOC2-CC6.6",
+    "SOC2-CC6.8",
+    "SOC2-CC7.1",
+    "ISO-27001-A.8.1",
+    "ISO-27001-A.8.7",
+    "ISO-27001-A.8.9",
+    "ISO-27001-A.8.24",
+    "CIS-Controls-v8-1",
+    "CIS-Controls-v8-4",
+    "CIS-Controls-v8-10",
+]
+
+
+def ensure_endpoint_edr_mdm_fleets_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(ENDPOINT_EDR_MDM_FLEETS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _epm_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def _epm_float(v, default: float = 0.0) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def build_endpoint_edr_mdm_fde_cis_audit(os_family: str = "", fleet_tier: str = "", status: str = "", edr_gap=None,
+                                        mdm_fde_gap=None, hardening_gap=None, patch_stale_gap=None) -> dict:
+    """Audit enterprise endpoint fleets for EDR sensor activity and tamper protection, MDM enrollment, FIPS-validated full-disk encryption, TPM 2.0 with secure boot, CIS benchmark hardening, local administrator rights removal, critical OS patch SLA, stale check-ins, USB removable media blocking and the 90-day endpoint audit cadence."""
+    ensure_endpoint_edr_mdm_fleets_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    os_filter = str(os_family or "").strip().lower()
+    if os_filter not in ENDPOINT_EDR_MDM_OS_FAMILIES:
+        os_filter = ""
+    tier_filter = str(fleet_tier or "").strip().lower()
+    if tier_filter not in ENDPOINT_EDR_MDM_FLEET_TIERS:
+        tier_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in ENDPOINT_EDR_MDM_STATUSES:
+        status_filter = ""
+    edr_filter = _vt_bool_filter(edr_gap)
+    mdm_filter = _vt_bool_filter(mdm_fde_gap)
+    hard_filter = _vt_bool_filter(hardening_gap)
+    patch_filter = _vt_bool_filter(patch_stale_gap)
+
+    rows = _safe_rows(
+        "SELECT id, org_id, fleet_code, fleet_name, os_family, fleet_tier, status, total_endpoints, "
+        "edr_active_pct, edr_tamper_protection_enabled, mdm_enrolled_pct, fde_fips_encrypted_pct, "
+        "tpm2_secure_boot_pct, cis_benchmark_pass_pct, local_admin_removed_pct, critical_os_patch_sla_met, "
+        "stale_checkin_endpoints, usb_removable_media_blocked, last_audit_date, notes "
+        "FROM k_endpoint_edr_mdm_fleets ORDER BY fleet_code, id"
+    )
+
+    fleets: list[dict] = []
+    for r in rows:
+        code = str(r.get("fleet_code") or "").strip()
+        name = str(r.get("fleet_name") or "").strip()
+        label = f"{code} {name}".strip()
+        osf = str(r.get("os_family") or "").strip().lower() or "windows"
+        tier = str(r.get("fleet_tier") or "").strip().lower() or "corporate_standard"
+        fstatus = str(r.get("status") or "active").strip().lower() or "active"
+        total = max(0, _ci_int(r.get("total_endpoints"), 0))
+        edr = _epm_float(r.get("edr_active_pct"), 0.0)
+        tamper = 1 if _bcp_flag(r.get("edr_tamper_protection_enabled"), 0) else 0
+        mdm = _epm_float(r.get("mdm_enrolled_pct"), 0.0)
+        fde = _epm_float(r.get("fde_fips_encrypted_pct"), 0.0)
+        tpm = _epm_float(r.get("tpm2_secure_boot_pct"), 0.0)
+        cis = _epm_float(r.get("cis_benchmark_pass_pct"), 0.0)
+        ladmin = _epm_float(r.get("local_admin_removed_pct"), 0.0)
+        patch_ok = 1 if _bcp_flag(r.get("critical_os_patch_sla_met"), 0) else 0
+        stale = max(0, _ci_int(r.get("stale_checkin_endpoints"), 0))
+        usb = 1 if _bcp_flag(r.get("usb_removable_media_blocked"), 0) else 0
+        usb_required = tier in ENDPOINT_EDR_MDM_USB_TIERS
+        usb_gap = usb_required and usb == 0
+
+        audit_raw = str(r.get("last_audit_date") or "").strip()
+        audit_d = _vt_date(audit_raw)
+        age = (today - audit_d).days if audit_d is not None else None
+        audit_missing = age is None
+        audit_over_90 = audit_missing or age > ENDPOINT_EDR_MDM_AUDIT_WARN_DAYS
+        audit_over_180 = audit_missing or age > ENDPOINT_EDR_MDM_AUDIT_FAIL_DAYS
+
+        g_edr = edr < 98.0 or tamper == 0
+        g_mdm = mdm < 98.0 or fde < 99.0 or tpm < 95.0
+        g_hard = cis < 90.0 or ladmin < 95.0 or usb_gap
+        g_patch = patch_ok == 0 or stale > 0 or audit_over_90
+
+        found: list[dict] = []
+
+        def add(severity, fcode, crosswalk, detail):
+            found.append({"severity": severity, "code": fcode, "crosswalk_id": crosswalk, "detail": detail})
+
+        if edr < 95.0:
+            add("critical", "endpoint_edr_active_below_95_pct", "NIST-SP-800-53-SI-3",
+                f"{label}: EDR sensor active on {edr}% of endpoints (fail below 95%)")
+        elif edr < 98.0:
+            add("medium", "endpoint_edr_active_below_98_pct", "NIST-SP-800-53-SI-3",
+                f"{label}: EDR sensor active on {edr}% of endpoints (target at least 98%)")
+        if tamper == 0:
+            add("critical", "endpoint_edr_tamper_protection_disabled", "NIST-SP-800-53-SI-3",
+                f"{label}: EDR tamper protection is not enabled")
+        if mdm < 95.0:
+            add("critical", "endpoint_mdm_enrolled_below_95_pct", "CIS-Controls-v8-1",
+                f"{label}: MDM enrollment is {mdm}% of endpoints (fail below 95%)")
+        elif mdm < 98.0:
+            add("medium", "endpoint_mdm_enrolled_below_98_pct", "CIS-Controls-v8-1",
+                f"{label}: MDM enrollment is {mdm}% of endpoints (target at least 98%)")
+        if fde < 97.0:
+            add("critical", "endpoint_fde_fips_encrypted_below_97_pct", "NIST-SP-800-53-SC-28",
+                f"{label}: FIPS-validated full-disk encryption on {fde}% of endpoints (fail below 97%)")
+        elif fde < 99.0:
+            add("medium", "endpoint_fde_fips_encrypted_below_99_pct", "NIST-SP-800-53-SC-28",
+                f"{label}: FIPS-validated full-disk encryption on {fde}% of endpoints (target at least 99%)")
+        if tpm < 90.0:
+            add("critical", "endpoint_tpm2_secure_boot_below_90_pct", "NIST-SP-800-53-CM-6",
+                f"{label}: TPM 2.0 with secure boot on {tpm}% of endpoints (fail below 90%)")
+        elif tpm < 95.0:
+            add("medium", "endpoint_tpm2_secure_boot_below_95_pct", "NIST-SP-800-53-CM-6",
+                f"{label}: TPM 2.0 with secure boot on {tpm}% of endpoints (target at least 95%)")
+        if cis < 80.0:
+            add("critical", "endpoint_cis_benchmark_pass_below_80_pct", "NIST-SP-800-53-CM-6",
+                f"{label}: CIS benchmark pass rate {cis}% (fail below 80%)")
+        elif cis < 90.0:
+            add("medium", "endpoint_cis_benchmark_pass_below_90_pct", "NIST-SP-800-53-CM-6",
+                f"{label}: CIS benchmark pass rate {cis}% (target at least 90%)")
+        if ladmin < 85.0:
+            add("critical", "endpoint_local_admin_removed_below_85_pct", "NIST-SP-800-53-CM-7",
+                f"{label}: local administrator rights removed on {ladmin}% of endpoints (fail below 85%)")
+        elif ladmin < 95.0:
+            add("medium", "endpoint_local_admin_removed_below_95_pct", "NIST-SP-800-53-CM-7",
+                f"{label}: local administrator rights removed on {ladmin}% of endpoints (target at least 95%)")
+        if usb_gap:
+            add("critical", "endpoint_usb_removable_media_not_blocked", "NIST-SP-800-53-MP-7",
+                f"{label}: USB removable media is not blocked on a {tier} fleet")
+        if patch_ok == 0:
+            add("critical", "endpoint_critical_os_patch_sla_missed", "NIST-SP-800-53-SI-2",
+                f"{label}: critical OS patch SLA is not met")
+        if stale > 10:
+            add("critical", "endpoint_stale_checkin_above_10", "CISA-BOD-23-01",
+                f"{label}: {stale} endpoint(s) with a stale check-in (fail above 10)")
+        elif stale > 0:
+            add("medium", "endpoint_stale_checkin_present", "CISA-BOD-23-01",
+                f"{label}: {stale} endpoint(s) with a stale check-in")
+        if audit_missing:
+            add("critical", "endpoint_audit_date_missing", "SOC2-CC7.1",
+                f"{label}: last endpoint audit date is missing (audits required at least every 90 days)")
+        elif audit_over_180:
+            add("critical", "endpoint_audit_overdue_180d", "SOC2-CC7.1",
+                f"{label}: last endpoint audit {age} day(s) ago (fail above 180 days)")
+        elif audit_over_90:
+            add("medium", "endpoint_audit_overdue_90d", "SOC2-CC7.1",
+                f"{label}: last endpoint audit {age} day(s) ago (audits required at least every 90 days)")
+
+        fail_hit = (edr < 95.0 or tamper == 0 or mdm < 95.0 or fde < 97.0 or tpm < 90.0 or cis < 80.0
+                    or ladmin < 85.0 or patch_ok == 0 or usb_gap or stale > 10 or audit_over_180)
+        warn_hit = g_edr or g_mdm or g_hard or g_patch or stale > 0 or audit_over_90
+        if fail_hit:
+            verdict = "fail"
+        elif warn_hit:
+            verdict = "warn"
+        else:
+            verdict = "pass"
+
+        fleets.append({
+            "fleet_id": int(r["id"]), "org_id": r.get("org_id"),
+            "fleet_code": code, "fleet_name": name,
+            "os_family": osf, "fleet_tier": tier, "status": fstatus,
+            "total_endpoints": total,
+            "edr_active_pct": edr,
+            "edr_tamper_protection_enabled": tamper,
+            "edr_gap": bool(g_edr),
+            "mdm_enrolled_pct": mdm,
+            "fde_fips_encrypted_pct": fde,
+            "tpm2_secure_boot_pct": tpm,
+            "mdm_fde_gap": bool(g_mdm),
+            "cis_benchmark_pass_pct": cis,
+            "local_admin_removed_pct": ladmin,
+            "usb_removable_media_blocked": usb,
+            "usb_block_required": bool(usb_required),
+            "hardening_gap": bool(g_hard),
+            "critical_os_patch_sla_met": patch_ok,
+            "stale_checkin_endpoints": stale,
+            "last_audit_date": audit_raw or None,
+            "audit_age_days": age,
+            "audit_overdue": bool(audit_over_90),
+            "patch_stale_gap": bool(g_patch),
+            "verdict": verdict,
+            "notes": str(r.get("notes") or ""),
+            "findings": found,
+        })
+
+    if os_filter:
+        fleets = [x for x in fleets if x["os_family"] == os_filter]
+    if tier_filter:
+        fleets = [x for x in fleets if x["fleet_tier"] == tier_filter]
+    if status_filter:
+        fleets = [x for x in fleets if x["status"] == status_filter]
+    if edr_filter is not None:
+        fleets = [x for x in fleets if int(x["edr_gap"]) == edr_filter]
+    if mdm_filter is not None:
+        fleets = [x for x in fleets if int(x["mdm_fde_gap"]) == mdm_filter]
+    if hard_filter is not None:
+        fleets = [x for x in fleets if int(x["hardening_gap"]) == hard_filter]
+    if patch_filter is not None:
+        fleets = [x for x in fleets if int(x["patch_stale_gap"]) == patch_filter]
+
+    n = len(fleets)
+    pass_n = sum(1 for x in fleets if x["verdict"] == "pass")
+    warn_n = sum(1 for x in fleets if x["verdict"] == "warn")
+    fail_n = sum(1 for x in fleets if x["verdict"] == "fail")
+    endpoints = sum(x["total_endpoints"] for x in fleets)
+
+    def weighted(key):
+        if endpoints <= 0:
+            return 0.0
+        return round(sum(x[key] * x["total_endpoints"] for x in fleets) / endpoints, 1)
+
+    if fail_n:
+        readiness = "fail"
+    elif warn_n:
+        readiness = "warn"
+    else:
+        readiness = "pass"
+    summary = {
+        "total_fleets": n,
+        "total_endpoints": endpoints,
+        "pass_count": pass_n,
+        "warn_count": warn_n,
+        "fail_count": fail_n,
+        "edr_gap_count": sum(1 for x in fleets if x["edr_gap"]),
+        "mdm_fde_gap_count": sum(1 for x in fleets if x["mdm_fde_gap"]),
+        "hardening_gap_count": sum(1 for x in fleets if x["hardening_gap"]),
+        "patch_stale_gap_count": sum(1 for x in fleets if x["patch_stale_gap"]),
+        "total_stale_checkin_endpoints": sum(x["stale_checkin_endpoints"] for x in fleets),
+        "weighted_edr_active_pct": weighted("edr_active_pct"),
+        "weighted_fde_encrypted_pct": weighted("fde_fips_encrypted_pct"),
+        "weighted_cis_pass_pct": weighted("cis_benchmark_pass_pct"),
+        "overall_readiness_status": readiness,
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "os_family": os_filter or None,
+            "fleet_tier": tier_filter or None,
+            "status": status_filter or None,
+            "edr_gap": None if edr_filter is None else bool(edr_filter),
+            "mdm_fde_gap": None if mdm_filter is None else bool(mdm_filter),
+            "hardening_gap": None if hard_filter is None else bool(hard_filter),
+            "patch_stale_gap": None if patch_filter is None else bool(patch_filter),
+        },
+        "summary": summary,
+        "fleets": fleets,
+        "crosswalk": list(ENDPOINT_EDR_MDM_CROSSWALK),
+        "crosswalk_ids": list(ENDPOINT_EDR_MDM_CROSSWALK),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "verdict is fail when EDR active is below 95%, EDR tamper protection is disabled, MDM enrollment is below 95%, FIPS full-disk encryption is below 97%, TPM 2.0 with secure boot is below 90%, CIS benchmark pass rate is below 80%, local admin removal is below 85%, the critical OS patch SLA is missed, USB removable media is not blocked on a CUI-regulated or production-admin fleet, stale check-in endpoints exceed 10, or the last audit is missing or more than 180 days old",
+            "verdict is warn when not fail and any EDR, MDM/FDE, hardening or patch/stale gap flag is true, any stale check-in endpoint exists, or the last audit is more than 90 days old",
+            "weighted percentages are weighted by total_endpoints of the fleets returned",
+            "overall_readiness_status is fail when any fleet fails, warn when none fail and any fleet warns, otherwise pass",
+            "crosswalk identifiers only; no licensed standard text is stored",
+        ],
+    }
+
+
+def render_endpoint_edr_mdm_fde_cis_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _epm_md
+    dv = lambda v: v if v not in (None, "") else "-"
+    lines = [
+        "# Enterprise Endpoint EDR, MDM Enrollment, Full-Disk Encryption & CIS Hardening Fleet Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Endpoint fleets audited: {s['total_fleets']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Endpoints: {s['total_endpoints']}",
+        f"- Overall readiness status: {s['overall_readiness_status']}",
+        f"- Fleets with an EDR gap: {s['edr_gap_count']}",
+        f"- Fleets with an MDM / FDE / TPM gap: {s['mdm_fde_gap_count']}",
+        f"- Fleets with a hardening gap: {s['hardening_gap_count']}",
+        f"- Fleets with a patch / stale check-in / overdue audit gap: {s['patch_stale_gap_count']}",
+        f"- Stale check-in endpoints: {s['total_stale_checkin_endpoints']}",
+        f"- Weighted EDR active: {s['weighted_edr_active_pct']}%",
+        f"- Weighted FIPS full-disk encryption: {s['weighted_fde_encrypted_pct']}%",
+        f"- Weighted CIS benchmark pass: {s['weighted_cis_pass_pct']}%",
+        "",
+        "## Fleets",
+        "",
+        "| Fleet | Name | OS | Tier | Status | Endpoints | EDR % | Tamper | MDM % | FDE % | TPM2 % | CIS % | Local admin removed % | Patch SLA | Stale | USB blocked | Last audit | Age (days) | Verdict |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+    for x in rep["fleets"]:
+        lines.append(
+            f"| {md(x['fleet_code'])} | {md(x['fleet_name'])} | {md(x['os_family'])} | {md(x['fleet_tier'])} | "
+            f"{md(x['status'])} | {x['total_endpoints']} | {x['edr_active_pct']} | {x['edr_tamper_protection_enabled']} | "
+            f"{x['mdm_enrolled_pct']} | {x['fde_fips_encrypted_pct']} | {x['tpm2_secure_boot_pct']} | "
+            f"{x['cis_benchmark_pass_pct']} | {x['local_admin_removed_pct']} | {x['critical_os_patch_sla_met']} | "
+            f"{x['stale_checkin_endpoints']} | {x['usb_removable_media_blocked']} | {dv(x['last_audit_date'])} | "
+            f"{dv(x['audit_age_days'])} | {x['verdict']} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["fleets"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['fleet_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings. Endpoint fleets meet the audited EDR, MDM enrollment, FIPS full-disk encryption, TPM 2.0 secure boot, CIS hardening, local admin removal, patch SLA, stale check-in, USB removable media and 90-day audit checks.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/endpoint-edr-mdm-fde-cis-audit")
+def api_contracts_endpoint_edr_mdm_fde_cis_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_endpoint_edr_mdm_fde_cis_audit(
+        os_family=p.get("os_family") or "", fleet_tier=p.get("fleet_tier") or "", status=p.get("status") or "",
+        edr_gap=p.get("edr_gap"),
+        mdm_fde_gap=p.get("mdm_fde_gap"),
+        hardening_gap=p.get("hardening_gap"),
+        patch_stale_gap=p.get("patch_stale_gap"),
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_endpoint_edr_mdm_fde_cis_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-endpoint-edr-mdm-fde-cis-audit.md"'},
         )
     return JSONResponse(rep)

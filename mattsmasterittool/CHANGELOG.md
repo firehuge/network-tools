@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 19.2.0-beta.1 (2026-12-25) — 600 Combined Posture Landmark (500 Server + 100 Network) & Enterprise Endpoint EDR/MDM/FDE/CIS Auditor
+
+### Highlights
+- **Enterprise Server Posture 500-Pillar / 600 Combined Posture Landmark (`v1900-server-posture-500p-landmark`):**
+  - Added Server Posture Pillars 491–500, reaching the **600 Combined Posture Domains & Pillars Landmark (500 Server + 100 Network)**.
+- **Enterprise Endpoint EDR, MDM, Full-Disk Encryption (FDE) & CIS Hardening Governance Auditor (`v1890-endpoint-edr-mdm-fde-cis-audit`):**
+  - Added `GET /api/v1/contracts/endpoint-edr-mdm-fde-cis-audit` and `k_endpoint_edr_mdm_fleets` with seeded demo fleet telemetry.
+- **OSPF/IS-IS Graceful Restart NSF, S-BFD, MSDP Anycast-RP & 802.1ad QinQ Suite (`v1920-fw-nsf-sbfd-msdp-qinq-suite`, `FWV85A`–`FWV85D`):**
+  - Added four enterprise network/firewall auditors covering OSPF/IS-IS NSF helper hardening, RFC 7880 S-BFD SR-TE liveness, RFC 3618 MSDP SA-filtering, and 802.1ad QinQ double-tag VLAN-hopping defense.
+
 ## 19.1.0-beta.1 (2026-12-25) — 590 Combined Posture (490 Server + 100 Network), SaaS SSPM/OAuth Auditor & PPPoE/MPLS-OAM/VPLS/BGP-RTC Suite
 
 ### Highlights
