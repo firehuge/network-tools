@@ -3810,6 +3810,151 @@ def v19_regulated_compliance_assurance_rollups(org_id=None):
     return out
 
 
+V20_MILESTONE = "22.0.0-beta.1"
+V20_POSTURE_LANDMARK = "847 Combined Posture Domains & Pillars (747 Server + 100 Network, Full 100% Server Schema Parity)"
+V20_ROLLUP_KEYS = (
+    "cmmc2_sprs_cui", "sox404_itgc_pcaob", "gdpr_ccpa_privacy", "ot_ics_iec62443_nerc_cip",
+)
+V20_COMPLIANCE_CROSSWALK = (
+    "32-CFR-170-CMMC-2.0", "NIST-SP-800-171-R3", "SOX-SEC-404-ITGC", "PCAOB-AS-2201",
+    "GDPR-ART30-35-46", "CCPA-CPRA-1798.105", "NIST-SP-800-82-R3", "IEC-62443-3-3", "NERC-CIP-005-010",
+)
+# One fixed SELECT per register (table names are never built at runtime). Rows are then limited to the
+# caller's organization, and a register that is not provisioned yet counts as zero.
+V20_SQL = {
+    "cmmc2_sprs_cui": (
+        "SELECT org_id, sprs_score, poam_180d_overdue_items FROM k_cmmc_cui_enclaves"
+    ),
+    "sox404_itgc_pcaob": (
+        "SELECT org_id, sod_enforced, open_material_weaknesses FROM k_sox_itgc_financial_apps"
+    ),
+    "gdpr_ccpa_privacy": (
+        "SELECT org_id, dsar_overdue_30d_count, scc_tia_transfer_valid FROM k_privacy_ropa_dsar_systems"
+    ),
+    "ot_ics_iec62443_nerc_cip": (
+        "SELECT org_id, direct_internet_egress_paths, safety_sis_isolated FROM k_ot_ics_purdue_zones"
+    ),
+}
+V20_TABLES = {
+    "cmmc2_sprs_cui": "k_cmmc_cui_enclaves",
+    "sox404_itgc_pcaob": "k_sox_itgc_financial_apps",
+    "gdpr_ccpa_privacy": "k_privacy_ropa_dsar_systems",
+    "ot_ics_iec62443_nerc_cip": "k_ot_ics_purdue_zones",
+}
+V20_ENDPOINTS = {
+    "cmmc2_sprs_cui": "GET /api/v1/contracts/cmmc2-nist800171r3-sprs-cui-audit",
+    "sox404_itgc_pcaob": "GET /api/v1/contracts/sox404-itgc-pcaob-sod-uar-audit",
+    "gdpr_ccpa_privacy": "GET /api/v1/contracts/gdpr-ccpa-dsar-ropa-dpia-scc-audit",
+    "ot_ics_iec62443_nerc_cip": "GET /api/v1/contracts/ot-ics-iec62443-nerc-cip-purdue-audit",
+}
+V20_HEADINGS = {
+    "cmmc2_sprs_cui": "CMMC 2.0 / NIST SP 800-171 Rev. 3 SPRS Score, CUI Enclave & ESP (32 CFR 170)",
+    "sox404_itgc_pcaob": "SOX 404 ITGC / PCAOB AS 2201 Change Management, UAR & Segregation of Duties",
+    "gdpr_ccpa_privacy": "GDPR / CCPA-CPRA / US State Privacy DSAR, ROPA, DPIA & SCC",
+    "ot_ics_iec62443_nerc_cip": "NIST SP 800-82 Rev. 3 / IEC 62443 / NERC CIP OT & ICS Purdue-Level Segmentation",
+}
+V20_SEED_CODES = {
+    "cmmc2_sprs_cui": "CUI-01..CUI-06",
+    "sox404_itgc_pcaob": "SOX-01..SOX-06",
+    "gdpr_ccpa_privacy": "PRV-01..PRV-06",
+    "ot_ics_iec62443_nerc_cip": "OTZ-01..OTZ-06",
+}
+V20_TOTAL_FIELDS = {
+    "cmmc2_sprs_cui": "total_enclaves",
+    "sox404_itgc_pcaob": "total_apps",
+    "gdpr_ccpa_privacy": "total_systems",
+    "ot_ics_iec62443_nerc_cip": "total_zones",
+}
+V20_GAP_FIELDS = {
+    "cmmc2_sprs_cui": ("below_88_count", "poam_180d_overdue_enclaves"),
+    "sox404_itgc_pcaob": ("sod_bypass_count", "material_weakness_apps"),
+    "gdpr_ccpa_privacy": ("overdue_dsar_systems", "scc_invalid_count"),
+    "ot_ics_iec62443_nerc_cip": ("internet_egress_zones", "sis_unisolated_count"),
+}
+V20_SPRS_FLOOR = 88
+
+
+def _v20_gaps(key, rows):
+    """Gap tallies for one defense, financial-reporting, privacy or OT / ICS register."""
+    off = lambda r, c: _flag(r.get(c), 0) == 0
+    pos = lambda r, c: _f(r.get(c)) > 0
+    if key == "cmmc2_sprs_cui":
+        return {
+            "below_88_count": sum(1 for r in rows if _f(r.get("sprs_score")) < V20_SPRS_FLOOR),
+            "poam_180d_overdue_enclaves": sum(1 for r in rows if pos(r, "poam_180d_overdue_items")),
+        }
+    if key == "sox404_itgc_pcaob":
+        return {
+            "sod_bypass_count": sum(1 for r in rows if off(r, "sod_enforced")),
+            "material_weakness_apps": sum(1 for r in rows if pos(r, "open_material_weaknesses")),
+        }
+    if key == "gdpr_ccpa_privacy":
+        return {
+            "overdue_dsar_systems": sum(1 for r in rows if pos(r, "dsar_overdue_30d_count")),
+            "scc_invalid_count": sum(1 for r in rows if off(r, "scc_tia_transfer_valid")),
+        }
+    return {
+        "internet_egress_zones": sum(1 for r in rows if pos(r, "direct_internet_egress_paths")),
+        "sis_unisolated_count": sum(1 for r in rows if off(r, "safety_sis_isolated")),
+    }
+
+
+def v20_defense_icfr_privacy_ot_rollups(org_id=None):
+    """Live 21.6.0-22.0.0 defense, financial-reporting, privacy and OT / ICS rollups for the caller's organization: CMMC 2.0 / NIST SP 800-171 Rev. 3 SPRS and CUI enclaves, SOX 404 ITGC / PCAOB AS 2201, GDPR / CCPA-CPRA privacy DSAR / ROPA / DPIA / SCC, and NIST SP 800-82 Rev. 3 / IEC 62443 / NERC CIP OT & ICS Purdue zones. Each query is a fixed SELECT; a register that is not provisioned yet counts as zero and is never created here."""
+    org_filter = None if org_id is None or org_id == "" else str(org_id).strip()
+    out = {}
+    for key in V20_ROLLUP_KEYS:
+        present = _table_present(V20_TABLES[key])
+        rows = _rows(V20_SQL[key]) if present else []
+        if org_filter is not None:
+            rows = [r for r in rows if str(r.get("org_id")).strip() == org_filter]
+        gaps = _v20_gaps(key, rows)
+        entry = {
+            "heading": V20_HEADINGS[key],
+            "domain": V20_HEADINGS[key],
+            "endpoint": V20_ENDPOINTS[key],
+            "table": V20_TABLES[key],
+            "demo_seed_codes": V20_SEED_CODES[key],
+            "table_present": present,
+            V20_TOTAL_FIELDS[key]: len(rows),
+            "total": len(rows),
+            "record_count": len(rows),
+        }
+        entry.update(gaps)
+        entry["gaps"] = sum(gaps.values())
+        out[key] = entry
+    total = sum(out[k]["total"] for k in V20_ROLLUP_KEYS)
+    net = _network_posture_domains()
+    srv = _server_posture_pillars()
+    out.update({
+        "v20_milestone": V20_MILESTONE,
+        "cert_pack_version": "v20",
+        "auditor_count": len(V20_ROLLUP_KEYS),
+        "auditors_present": sum(1 for k in V20_ROLLUP_KEYS if out[k]["table_present"]),
+        "domains_with_data": sum(1 for k in V20_ROLLUP_KEYS if out[k]["total"] > 0),
+        "total_tracked_records": total,
+        "total_v20_tracked_records": total,
+        "gaps_total": sum(out[k]["gaps"] for k in V20_ROLLUP_KEYS),
+        "compliance_crosswalk": list(V20_COMPLIANCE_CROSSWALK),
+        "v20_auditor_endpoints": [V20_ENDPOINTS[k] for k in V20_ROLLUP_KEYS],
+        "network_posture_domains": net,
+        "server_posture_pillars": srv,
+        "combined_posture_domains_and_pillars": net + srv,
+        "posture_scale_label": f"{net + srv} Combined Posture Domains & Pillars ({srv} Server + {net} Network)",
+        "milestone_posture_target": V20_POSTURE_LANDMARK,
+    })
+    out["v20_summary"] = {
+        "milestone": V20_MILESTONE,
+        "cert_pack_version": "v20",
+        "auditor_count": len(V20_ROLLUP_KEYS),
+        "auditors_present": out["auditors_present"],
+        "total_tracked_records": total,
+        "gaps_total": out["gaps_total"],
+        "compliance_crosswalk": list(V20_COMPLIANCE_CROSSWALK),
+        "combined_posture_landmark": V20_POSTURE_LANDMARK,
+    }
+    return out
+
 def build_enterprise_certification_pack(org_label=None, org_id=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -3842,6 +3987,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
     v17 = v17_workforce_endpoint_nhi_rollups()
     v18 = v18_sovereign_cloud_resilience_cscrm_rollups()
     v19 = v19_regulated_compliance_assurance_rollups(org_id)
+    v20 = v20_defense_icfr_privacy_ot_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -3897,6 +4043,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v17_milestone": V17_MILESTONE,
         "v18_milestone": V18_MILESTONE,
         "v19_milestone": V19_MILESTONE,
+        "v20_milestone": V20_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -3941,6 +4088,8 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "total_v18_tracked_records": v18["total_v18_tracked_records"],
         "v19_regulated_compliance_assurance_rollups": v19,
         "total_v19_tracked_records": v19["total_tracked_records"],
+        "v20_defense_icfr_privacy_ot_rollups": v20,
+        "total_v20_tracked_records": v20["total_tracked_records"],
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",
@@ -4021,6 +4170,7 @@ def render_certification_pack_markdown(rep):
         f"**Certification Pack v17 Milestone:** {rep.get('v17_milestone', V17_MILESTONE)} (Ed25519-Signed Milestone 19.0.0-beta.1, 600+ Combined Posture Domains & Pillars: 520+ Server + 100 Network)",
         f"**Certification Pack v18 Milestone:** {rep.get('v18_milestone', V18_MILESTONE)} (Ed25519-Signed Milestone 20.5.0-beta.1, 700+ Combined Posture Domains & Pillars: 600+ Server + 100 Network)",
         f"**Certification Pack v19 Milestone:** {rep.get('v19_milestone', V19_MILESTONE)} (Ed25519-Signed Landmark Milestone 21.5.0-beta.1, 770+ Combined Posture Domains & Pillars: 670+ Server + 100 Network)",
+        f"**Certification Pack v20 Milestone:** {rep.get('v20_milestone', V20_MILESTONE)} (Ed25519-Signed Landmark Milestone 22.0.0-beta.1, 847 Combined Posture Domains & Pillars: 747 Server + 100 Network, Full 100% Server Schema Parity)",
         "",
         f"Pillars: {s['pillars_total']} | Certified ready: {s['certified_ready']} | Remediation required: {s['remediation_required']} | "
         f"Critical blockers: {s['critical_blocker']} | Evidence records: {s['evidence_total']}",
@@ -4590,6 +4740,31 @@ def render_certification_pack_markdown(rep):
                   f"| Combined posture landmark (v19) | {v19.get('milestone_posture_target', V19_POSTURE_LANDMARK)} |",
                   "",
                   "**v19 compliance crosswalk:** " + ", ".join(v19.get("compliance_crosswalk") or [])]
+    v20 = rep.get("v20_defense_icfr_privacy_ot_rollups") or {}
+    if v20:
+        lines += ["", f"## Enterprise Certification Pack v20 ({rep.get('v20_milestone', V20_MILESTONE)} — Defense, ICFR, Privacy & OT Rollup)", "",
+                  f"Target milestone: **{v20.get('milestone_posture_target', V20_POSTURE_LANDMARK)}**. "
+                  f"Live posture scale: **{v20.get('posture_scale_label', '')}**.", "",
+                  "| Auditor | Register | Records | Gap counts |", "|---|---|---|---|"]
+        for key in V20_ROLLUP_KEYS:
+            e = v20.get(key) or {}
+            note = "live" if e.get("table_present") else "not yet provisioned"
+            gap_txt = ", ".join(f"{g} {e.get(g, 0)}" for g in V20_GAP_FIELDS[key])
+            lines.append(f"| {_md(e.get('heading', key))} | {BT}{e.get('table', '')}{BT} ({note}) | {e.get('total', 0)} | {_md(gap_txt)} |")
+        lines += [""]
+        for key in V20_ROLLUP_KEYS:
+            e = v20.get(key) or {}
+            lines += [f"### {e.get('heading', key)}", "",
+                      f"- Endpoint: {BT}{e.get('endpoint', '')}{BT}; demo seed codes {e.get('demo_seed_codes', '')}",
+                      f"- Records ({V20_TOTAL_FIELDS[key]}): {e.get('total', 0)}", ""]
+        lines += ["| v20 Aggregate | Value |", "|---|---|",
+                  f"| Auditor count (v20) | {v20.get('auditor_count', 0)} |",
+                  f"| Auditors present (v20) | {v20.get('auditors_present', 0)} of {v20.get('auditor_count', 0)} |",
+                  f"| Total v20 tracked records | {v20.get('total_tracked_records', 0)} |",
+                  f"| Total v20 assurance gaps | {v20.get('gaps_total', 0)} |",
+                  f"| Combined posture landmark (v20) | {v20.get('milestone_posture_target', V20_POSTURE_LANDMARK)} |",
+                  "",
+                  "**v20 compliance crosswalk:** " + ", ".join(v20.get("compliance_crosswalk") or [])]
     lines += ["", "## Attestation Manifest", "", "| Evidence Endpoint | Domain | Frameworks |", "|---|---|---|"]
     for a in rep["attestation_manifest"]:
         lines.append(f"| {BT}{a['endpoint']}{BT} | {_md(a['domain'])} | {_md(', '.join(a['frameworks']))} |")

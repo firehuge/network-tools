@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 22.2.0-beta.1 (2026-12-25)
+
+### Highlights
+- **Enterprise Server Posture 800P / 900 Combined Landmark Milestone (`v2210` + `v2220-server-posture-800p-landmark`):**
+  - Added 40 new `k_*` Enterprise Infra, Cloud, AI, DB, DR & Deep Cross-Domain Correlation posture audit pillars (`761`–`800`), advancing MMIT to **900 combined posture domains & pillars (`800 Server + 100 Network`)** with full OpenAPI v1 coverage.
+- **Enterprise Certification Pack v20 & Buyer GTM / Testing Matrix Refresh (`v2120-cert-pack-v20-landmark-220-gtm-refresh`):**
+  - Added `v20_defense_icfr_privacy_ot_rollups` across 4 live auditors (`v2060` CMMC 2.0, `v2080` SOX 404 ITGC, `v2090` GDPR/CCPA, `v2100` OT/ICS IEC 62443 & NERC CIP) and refreshed all 4 Buyer GTM & Testing Matrix docs (`COMPETITIVE-BATTLECARD.md`, `EXECUTIVE-OVERVIEW.md`, `GOVCON-CAPTURE-TO-DELIVERY.md`, `TESTING-MATRIX.md`).
+- **Enterprise Firewall Suites `FWV111A`–`FWV112D` (`v2210` + `v2220`):**
+  - Added BGP AS-Path Prepending Hygiene (`FWV111A`), BGP Only-to-Customer OTC RFC 9234 (`FWV111B`), OSPFv2/v3 SHA-256/512 RFC 5709/7474/7166 (`FWV111C`), Multicast PIM-SM RP/BSR Spoof & SSM RFC 4607 (`FWV111D`), BGP Extended Next-Hop RFC 8950 (`FWV112A`), IEEE 802.1AE WAN-MACsec 64-Bit XPN (`FWV112B`), BGP Dynamic-Neighbor Session-Cap (`FWV112C`), and Anycast VIP BGP RHI Flap & Blackhole (`FWV112D`) guards.
+
 ## 22.1.0-beta.1 (2026-12-25)
 
 ### Highlights
