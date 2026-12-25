@@ -41881,6 +41881,74 @@
         ]
       }
     },
+    "/api/v1/contracts/glba-nydfs500-finserv-audit": {
+      "get": {
+        "description": "Audits k_glba_nydfs500_programs of financial services programs against the GLBA Safeguards Rule (16 CFR Part 314) and NYDFS 23 NYCRR Part 500, including GLBA 314.4(a) and NYDFS 500.04 Qualified Individual or CISO designation, the annual written board report, NYDFS 500.17(b) annual CISO certification, GLBA 314.4(c)(5) and NYDFS 500.12 universal multi-factor authentication, GLBA 314.4(c)(3) and NYDFS 500.15 encryption of customer NPI, annual penetration testing, biannual vulnerability scanning, NYDFS Class A 500.14(b) endpoint detection and SIEM monitoring and 500.7(c) privileged access vaults, NYDFS 500.17(a) 72-hour incident notification and 500.17(c) 24-hour extortion payment notification, and third-party service provider oversight; flags a program with no named Qualified Individual, a board report missing or older than 365 days, a NYDFS certification acknowledged as noncompliant, overdue, missing or older than 365 days, MFA below 100 percent, unencrypted NPI, a penetration test missing or older than 365 days, a vulnerability scan missing or older than 180 days, a Class A program without EDR/SIEM or a PAM vault, NYDFS notification SLAs above 72 or 24 hours, a board report, certification or penetration test older than 300 days, a vulnerability scan older than 150 days, a third-party review missing or older than 365 days and open audit gaps; returns per-program compliance score and pass/warn/fail status, days since board report, CISO certification, penetration test and vulnerability scan, summary KPIs and crosswalk IDs (?regime_scope=glba|nydfs500|dual_glba_nydfs&entity_tier=nydfs_class_a|nydfs_standard|glba_nonbank_fi|dual_glba_nydfs&status=pass|warn|fail&class_a_only=1|true|0|false&cert_overdue_only=1|true|0|false&contract_id=&format=md).",
+        "operationId": "getGlbaNydfs500FinservAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "GLBA Safeguards Rule & NYDFS 23 NYCRR Part 500 Financial Services Cybersecurity, Qualified Individual Board Report, 72-Hour Incident SLA & Annual CISO Certification auditor (JSON or Markdown)",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/gsa-prc-mfc-pricing-audit": {
       "get": {
         "description": "Audits k_gsa_prc_pricing_schedules against GSAR 552.238-81 Price Reductions Clause and Basis of Award monitoring, GSAR 552.238-80 Industrial Funding Fee (0.75%) and quarterly sales reporting, GSA Transactional Data Reporting (TDR) and Commercial Sales Practice (CSP-1) governance, and False Claims Act (31 U.S.C. 3729) pricing integrity and commercial MFN guardrails; flags a non-exempt commercial discount above the Basis of Award tracking discount (PRC / MFN breach with retroactive rebate exposure), GSA MAS Industrial Funding Fee remittance more than 30 days delinquent, GSA MAS Industrial Funding Fee remitted below 0.75%, a published catalog or eMod price list out of sync with the approved modification, a missing or stale (>365 days) CSP certification on non-TDR schedules, GSA MAS IFF remittance 1-30 days past due, a government / MFC net discount trailing the Basis of Award baseline, an Economic Price Adjustment modification pending more than 90 days, CSP recertification approaching the 365-day window and commercial discount headroom within 1.0% of the PRC trigger; returns per-schedule discount overage, PRC trigger, estimated clawback, expected IFF, days since CSP certification, pricing compliance score and PASS/WARN/FAIL grade, summary KPIs, overall grade and prioritized remediation (?vehicle_type=gsa_mas_it|gsa_mas_prof_svcs|nasa_sewp|commercial_mfn|state_cooperative|cloud_marketplace&status=active|remediating|audit_hold|certified&prc_breach_only=1|true|0|false&iff_delinquent_only=1|true|0|false&contract_id=&format=md).",
@@ -70639,6 +70707,113 @@
         ]
       }
     },
+    "/api/v1/network/dc-vxlan-evpn-vtep-underlay-sec/audit": {
+      "post": {
+        "description": "Evaluates data-center leaf-spine VXLAN/EVPN security controls against RFC 7432, NIST SP 800-53 SC-7 and DISA STIG.",
+        "operationId": "auditDcVxlanEvpnVtepUnderlaySec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "bgp_evpn_auth_enforced": {
+                      "description": "Spine-leaf BGP EVPN sessions enforce MD5/TCP-AO authentication",
+                      "type": "boolean"
+                    },
+                    "dc_fabric": {
+                      "description": "Data-center leaf-spine VXLAN/EVPN fabric name",
+                      "type": "string"
+                    },
+                    "evpn_anomalies_siem": {
+                      "description": "MAC-move damping trips, BGP EVPN flaps and VTEP drops streamed to SIEM",
+                      "type": "boolean"
+                    },
+                    "fabric_vendor": {
+                      "description": "Vendor (Arista EOS EVPN, Cisco NX-OS/ACI, Juniper Apstra)",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "Identified DC VXLAN/EVPN fabric & underlay isolation findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "inter_vrf_fw_service_chained": {
+                      "description": "Inter-tenant VRF routing service-chained through stateful NGFW cluster",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "underlay_overlay_isolated": {
+                      "description": "Underlay loopbacks/P2P links strictly unreachable from tenant overlay VRFs",
+                      "type": "boolean"
+                    },
+                    "vtep_and_mac_move_guarded": {
+                      "description": "Rogue VTEP UDP/4789 injection blocked; EVPN MAC-mobility storm damping active",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit data-center VXLAN/EVPN fabrics for underlay-to-overlay isolation, BGP EVPN auth, rogue-VTEP/MAC-move guards & inter-VRF NGFW chaining",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/dci-dark-fiber-macsec-aes256/audit": {
       "post": {
         "description": "Evaluates inter-DC optical and dark-fiber MACsec encryption controls against NIST SC-8/SC-13 and IEEE 802.1AEcg.",
@@ -74358,6 +74533,113 @@
         ]
       }
     },
+    "/api/v1/network/fw-syslog-tls-rfc5425-pipeline/audit": {
+      "post": {
+        "description": "Evaluates firewall syslog-TLS and tamper-resilient logging pipelines against RFC 5425, OMB M-21-31 (EL3) and NIST AU-4/AU-8/AU-9.",
+        "operationId": "auditFwSyslogTlsRfc5425Pipeline",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "collector_stack": {
+                      "description": "Collector (Cribl Stream, Splunk SC4S, rsyslog-TLS, Panorama Log Collector)",
+                      "type": "string"
+                    },
+                    "deny_and_admin_100pct_logged": {
+                      "description": "100% of implicit-deny rules, threat blocks and admin audits logged",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified firewall syslog-TLS & SIEM pipeline findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "local_spool_buffer_enabled": {
+                      "description": "Persistent local disk queue buffers logs during SIEM collector maintenance",
+                      "type": "boolean"
+                    },
+                    "log_pipeline": {
+                      "description": "Firewall / network syslog forwarding pipeline name",
+                      "type": "string"
+                    },
+                    "ntp_skew_under_100ms": {
+                      "description": "All exporters synced to authenticated NTP/NTS within <100ms clock skew",
+                      "type": "boolean"
+                    },
+                    "rfc5425_mtls_no_udp514": {
+                      "description": "Syslog forwarded over RFC 5425 TLS/mTLS (zero cleartext UDP/514 over WAN)",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "siem_silence_alert_15m": {
+                      "description": "Automated SIEM health alert fires within 15 minutes of exporter silence",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit firewall logging pipelines for RFC 5425 Syslog-over-mTLS, persistent disk-spool buffers, <100ms NTP sync & <15m SIEM silence alerts",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/gnmi-netconf-telemetry/audit": {
       "post": {
         "description": "Audits Cisco MDT/NETCONF-YANG, Arista gNMI, Juniper JTI, Nokia SR Linux, and SONiC gNMI configs for TLS/mTLS enforcement, management VRF scoping, strong SSH/TLS crypto, RFC 8341 NACM read-only RBAC, session guardrails, and mutation accounting.",
@@ -75866,6 +76148,113 @@
           }
         ],
         "summary": "Audit Purdue Level 3.5 IIoT/OT brokers for OPC-UA SignAndEncrypt, MQTT TLS 1.3 mTLS, PLC write-back blocks & dual-FW/data-diode isolation",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/inline-ips-ids-cve-sig-freshness/audit": {
+      "post": {
+        "description": "Evaluates inline IPS/IDS signature freshness and CVE blocking controls against PCI-DSS v4.0.1 Req 11.5.1, NIST SP 800-94 and CISA BOD 22-01.",
+        "operationId": "auditInlineIpsIdsCveSigFreshness",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "findings": {
+                      "description": "Identified inline IPS/IDS signature freshness & blocking findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "high_crit_cve_blocking_on": {
+                      "description": "High & Critical CVE signatures enforce Drop/Reset-Both (not Alert-Only)",
+                      "type": "boolean"
+                    },
+                    "ips_blocks_streamed_siem": {
+                      "description": "IPS blocks, exploit signatures and sensor health alerts streamed to SIEM",
+                      "type": "boolean"
+                    },
+                    "ips_engine": {
+                      "description": "Engine (PAN-OS Threat Prevention, FortiGuard IPS, Snort 3, Suricata)",
+                      "type": "string"
+                    },
+                    "ips_sensor_group": {
+                      "description": "Inline NGFW/IPS sensor group or perimeter inspection tier",
+                      "type": "string"
+                    },
+                    "no_stale_global_suppressions": {
+                      "description": "IPS signature exclusions scoped to specific hosts with expiry dates",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "sig_updates_under_24h": {
+                      "description": "Automated IPS/vulnerability signature feeds update every <=24 hours",
+                      "type": "boolean"
+                    },
+                    "tls_decrypted_stream_fed": {
+                      "description": "Decrypted inbound/outbound TLS traffic inspected by inline IPS engine",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit inline NGFW/IPS engines for <24h signature freshness, High/Critical CVE blocking mode, TLS-decrypted feeds & clean exclusions",
         "tags": [
           "Firewall"
         ]
@@ -92242,6 +92631,113 @@
           }
         ],
         "summary": "Audit SD-WAN branch overlays for AES-256-GCM IPsec, VRF segmentation, DIA inspection & dual-underlay SLA",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/sdwan-overlay-vrf-dia-control/audit": {
+      "post": {
+        "description": "Evaluates enterprise SD-WAN overlay segmentation and control-plane security against NIST SC-7/IA-3 and CISA Zero Trust.",
+        "operationId": "auditSdwanOverlayVrfDiaControl",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "ctrl_plane_certs_auto_rotated": {
+                      "description": "Control-plane DTLS/TLS X.509 device certificates auto-rotated before expiry",
+                      "type": "boolean"
+                    },
+                    "dia_breakout_inspected": {
+                      "description": "Local Direct Internet Access (DIA) routed through local NGFW or cloud SWG",
+                      "type": "boolean"
+                    },
+                    "end_to_end_vrf_isolated": {
+                      "description": "Corp, Guest, IoT and PCI/OT VRFs strictly isolated across overlay tunnels",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified SD-WAN overlay VRF, DIA & control-plane findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "sdwan_fabric": {
+                      "description": "Enterprise SD-WAN fabric or regional branch cohort",
+                      "type": "string"
+                    },
+                    "sdwan_tunnels_policy_siem": {
+                      "description": "Overlay tunnel drops, DIA blocks and controller policy edits streamed to SIEM",
+                      "type": "boolean"
+                    },
+                    "sdwan_vendor": {
+                      "description": "Vendor (Cisco Catalyst SD-WAN, Prisma SD-WAN, Fortinet, VeloCloud)",
+                      "type": "string"
+                    },
+                    "ztp_hardware_tpm_verified": {
+                      "description": "Zero-touch branch onboarding validates hardware TPM/serial allowlist",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit SD-WAN fabrics for end-to-end VRF isolation, inspected local DIA breakout, auto-rotated control-plane X.509 certs & TPM ZTP onboarding",
         "tags": [
           "Firewall"
         ]

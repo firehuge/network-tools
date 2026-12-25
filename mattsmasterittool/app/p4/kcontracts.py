@@ -550,6 +550,7 @@ def migrate():
         c.executescript(CMMC_SPRS_SCHEMA)
         c.executescript(ISO27001_SOC2_ISMS_SCHEMA)
         c.executescript(CJIS_IRS_SR_SCHEMA)
+        c.executescript(GLBA_NYDFS_SCHEMA)
         c.execute("CREATE TABLE IF NOT EXISTS fin_customer_contracts(id INTEGER PRIMARY KEY, org_id INTEGER, opp_id INTEGER, name TEXT, kind TEXT, start TEXT, end_date TEXT, value REAL, status TEXT DEFAULT 'Active', notes TEXT, created TEXT)")
         have = {r[1] for r in c.execute("PRAGMA table_info(fin_customer_contracts)").fetchall()}
         for col, decl in K_COLS:
@@ -21335,5 +21336,420 @@ def api_contracts_cjis_irs1075_stateramp_audit(request: Request):
             render_cjis_irs1075_stateramp_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-cjis-irs1075-stateramp-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+GLBA_NYDFS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_glba_nydfs500_programs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER,
+    contract_id INTEGER,
+    program_code TEXT NOT NULL,
+    entity_name TEXT NOT NULL,
+    entity_tier TEXT NOT NULL DEFAULT 'glba_nonbank_fi',
+    regime_scope TEXT NOT NULL DEFAULT 'glba',
+    qualified_individual_named INTEGER NOT NULL DEFAULT 1,
+    last_board_report_date TEXT,
+    ciso_annual_cert_date TEXT,
+    ciso_cert_status TEXT NOT NULL DEFAULT 'n/a',
+    mfa_enforced_pct REAL NOT NULL DEFAULT 100.0,
+    npi_encrypted_at_rest_transit INTEGER NOT NULL DEFAULT 1,
+    last_pentest_date TEXT,
+    last_vuln_scan_date TEXT,
+    edr_siem_active INTEGER NOT NULL DEFAULT 1,
+    pam_vault_active INTEGER NOT NULL DEFAULT 1,
+    incident_notify_sla_hours INTEGER NOT NULL DEFAULT 72,
+    extortion_notify_sla_hours INTEGER NOT NULL DEFAULT 24,
+    third_party_vendor_review_date TEXT,
+    open_audit_gaps INTEGER NOT NULL DEFAULT 0,
+    program_owner TEXT,
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+"""
+
+
+GLBA_NYDFS_REGIMES = ("glba", "nydfs500", "dual_glba_nydfs")
+
+
+GLBA_NYDFS_TIERS = ("nydfs_class_a", "nydfs_standard", "glba_nonbank_fi", "dual_glba_nydfs")
+
+
+GLBA_NYDFS_STATUSES = ("pass", "warn", "fail")
+
+
+GLBA_NYDFS_NYDFS_SCOPES = ("nydfs500", "dual_glba_nydfs")
+
+
+GLBA_NYDFS_CERT_BAD = ("ack_noncompliance", "overdue")
+
+
+GLBA_NYDFS_CROSSWALK_IDS = [
+    "GLBA 16 CFR Part 314",
+    "NYDFS 23 NYCRR Part 500",
+    "NIST CSF 2.0",
+    "NIST SP 800-53 Rev 5",
+    "FFIEC CAT",
+]
+
+
+GLBA_NYDFS_FAIL_PENALTY = 25
+
+
+GLBA_NYDFS_WARN_PENALTY = 8
+
+
+GLBA_NYDFS_ANNUAL_FAIL_DAYS = 365
+
+
+GLBA_NYDFS_ANNUAL_WARN_DAYS = 300
+
+
+GLBA_NYDFS_SCAN_FAIL_DAYS = 180
+
+
+GLBA_NYDFS_SCAN_WARN_DAYS = 150
+
+
+GLBA_NYDFS_INCIDENT_SLA_HOURS = 72
+
+
+GLBA_NYDFS_EXTORTION_SLA_HOURS = 24
+
+
+def ensure_glba_nydfs500_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(GLBA_NYDFS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _glba_nydfs_float(v, default: float = 0.0) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def _glba_nydfs_age(raw, today):
+    d = _vt_date(raw)
+    if d is None:
+        return None
+    return max(0, (today - d).days)
+
+
+def _glba_nydfs_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def build_glba_nydfs500_finserv_audit(regime_scope: str = "", entity_tier: str = "", status: str = "",
+                                      class_a_only=None, cert_overdue_only=None, contract_id: int = 0) -> dict:
+    """Audit financial services programs against the GLBA Safeguards Rule and NYDFS 23 NYCRR Part 500 cybersecurity requirements."""
+    ensure_glba_nydfs500_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    regime_filter = str(regime_scope or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if regime_filter not in GLBA_NYDFS_REGIMES:
+        regime_filter = ""
+    tier_filter = str(entity_tier or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if tier_filter not in GLBA_NYDFS_TIERS:
+        tier_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in GLBA_NYDFS_STATUSES:
+        status_filter = ""
+    class_a_filter = _vt_bool_filter(class_a_only) == 1
+    cert_filter = _vt_bool_filter(cert_overdue_only) == 1
+    cid_filter = max(0, _ci_int(contract_id, 0))
+
+    rows = _safe_rows(
+        "SELECT id, org_id, contract_id, program_code, entity_name, entity_tier, regime_scope, "
+        "qualified_individual_named, last_board_report_date, ciso_annual_cert_date, ciso_cert_status, "
+        "mfa_enforced_pct, npi_encrypted_at_rest_transit, last_pentest_date, last_vuln_scan_date, "
+        "edr_siem_active, pam_vault_active, incident_notify_sla_hours, extortion_notify_sla_hours, "
+        "third_party_vendor_review_date, open_audit_gaps, program_owner, notes, created_at, updated_at "
+        "FROM k_glba_nydfs500_programs ORDER BY program_code, id"
+    )
+
+    programs: list[dict] = []
+    for r in rows:
+        pid = int(r["id"])
+        raw_cid = r.get("contract_id")
+        cid = _ci_int(raw_cid, 0) if raw_cid is not None else 0
+        code = str(r.get("program_code") or "").strip()
+        name = str(r.get("entity_name") or "").strip()
+        tier = str(r.get("entity_tier") or "").strip().lower()
+        regime = str(r.get("regime_scope") or "").strip().lower()
+        nydfs_in = regime in GLBA_NYDFS_NYDFS_SCOPES
+        class_a = tier == "nydfs_class_a"
+        label = f"{code} {name}".strip()
+        found: list[dict] = []
+
+        def add(severity, fcode, regime_id, detail):
+            found.append({"severity": severity, "code": fcode, "regime": regime_id, "detail": detail})
+
+        qi = 1 if _bcp_flag(r.get("qualified_individual_named"), 1) else 0
+        if qi == 0:
+            add("fail", "qualified_individual_not_named", "glba_nydfs",
+                f"{label}: no Qualified Individual (GLBA 314.4(a)) or CISO (NYDFS 500.04) is named")
+
+        board_raw = str(r.get("last_board_report_date") or "").strip()
+        days_board = _glba_nydfs_age(board_raw, today)
+        if days_board is None:
+            add("fail", "board_report_overdue", "glba_nydfs", f"{label}: annual written report to the board or senior officer is missing or has an invalid date")
+        elif days_board > GLBA_NYDFS_ANNUAL_FAIL_DAYS:
+            add("fail", "board_report_overdue", "glba_nydfs", f"{label}: last annual board report was {days_board} days ago, more than 365 days")
+        elif days_board > GLBA_NYDFS_ANNUAL_WARN_DAYS:
+            add("warn", "board_report_due_soon", "glba_nydfs", f"{label}: last annual board report was {days_board} days ago, more than 300 days")
+
+        cert_raw = str(r.get("ciso_annual_cert_date") or "").strip()
+        days_cert = _glba_nydfs_age(cert_raw, today)
+        cert_status = str(r.get("ciso_cert_status") or "").strip().lower()
+        cert_overdue = False
+        if nydfs_in:
+            if cert_status in GLBA_NYDFS_CERT_BAD:
+                cert_overdue = True
+                add("fail", "ciso_certification_noncompliant", "nydfs500",
+                    f"{label}: NYDFS annual certification status is {cert_status} (500.17(b))")
+            if days_cert is None:
+                cert_overdue = True
+                add("fail", "ciso_annual_certification_overdue", "nydfs500",
+                    f"{label}: NYDFS annual CISO certification date is missing or invalid (500.17(b))")
+            elif days_cert > GLBA_NYDFS_ANNUAL_FAIL_DAYS:
+                cert_overdue = True
+                add("fail", "ciso_annual_certification_overdue", "nydfs500",
+                    f"{label}: NYDFS annual CISO certification was {days_cert} days ago, more than 365 days (500.17(b))")
+            elif days_cert > GLBA_NYDFS_ANNUAL_WARN_DAYS:
+                add("warn", "ciso_annual_certification_due_soon", "nydfs500",
+                    f"{label}: NYDFS annual CISO certification was {days_cert} days ago, more than 300 days")
+
+        mfa = round(_glba_nydfs_float(r.get("mfa_enforced_pct"), 0.0), 2)
+        mfa_gap = mfa < 100.0
+        if mfa_gap:
+            add("fail", "mfa_not_universal", "glba_nydfs",
+                f"{label}: multi-factor authentication is enforced for {mfa}% of access, below 100% (GLBA 314.4(c)(5), NYDFS 500.12)")
+
+        npi_enc = 1 if _bcp_flag(r.get("npi_encrypted_at_rest_transit"), 1) else 0
+        if npi_enc == 0:
+            add("fail", "npi_encryption_gap", "glba_nydfs",
+                f"{label}: customer NPI is not encrypted at rest and in transit (GLBA 314.4(c)(3), NYDFS 500.15)")
+
+        pentest_raw = str(r.get("last_pentest_date") or "").strip()
+        days_pentest = _glba_nydfs_age(pentest_raw, today)
+        if days_pentest is None:
+            add("fail", "pentest_overdue", "glba_nydfs", f"{label}: annual penetration test date is missing or invalid")
+        elif days_pentest > GLBA_NYDFS_ANNUAL_FAIL_DAYS:
+            add("fail", "pentest_overdue", "glba_nydfs", f"{label}: last penetration test was {days_pentest} days ago, more than 365 days")
+        elif days_pentest > GLBA_NYDFS_ANNUAL_WARN_DAYS:
+            add("warn", "pentest_due_soon", "glba_nydfs", f"{label}: last penetration test was {days_pentest} days ago, more than 300 days")
+
+        scan_raw = str(r.get("last_vuln_scan_date") or "").strip()
+        days_scan = _glba_nydfs_age(scan_raw, today)
+        if days_scan is None:
+            add("fail", "vuln_scan_overdue", "glba_nydfs", f"{label}: biannual vulnerability scan date is missing or invalid")
+        elif days_scan > GLBA_NYDFS_SCAN_FAIL_DAYS:
+            add("fail", "vuln_scan_overdue", "glba_nydfs", f"{label}: last vulnerability scan was {days_scan} days ago, more than 180 days")
+        elif days_scan > GLBA_NYDFS_SCAN_WARN_DAYS:
+            add("warn", "vuln_scan_due_soon", "glba_nydfs", f"{label}: last vulnerability scan was {days_scan} days ago, more than 150 days")
+
+        edr = 1 if _bcp_flag(r.get("edr_siem_active"), 1) else 0
+        pam = 1 if _bcp_flag(r.get("pam_vault_active"), 1) else 0
+        if class_a:
+            if edr == 0:
+                add("fail", "class_a_edr_siem_inactive", "nydfs500",
+                    f"{label}: NYDFS Class A entity has no endpoint detection and SIEM monitoring (500.14(b))")
+            if pam == 0:
+                add("fail", "class_a_pam_vault_inactive", "nydfs500",
+                    f"{label}: NYDFS Class A entity has no privileged access management vault (500.7(c))")
+
+        inc_sla = _ci_int(r.get("incident_notify_sla_hours"), 72)
+        ext_sla = _ci_int(r.get("extortion_notify_sla_hours"), 24)
+        sla_breach = False
+        if nydfs_in:
+            if inc_sla > GLBA_NYDFS_INCIDENT_SLA_HOURS:
+                sla_breach = True
+                add("fail", "incident_notify_sla_breach", "nydfs500",
+                    f"{label}: cybersecurity incident notification SLA is {inc_sla} hours, above the 72-hour NYDFS limit (500.17(a))")
+            if ext_sla > GLBA_NYDFS_EXTORTION_SLA_HOURS:
+                sla_breach = True
+                add("fail", "extortion_notify_sla_breach", "nydfs500",
+                    f"{label}: extortion payment notification SLA is {ext_sla} hours, above the 24-hour NYDFS limit (500.17(c))")
+
+        vendor_raw = str(r.get("third_party_vendor_review_date") or "").strip()
+        days_vendor = _glba_nydfs_age(vendor_raw, today)
+        if days_vendor is None:
+            add("warn", "third_party_review_stale", "glba_nydfs", f"{label}: third-party service provider review date is missing or invalid")
+        elif days_vendor > GLBA_NYDFS_ANNUAL_FAIL_DAYS:
+            add("warn", "third_party_review_stale", "glba_nydfs", f"{label}: last third-party service provider review was {days_vendor} days ago, more than 365 days")
+
+        gaps = max(0, _ci_int(r.get("open_audit_gaps"), 0))
+        if gaps > 0:
+            add("warn", "open_audit_gaps", "glba_nydfs", f"{label}: {gaps} audit gap(s) remain open")
+
+        fails = sum(1 for f in found if f["severity"] == "fail")
+        warns = sum(1 for f in found if f["severity"] == "warn")
+        score = max(0, 100 - GLBA_NYDFS_FAIL_PENALTY * fails - GLBA_NYDFS_WARN_PENALTY * warns)
+        computed = "fail" if fails else ("warn" if warns else "pass")
+
+        programs.append({
+            "program_id": pid, "org_id": r.get("org_id"), "contract_id": cid or None,
+            "program_code": code, "entity_name": name,
+            "entity_tier": tier, "regime_scope": regime,
+            "nydfs_in_scope": nydfs_in, "class_a": class_a,
+            "qualified_individual_named": qi,
+            "last_board_report_date": board_raw or None,
+            "days_since_board_report": days_board,
+            "ciso_annual_cert_date": cert_raw or None,
+            "days_since_ciso_cert": days_cert,
+            "ciso_cert_status": cert_status or None,
+            "cert_overdue": bool(cert_overdue),
+            "mfa_enforced_pct": mfa,
+            "mfa_gap": bool(mfa_gap),
+            "npi_encrypted_at_rest_transit": npi_enc,
+            "last_pentest_date": pentest_raw or None,
+            "days_since_pentest": days_pentest,
+            "last_vuln_scan_date": scan_raw or None,
+            "days_since_vuln_scan": days_scan,
+            "edr_siem_active": edr,
+            "pam_vault_active": pam,
+            "incident_notify_sla_hours": inc_sla,
+            "extortion_notify_sla_hours": ext_sla,
+            "sla_breach": bool(sla_breach),
+            "third_party_vendor_review_date": vendor_raw or None,
+            "days_since_vendor_review": days_vendor,
+            "open_audit_gaps": gaps,
+            "program_owner": str(r.get("program_owner") or "").strip(),
+            "notes": str(r.get("notes") or ""),
+            "updated_at": str(r.get("updated_at") or "") or None,
+            "fail_findings": fails, "warn_findings": warns,
+            "score": score, "status": computed,
+            "findings": found,
+        })
+
+    if cid_filter > 0:
+        programs = [x for x in programs if _ci_int(x.get("contract_id"), 0) == cid_filter]
+    if regime_filter:
+        programs = [x for x in programs if x["regime_scope"] == regime_filter]
+    if tier_filter:
+        programs = [x for x in programs if x["entity_tier"] == tier_filter]
+    if status_filter:
+        programs = [x for x in programs if x["status"] == status_filter]
+    if class_a_filter:
+        programs = [x for x in programs if x["class_a"]]
+    if cert_filter:
+        programs = [x for x in programs if x["cert_overdue"]]
+
+    n = len(programs)
+    breakdown = {k: sum(1 for x in programs if x["regime_scope"] == k) for k in GLBA_NYDFS_REGIMES}
+    other = sum(1 for x in programs if x["regime_scope"] not in GLBA_NYDFS_REGIMES)
+    if other:
+        breakdown["other"] = other
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "regime_scope": regime_filter or None,
+            "entity_tier": tier_filter or None,
+            "status": status_filter or None,
+            "class_a_only": class_a_filter,
+            "cert_overdue_only": cert_filter,
+            "contract_id": cid_filter or None,
+        },
+        "summary": {
+            "total_programs": n,
+            "pass_count": sum(1 for x in programs if x["status"] == "pass"),
+            "warn_count": sum(1 for x in programs if x["status"] == "warn"),
+            "fail_count": sum(1 for x in programs if x["status"] == "fail"),
+            "avg_score": round(sum(x["score"] for x in programs) / n, 1) if n else 100.0,
+            "class_a_count": sum(1 for x in programs if x["class_a"]),
+            "cert_overdue_count": sum(1 for x in programs if x["cert_overdue"]),
+            "mfa_gap_count": sum(1 for x in programs if x["mfa_gap"]),
+            "sla_breach_count": sum(1 for x in programs if x["sla_breach"]),
+            "total_open_gaps": sum(x["open_audit_gaps"] for x in programs),
+            "regime_breakdown": breakdown,
+        },
+        "programs": programs,
+        "crosswalk_ids": list(GLBA_NYDFS_CROSSWALK_IDS),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "score starts at 100, subtracts 25 per fail finding and 8 per warn finding, floored at 0",
+            "status is fail when any fail finding exists, warn when only warn findings exist, else pass",
+            "NYDFS certification and 72-hour incident / 24-hour extortion notification checks apply when regime_scope is nydfs500 or dual_glba_nydfs",
+            "NYDFS Class A endpoint detection, SIEM and privileged access vault checks apply when entity_tier is nydfs_class_a",
+        ],
+    }
+
+
+def render_glba_nydfs500_finserv_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _glba_nydfs_md
+    lines = [
+        "# Executive GLBA Safeguards Rule & NYDFS 23 NYCRR Part 500 Financial Services Cybersecurity Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Programs in scope: {s['total_programs']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Average score: {s['avg_score']} / 100",
+        f"- NYDFS Class A programs: {s['class_a_count']}",
+        f"- Overdue NYDFS annual certifications: {s['cert_overdue_count']}",
+        f"- Programs below universal MFA: {s['mfa_gap_count']}",
+        f"- Notification SLA breaches: {s['sla_breach_count']}",
+        f"- Open audit gaps: {s['total_open_gaps']}",
+        "- Regime breakdown: " + ", ".join(f"{k} {v}" for k, v in s["regime_breakdown"].items()),
+        "",
+        "## Programs",
+        "",
+        "| Program | Entity | Regime | Tier | Score | Status | Days since board report | Days since CISO cert | Days since pentest | Days since vuln scan |",
+        "|---|---|---|---|---|---|---|---|---|---|",
+    ]
+
+    def dv(v):
+        return md(v) if v is not None else "-"
+
+    for x in rep["programs"]:
+        lines.append(
+            f"| {md(x['program_code'])} | {md(x['entity_name'])} | {md(x['regime_scope'])} | {md(x['entity_tier'])} | "
+            f"{x['score']} | {x['status']} | {dv(x['days_since_board_report'])} | {dv(x['days_since_ciso_cert'])} | "
+            f"{dv(x['days_since_pentest'])} | {dv(x['days_since_vuln_scan'])} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["programs"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['program_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/glba-nydfs500-finserv-audit")
+def api_contracts_glba_nydfs500_finserv_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    raw_cid = p.get("contract_id")
+    try:
+        cid = int(raw_cid) if raw_cid not in (None, "") else 0
+    except (TypeError, ValueError):
+        cid = 0
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_glba_nydfs500_finserv_audit(
+        regime_scope=p.get("regime_scope") or "", entity_tier=p.get("entity_tier") or "",
+        status=p.get("status") or "", class_a_only=p.get("class_a_only"), cert_overdue_only=p.get("cert_overdue_only"),
+        contract_id=cid,
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_glba_nydfs500_finserv_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-glba-nydfs500-finserv-audit.md"'},
         )
     return JSONResponse(rep)

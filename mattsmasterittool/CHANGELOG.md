@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 12.2.0-beta.1 (2026-12-25) — Double-Bot Sweep (GLBA/NYDFS-500 FinServ + IPS/SD-WAN/Syslog-TLS/EVPN Suite)
+
+### Highlights
+- **GLBA Safeguards Rule & NYDFS 23 NYCRR Part 500 Financial Services Auditor (`v1190-glba-nydfs500-finserv-audit`):**
+  - Added GLBA Safeguards Rule (16 CFR Part 314) & NYDFS 23 NYCRR Part 500 Financial Services Cybersecurity, Qualified Individual Board Report, 72-Hour Incident SLA & Annual CISO Certification Auditor (`GET /api/v1/contracts/glba-nydfs500-finserv-audit` + `?format=md`), backed by `k_glba_nydfs500_programs` and demo seed data.
+- **Enterprise Network & Firewall IPS / SD-WAN / Syslog-TLS / EVPN Suite (`v1220-fw-ips-sdwan-syslog-evpn-suite`):**
+  - Inline IPS / IDS CVE Signature Freshness & Blocking Auditor.
+  - SD-WAN Overlay VRF, DIA & Control-Plane Certificates Auditor.
+  - Firewall Syslog-over-TLS (RFC 5425) Pipeline Auditor.
+  - Data-Center VXLAN / EVPN VTEP & Underlay Isolation Auditor.
+
 ## 12.1.0-beta.1 (2026-12-25) — Double-Bot Sweep (285 Combined Posture Domains & Pillars + CJIS/IRS-1075/StateRAMP)
 
 ### Highlights (285 Combined Posture Domains & Pillars — 100 Network + 185 Server)
