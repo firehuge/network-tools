@@ -659,3 +659,68 @@ def exec_json(pid: int, u=Depends(user)):
     return JSONResponse({"plan": pid, "status": e.get("status") or "none", "current_step": e.get("current_step") or "", "mode": e.get("mode") or "",
                          "direction": e.get("direction") or "", "steps": json.loads(e.get("steps_json") or "[]"), "error": e.get("error") or ""},
                         headers={"Cache-Control": "no-store"})
+
+
+# ── Pillar 135: Firewall Firmware Upgrade Execution & Rollback Hygiene ────────
+
+def audit_fw_upgrade_exec_hygiene(*, top_n: int = 25) -> dict:
+    """Audit network_patch_exec for failed/aborted upgrade executions and live upgrades missing preflight evidence."""
+    from datetime import datetime, timezone
+    now_iso = datetime.now(timezone.utc).isoformat()
+    try:
+        rows = [dict(r) for r in q("SELECT id, plan_id, mode, target_version, status, preflight_json, error FROM network_patch_exec ORDER BY id DESC LIMIT 500")]
+    except Exception:
+        rows = []
+    failed = [r for r in rows if (r.get("status") or "").lower() in ("failed", "error", "aborted", "rolled_back")]
+    no_preflight = [r for r in rows if (r.get("mode") or "").lower() in ("live", "apply", "execute") and (r.get("preflight_json") or "").strip() in ("", "{}")]
+    findings = []
+    for r in failed[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "fw_upgrade_exec_failed",
+            "exec_id": r.get("id"),
+            "detail": f"Upgrade execution #{r.get('id')} (plan #{r.get('plan_id')} -> {r.get('target_version')}) ended '{r.get('status')}': {r.get('error')}.",
+        })
+    for r in no_preflight[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "fw_upgrade_missing_preflight",
+            "exec_id": r.get("id"),
+            "detail": f"Live upgrade execution #{r.get('id')} (plan #{r.get('plan_id')}) has empty preflight_json.",
+        })
+    score = 100
+    score -= min(50, len(failed) * 20)
+    score -= min(40, len(no_preflight) * 20)
+    score = max(0, score)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.compliance.fw_upgrade_exec_hygiene.v1",
+        "generated_at": now_iso,
+        "score": score,
+        "grade": grade,
+        "summary": {
+            "total_executions": len(rows),
+            "failed_executions": len(failed),
+            "missing_preflight_executions": len(no_preflight),
+        },
+        "findings": findings[:top_n],
+        "findings_count": len(findings),
+    }
+
+
+@router.get("/api/v1/compliance/fw-upgrade-exec-hygiene-audit")
+def api_fw_upgrade_exec_hygiene_audit(request: Request, top_n: int = 25, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_fw_upgrade_exec_hygiene(top_n=max(1, min(int(top_n), 200)))
+    if (format or "").lower() == "md":
+        sm = data["summary"]
+        lines = [
+            f"# Firewall Firmware Upgrade Execution & Rollback Hygiene ({data['grade']} / {data['score']})",
+            f"- Executions: {sm['total_executions']} | Failed: {sm['failed_executions']} | Missing Preflight: {sm['missing_preflight_executions']}",
+        ]
+        for f in data["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return JSONResponse(data)

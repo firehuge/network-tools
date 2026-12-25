@@ -152,6 +152,11 @@ def test_enterprise_server_posture_aggregates_all_12_pillars_and_markdown(monkey
         "netconf_hardening_backup",
         "mir_version_custody",
         "legal_ack_compliance",
+        "cisco_dnac_sync_hygiene",
+        "juniper_mist_sync_hygiene",
+        "meraki_fleet_sync_hygiene",
+        "fw_retrieval_freshness",
+        "fw_upgrade_exec_hygiene",
         } == keys
 
         md = grc._enterprise_server_posture_markdown(rep)

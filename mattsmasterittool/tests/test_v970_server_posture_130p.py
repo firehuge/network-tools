@@ -81,7 +81,7 @@ def test_130_pillar_server_posture_milestone(tmp_path, monkeypatch):
 
     rollup = grc.audit_enterprise_server_posture(top_n=10)
     keys = {p["key"] for p in rollup["pillars"]}
-    assert len(keys) == 130
+    assert len(keys) >= 130
     for k in (
         "control_classification_hygiene",
         "automation_orchestration_hygiene",

@@ -512,3 +512,68 @@ def retrieval_api(rid: int, u=Depends(user)):
     r = q("SELECT id, asset_id, ts, finished, vendor, method, status, error, fmt, device_info, stats, analysis_id, attempts FROM fw_retrievals WHERE id=?", (rid,), one=True)
     if not r: raise HTTPException(404)
     r["stats"] = json.loads(r["stats"] or "{}"); r["attempts"] = json.loads(r["attempts"] or "[]"); return r
+
+
+# ── Pillar 134: Firewall Configuration Retrieval & Backup Freshness ───────────
+
+def audit_fw_retrieval_freshness(*, top_n: int = 25) -> dict:
+    """Audit fw_retrievals for failed config retrievals and completed retrievals missing SHA integrity hash."""
+    from datetime import datetime, timezone
+    now_iso = datetime.now(timezone.utc).isoformat()
+    try:
+        rows = [dict(r) for r in q("SELECT id, asset_id, vendor, method, status, error, sha, size FROM fw_retrievals ORDER BY id DESC LIMIT 500")]
+    except Exception:
+        rows = []
+    failed = [r for r in rows if (r.get("status") or "").lower() in ("failed", "error", "timeout")]
+    no_sha = [r for r in rows if (r.get("status") or "").lower() in ("ok", "done", "completed", "success") and not (r.get("sha") or "").strip()]
+    findings = []
+    for r in failed[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "fw_retrieval_failed",
+            "retrieval_id": r.get("id"),
+            "detail": f"Firewall retrieval #{r.get('id')} ({r.get('vendor')} / asset #{r.get('asset_id')}) failed: {r.get('error')}.",
+        })
+    for r in no_sha[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "fw_retrieval_missing_sha",
+            "retrieval_id": r.get("id"),
+            "detail": f"Completed firewall retrieval #{r.get('id')} (asset #{r.get('asset_id')}) has no SHA integrity hash.",
+        })
+    score = 100
+    score -= min(55, len(failed) * 15)
+    score -= min(35, len(no_sha) * 15)
+    score = max(0, score)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.compliance.fw_retrieval_freshness.v1",
+        "generated_at": now_iso,
+        "score": score,
+        "grade": grade,
+        "summary": {
+            "total_retrievals": len(rows),
+            "failed_retrievals": len(failed),
+            "missing_sha_retrievals": len(no_sha),
+        },
+        "findings": findings[:top_n],
+        "findings_count": len(findings),
+    }
+
+
+@router.get("/api/v1/compliance/fw-retrieval-freshness-audit")
+def api_fw_retrieval_freshness_audit(request: Request, top_n: int = 25, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_fw_retrieval_freshness(top_n=max(1, min(int(top_n), 200)))
+    if (format or "").lower() == "md":
+        sm = data["summary"]
+        lines = [
+            f"# Firewall Configuration Retrieval & Backup Freshness ({data['grade']} / {data['score']})",
+            f"- Retrievals: {sm['total_retrievals']} | Failed: {sm['failed_retrievals']} | Missing SHA: {sm['missing_sha_retrievals']}",
+        ]
+        for f in data["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return JSONResponse(data)

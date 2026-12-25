@@ -514,3 +514,81 @@ def mist_delete(u=Depends(user), org_id: str = Form("0")):
     _x("UPDATE mist_connections SET enabled=0, secret_enc=NULL, updated=?, updated_by=? WHERE id=?", (now(), u["username"], c["id"]))
     audit(u, f"mist: disconnected {scope_key(oid)} (API token erased; synced assets and certificates kept)")
     return _back(org_id, f"{LABEL} disconnected: the connection is off and the saved API token was erased (synced assets and certificates are kept)")
+
+
+# ── Pillar 132: Juniper Mist Cloud Wireless & Campus Sync Hygiene ─────────────
+
+def audit_juniper_mist_sync_hygiene(*, top_n: int = 25) -> dict:
+    """Audit mist_connections and mist_devices for disabled TLS verification, failed connectivity tests, and unlinked present devices."""
+    from datetime import datetime, timezone
+    from ..db import q as _q
+    now_iso = datetime.now(timezone.utc).isoformat()
+    try:
+        conns = [dict(r) for r in _q("SELECT id, scope_key, region, base_url, verify_tls, last_test_ok, last_sync_ts FROM mist_connections WHERE enabled=1 LIMIT 100")]
+    except Exception:
+        conns = []
+    try:
+        unlinked = [dict(r) for r in _q("SELECT conn_id, remote_id, name, serial FROM mist_devices WHERE present=1 AND asset_id IS NULL LIMIT 500")]
+    except Exception:
+        unlinked = []
+    no_tls = [c for c in conns if int(c.get("verify_tls") or 0) == 0]
+    failed_test = [c for c in conns if c.get("last_test_ok") is not None and int(c.get("last_test_ok") or 0) == 0]
+    findings = []
+    for c in no_tls[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "mist_tls_verify_disabled",
+            "conn_id": c.get("id"),
+            "detail": f"Juniper Mist connection #{c.get('id')} ({c.get('region')}) has TLS verification disabled.",
+        })
+    for c in failed_test[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "mist_test_failed",
+            "conn_id": c.get("id"),
+            "detail": f"Juniper Mist connection #{c.get('id')} failed its last connectivity test.",
+        })
+    if unlinked:
+        findings.append({
+            "severity": "low",
+            "category": "mist_unlinked_devices",
+            "detail": f"{len(unlinked)} present Juniper Mist device(s) are not linked to an MMIT asset_id.",
+        })
+    score = 100
+    score -= min(40, len(no_tls) * 20)
+    score -= min(40, len(failed_test) * 20)
+    score -= min(15, 15 if unlinked else 0)
+    score = max(0, score)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.compliance.juniper_mist_sync_hygiene.v1",
+        "generated_at": now_iso,
+        "score": score,
+        "grade": grade,
+        "summary": {
+            "enabled_connections": len(conns),
+            "tls_verify_disabled": len(no_tls),
+            "failed_test_connections": len(failed_test),
+            "unlinked_devices": len(unlinked),
+        },
+        "findings": findings[:top_n],
+        "findings_count": len(findings),
+    }
+
+
+@router.get("/api/v1/compliance/juniper-mist-sync-hygiene-audit")
+def api_juniper_mist_sync_hygiene_audit(request: Request, top_n: int = 25, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_juniper_mist_sync_hygiene(top_n=max(1, min(int(top_n), 200)))
+    if (format or "").lower() == "md":
+        sm = data["summary"]
+        lines = [
+            f"# Juniper Mist Cloud Wireless & Campus Sync Hygiene ({data['grade']} / {data['score']})",
+            f"- Enabled: {sm['enabled_connections']} | TLS Unverified: {sm['tls_verify_disabled']} | Failed Tests: {sm['failed_test_connections']} | Unlinked Devices: {sm['unlinked_devices']}",
+        ]
+        for f in data["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return JSONResponse(data)

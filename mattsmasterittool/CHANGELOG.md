@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 10.0.0-beta.1 (2026-12-25) — Ed25519-Signed Milestone
+
+### Highlights (235 Combined Posture Domains & Pillars — 100 Network + 135 Server)
+- **135-Pillar Enterprise Server Posture Milestone (`v980-server-posture-135p-milestone`, Pillars 131–135):**
+  - Pillar 131 — Cisco Catalyst Center / DNAC Sync Hygiene (`GET /api/v1/compliance/cisco-dnac-sync-hygiene-audit`).
+  - Pillar 132 — Juniper Mist Cloud Sync Hygiene (`GET /api/v1/compliance/juniper-mist-sync-hygiene-audit`).
+  - Pillar 133 — Cisco Meraki Fleet Sync Hygiene (`GET /api/v1/compliance/meraki-fleet-sync-hygiene-audit`).
+  - Pillar 134 — Firewall Config Retrieval Freshness (`GET /api/v1/compliance/fw-retrieval-freshness-audit`).
+  - Pillar 135 — Firewall Firmware Upgrade Execution Hygiene (`GET /api/v1/compliance/fw-upgrade-exec-hygiene-audit`).
+- **Cumulative Milestone Rollup since Signed `9.5.0-beta.1`:**
+  - Server Posture Pillars 111–135 (25 new pillars: NetBox DCIM, SAM Licenses, ISO 20000-1/ITIL v4, Path-Trace SPOF/HA, Infra Patch Plan, API Write-Gate Toggles, Asset Property Custody, POA&M & DR Currency, IPAM DHCP/DNS, Background Job Reliability, Crosswalk Attestations, NIST CSF 2.0 Profile Gap, NetFlow/IPFIX Exporters, IPsec Crypto, Vendor Diag Bundles, Cisco DNAC, Juniper Mist, Cisco Meraki, FW Retrieval Freshness, FW Firmware Upgrade Execution).
+  - Enterprise & Federal Cloud Exit-Strategy, DORA Art. 28/30 ICT Portability & Egress Cost-Shock Auditor (`k_cloud_exit_portability_plans`).
+  - 12 Enterprise Firewall & Network Auditors across PKI/TGW/5G/GraphQL, SAN/iSCSI/NVMe-oF/Webhook/JA4+/GSLB-BGP, and SSH CA Bastion/Smart-Building BMS/ICAP-DLP Proxy/Cloud NAT Reputation.
+
 ## 9.9.0-beta.1 (2026-12-25)
 
 ### Highlights (230 Combined Posture Domains & Pillars — 100 Network + 130 Server)

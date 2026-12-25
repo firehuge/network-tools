@@ -743,3 +743,84 @@ def panel(org, request=None):
         hook_url = str(request.base_url).rstrip("/") + "/api/meraki/webhook/" + c["webhook_token"]
     return {"c": _view(c), "d": _data(c), "acts": acts, "regions": mc.REGIONS, "status_mins": STATUS_MINUTES,
             "inv_mins": INVENTORY_MINUTES, "hook_url": hook_url, "loopback": allow_loopback()}
+
+
+# ── Pillar 133: Cisco Meraki Cloud Fleet & Connector Sync Hygiene ─────────────
+
+def audit_meraki_fleet_sync_hygiene(*, top_n: int = 25) -> dict:
+    """Audit mk_connections and mk_devices for failed connectivity tests, offline/alerting fleet devices, and EoX hardware."""
+    from datetime import datetime, timezone
+    from ..db import q as _q
+    now_iso = datetime.now(timezone.utc).isoformat()
+    try:
+        conns = [dict(r) for r in _q("SELECT id, scope_key, base_url, last_test_ok FROM mk_connections WHERE enabled=1 LIMIT 100")]
+    except Exception:
+        conns = []
+    try:
+        devs = [dict(r) for r in _q("SELECT serial, name, model, status, eox_status FROM mk_devices WHERE present=1 LIMIT 500")]
+    except Exception:
+        devs = []
+    failed_test = [c for c in conns if c.get("last_test_ok") is not None and int(c.get("last_test_ok") or 0) == 0]
+    offline = [d for d in devs if (d.get("status") or "").lower() in ("offline", "alerting", "dormant")]
+    eox = [d for d in devs if (d.get("eox_status") or "").lower() in ("eol", "eos", "end_of_support", "end_of_life")]
+    findings = []
+    for c in failed_test[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "meraki_connector_test_failed",
+            "conn_id": c.get("id"),
+            "detail": f"Meraki connection #{c.get('id')} ({c.get('scope_key')}) failed its last connectivity test.",
+        })
+    for d in offline[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "meraki_device_offline",
+            "serial": d.get("serial"),
+            "detail": f"Meraki device '{d.get('name') or d.get('serial')}' ({d.get('model')}) is '{d.get('status')}'.",
+        })
+    for d in eox[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "meraki_device_eox",
+            "serial": d.get("serial"),
+            "detail": f"Meraki device '{d.get('name') or d.get('serial')}' ({d.get('model')}) is flagged '{d.get('eox_status')}'.",
+        })
+    score = 100
+    score -= min(35, len(failed_test) * 20)
+    score -= min(35, len(eox) * 15)
+    score -= min(30, len(offline) * 10)
+    score = max(0, score)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.compliance.meraki_fleet_sync_hygiene.v1",
+        "generated_at": now_iso,
+        "score": score,
+        "grade": grade,
+        "summary": {
+            "enabled_connections": len(conns),
+            "failed_test_connections": len(failed_test),
+            "present_devices": len(devs),
+            "offline_devices": len(offline),
+            "eox_devices": len(eox),
+        },
+        "findings": findings[:top_n],
+        "findings_count": len(findings),
+    }
+
+
+@router.get("/api/v1/compliance/meraki-fleet-sync-hygiene-audit")
+def api_meraki_fleet_sync_hygiene_audit(request: Request, top_n: int = 25, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_meraki_fleet_sync_hygiene(top_n=max(1, min(int(top_n), 200)))
+    if (format or "").lower() == "md":
+        sm = data["summary"]
+        lines = [
+            f"# Cisco Meraki Cloud Fleet & Connector Sync Hygiene ({data['grade']} / {data['score']})",
+            f"- Enabled: {sm['enabled_connections']} (failed {sm['failed_test_connections']}) | Devices: {sm['present_devices']} (offline {sm['offline_devices']}, EoX {sm['eox_devices']})",
+        ]
+        for f in data["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return JSONResponse(data)

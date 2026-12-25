@@ -179,6 +179,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/compliance/checklists/imported/{cid}` | `compliance:read` | Get one imported agency checklist with items and rollup |
 | `GET /api/v1/compliance/cis-controls-rollup-audit` | `compliance:read` | Audit CIS Critical Security Controls v8 IG1/IG2/IG3 Safeguard Mapping Coverage & Rollup Freshness |
 | `GET /api/v1/compliance/cis-manual-attestation-audit` | `compliance:read` | CIS benchmark manual attestation expiry, SoD self-approval & evidence SHA auditor (JSON or Markdown) |
+| `GET /api/v1/compliance/cisco-dnac-sync-hygiene-audit` | `compliance:read` | Cisco Catalyst Center / DNAC inventory & sync hygiene auditor (JSON or Markdown) |
 | `GET /api/v1/compliance/cloud-posture` | `compliance:read` | List deterministic multi-cloud posture findings across AWS, Azure, and GCP inventory |
 | `GET /api/v1/compliance/cmdb-sync-integrity-audit` | `compliance:read` | Audit CIS Control 1 / ITIL CMDB Reconciliation Run Reliability, Weekly Freshness & Per-Asset Sync Errors |
 | `GET /api/v1/compliance/cmmc-sprs-readiness-audit` | `compliance:read` | Audit 32 CFR Part 170 CMMC 2.0 SSP Presence, SPRS Conditional Score Floor, 180-Day POA&M Closeout & Executive Affirmation SoD |
@@ -219,6 +220,8 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/compliance/finding-controls` | `compliance:read` | Finding-to-control map with owners |
 | `GET /api/v1/compliance/flow-exporter-hygiene-audit` | `compliance:read` | NetFlow / IPFIX telemetry exporter & collector hygiene auditor (JSON or Markdown) |
 | `GET /api/v1/compliance/fti` | `compliance:read` | Get IRS Pub 1075 FTI safeguard status for this organization |
+| `GET /api/v1/compliance/fw-retrieval-freshness-audit` | `compliance:read` | Firewall configuration retrieval & backup freshness auditor (JSON or Markdown) |
+| `GET /api/v1/compliance/fw-upgrade-exec-hygiene-audit` | `compliance:read` | Firewall firmware upgrade execution & rollback hygiene auditor (JSON or Markdown) |
 | `GET /api/v1/compliance/hardening-profile-drift-audit` | `compliance:read` | Server hardening profile drift & deviation governance auditor (JSON or Markdown) |
 | `GET /api/v1/compliance/host-port-exposure-audit` | `compliance:read` | Audit CIS Control 4 / NIST CM-7 Host Listening Ports for Cleartext Legacy Protocols & Wildcard-Exposed Databases/Admin Daemons |
 | `GET /api/v1/compliance/identity-zero-trust-audit` | `compliance:read` | Audit Identity, MFA enforcement, privileged sprawl, and API token TTLs (NIST SP 800-53 AC-2/AC-6/IA-2(1), CISA ZTMM) |
@@ -234,9 +237,11 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/compliance/iso20k-service-readiness-audit` | `compliance:read` | ISO/IEC 20000-1 & ITIL v4 service management readiness auditor (JSON or Markdown) |
 | `GET /api/v1/compliance/itil-iso20k` | `compliance:read` | List ITIL 4 practice mappings and ISO/IEC 20000-1:2018 clause crosswalks with org-scoped readiness |
 | `GET /api/v1/compliance/itsm-jira-pd-sync-audit` | `compliance:read` | ITSM Jira & PagerDuty connector sync reliability auditor (JSON or Markdown) |
+| `GET /api/v1/compliance/juniper-mist-sync-hygiene-audit` | `compliance:read` | Juniper Mist cloud wireless & campus sync hygiene auditor (JSON or Markdown) |
 | `GET /api/v1/compliance/kev-patch-sla-audit` | `compliance:read` | Audit CISA BOD 22-01 Known Exploited Vulnerabilities Patch-SLA, Ransomware Exposure & POA&M Promotion Gaps (NIST RA-5/SI-2/CA-5) |
 | `GET /api/v1/compliance/legal-ack-compliance-audit` | `compliance:read` | Legal, acceptable-use & policy acknowledgement hygiene auditor (JSON or Markdown) |
 | `GET /api/v1/compliance/mcp-tool-governance-audit` | `compliance:read` | Audit NIST AI RMF / OWASP LLM Enterprise MCP Outbound Server TLS Transport, Authentication & Sync Health |
+| `GET /api/v1/compliance/meraki-fleet-sync-hygiene-audit` | `compliance:read` | Cisco Meraki cloud fleet & connector sync hygiene auditor (JSON or Markdown) |
 | `GET /api/v1/compliance/mfa-passkey-session-audit` | `compliance:read` | Audit Privileged & User MFA Enrollment, FIDO2 Passkey Phishing-Resistance, Tenant MFA Enforcement & Session Lifetimes (NIST 800-63B AAL3, IA-2(1), AC-12, EO 14028) |
 | `GET /api/v1/compliance/mir-version-custody-audit` | `compliance:read` | Major Incident Report (MIR) custody & delivery hygiene auditor (JSON or Markdown) |
 | `GET /api/v1/compliance/monitoring-availability-audit` | `compliance:read` | Audit Watched Critical Services, Alert Routing, Maintenance Windows & Backup RPO Resilience (NIST SI-4/AU-6/CA-7/CP-9, SOC 2 CC7.2/A1.2, ISO 27001) |
