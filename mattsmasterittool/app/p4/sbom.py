@@ -2070,3 +2070,162 @@ def api_container_nist800190_audit(request: Request, max_restarts: int = 5, form
     if str(format or "").lower() in ("md", "markdown"):
         return PlainTextResponse(_container_nist800190_markdown(report), media_type="text/markdown; charset=utf-8")
     return JSONResponse(report)
+
+
+def _parse_scrm_date(val: str):
+    if not val:
+        return None
+    s = str(val).strip()
+    if not s:
+        return None
+    if s.endswith("Z"):
+        s = s[:-1] + "+00:00"
+    for fmt in (None, "%Y-%m-%d %H:%M:%S", "%Y-%m-%d"):
+        try:
+            dt = datetime.fromisoformat(s) if fmt is None else datetime.strptime(s[:19], fmt)
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            return dt
+        except Exception:
+            continue
+    return None
+
+
+def audit_vendor_scrm_800161(warning_days: int = 60) -> dict:
+    """Audit Third-Party Vendor Risk, SOC 2/ISO 27001/FedRAMP Attestation Expiry & Contract Exposure (NIST SP 800-161 / SR-3 / SR-6 / SOC 2 CC9.2)."""
+    now_dt = datetime.now(timezone.utc)
+    warn_d = max(1, min(int(warning_days or 60), 365))
+
+    rows = []
+    try:
+        rows = [
+            dict(r)
+            for r in q(
+                "SELECT v.id, v.name, IFNULL(r.criticality, 2) AS criticality, "
+                "IFNULL(r.data_access, 'none') AS data_access, IFNULL(r.cert, '') AS cert, "
+                "IFNULL(r.cert_expiry, '') AS cert_expiry "
+                "FROM vendors v LEFT JOIN vrisk r ON r.vendor_id = v.id ORDER BY v.id ASC"
+            )
+        ]
+    except Exception:
+        rows = []
+
+    spend_by_vendor = {}
+    try:
+        for c in q("SELECT vendor, SUM(IFNULL(cost, 0)) AS total_cost FROM contracts GROUP BY vendor"):
+            spend_by_vendor[str(c["vendor"] or "").strip().lower()] = float(c["total_cost"] or 0.0)
+    except Exception:
+        pass
+
+    sensitive_tokens = ("pii", "phi", "cui", "fti", "prod", "restricted", "confidential", "regulated", "high")
+    vendor_reports = []
+    expired_attestations = 0
+    expiring_soon = 0
+    missing_high_risk_cert = 0
+    exposed_spend = 0.0
+    total_penalty = 0
+
+    for v in rows:
+        findings = []
+        penalty = 0
+        crit = int(v.get("criticality") or 2)
+        access = str(v.get("data_access") or "none").strip().lower()
+        cert = str(v.get("cert") or "").strip()
+        exp_dt = _parse_scrm_date(v.get("cert_expiry") or "")
+        is_sensitive = any(tok in access for tok in sensitive_tokens)
+        spend = spend_by_vendor.get(str(v.get("name") or "").strip().lower(), 0.0)
+
+        days_left = None
+        if exp_dt is not None:
+            days_left = int((exp_dt - now_dt).total_seconds() // 86400)
+            if days_left < 0:
+                expired_attestations += 1
+                findings.append({"severity": "critical", "control": "SR-6", "code": "ATTESTATION_EXPIRED", "detail": f"Vendor attestation '{cert or 'unspecified'}' expired {abs(days_left)}d ago"})
+                penalty += 30
+            elif days_left <= warn_d:
+                expiring_soon += 1
+                findings.append({"severity": "medium", "control": "SR-6", "code": "ATTESTATION_EXPIRING_SOON", "detail": f"Attestation expires in {days_left}d (<= {warn_d}d)"})
+                penalty += 10
+
+        if (crit >= 3 or is_sensitive) and not cert:
+            missing_high_risk_cert += 1
+            findings.append({"severity": "high", "control": "SR-3 / CC9.2", "code": "MISSING_SECURITY_ATTESTATION", "detail": f"Criticality {crit} / data_access='{access}' vendor lacks SOC 2, ISO 27001, or FedRAMP attestation"})
+            penalty += 25
+
+        if findings:
+            exposed_spend += spend
+
+        v_score = max(0, 100 - penalty)
+        total_penalty += penalty
+        vendor_reports.append({
+            "id": v.get("id"),
+            "name": v.get("name") or f"vendor-{v.get('id')}",
+            "criticality": crit,
+            "data_access": access,
+            "cert": cert,
+            "days_left": days_left,
+            "contract_spend": round(spend, 2),
+            "score": v_score,
+            "findings": findings,
+        })
+
+    total = len(vendor_reports)
+    score = max(0, int(round(100 - (total_penalty / max(1, total))))) if total else 100
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+
+    return {
+        "audited_at": now_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "frameworks": ["NIST SP 800-161 Rev 1 (C-SCRM)", "NIST SP 800-53 SR-3/SR-6", "SOC 2 CC9.2 Vendor Risk"],
+        "summary": {
+            "total_vendors": total,
+            "score": score,
+            "grade": grade,
+            "expired_attestations": expired_attestations,
+            "expiring_soon": expiring_soon,
+            "missing_high_risk_cert": missing_high_risk_cert,
+            "exposed_contract_spend": round(exposed_spend, 2),
+        },
+        "thresholds": {"warning_days": warn_d},
+        "vendors": vendor_reports,
+    }
+
+
+def _vendor_scrm_800161_markdown(report: dict) -> str:
+    s = report["summary"]
+    lines = [
+        "# Third-Party Vendor Supply-Chain Risk Audit (NIST SP 800-161 / SOC 2 CC9.2)",
+        "",
+        f"- **Audited At:** {report['audited_at']}",
+        f"- **Overall Score:** {s['score']}/100 (Grade {s['grade']})",
+        f"- **Vendors Audited:** {s['total_vendors']}",
+        f"- **Expired / Expiring Soon Attestations:** {s['expired_attestations']} / {s['expiring_soon']}",
+        f"- **High-Risk Vendors Missing Attestation:** {s['missing_high_risk_cert']}",
+        f"- **Exposed Contract Spend:** ${s['exposed_contract_spend']:,.2f}",
+        "",
+        "| Vendor | Criticality | Data Access | Attestation | Days Left | Spend | Score | Findings |",
+        "|---|---:|---|---|---:|---:|---:|---|",
+    ]
+    for v in report["vendors"]:
+        f_txt = ", ".join(f["code"] for f in v["findings"]) or "CLEAN"
+        dl = str(v["days_left"]) if v["days_left"] is not None else "n/a"
+        lines.append(
+            f"| {v['name']} | {v['criticality']} | {v['data_access']} | {v['cert'] or 'none'} | {dl} | ${v['contract_spend']:,.2f} | {v['score']} | {f_txt} |"
+        )
+    return chr(10).join(lines) + chr(10)
+
+
+@router.get("/api/v1/sbom/vendor-scrm-audit")
+def api_vendor_scrm_800161_audit(request: Request, warning_days: int = 60, format: str = "json"):
+    from . import apiq
+
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        u = user(request)
+        require(u, *VIEW)
+
+    report = audit_vendor_scrm_800161(warning_days=warning_days)
+    if str(format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_vendor_scrm_800161_markdown(report), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(report)

@@ -5473,3 +5473,132 @@ def api_proposals_compliance_matrix_audit(request: Request):
             headers={"Content-Disposition": 'attachment; filename="mmit-rfp-compliance-matrix-audit.md"'},
         )
     return JSONResponse(rep)
+
+# ── v0.93: DCAA Monthly CLIN Burn-Rate, Funding-Runway & FAR 52.232-22 LoF Forecaster ──
+
+def build_burn_runway_forecast(contract_id: int = 0) -> dict:
+    """Forecast CLIN monthly burn rate, remaining funding runway (months), and FAR 52.232-22 75%/60-day LoF notification alerts."""
+    now_s = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    k_rows = _safe_rows("SELECT id, name, status FROM fin_customer_contracts")
+    k_map = {int(r["id"]): str(r.get("name") or f"Contract #{r['id']}") for r in k_rows}
+    clins = _safe_rows("SELECT id, contract_id, clin, description, ceiling, funded FROM k_clins ORDER BY contract_id, clin")
+    burns = _safe_rows("SELECT contract_id, clin_id, month, amount FROM k_burn ORDER BY month ASC")
+
+    burn_by_clin: dict[int, dict[str, float]] = {}
+    for b in burns:
+        cid = int(b["clin_id"])
+        mo = str(b.get("month") or "")[:7]
+        if not mo:
+            continue
+        m_map = burn_by_clin.setdefault(cid, {})
+        m_map[mo] = round(m_map.get(mo, 0.0) + _safe_float(b.get("amount")), 2)
+
+    items = []
+    lof_alerts = []
+    total_funded = 0.0
+    total_burned = 0.0
+
+    for cl in clins:
+        kid = int(cl["contract_id"])
+        if contract_id > 0 and kid != contract_id:
+            continue
+        clid = int(cl["id"])
+        funded = _safe_float(cl.get("funded"))
+        ceiling = _safe_float(cl.get("ceiling"))
+        m_map = burn_by_clin.get(clid, {})
+        burned = round(sum(m_map.values()), 2)
+        remaining = round(max(0.0, funded - burned), 2)
+        burn_pct = round((burned / funded) * 100.0, 1) if funded > 0 else 0.0
+        months_active = len(m_map)
+        avg_monthly = round(burned / months_active, 2) if months_active > 0 else 0.0
+        runway_months = round(remaining / avg_monthly, 1) if avg_monthly > 0 else (99.9 if remaining > 0 else 0.0)
+
+        total_funded += funded
+        total_burned += burned
+
+        reasons = []
+        severity = "ok"
+        if funded > 0 and burn_pct >= 75.0:
+            severity = "critical"
+            reasons.append(f"FAR 52.232-22 LoF trigger: {burn_pct}% of funded allotment expended (>=75%)")
+        if avg_monthly > 0 and runway_months < 2.0:
+            severity = "critical"
+            reasons.append(f"Funding exhaustion in {runway_months} months (<60-day CO notice window)")
+        elif avg_monthly > 0 and runway_months < 3.5:
+            if severity == "ok":
+                severity = "warning"
+            reasons.append(f"Approaching CO funding notice window ({runway_months} months runway)")
+
+        entry = {
+            "clin_id": clid,
+            "contract_id": kid,
+            "contract_name": k_map.get(kid, f"Contract #{kid}"),
+            "clin": cl.get("clin") or "",
+            "description": cl.get("description") or "",
+            "ceiling": round(ceiling, 2),
+            "funded": round(funded, 2),
+            "total_burned": burned,
+            "remaining_funded": remaining,
+            "funded_burn_pct": burn_pct,
+            "avg_monthly_burn": avg_monthly,
+            "runway_months": runway_months,
+            "severity": severity,
+            "reasons": reasons,
+        }
+        items.append(entry)
+        if severity != "ok":
+            lof_alerts.append(entry)
+
+    crit_n = sum(1 for x in lof_alerts if x["severity"] == "critical")
+    health = 100.0 if not items else round(max(0.0, ((len(items) - crit_n) / len(items)) * 100.0), 1)
+    return {
+        "generated_at": now_s,
+        "contract_id_filter": contract_id,
+        "funding_runway_score": health,
+        "funding_runway_grade": _letter_grade(health),
+        "summary": {
+            "clins_analyzed": len(items),
+            "critical_lof_notices": crit_n,
+            "warning_clins": sum(1 for x in lof_alerts if x["severity"] == "warning"),
+            "total_funded": round(total_funded, 2),
+            "total_burned": round(total_burned, 2),
+            "total_remaining_funded": round(max(0.0, total_funded - total_burned), 2),
+        },
+        "lof_alerts": lof_alerts[:50],
+        "clins": items[:100],
+    }
+
+
+def render_burn_runway_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    lines = [
+        f"# DCAA Monthly Burn-Rate & FAR 52.232-22 Funding Runway Forecast — Grade {rep['funding_runway_grade']} ({rep['funding_runway_score']}%)",
+        f"- Generated: {rep['generated_at']}",
+        f"- CLINs Analyzed: **{s['clins_analyzed']}** | Critical FAR 52.232-22 Notices: **{s['critical_lof_notices']}** | Warnings: **{s['warning_clins']}**",
+        f"- Portfolio Funded: **${s['total_funded']:,.2f}** | Burned: **${s['total_burned']:,.2f}** | Remaining: **${s['total_remaining_funded']:,.2f}**",
+    ]
+    if rep["lof_alerts"]:
+        lines.extend(["", "## FAR 52.232-22 Limitation-of-Funds Alerts"])
+        for a in rep["lof_alerts"]:
+            lines.append(f"- **[{a['severity'].upper()}] {a['contract_name']} CLIN `{a['clin']}`**: {a['funded_burn_pct']}% burned, {a['runway_months']} mo runway — {'; '.join(a['reasons'])}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/burn-runway-forecast")
+def api_contracts_burn_runway_forecast(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    try:
+        cid = max(0, int(p.get("contract_id") or 0))
+    except Exception:
+        cid = 0
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_burn_runway_forecast(contract_id=cid)
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_burn_runway_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-burn-runway-forecast.md"'},
+        )
+    return JSONResponse(rep)
