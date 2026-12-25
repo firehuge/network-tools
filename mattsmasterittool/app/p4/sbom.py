@@ -2229,3 +2229,314 @@ def api_vendor_scrm_800161_audit(request: Request, warning_days: int = 60, forma
     if str(format or "").lower() in ("md", "markdown"):
         return PlainTextResponse(_vendor_scrm_800161_markdown(report), media_type="text/markdown; charset=utf-8")
     return JSONResponse(report)
+
+
+def _parse_iso_dt(raw: str):
+    txt = str(raw or "").strip()
+    if not txt:
+        return None
+    for fmt in ("%Y-%m-%dT%H:%M:%SZ", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d"):
+        try:
+            return datetime.strptime(txt[:19], fmt).replace(tzinfo=timezone.utc)
+        except ValueError:
+            continue
+    return None
+
+
+def _table_exists(c, name: str) -> bool:
+    row = c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone()
+    return bool(row)
+
+
+def audit_crypto_posture_sc13(
+    max_rotation_days: int = 180,
+    cert_warning_days: int = 30,
+    max_cred_age_days: int = 180,
+) -> dict:
+    """Audit encryption-at-rest key rotation, SSH host-key pinning & algorithms,
+    agent local X.509 certificates, and vault credential rotation against
+    NIST SP 800-53 SC-12 / SC-13 / SC-28, FIPS 140-3, and CMMC 2.0."""
+    rot_limit = max(30, min(int(max_rotation_days or 180), 730))
+    cert_warn = max(7, min(int(cert_warning_days or 30), 180))
+    cred_limit = max(30, min(int(max_cred_age_days or 180), 730))
+    now_dt = datetime.now(timezone.utc)
+
+    findings = []
+    penalty = 0
+
+    def _add(code: str, severity: str, domain: str, resource: str, detail: str, weight: int):
+        nonlocal penalty
+        penalty += weight
+        findings.append({
+            "code": code,
+            "severity": severity,
+            "domain": domain,
+            "resource": resource,
+            "detail": detail,
+        })
+
+    # 1. Key Vault & Encryption-at-Rest Rotation (crypto_rotations)
+    rot_total = 0
+    rot_failed = 0
+    rot_last_days = None
+    rot_last_format = ""
+    from ..db import conn as _db_conn
+    with _db_conn() as c:
+        if _table_exists(c, "crypto_rotations"):
+            rows = c.execute(
+                "SELECT id, kind, started, finished, to_format, status, reencrypted, failed "
+                "FROM crypto_rotations ORDER BY id DESC"
+            ).fetchall()
+            rot_total = len(rows)
+            for r in rows:
+                st = str(r["status"] or "").lower()
+                fl = int(r["failed"] or 0)
+                if st == "failed" or fl > 0:
+                    rot_failed += 1
+                    _add(
+                        "KEY_ROTATION_FAILURE",
+                        "high",
+                        "key_vault",
+                        f"rotation#{r['id']}",
+                        f"Key rotation status={st or 'unknown'} with {fl} failed re-encryptions",
+                        15,
+                    )
+            if rows:
+                latest = rows[0]
+                rot_last_format = str(latest["to_format"] or "")
+                dt = _parse_iso_dt(latest["finished"] or latest["started"])
+                if dt is not None:
+                    rot_last_days = max(0, int((now_dt - dt).total_seconds() // 86400))
+                    if rot_last_days > rot_limit:
+                        _add(
+                            "KEY_ROTATION_OVERDUE",
+                            "high",
+                            "key_vault",
+                            f"rotation#{latest['id']}",
+                            f"Last key rotation was {rot_last_days}d ago (limit {rot_limit}d)",
+                            15,
+                        )
+                fmt_l = rot_last_format.lower()
+                if fmt_l and not any(tok in fmt_l for tok in ("v2", "aes", "gcm", "fips", "fernet")):
+                    _add(
+                        "NON_FIPS_CIPHER_FORMAT",
+                        "high",
+                        "key_vault",
+                        f"rotation#{latest['id']}",
+                        f"Key rotation target format '{rot_last_format}' is not a recognized FIPS/AEAD format",
+                        15,
+                    )
+            else:
+                _add(
+                    "NO_KEY_ROTATION_HISTORY",
+                    "medium",
+                    "key_vault",
+                    "key_ring",
+                    "No encryption-at-rest key rotation history recorded (NIST SC-12)",
+                    10,
+                )
+
+        # 2. SSH Host-Key Pinning & Algorithms (ssh_hostkeys)
+        ssh_total = 0
+        ssh_drift = 0
+        ssh_weak_algo = 0
+        weak_algos = {"ssh-dss", "dsa", "ssh-rsa", "rsa-sha1"}
+        if _table_exists(c, "ssh_hostkeys"):
+            srows = c.execute(
+                "SELECT host, port, key_type, fp, pending_fp, last_seen FROM ssh_hostkeys ORDER BY host, port"
+            ).fetchall()
+            ssh_total = len(srows)
+            for r in srows:
+                target = f"{r['host']}:{r['port']}"
+                kt = str(r["key_type"] or "").strip().lower()
+                if str(r["pending_fp"] or "").strip():
+                    ssh_drift += 1
+                    _add(
+                        "SSH_HOSTKEY_DRIFT_PENDING",
+                        "critical",
+                        "ssh_hostkeys",
+                        target,
+                        "Unresolved SSH host-key fingerprint change awaiting verification",
+                        20,
+                    )
+                if kt in weak_algos:
+                    ssh_weak_algo += 1
+                    _add(
+                        "WEAK_SSH_HOSTKEY_ALGO",
+                        "high",
+                        "ssh_hostkeys",
+                        target,
+                        f"Deprecated SSH host-key algorithm '{r['key_type']}' (use ssh-ed25519 or ecdsa-sha2-nistp256+)",
+                        12,
+                    )
+
+        # 3. Agent Local X.509 Certificates (agent_local_certs)
+        lcert_total = 0
+        lcert_expired = 0
+        lcert_expiring = 0
+        lcert_self_signed = 0
+        if _table_exists(c, "agent_local_certs"):
+            crows = c.execute(
+                "SELECT asset_id, path, subject, issuer, days_left FROM agent_local_certs ORDER BY asset_id, path"
+            ).fetchall()
+            lcert_total = len(crows)
+            for r in crows:
+                res = f"asset#{r['asset_id']}:{r['path']}"
+                dl = r["days_left"]
+                if dl is not None:
+                    dl_i = int(dl)
+                    if dl_i <= 0:
+                        lcert_expired += 1
+                        _add(
+                            "LOCAL_CERT_EXPIRED",
+                            "critical",
+                            "local_certs",
+                            res,
+                            f"Local X.509 certificate expired ({dl_i}d remaining)",
+                            18,
+                        )
+                    elif dl_i <= cert_warn:
+                        lcert_expiring += 1
+                        _add(
+                            "LOCAL_CERT_EXPIRING_SOON",
+                            "medium",
+                            "local_certs",
+                            res,
+                            f"Local X.509 certificate expires in {dl_i}d (warning <= {cert_warn}d)",
+                            8,
+                        )
+                subj = str(r["subject"] or "").strip()
+                iss = str(r["issuer"] or "").strip()
+                if subj and iss and subj == iss:
+                    lcert_self_signed += 1
+                    _add(
+                        "LOCAL_CERT_SELF_SIGNED",
+                        "low",
+                        "local_certs",
+                        res,
+                        "Self-signed local X.509 certificate detected (prefer enterprise CA / PKI)",
+                        4,
+                    )
+
+        # 4. Vault Credential Rotation & Hygiene (vault_creds)
+        vcred_total = 0
+        vcred_overdue = 0
+        vcred_empty = 0
+        if _table_exists(c, "vault_creds"):
+            vrows = c.execute(
+                "SELECT id, name, kind, secret_enc, created, last_used FROM vault_creds ORDER BY name"
+            ).fetchall()
+            vcred_total = len(vrows)
+            for r in vrows:
+                nm = str(r["name"] or f"cred#{r['id']}")
+                if not str(r["secret_enc"] or "").strip():
+                    vcred_empty += 1
+                    _add(
+                        "VAULT_CRED_EMPTY_SECRET",
+                        "medium",
+                        "vault_creds",
+                        nm,
+                        "Vault credential entry has no encrypted secret payload",
+                        6,
+                    )
+                cdt = _parse_iso_dt(r["created"])
+                if cdt is not None:
+                    age_d = max(0, int((now_dt - cdt).total_seconds() // 86400))
+                    if age_d > cred_limit:
+                        vcred_overdue += 1
+                        _add(
+                            "VAULT_CRED_ROTATION_OVERDUE",
+                            "medium",
+                            "vault_creds",
+                            nm,
+                            f"Vault credential age is {age_d}d (rotation limit {cred_limit}d)",
+                            8,
+                        )
+
+    score = max(0, min(100, 100 - penalty))
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+
+    return {
+        "audited_at": now_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "frameworks": [
+            "NIST SP 800-53 SC-12 (Cryptographic Key Management)",
+            "NIST SP 800-53 SC-13 (Cryptographic Protection / FIPS 140-3)",
+            "NIST SP 800-53 SC-28 (Protection of Information at Rest)",
+            "CMMC 2.0 SC.L2-3.13.10 / SC.L2-3.13.11",
+        ],
+        "summary": {
+            "score": score,
+            "grade": grade,
+            "total_findings": len(findings),
+            "key_rotations_total": rot_total,
+            "key_rotations_failed": rot_failed,
+            "days_since_last_rotation": rot_last_days,
+            "last_cipher_format": rot_last_format or "unknown",
+            "ssh_hostkeys_total": ssh_total,
+            "ssh_hostkeys_drift": ssh_drift,
+            "ssh_hostkeys_weak_algo": ssh_weak_algo,
+            "local_certs_total": lcert_total,
+            "local_certs_expired": lcert_expired,
+            "local_certs_expiring": lcert_expiring,
+            "local_certs_self_signed": lcert_self_signed,
+            "vault_creds_total": vcred_total,
+            "vault_creds_overdue": vcred_overdue,
+            "vault_creds_empty": vcred_empty,
+        },
+        "thresholds": {
+            "max_rotation_days": rot_limit,
+            "cert_warning_days": cert_warn,
+            "max_cred_age_days": cred_limit,
+        },
+        "findings": findings,
+    }
+
+
+def _crypto_posture_sc13_markdown(report: dict) -> str:
+    s = report["summary"]
+    lines = [
+        "# Cryptographic & Encryption-at-Rest Posture Audit (NIST SC-12 / SC-13 / SC-28 / FIPS 140-3)",
+        "",
+        f"- **Audited At:** {report['audited_at']}",
+        f"- **Overall Score:** {s['score']}/100 (Grade {s['grade']})",
+        f"- **Total Findings:** {s['total_findings']}",
+        f"- **Key Rotations:** {s['key_rotations_total']} total ({s['key_rotations_failed']} failed, last format: {s['last_cipher_format']})",
+        f"- **SSH Host Keys:** {s['ssh_hostkeys_total']} pinned ({s['ssh_hostkeys_drift']} drift pending, {s['ssh_hostkeys_weak_algo']} weak algo)",
+        f"- **Agent Local Certs:** {s['local_certs_total']} tracked ({s['local_certs_expired']} expired, {s['local_certs_expiring']} expiring, {s['local_certs_self_signed']} self-signed)",
+        f"- **Vault Credentials:** {s['vault_creds_total']} stored ({s['vault_creds_overdue']} overdue rotation)",
+        "",
+        "| Severity | Domain | Code | Resource | Detail |",
+        "|---|---|---|---|---|",
+    ]
+    for f in report["findings"]:
+        lines.append(f"| {f['severity']} | {f['domain']} | {f['code']} | {f['resource']} | {f['detail']} |")
+    if not report["findings"]:
+        lines.append("| clean | all | CLEAN | all | No cryptographic or encryption-at-rest findings |")
+    return chr(10).join(lines) + chr(10)
+
+
+@router.get("/api/v1/sbom/crypto-posture-audit")
+def api_crypto_posture_sc13_audit(
+    request: Request,
+    max_rotation_days: int = 180,
+    cert_warning_days: int = 30,
+    max_cred_age_days: int = 180,
+    format: str = "json",
+):
+    from . import apiq
+
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        u = user(request)
+        require(u, *VIEW)
+
+    report = audit_crypto_posture_sc13(
+        max_rotation_days=max_rotation_days,
+        cert_warning_days=cert_warning_days,
+        max_cred_age_days=max_cred_age_days,
+    )
+    if str(format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_crypto_posture_sc13_markdown(report), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(report)

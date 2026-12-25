@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 0.96.0-beta.1 (2026-12-24)
+- Added Multi-Vendor SD-WAN, SASE & Cloud-Edge Security Auditor (NIST SP 800-207 / CISA Cloud TRA: `POST /api/v1/network/sdwan-edge/audit` and `/network/sdwan-edge/audit.md`).
+- Added Unified Cross-Domain Enterprise & GovCon Board Risk Register (`GET /api/v1/exec/board-risk-register`, JSON & Markdown) and refreshed Buyer GTM docs.
+- Added NIST SC-12/SC-13/SC-28, FIPS 140-3 & CMMC 2.0 Cryptographic & Encryption-at-Rest Posture Auditor (`GET /api/v1/sbom/crypto-posture-audit`, JSON & Markdown).
+
 ## 0.95.0-beta.1 (2026-12-24)
 - Added Multi-Vendor Firewall DDoS, Zone-Protection & Flood Rate-Limiting Auditor (NIST SC-5 / CISA: `POST /api/v1/network/ddos-protection/audit` and `/network/ddos-protection/audit.md`).
 - Added DCAA Indirect Wrap-Rate, Labor Margin & FAR 15.403-4 TINA Pricing Sanity Auditor (`GET /api/v1/contracts/wrap-rate-pricing-audit`, JSON & Markdown).

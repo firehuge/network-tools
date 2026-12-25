@@ -5732,3 +5732,122 @@ def api_contracts_wrap_rate_pricing_audit(request: Request):
         )
     return JSONResponse(rep)
 
+def build_board_risk_register(limit: int = 25) -> dict:
+    """Synthesize live CRITICAL/HIGH/MEDIUM risks across FAR 52.232-22 burn, vehicle ceilings, RFP compliance, transition/flowdowns & teaming/OCI."""
+    now_s = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    cap = max(5, min(100, int(limit)))
+
+    burn = build_burn_runway_forecast()
+    veh = build_vehicle_ceiling_audit()
+    rfp = build_rfp_compliance_matrix_audit()
+    trans = build_transition_clause_audit()
+    team = build_teaming_oci_audit()
+
+    risks = []
+    for a in burn.get("lof_alerts", []):
+        risks.append({
+            "severity": "CRITICAL" if a.get("severity") == "critical" else "HIGH",
+            "domain": "Contract Funding (FAR 52.232-22)",
+            "subject": f"{a.get('contract_name', '')} CLIN {a.get('clin', '')}".strip(),
+            "detail": "; ".join(a.get("reasons") or []),
+            "remediation": "Submit Contracting Officer Limitation-of-Funds notice and request incremental funding mod.",
+        })
+    for a in veh.get("alerts", []):
+        risks.append({
+            "severity": "CRITICAL" if a.get("severity") == "critical" else "MEDIUM",
+            "domain": "Vehicle Ceiling & Options",
+            "subject": a.get("name") or "",
+            "detail": "; ".join(a.get("reasons") or []),
+            "remediation": "Initiate ceiling modification or option-year exercise coordination with CO.",
+        })
+    for c in rfp.get("critical_risks", []):
+        risks.append({
+            "severity": "CRITICAL",
+            "domain": "Proposal / GAO Protest Risk",
+            "subject": c.get("name") or "",
+            "detail": "; ".join(c.get("issues") or []),
+            "remediation": "Assign owners and close mandatory Section L/M requirements before Red Team review.",
+        })
+    for o in trans.get("overdue", []):
+        risks.append({
+            "severity": "HIGH",
+            "domain": "Contract Transition / CDRL",
+            "subject": f"{o.get('contract_name', '')} — {o.get('milestone', '')}",
+            "detail": f"Overdue by {o.get('days_overdue', 0)} days (due {o.get('due', '')})",
+            "remediation": "Escalate to Program Manager and upload completion evidence for COR sign-off.",
+        })
+    for g in trans.get("flowdown_gaps", []):
+        risks.append({
+            "severity": "HIGH",
+            "domain": "FAR/DFARS Subcontractor Flowdown",
+            "subject": f"{g.get('contract_name', '')} -> {g.get('sub_name', '')}",
+            "detail": f"Missing mandatory clauses: {', '.join(g.get('missing_clauses') or [])}",
+            "remediation": "Execute subcontract modification incorporating mandatory cyber/FAR flowdown clauses.",
+        })
+    for f in team.get("findings", []):
+        risks.append({
+            "severity": "CRITICAL" if str(f.get("severity") or "").lower() == "critical" else "HIGH",
+            "domain": "Teaming & FAR 9.5 OCI",
+            "subject": f.get("partner_name") or f.get("title") or "Teaming Finding",
+            "detail": f.get("message") or f.get("issue") or "",
+            "remediation": "Review FAR 52.219-14 workshare limits, SAM.gov UEI status, or OCI mitigation plan.",
+        })
+
+    rank = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2}
+    risks.sort(key=lambda x: (rank.get(x["severity"], 9), x["domain"], x["subject"]))
+
+    crit_n = sum(1 for r in risks if r["severity"] == "CRITICAL")
+    high_n = sum(1 for r in risks if r["severity"] == "HIGH")
+    med_n = sum(1 for r in risks if r["severity"] == "MEDIUM")
+    score = round(max(0.0, 100.0 - crit_n * 12.0 - high_n * 6.0 - med_n * 3.0), 1)
+
+    return {
+        "generated_at": now_s,
+        "enterprise_risk_score": score,
+        "enterprise_risk_grade": _letter_grade(score),
+        "summary": {
+            "total_open_risks": len(risks),
+            "critical_count": crit_n,
+            "high_count": high_n,
+            "medium_count": med_n,
+            "domains_monitored": 6,
+        },
+        "risks": risks[:cap],
+    }
+
+
+def render_board_risk_register_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    lines = [
+        f"# Enterprise & GovCon Board Risk Register — Grade {rep['enterprise_risk_grade']} ({rep['enterprise_risk_score']}%)",
+        f"- Generated: {rep['generated_at']}",
+        f"- Open Risks: **{s['total_open_risks']}** (**{s['critical_count']} CRITICAL**, **{s['high_count']} HIGH**, **{s['medium_count']} MEDIUM**) across {s['domains_monitored']} domains",
+    ]
+    if rep["risks"]:
+        lines.extend(["", "## Prioritized Executive Action Items"])
+        for r in rep["risks"]:
+            lines.append(f"- **[{r['severity']}] {r['domain']} — {r['subject']}**: {r['detail']} *(Action: {r['remediation']})*")
+    else:
+        lines.extend(["", "No open CRITICAL, HIGH, or MEDIUM GovCon/enterprise risks detected."])
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/exec/board-risk-register")
+def api_exec_board_risk_register(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    try:
+        lim = max(5, min(100, int(p.get("limit") or 25)))
+    except Exception:
+        lim = 25
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_board_risk_register(limit=lim)
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_board_risk_register_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-board-risk-register.md"'},
+        )
+    return JSONResponse(rep)
+

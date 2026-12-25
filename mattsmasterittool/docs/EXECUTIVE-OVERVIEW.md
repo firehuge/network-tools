@@ -74,3 +74,9 @@ Security teams don't have to take marketing claims on faith — every control is
 - **GWAC/IDIQ/GSA Vehicle Ceiling & Enterprise TCO/ROI Proof-Pack (`0.90`):** `GET /api/v1/contracts/vehicle-ceiling-audit` monitors ceiling burn & 90-day option windows; `GET /api/v1/exec/enterprise-tco-pack` quantifies 6-category point-tool consolidation savings backed by live instance inventory.
 - **Full-Stack Security & Infrastructure Auditors (`0.86`–`0.89`):** Multi-Vendor Firewall HA/DR (NIST SP 800-34), Firewall SIEM/Logging (OMB M-21-31), PKI/TLS Lifecycle (NIST SP 800-52r2 / CA/B 47-day / PQC ML-DSA), Container Supply-Chain Compliance (NIST SP 800-190), CISO Network Scorecard, and Zero-Trust SSH Identity Audit.
 - **1-Click Executive Buyer & Audit Readiness Dossier (`0.90`):** `GET /api/v1/exec/buyer-readiness-dossier` compiles GovCon, Capture ROI, Vehicle Ceilings, Teaming/OCI, and Enterprise TCO into a single C-suite JSON/Markdown proof-pack.
+
+### Release `0.91`–`0.95` Enterprise Operations & Board Governance Milestones
+- **Contract Transition-In/Out & FAR/DFARS Flowdowns (`0.91`):** `GET /api/v1/contracts/transition-clause-audit` tracks overdue transition milestones, missing completion evidence, and mandatory subcontractor cyber flowdowns.
+- **RFP Section L/M Compliance Matrix & GAO Protest Risk (`0.93`):** `GET /api/v1/proposals/compliance-matrix-audit` catches incomplete mandatory requirements, unassigned owners, and $0 BOE pricing lines prior to submission.
+- **DCAA Monthly Burn & FAR 52.232-22 Runway Forecaster (`0.94`):** `GET /api/v1/contracts/burn-runway-forecast` computes exact months of funding runway and 75%/60-day CO Limitation-of-Funds triggers.
+- **Unified Board Risk Register (`0.95`):** `GET /api/v1/exec/board-risk-register` aggregates CRITICAL/HIGH/MEDIUM risks across 6 GovCon & enterprise domains into a single board-ready JSON/Markdown action brief.

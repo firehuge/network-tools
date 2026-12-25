@@ -32492,6 +32492,74 @@
         ]
       }
     },
+    "/api/v1/exec/board-risk-register": {
+      "get": {
+        "description": "Synthesizes live CRITICAL/HIGH/MEDIUM risks across 6 GovCon/executive domains with concrete remediation actions (?limit=25&format=markdown).",
+        "operationId": "getBoardRiskRegister",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Unified severity-ranked Enterprise & GovCon Board Risk Register across funding, ceilings, proposals, transitions & OCI (JSON or Markdown)",
+        "tags": [
+          "Executive"
+        ]
+      }
+    },
     "/api/v1/exec/buyer-readiness-dossier": {
       "get": {
         "description": "Aggregates all 5 executive readiness pillars and federal standards coverage into a single exportable dossier (?seats=25&firewalls=10&servers=50&format=markdown).",
@@ -54285,6 +54353,101 @@
         ]
       }
     },
+    "/api/v1/network/sdwan-edge/audit": {
+      "post": {
+        "description": "Audits encrypted overlay tunnels (IPsec/WireGuard/DTLS), multi-WAN SLA health-checks, DIA local-breakout IPS/AV/URL inspection, app-aware steering, peer cert auth, and BGP/OMP/BFD convergence across 6 vendors.",
+        "operationId": "auditSdwanEdgeSecurity",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "checks": {
+                      "description": "Per-control SD-WAN & cloud-edge check outcomes",
+                      "type": "array"
+                    },
+                    "generated_at": {
+                      "description": "UTC ISO timestamp of evaluation",
+                      "type": "string"
+                    },
+                    "recommendations": {
+                      "description": "Prioritized SD-WAN & SASE hardening actions",
+                      "type": "array"
+                    },
+                    "sase_edge_ready": {
+                      "description": "Whether the SD-WAN edge meets CISA Cloud TRA & Zero-Trust baseline",
+                      "type": "boolean"
+                    },
+                    "sdwan_grade": {
+                      "description": "SD-WAN security letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "sdwan_score": {
+                      "description": "SD-WAN, SASE & Cloud-Edge security score (0-100)",
+                      "type": "integer"
+                    },
+                    "vendor": {
+                      "description": "Detected or specified SD-WAN / firewall vendor",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit multi-vendor SD-WAN, SASE & Cloud-Edge security against NIST SP 800-207 & CISA Cloud TRA",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/segmentation-matrix": {
       "get": {
         "description": "Audits org-defined allowed, forbidden, and port-restricted zone-pair policies against collected PAN-OS, FortiGate, Juniper Junos, pfSense, and Cisco FTD rulebases, returning exact offending rule IDs and summary.",
@@ -68777,6 +68940,110 @@
           }
         ],
         "summary": "Audit container workloads against NIST SP 800-190 (privileged flags, unpinned images, host network, risky ports)",
+        "tags": [
+          "SBOM & Supply Chain"
+        ]
+      }
+    },
+    "/api/v1/sbom/crypto-posture-audit": {
+      "get": {
+        "operationId": "auditCryptoPostureSc13",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "max_rotation_days",
+            "required": false,
+            "schema": {
+              "default": 180,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cert_warning_days",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_cred_age_days",
+            "required": false,
+            "schema": {
+              "default": 180,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit encryption-at-rest key rotation, SSH host-key pinning & algorithms, local X.509 certs, and vault credential rotation (NIST SC-12/SC-13/SC-28 / FIPS 140-3)",
         "tags": [
           "SBOM & Supply Chain"
         ]
