@@ -54,7 +54,7 @@ def test_v2220_server_posture_800p_landmark(tmp_path, monkeypatch):
             assert "#" in rm.text
 
         rep = grc.audit_enterprise_server_posture(top_n=10)
-        assert len(rep["pillars"]) == 876
+        assert len(rep["pillars"]) == 900
         pkeys = {p["key"] for p in rep["pillars"]}
         for key, _ in K800_PILLARS:
             assert key in pkeys

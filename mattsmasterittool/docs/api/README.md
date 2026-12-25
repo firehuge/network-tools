@@ -1022,6 +1022,30 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/compliance/server-xcorr-stig-scap-evidence-gap-audit` | `compliance:read` | Cross-correlate open STIG reviews against STIG evidence artifacts and SSG content currency. |
 | `GET /api/v1/compliance/server-xcorr-vs-epss-prioritization-audit` | `compliance:read` | Cross-correlate vulnerability scanner targets, high-EPSS/CVSS findings, and failed scan runs. |
 | `GET /api/v1/compliance/server-xcorr-warroom-sla-ticket-breach-audit` | `compliance:read` | Cross-correlate critical unresolved alerts, war-room events, open tickets, and SLA policies. |
+| `GET /api/v1/compliance/server-xdom-1000-combined-executive-meta-rollup-audit` | `compliance:read` | 1,000-Combined Landmark Executive Cross-Domain Posture Meta-Audit. |
+| `GET /api/v1/compliance/server-xdom-ai-genai-euai-governance-audit` | `compliance:read` | Cross-Domain AI Governance, GenAI DLP & EU AI Act Parity Audit. |
+| `GET /api/v1/compliance/server-xdom-board-sec8k-insurance-warranty-audit` | `compliance:read` | Cross-Domain Board Charter, SEC 8-K & Cyber Insurance Warranty Audit. |
+| `GET /api/v1/compliance/server-xdom-cloud-sovereign-cspm-residency-audit` | `compliance:read` | Cross-Domain Sovereign Cloud, CSPM & Data Residency Audit. |
+| `GET /api/v1/compliance/server-xdom-esg-csrd-workforce8140-ethics-audit` | `compliance:read` | Cross-Domain ESG/CSRD, DoD 8140 Workforce & Ethics Controls Audit. |
+| `GET /api/v1/compliance/server-xdom-eu-dora-nis2-ict-resilience-audit` | `compliance:read` | Cross-Domain EU DORA ICT Resilience & NIS2/UK-CAF Audit. |
+| `GET /api/v1/compliance/server-xdom-export-itar-foci-cui-isolation-audit` | `compliance:read` | Cross-Domain ITAR/EAR Export, FOCI & Sovereign CUI Enclave Audit. |
+| `GET /api/v1/compliance/server-xdom-federal-fedramp-cmmc-nispom-audit` | `compliance:read` | Cross-Domain Federal FedRAMP ConMon, CMMC & NISPOM Posture Audit. |
+| `GET /api/v1/compliance/server-xdom-financial-sox-pci-glba-swift-audit` | `compliance:read` | Cross-Domain Financial SOX ITGC, PCI v4, GLBA & SWIFT Audit. |
+| `GET /api/v1/compliance/server-xdom-finops-sam-techdebt-efficiency-audit` | `compliance:read` | Cross-Domain FinOps FOCUS, SAM True-Up & Tech-Debt EOS Audit. |
+| `GET /api/v1/compliance/server-xdom-iam-nhi-saas-privilege-hygiene-audit` | `compliance:read` | Cross-Domain IAM JML, NHI Vault & SaaS SSPM Privilege Audit. |
+| `GET /api/v1/compliance/server-xdom-insider-threat-dlp-physical-pe-audit` | `compliance:read` | Cross-Domain Insider Threat UEBA/DLP & Physical PE Security Audit. |
+| `GET /api/v1/compliance/server-xdom-iot-edge-endpoint-fleet-hygiene-audit` | `compliance:read` | Cross-Domain IoT/Edge Firmware & Endpoint EDR/MDM Fleet Audit. |
+| `GET /api/v1/compliance/server-xdom-iso27001-iso22301-soc2-assurance-audit` | `compliance:read` | Cross-Domain ISO 27001, ISO 22301 BCMS & SOC 2 Assurance Audit. |
+| `GET /api/v1/compliance/server-xdom-k8s-api-email-perimeter-defense-audit` | `compliance:read` | Cross-Domain K8s NSA/CISA, OWASP API & DMARC Perimeter Audit. |
+| `GET /api/v1/compliance/server-xdom-legal-hold-nara-foia-spoliation-audit` | `compliance:read` | Cross-Domain Legal Hold WORM, NARA/FOIA & M&A Spoliation Audit. |
+| `GET /api/v1/compliance/server-xdom-ot-ics-purdue-nerc-airgap-audit` | `compliance:read` | Cross-Domain OT/ICS Purdue, IEC 62443 & NERC CIP Air-Gap Audit. |
+| `GET /api/v1/compliance/server-xdom-pki-kms-hsm-db-tde-crypto-audit` | `compliance:read` | Cross-Domain PKI/HSM FIPS & Database TDE Cryptography Audit. |
+| `GET /api/v1/compliance/server-xdom-privacy-gdpr-hipaa-ferpa-dsar-audit` | `compliance:read` | Cross-Domain Privacy GDPR/CPRA, HIPAA ePHI & FERPA DSAR Audit. |
+| `GET /api/v1/compliance/server-xdom-ransomware-dr-immutable-parity-audit` | `compliance:read` | Cross-Domain Ransomware Cleanroom & DR Air-Gap Parity Audit. |
+| `GET /api/v1/compliance/server-xdom-soc-siem-vdp-incident-readiness-audit` | `compliance:read` | Cross-Domain SOC/SIEM M-21-31, VDP & Incident Disclosure Audit. |
+| `GET /api/v1/compliance/server-xdom-supply-chain-ssdf-sbom-ndaa889-audit` | `compliance:read` | Cross-Domain Software Supply Chain, SBOM & NDAA 889 Audit. |
+| `GET /api/v1/compliance/server-xdom-tprm-fourth-party-concentration-audit` | `compliance:read` | Cross-Domain TPRM Vendor, 4th-Party SPOF & Subcontractor Audit. |
+| `GET /api/v1/compliance/server-xdom-zero-trust-identity-device-parity-audit` | `compliance:read` | Cross-Domain Zero-Trust Identity & Endpoint EDR Parity Audit. |
 | `GET /api/v1/compliance/service-dependency-spof-audit` | `compliance:read` | Audit Service Dependency Single Points of Failure (SPOF), Circular Recovery Deadlocks & Unbacked Critical Nodes (NIST CP-2/CP-10, ISO 22301) |
 | `GET /api/v1/compliance/service-restarter-sod-audit` | `compliance:read` | Audit Service Restarter Two-Person Separation-of-Duties, Critical-Service Allowlists & Change Ticket Coverage (NIST AC-5/CM-3, SOC 2 CC8.1) |
 | `GET /api/v1/compliance/servicenow-sync-audit` | `compliance:read` | Audit NIST CM-8 / IR-6 / ITIL ServiceNow CMDB & Incident Integration Transport, Auth & Sync Reliability |
@@ -1429,9 +1453,11 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/dns-egress/audit` | `compliance:read` | Audit multi-vendor DNS security, DoT/DoH & egress filtering against CISA Protective DNS & NIST SP 800-81-2 |
 | `POST /api/v1/network/dns-exfiltration-dga-tunneling/audit` | `compliance:read` | Audit Protective DNS for tunneling entropy blocks, DGA sinkholing, NRD <30d & UDP/53/DoH blocking |
 | `POST /api/v1/network/dns-firewall-dga-nrd-c2-beaconing/audit` | `compliance:read` | Audit protective DNS firewalls for Newly Registered Domain (<30d) blocks, DGA/tunneling detection, C2 sinkholing & direct port-53 egress deny |
+| `POST /api/v1/network/dns-qname-min-rfc9156-sec/audit` | `compliance:read` | Audit DNS QNAME minimization (RFC 9156) & aggressive NSEC caching (RFC 8198) privacy/amplification guard |
 | `POST /api/v1/network/dns-rebinding-rfc1918-nxdomain-sec/audit` | `compliance:read` | Audit DNS Rebinding RFC 1918/ULA response filtering, split-horizon isolation & NXDOMAIN flood guard |
 | `POST /api/v1/network/dns-rpz-split-horizon-axfr/audit` | `compliance:read` | Audit enterprise DNS planes for Protective DNS RPZ sinkholing, split-horizon separation, TSIG-locked AXFR & SIEM query logs |
 | `POST /api/v1/network/dns-rpz-tunneling-defense/audit` | `compliance:read` | Audit DNS firewall RPZ sinkholing, DGA/DNS-tunneling defense & RRL against CISA Protective DNS |
+| `POST /api/v1/network/dns-rrl-rfc8482-any-sec/audit` | `compliance:read` | Audit DNS Response Rate Limiting (RRL) & ANY query (RFC 8482) reflection-amplification guard |
 | `POST /api/v1/network/dns-security-dnssec-rpz/audit` | `compliance:read` | Audit enterprise DNS resolvers for open recursion, DNSSEC validation, RPZ sinkholes & TSIG AXFR |
 | `POST /api/v1/network/dnssec-axfr-tsig-dangling-cname/audit` | `compliance:read` | Audit external authoritative DNS zones for ECDSA DNSSEC signing, AXFR/TSIG lockdown, dangling-CNAME takeover scans & registrar lock/CAA |
 | `POST /api/v1/network/dnssec-ksk-zsk-nsec3-dane-sec/audit` | `compliance:read` | DNSSEC Key-Rollover (KSK/ZSK), NSEC3 Zone-Walking & DANE/TLSA (RFC 6698) Integrity Auditor |
@@ -1574,6 +1600,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/ipv6-ra-guard-ndp-hardening/audit` | `compliance:read` | Audit L2/L3 switches for IPv6 RA-Guard, DHCPv6-Guard, NDP cache rate limits & RH0 extension-header drops |
 | `POST /api/v1/network/ipv6-raguard-dhcpv6-ndp-exhaustion-sec/audit` | `compliance:read` | IPv6 First-Hop Security (RA-Guard, DHCPv6-Guard, NDP Inspection, SAVI & /64 Neighbor-Cache Exhaustion) Auditor |
 | `POST /api/v1/network/ipv6-rfc8305-dualstack-parity-sec/audit` | `compliance:read` | Audit IPv6 Happy-Eyeballs v2 (RFC 8305) dual-stack firewall policy-parity & shadow-allow guard |
+| `POST /api/v1/network/ipv6-rfc8981-rfc7217-attr-sec/audit` | `compliance:read` | Audit IPv6 temporary privacy extensions (RFC 8981) vs. stable-opaque (RFC 7217) firewall attribution guard |
 | `POST /api/v1/network/ipv6-rh0-rfc5095-ext-hdr-rfc9098-sec/audit` | `compliance:read` | Audit IPv6 Routing-Header Type-0 (RH0, RFC 5095) & Extension-Header Chain Depth (RFC 9098) guard |
 | `POST /api/v1/network/ipv6-savi-fcfs-source-validation-sec/audit` | `compliance:read` | Enterprise IPv6 SAVI (RFC 7039 / RFC 6620 FCFS-SAVI) First-Hop Source-Address Validation & ND Binding-Table Guard |
 | `POST /api/v1/network/ipv6-teredo-6to4-isatap-block-sec/audit` | `compliance:read` | Enterprise Legacy IPv6 Transition Tunnel Block (Teredo / 6to4 RFC 3056 / ISATAP Bypass-Prevention) Auditor |
@@ -1701,6 +1728,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/ntp-nts-ptp-time-sync-sec/audit` | `compliance:read` | Audit enterprise time sync for authenticated NTS/SHA-256 NTP, redundant local Stratum-1/2 GNSS clocks, <50ms FW/SIEM drift & blocked UDP/123 amp |
 | `POST /api/v1/network/ntp-nts-ptpv2-time-sync-perimeter/audit` | `compliance:read` | Audit Stratum-1 NTP/NTS (RFC 8915) & PTPv2 time-sync perimeters for authenticated sync, anti-amplification, blocked external UDP/123 & clock-skew alerts |
 | `POST /api/v1/network/ntp-ptp-time-integrity/audit` | `compliance:read` | Audit enterprise NTP/NTS/PTP time sync for cryptographic auth, >=3 sources, <=100ms drift & mode-6 |
+| `POST /api/v1/network/ntp-rfc5905-monlist-kod-sec/audit` | `compliance:read` | Audit NTP monlist (CVE-2013-5211) & Kiss-o'-Death (KoD, RFC 5905) amplification/drop guard |
 | `POST /api/v1/network/ntp-time-security/audit` | `compliance:read` | Audit NTP, NTS & network time-synchronization security (NIST AU-8 / RFC 8915) |
 | `POST /api/v1/network/object-hygiene/audit` | `compliance:read` | Audit unused, duplicate, and overly broad firewall address/service objects across vendors |
 | `POST /api/v1/network/observability-otel-metrics-perimeter/audit` | `compliance:read` | Audit OTel/Prometheus/Grafana pipelines for zero unauth public UI, collector mTLS, scrape VLAN & PII redaction |

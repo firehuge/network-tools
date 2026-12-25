@@ -3296,6 +3296,30 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("server_k_zero_trust_ztmm_domains", "Server CISA ZTMM v2.0 FIDO2, PEP & Microsegmentation Audit", "Zero Trust Architecture", "/api/v1/compliance/server-k-zero-trust-ztmm-domains-audit", lambda: audit_server_k_zero_trust_ztmm_domains()),
         ("server_k_zta_cisa_ztmm_enclaves", "Server CISA ZTMM Enclave TLS 1.3 mTLS & Implicit-Trust Audit", "Zero Trust Architecture", "/api/v1/compliance/server-k-zta-cisa-ztmm-enclaves-audit", lambda: audit_server_k_zta_cisa_ztmm_enclaves()),
         ("server_k_ztmm_dod_m2209_programs", "Server DoD ZT & OMB M-22-09 Encrypted DNS/TLS 1.3 Audit", "Zero Trust Architecture", "/api/v1/compliance/server-k-ztmm-dod-m2209-programs-audit", lambda: audit_server_k_ztmm_dod_m2209_programs()),
+        ("server_xdom_zero_trust_identity_device_parity", "Cross-Domain Zero-Trust Identity & Endpoint EDR Parity Audit", "Zero Trust Architecture", "/api/v1/compliance/server-xdom-zero-trust-identity-device-parity-audit", lambda: audit_server_xdom_zero_trust_identity_device_parity()),
+        ("server_xdom_ransomware_dr_immutable_parity", "Cross-Domain Ransomware Cleanroom & DR Air-Gap Parity Audit", "Resilience & DR", "/api/v1/compliance/server-xdom-ransomware-dr-immutable-parity-audit", lambda: audit_server_xdom_ransomware_dr_immutable_parity()),
+        ("server_xdom_cloud_sovereign_cspm_residency", "Cross-Domain Sovereign Cloud, CSPM & Data Residency Audit", "Cloud & Sovereign Infra", "/api/v1/compliance/server-xdom-cloud-sovereign-cspm-residency-audit", lambda: audit_server_xdom_cloud_sovereign_cspm_residency()),
+        ("server_xdom_ai_genai_euai_governance", "Cross-Domain AI Governance, GenAI DLP & EU AI Act Parity Audit", "AI Governance", "/api/v1/compliance/server-xdom-ai-genai-euai-governance-audit", lambda: audit_server_xdom_ai_genai_euai_governance()),
+        ("server_xdom_ot_ics_purdue_nerc_airgap", "Cross-Domain OT/ICS Purdue, IEC 62443 & NERC CIP Air-Gap Audit", "OT / ICS & Critical Infra", "/api/v1/compliance/server-xdom-ot-ics-purdue-nerc-airgap-audit", lambda: audit_server_xdom_ot_ics_purdue_nerc_airgap()),
+        ("server_xdom_supply_chain_ssdf_sbom_ndaa889", "Cross-Domain Software Supply Chain, SBOM & NDAA 889 Audit", "Software Supply Chain", "/api/v1/compliance/server-xdom-supply-chain-ssdf-sbom-ndaa889-audit", lambda: audit_server_xdom_supply_chain_ssdf_sbom_ndaa889()),
+        ("server_xdom_pki_kms_hsm_db_tde_crypto", "Cross-Domain PKI/HSM FIPS & Database TDE Cryptography Audit", "Cryptography & PKI", "/api/v1/compliance/server-xdom-pki-kms-hsm-db-tde-crypto-audit", lambda: audit_server_xdom_pki_kms_hsm_db_tde_crypto()),
+        ("server_xdom_iam_nhi_saas_privilege_hygiene", "Cross-Domain IAM JML, NHI Vault & SaaS SSPM Privilege Audit", "Identity & Access", "/api/v1/compliance/server-xdom-iam-nhi-saas-privilege-hygiene-audit", lambda: audit_server_xdom_iam_nhi_saas_privilege_hygiene()),
+        ("server_xdom_federal_fedramp_cmmc_nispom", "Cross-Domain Federal FedRAMP ConMon, CMMC & NISPOM Posture Audit", "FedRAMP & Federal", "/api/v1/compliance/server-xdom-federal-fedramp-cmmc-nispom-audit", lambda: audit_server_xdom_federal_fedramp_cmmc_nispom()),
+        ("server_xdom_financial_sox_pci_glba_swift", "Cross-Domain Financial SOX ITGC, PCI v4, GLBA & SWIFT Audit", "Financial Services Security", "/api/v1/compliance/server-xdom-financial-sox-pci-glba-swift-audit", lambda: audit_server_xdom_financial_sox_pci_glba_swift()),
+        ("server_xdom_privacy_gdpr_hipaa_ferpa_dsar", "Cross-Domain Privacy GDPR/CPRA, HIPAA ePHI & FERPA DSAR Audit", "Privacy & Data Protection", "/api/v1/compliance/server-xdom-privacy-gdpr-hipaa-ferpa-dsar-audit", lambda: audit_server_xdom_privacy_gdpr_hipaa_ferpa_dsar()),
+        ("server_xdom_eu_dora_nis2_ict_resilience", "Cross-Domain EU DORA ICT Resilience & NIS2/UK-CAF Audit", "Critical Infra & International", "/api/v1/compliance/server-xdom-eu-dora-nis2-ict-resilience-audit", lambda: audit_server_xdom_eu_dora_nis2_ict_resilience()),
+        ("server_xdom_k8s_api_email_perimeter_defense", "Cross-Domain K8s NSA/CISA, OWASP API & DMARC Perimeter Audit", "Container & K8s Security", "/api/v1/compliance/server-xdom-k8s-api-email-perimeter-defense-audit", lambda: audit_server_xdom_k8s_api_email_perimeter_defense()),
+        ("server_xdom_soc_siem_vdp_incident_readiness", "Cross-Domain SOC/SIEM M-21-31, VDP & Incident Disclosure Audit", "SOC & Telemetry", "/api/v1/compliance/server-xdom-soc-siem-vdp-incident-readiness-audit", lambda: audit_server_xdom_soc_siem_vdp_incident_readiness()),
+        ("server_xdom_tprm_fourth_party_concentration", "Cross-Domain TPRM Vendor, 4th-Party SPOF & Subcontractor Audit", "Third-Party Risk (TPRM)", "/api/v1/compliance/server-xdom-tprm-fourth-party-concentration-audit", lambda: audit_server_xdom_tprm_fourth_party_concentration()),
+        ("server_xdom_finops_sam_techdebt_efficiency", "Cross-Domain FinOps FOCUS, SAM True-Up & Tech-Debt EOS Audit", "FinOps & Cloud Cost", "/api/v1/compliance/server-xdom-finops-sam-techdebt-efficiency-audit", lambda: audit_server_xdom_finops_sam_techdebt_efficiency()),
+        ("server_xdom_insider_threat_dlp_physical_pe", "Cross-Domain Insider Threat UEBA/DLP & Physical PE Security Audit", "Insider Threat & DLP", "/api/v1/compliance/server-xdom-insider-threat-dlp-physical-pe-audit", lambda: audit_server_xdom_insider_threat_dlp_physical_pe()),
+        ("server_xdom_iso27001_iso22301_soc2_assurance", "Cross-Domain ISO 27001, ISO 22301 BCMS & SOC 2 Assurance Audit", "ISO & Security Governance", "/api/v1/compliance/server-xdom-iso27001-iso22301-soc2-assurance-audit", lambda: audit_server_xdom_iso27001_iso22301_soc2_assurance()),
+        ("server_xdom_export_itar_foci_cui_isolation", "Cross-Domain ITAR/EAR Export, FOCI & Sovereign CUI Enclave Audit", "Export & Trade Compliance", "/api/v1/compliance/server-xdom-export-itar-foci-cui-isolation-audit", lambda: audit_server_xdom_export_itar_foci_cui_isolation()),
+        ("server_xdom_legal_hold_nara_foia_spoliation", "Cross-Domain Legal Hold WORM, NARA/FOIA & M&A Spoliation Audit", "Regulatory & Legal", "/api/v1/compliance/server-xdom-legal-hold-nara-foia-spoliation-audit", lambda: audit_server_xdom_legal_hold_nara_foia_spoliation()),
+        ("server_xdom_board_sec8k_insurance_warranty", "Cross-Domain Board Charter, SEC 8-K & Cyber Insurance Warranty Audit", "Governance & Board Risk", "/api/v1/compliance/server-xdom-board-sec8k-insurance-warranty-audit", lambda: audit_server_xdom_board_sec8k_insurance_warranty()),
+        ("server_xdom_iot_edge_endpoint_fleet_hygiene", "Cross-Domain IoT/Edge Firmware & Endpoint EDR/MDM Fleet Audit", "Endpoint & Fleet Security", "/api/v1/compliance/server-xdom-iot-edge-endpoint-fleet-hygiene-audit", lambda: audit_server_xdom_iot_edge_endpoint_fleet_hygiene()),
+        ("server_xdom_esg_csrd_workforce8140_ethics", "Cross-Domain ESG/CSRD, DoD 8140 Workforce & Ethics Controls Audit", "Governance & Ethics", "/api/v1/compliance/server-xdom-esg-csrd-workforce8140-ethics-audit", lambda: audit_server_xdom_esg_csrd_workforce8140_ethics()),
+        ("server_xdom_1000_combined_executive_meta_rollup", "1,000-Combined Landmark Executive Cross-Domain Posture Meta-Audit", "Executive Posture Rollup", "/api/v1/compliance/server-xdom-1000-combined-executive-meta-rollup-audit", lambda: audit_server_xdom_1000_combined_executive_meta_rollup()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -32037,4 +32061,487 @@ async def api_server_k_ztmm_dod_m2209_programs_audit(request: Request, format: s
     data = audit_server_k_ztmm_dod_m2209_programs()
     if format == "md":
         return PlainTextResponse(_render_core_ops_md("Server DoD ZT & OMB M-22-09 Encrypted DNS/TLS 1.3 Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+# ── 900-Pillar Server / 1,000-COMBINED HISTORIC LANDMARK (Pillars 877-900) ──
+
+def audit_server_xdom_zero_trust_identity_device_parity() -> dict:
+    """Pillar 877: Cross-Domain Zero-Trust Identity & Endpoint EDR Parity Audit."""
+    rows = _q580("SELECT id, domain_code AS rid FROM k_zero_trust_ztmm_domains WHERE NOT fido2_phishing_resistant_mfa OR NOT device_posture_pep_enforced UNION ALL SELECT id, fleet_code AS rid FROM k_endpoint_edr_mdm_fleets WHERE COALESCE(edr_active_pct,0) < 95")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "XDOM_ZT_IDENTITY_DEVICE_GAP", "resource": f"server_xdom_zero_trust_identity_device_parity:{rid}",
+                         "detail": f"Cross-Domain Zero-Trust Identity & Endpoint EDR Parity Audit flagged correlated record {rid}."})
+    return _mk_p747("server_xdom_zero_trust_identity_device_parity", "correlated_findings_evaluated", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-xdom-zero-trust-identity-device-parity-audit")
+async def api_server_xdom_zero_trust_identity_device_parity_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_xdom_zero_trust_identity_device_parity()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Cross-Domain Zero-Trust Identity & Endpoint EDR Parity Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_xdom_ransomware_dr_immutable_parity() -> dict:
+    """Pillar 878: Cross-Domain Ransomware Cleanroom & DR Air-Gap Parity Audit."""
+    rows = _q580("SELECT id, vault_code AS rid FROM k_ransomware_cleanroom_vaults WHERE NOT immutable_worm_vault_enabled OR NOT rule_32110_verified UNION ALL SELECT id, tier_code AS rid FROM k_dr_failover_rto_rpo_tiers WHERE NOT immutable_airgap_vault")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "XDOM_RANSOMWARE_DR_GAP", "resource": f"server_xdom_ransomware_dr_immutable_parity:{rid}",
+                         "detail": f"Cross-Domain Ransomware Cleanroom & DR Air-Gap Parity Audit flagged correlated record {rid}."})
+    return _mk_p747("server_xdom_ransomware_dr_immutable_parity", "correlated_findings_evaluated", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-xdom-ransomware-dr-immutable-parity-audit")
+async def api_server_xdom_ransomware_dr_immutable_parity_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_xdom_ransomware_dr_immutable_parity()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Cross-Domain Ransomware Cleanroom & DR Air-Gap Parity Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_xdom_cloud_sovereign_cspm_residency() -> dict:
+    """Pillar 879: Cross-Domain Sovereign Cloud, CSPM & Data Residency Audit."""
+    rows = _q580("SELECT id, enclave_code AS rid FROM k_sovereign_cloud_enclaves WHERE NOT sovereign_partition_verified OR COALESCE(unapproved_cross_region_flows,0) > 0 UNION ALL SELECT id, zone_code AS rid FROM k_data_residency_sovereign_zones WHERE COALESCE(unauthorized_crossborder_flows,0) > 0")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "XDOM_CLOUD_SOVEREIGN_GAP", "resource": f"server_xdom_cloud_sovereign_cspm_residency:{rid}",
+                         "detail": f"Cross-Domain Sovereign Cloud, CSPM & Data Residency Audit flagged correlated record {rid}."})
+    return _mk_p747("server_xdom_cloud_sovereign_cspm_residency", "correlated_findings_evaluated", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-xdom-cloud-sovereign-cspm-residency-audit")
+async def api_server_xdom_cloud_sovereign_cspm_residency_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_xdom_cloud_sovereign_cspm_residency()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Cross-Domain Sovereign Cloud, CSPM & Data Residency Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_xdom_ai_genai_euai_governance() -> dict:
+    """Pillar 880: Cross-Domain AI Governance, GenAI DLP & EU AI Act Parity Audit."""
+    rows = _q580("SELECT id, deployment_code AS rid FROM k_genai_llm_deployments WHERE NOT dlp_egress_redaction_enabled OR COALESCE(unapproved_shadow_endpoints,0) > 0 UNION ALL SELECT id, system_code AS rid FROM k_eu_ai_act_systems WHERE NOT human_oversight_active OR COALESCE(open_bias_drift_alerts,0) > 0")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "XDOM_AI_GENAI_EUAI_GAP", "resource": f"server_xdom_ai_genai_euai_governance:{rid}",
+                         "detail": f"Cross-Domain AI Governance, GenAI DLP & EU AI Act Parity Audit flagged correlated record {rid}."})
+    return _mk_p747("server_xdom_ai_genai_euai_governance", "correlated_findings_evaluated", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-xdom-ai-genai-euai-governance-audit")
+async def api_server_xdom_ai_genai_euai_governance_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_xdom_ai_genai_euai_governance()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Cross-Domain AI Governance, GenAI DLP & EU AI Act Parity Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_xdom_ot_ics_purdue_nerc_airgap() -> dict:
+    """Pillar 881: Cross-Domain OT/ICS Purdue, IEC 62443 & NERC CIP Air-Gap Audit."""
+    rows = _q580("SELECT id, zone_code AS rid FROM k_ot_ics_purdue_zones WHERE NOT idmz_conduit_enforced OR COALESCE(direct_internet_egress_paths,0) > 0 UNION ALL SELECT id, system_code AS rid FROM k_nerc_cip_bes_systems WHERE NOT esp_isolated OR NOT ira_mfa_encrypted")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "XDOM_OT_ICS_AIRGAP_GAP", "resource": f"server_xdom_ot_ics_purdue_nerc_airgap:{rid}",
+                         "detail": f"Cross-Domain OT/ICS Purdue, IEC 62443 & NERC CIP Air-Gap Audit flagged correlated record {rid}."})
+    return _mk_p747("server_xdom_ot_ics_purdue_nerc_airgap", "correlated_findings_evaluated", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-xdom-ot-ics-purdue-nerc-airgap-audit")
+async def api_server_xdom_ot_ics_purdue_nerc_airgap_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_xdom_ot_ics_purdue_nerc_airgap()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Cross-Domain OT/ICS Purdue, IEC 62443 & NERC CIP Air-Gap Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_xdom_supply_chain_ssdf_sbom_ndaa889() -> dict:
+    """Pillar 882: Cross-Domain Software Supply Chain, SBOM & NDAA 889 Audit."""
+    rows = _q580("SELECT id, artifact_code AS rid FROM k_sbom_software_attestations WHERE COALESCE(kev_vuln_count,0) > 0 OR NOT artifact_signature_verified UNION ALL SELECT id, vendor_code AS rid FROM k_ndaa_889_fasc_vendors WHERE COALESCE(prohibited_oem_findings,0) > 0")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "XDOM_SUPPLY_CHAIN_GAP", "resource": f"server_xdom_supply_chain_ssdf_sbom_ndaa889:{rid}",
+                         "detail": f"Cross-Domain Software Supply Chain, SBOM & NDAA 889 Audit flagged correlated record {rid}."})
+    return _mk_p747("server_xdom_supply_chain_ssdf_sbom_ndaa889", "correlated_findings_evaluated", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-xdom-supply-chain-ssdf-sbom-ndaa889-audit")
+async def api_server_xdom_supply_chain_ssdf_sbom_ndaa889_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_xdom_supply_chain_ssdf_sbom_ndaa889()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Cross-Domain Software Supply Chain, SBOM & NDAA 889 Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_xdom_pki_kms_hsm_db_tde_crypto() -> dict:
+    """Pillar 883: Cross-Domain PKI/HSM FIPS & Database TDE Cryptography Audit."""
+    rows = _q580("SELECT id, keystore_code AS rid FROM k_pki_kms_hsm_keystores WHERE NOT hsm_fips_backed OR COALESCE(weak_crypto_keys_count,0) > 0 UNION ALL SELECT id, db_code AS rid FROM k_db_security_tde_clusters WHERE NOT tde_kms_enabled OR NOT tls_in_transit_enforced")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "XDOM_CRYPTO_HSM_TDE_GAP", "resource": f"server_xdom_pki_kms_hsm_db_tde_crypto:{rid}",
+                         "detail": f"Cross-Domain PKI/HSM FIPS & Database TDE Cryptography Audit flagged correlated record {rid}."})
+    return _mk_p747("server_xdom_pki_kms_hsm_db_tde_crypto", "correlated_findings_evaluated", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-xdom-pki-kms-hsm-db-tde-crypto-audit")
+async def api_server_xdom_pki_kms_hsm_db_tde_crypto_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_xdom_pki_kms_hsm_db_tde_crypto()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Cross-Domain PKI/HSM FIPS & Database TDE Cryptography Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_xdom_iam_nhi_saas_privilege_hygiene() -> dict:
+    """Pillar 884: Cross-Domain IAM JML, NHI Vault & SaaS SSPM Privilege Audit."""
+    rows = _q580("SELECT id, system_code AS rid FROM k_iam_jml_access_reviews WHERE COALESCE(orphaned_active_accounts,0) > 0 OR COALESCE(sod_toxic_conflicts_open,0) > 0 UNION ALL SELECT id, domain_code AS rid FROM k_nhi_secret_vault_domains WHERE COALESCE(orphan_unowned_nhi_count,0) > 0 OR COALESCE(open_leaked_secret_alerts,0) > 0")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "XDOM_IAM_NHI_SAAS_GAP", "resource": f"server_xdom_iam_nhi_saas_privilege_hygiene:{rid}",
+                         "detail": f"Cross-Domain IAM JML, NHI Vault & SaaS SSPM Privilege Audit flagged correlated record {rid}."})
+    return _mk_p747("server_xdom_iam_nhi_saas_privilege_hygiene", "correlated_findings_evaluated", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-xdom-iam-nhi-saas-privilege-hygiene-audit")
+async def api_server_xdom_iam_nhi_saas_privilege_hygiene_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_xdom_iam_nhi_saas_privilege_hygiene()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Cross-Domain IAM JML, NHI Vault & SaaS SSPM Privilege Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_xdom_federal_fedramp_cmmc_nispom() -> dict:
+    """Pillar 885: Cross-Domain Federal FedRAMP ConMon, CMMC & NISPOM Posture Audit."""
+    rows = _q580("SELECT id, package_code AS rid FROM k_fedramp_conmon_packages WHERE COALESCE(overdue_high_poam_30d,0) > 0 UNION ALL SELECT id, facility_code AS rid FROM k_nispom_fcl_facilities WHERE COALESCE(terminated_badge_overdue_count,0) > 0")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "XDOM_FEDERAL_POSTURE_GAP", "resource": f"server_xdom_federal_fedramp_cmmc_nispom:{rid}",
+                         "detail": f"Cross-Domain Federal FedRAMP ConMon, CMMC & NISPOM Posture Audit flagged correlated record {rid}."})
+    return _mk_p747("server_xdom_federal_fedramp_cmmc_nispom", "correlated_findings_evaluated", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-xdom-federal-fedramp-cmmc-nispom-audit")
+async def api_server_xdom_federal_fedramp_cmmc_nispom_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_xdom_federal_fedramp_cmmc_nispom()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Cross-Domain Federal FedRAMP ConMon, CMMC & NISPOM Posture Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_xdom_financial_sox_pci_glba_swift() -> dict:
+    """Pillar 886: Cross-Domain Financial SOX ITGC, PCI v4, GLBA & SWIFT Audit."""
+    rows = _q580("SELECT id, app_code AS rid FROM k_sox_itgc_financial_apps WHERE COALESCE(open_material_weaknesses,0) > 0 OR COALESCE(unapproved_prod_changes,0) > 0 UNION ALL SELECT id, env_code AS rid FROM k_pci_dss_v4_environments WHERE NOT cde_segmented_verified OR NOT asv_scan_passed")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "XDOM_FINANCIAL_COMPLIANCE_GAP", "resource": f"server_xdom_financial_sox_pci_glba_swift:{rid}",
+                         "detail": f"Cross-Domain Financial SOX ITGC, PCI v4, GLBA & SWIFT Audit flagged correlated record {rid}."})
+    return _mk_p747("server_xdom_financial_sox_pci_glba_swift", "correlated_findings_evaluated", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-xdom-financial-sox-pci-glba-swift-audit")
+async def api_server_xdom_financial_sox_pci_glba_swift_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_xdom_financial_sox_pci_glba_swift()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Cross-Domain Financial SOX ITGC, PCI v4, GLBA & SWIFT Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_xdom_privacy_gdpr_hipaa_ferpa_dsar() -> dict:
+    """Pillar 887: Cross-Domain Privacy GDPR/CPRA, HIPAA ePHI & FERPA DSAR Audit."""
+    rows = _q580("SELECT id, program_code AS rid FROM k_gdpr_cpra_privacy_programs WHERE COALESCE(overdue_dsar_count,0) > 0 UNION ALL SELECT id, workload_code AS rid FROM k_hipaa_baa_ephi_systems WHERE NOT ephi_encrypted_at_rest OR COALESCE(overdue_ocr_breach_notices,0) > 0")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "XDOM_PRIVACY_REGULATORY_GAP", "resource": f"server_xdom_privacy_gdpr_hipaa_ferpa_dsar:{rid}",
+                         "detail": f"Cross-Domain Privacy GDPR/CPRA, HIPAA ePHI & FERPA DSAR Audit flagged correlated record {rid}."})
+    return _mk_p747("server_xdom_privacy_gdpr_hipaa_ferpa_dsar", "correlated_findings_evaluated", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-xdom-privacy-gdpr-hipaa-ferpa-dsar-audit")
+async def api_server_xdom_privacy_gdpr_hipaa_ferpa_dsar_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_xdom_privacy_gdpr_hipaa_ferpa_dsar()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Cross-Domain Privacy GDPR/CPRA, HIPAA ePHI & FERPA DSAR Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_xdom_eu_dora_nis2_ict_resilience() -> dict:
+    """Pillar 888: Cross-Domain EU DORA ICT Resilience & NIS2/UK-CAF Audit."""
+    rows = _q580("SELECT id, service_code AS rid FROM k_dora_ict_resilience_services WHERE COALESCE(tlpt_open_critical_findings,0) > 0 OR NOT rto_rpo_drill_passed UNION ALL SELECT id, entity_code AS rid FROM k_nis2_ukcaf_entities WHERE NOT csirt_registered OR COALESCE(open_supervisory_findings,0) > 0")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "XDOM_EU_DORA_NIS2_GAP", "resource": f"server_xdom_eu_dora_nis2_ict_resilience:{rid}",
+                         "detail": f"Cross-Domain EU DORA ICT Resilience & NIS2/UK-CAF Audit flagged correlated record {rid}."})
+    return _mk_p747("server_xdom_eu_dora_nis2_ict_resilience", "correlated_findings_evaluated", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-xdom-eu-dora-nis2-ict-resilience-audit")
+async def api_server_xdom_eu_dora_nis2_ict_resilience_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_xdom_eu_dora_nis2_ict_resilience()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Cross-Domain EU DORA ICT Resilience & NIS2/UK-CAF Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_xdom_k8s_api_email_perimeter_defense() -> dict:
+    """Pillar 889: Cross-Domain K8s NSA/CISA, OWASP API & DMARC Perimeter Audit."""
+    rows = _q580("SELECT id, cluster_code AS rid FROM k_k8s_nsa_cisa_clusters WHERE COALESCE(privileged_pods_count,0) > 0 OR NOT etcd_kms_encrypted UNION ALL SELECT id, domain_code AS rid FROM k_email_dmarc_phishing_domains WHERE LOWER(COALESCE(dmarc_policy,'')) != 'reject'")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "XDOM_K8S_API_EMAIL_GAP", "resource": f"server_xdom_k8s_api_email_perimeter_defense:{rid}",
+                         "detail": f"Cross-Domain K8s NSA/CISA, OWASP API & DMARC Perimeter Audit flagged correlated record {rid}."})
+    return _mk_p747("server_xdom_k8s_api_email_perimeter_defense", "correlated_findings_evaluated", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-xdom-k8s-api-email-perimeter-defense-audit")
+async def api_server_xdom_k8s_api_email_perimeter_defense_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_xdom_k8s_api_email_perimeter_defense()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Cross-Domain K8s NSA/CISA, OWASP API & DMARC Perimeter Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_xdom_soc_siem_vdp_incident_readiness() -> dict:
+    """Pillar 890: Cross-Domain SOC/SIEM M-21-31, VDP & Incident Disclosure Audit."""
+    rows = _q580("SELECT id, program_code AS rid FROM k_soc_siem_m2131_programs WHERE NOT tamper_evident_signing OR COALESCE(open_crit_unacknowledged,0) > 0 UNION ALL SELECT id, program_code AS rid FROM k_vdp_pentest_programs WHERE COALESCE(overdue_crit_high_vulns,0) > 0")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "XDOM_SOC_VDP_INCIDENT_GAP", "resource": f"server_xdom_soc_siem_vdp_incident_readiness:{rid}",
+                         "detail": f"Cross-Domain SOC/SIEM M-21-31, VDP & Incident Disclosure Audit flagged correlated record {rid}."})
+    return _mk_p747("server_xdom_soc_siem_vdp_incident_readiness", "correlated_findings_evaluated", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-xdom-soc-siem-vdp-incident-readiness-audit")
+async def api_server_xdom_soc_siem_vdp_incident_readiness_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_xdom_soc_siem_vdp_incident_readiness()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Cross-Domain SOC/SIEM M-21-31, VDP & Incident Disclosure Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_xdom_tprm_fourth_party_concentration() -> dict:
+    """Pillar 891: Cross-Domain TPRM Vendor, 4th-Party SPOF & Subcontractor Audit."""
+    rows = _q580("SELECT id, vendor_code AS rid FROM k_tprm_vendor_risk_assessments WHERE COALESCE(open_critical_findings,0) > 0 OR COALESCE(fourth_party_single_region_risk,0) > 0 UNION ALL SELECT id, vendor_code AS rid FROM k_vendor_tprm_assessments WHERE COALESCE(single_source_spof,0) > 0")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "XDOM_TPRM_CONCENTRATION_GAP", "resource": f"server_xdom_tprm_fourth_party_concentration:{rid}",
+                         "detail": f"Cross-Domain TPRM Vendor, 4th-Party SPOF & Subcontractor Audit flagged correlated record {rid}."})
+    return _mk_p747("server_xdom_tprm_fourth_party_concentration", "correlated_findings_evaluated", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-xdom-tprm-fourth-party-concentration-audit")
+async def api_server_xdom_tprm_fourth_party_concentration_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_xdom_tprm_fourth_party_concentration()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Cross-Domain TPRM Vendor, 4th-Party SPOF & Subcontractor Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_xdom_finops_sam_techdebt_efficiency() -> dict:
+    """Pillar 892: Cross-Domain FinOps FOCUS, SAM True-Up & Tech-Debt EOS Audit."""
+    rows = _q580("SELECT id, account_code AS rid FROM k_finops_focus_cloud_accounts WHERE COALESCE(open_unreconciled_anomalies,0) > 0 UNION ALL SELECT id, app_code AS rid FROM k_tech_debt_modernization_apps WHERE NOT security_patches_available")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "XDOM_FINOPS_SAM_TECHDEBT_GAP", "resource": f"server_xdom_finops_sam_techdebt_efficiency:{rid}",
+                         "detail": f"Cross-Domain FinOps FOCUS, SAM True-Up & Tech-Debt EOS Audit flagged correlated record {rid}."})
+    return _mk_p747("server_xdom_finops_sam_techdebt_efficiency", "correlated_findings_evaluated", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-xdom-finops-sam-techdebt-efficiency-audit")
+async def api_server_xdom_finops_sam_techdebt_efficiency_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_xdom_finops_sam_techdebt_efficiency()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Cross-Domain FinOps FOCUS, SAM True-Up & Tech-Debt EOS Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_xdom_insider_threat_dlp_physical_pe() -> dict:
+    """Pillar 893: Cross-Domain Insider Threat UEBA/DLP & Physical PE Security Audit."""
+    rows = _q580("SELECT id, unit_code AS rid FROM k_insider_threat_program_units WHERE NOT uam_ueba_active OR COALESCE(open_exfil_alerts,0) > 0 UNION ALL SELECT id, site_code AS rid FROM k_physical_facility_pe_sites WHERE NOT badge_mfa_server_room OR COALESCE(open_tailgate_findings,0) > 0")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "XDOM_INSIDER_PHYSICAL_GAP", "resource": f"server_xdom_insider_threat_dlp_physical_pe:{rid}",
+                         "detail": f"Cross-Domain Insider Threat UEBA/DLP & Physical PE Security Audit flagged correlated record {rid}."})
+    return _mk_p747("server_xdom_insider_threat_dlp_physical_pe", "correlated_findings_evaluated", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-xdom-insider-threat-dlp-physical-pe-audit")
+async def api_server_xdom_insider_threat_dlp_physical_pe_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_xdom_insider_threat_dlp_physical_pe()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Cross-Domain Insider Threat UEBA/DLP & Physical PE Security Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_xdom_iso27001_iso22301_soc2_assurance() -> dict:
+    """Pillar 894: Cross-Domain ISO 27001, ISO 22301 BCMS & SOC 2 Assurance Audit."""
+    rows = _q580("SELECT id, scope_code AS rid FROM k_iso27001_isms_scopes WHERE COALESCE(open_major_nonconformities,0) > 0 UNION ALL SELECT id, report_code AS rid FROM k_soc2_type2_reports WHERE COALESCE(open_exceptions,0) > 0")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "XDOM_ISO_SOC2_ASSURANCE_GAP", "resource": f"server_xdom_iso27001_iso22301_soc2_assurance:{rid}",
+                         "detail": f"Cross-Domain ISO 27001, ISO 22301 BCMS & SOC 2 Assurance Audit flagged correlated record {rid}."})
+    return _mk_p747("server_xdom_iso27001_iso22301_soc2_assurance", "correlated_findings_evaluated", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-xdom-iso27001-iso22301-soc2-assurance-audit")
+async def api_server_xdom_iso27001_iso22301_soc2_assurance_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_xdom_iso27001_iso22301_soc2_assurance()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Cross-Domain ISO 27001, ISO 22301 BCMS & SOC 2 Assurance Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_xdom_export_itar_foci_cui_isolation() -> dict:
+    """Pillar 895: Cross-Domain ITAR/EAR Export, FOCI & Sovereign CUI Enclave Audit."""
+    rows = _q580("SELECT id, program_code AS rid FROM k_itar_ear_export_programs WHERE NOT us_person_enclave_enforced OR COALESCE(foreign_national_deemed_export_unauth,0) > 0 UNION ALL SELECT id, export_regime AS rid FROM k_export_foci_controls WHERE COALESCE(unscreened_foreign_access,0) > 0")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "XDOM_EXPORT_FOCI_CUI_GAP", "resource": f"server_xdom_export_itar_foci_cui_isolation:{rid}",
+                         "detail": f"Cross-Domain ITAR/EAR Export, FOCI & Sovereign CUI Enclave Audit flagged correlated record {rid}."})
+    return _mk_p747("server_xdom_export_itar_foci_cui_isolation", "correlated_findings_evaluated", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-xdom-export-itar-foci-cui-isolation-audit")
+async def api_server_xdom_export_itar_foci_cui_isolation_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_xdom_export_itar_foci_cui_isolation()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Cross-Domain ITAR/EAR Export, FOCI & Sovereign CUI Enclave Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_xdom_legal_hold_nara_foia_spoliation() -> dict:
+    """Pillar 896: Cross-Domain Legal Hold WORM, NARA/FOIA & M&A Spoliation Audit."""
+    rows = _q580("SELECT id, matter_code AS rid FROM k_legal_hold_matters WHERE NOT worm_immutable_lock_enabled OR COALESCE(spoliation_alerts_open,0) > 0 UNION ALL SELECT id, schedule_code AS rid FROM k_nara_foia_record_schedules WHERE COALESCE(overdue_foia_dsr_requests,0) > 0")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "XDOM_LEGAL_HOLD_NARA_GAP", "resource": f"server_xdom_legal_hold_nara_foia_spoliation:{rid}",
+                         "detail": f"Cross-Domain Legal Hold WORM, NARA/FOIA & M&A Spoliation Audit flagged correlated record {rid}."})
+    return _mk_p747("server_xdom_legal_hold_nara_foia_spoliation", "correlated_findings_evaluated", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-xdom-legal-hold-nara-foia-spoliation-audit")
+async def api_server_xdom_legal_hold_nara_foia_spoliation_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_xdom_legal_hold_nara_foia_spoliation()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Cross-Domain Legal Hold WORM, NARA/FOIA & M&A Spoliation Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_xdom_board_sec8k_insurance_warranty() -> dict:
+    """Pillar 897: Cross-Domain Board Charter, SEC 8-K & Cyber Insurance Warranty Audit."""
+    rows = _q580("SELECT id, registrant_code AS rid FROM k_sec_cyber_disclosure_programs WHERE COALESCE(open_material_incidents_unfiled,0) > 0 UNION ALL SELECT id, policy_code AS rid FROM k_cyber_insurance_policies WHERE COALESCE(mfa_warranty_met,1) = 0 OR COALESCE(immutable_backup_warranty_met,1) = 0")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "XDOM_BOARD_SEC_INSURANCE_GAP", "resource": f"server_xdom_board_sec8k_insurance_warranty:{rid}",
+                         "detail": f"Cross-Domain Board Charter, SEC 8-K & Cyber Insurance Warranty Audit flagged correlated record {rid}."})
+    return _mk_p747("server_xdom_board_sec8k_insurance_warranty", "correlated_findings_evaluated", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-xdom-board-sec8k-insurance-warranty-audit")
+async def api_server_xdom_board_sec8k_insurance_warranty_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_xdom_board_sec8k_insurance_warranty()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Cross-Domain Board Charter, SEC 8-K & Cyber Insurance Warranty Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_xdom_iot_edge_endpoint_fleet_hygiene() -> dict:
+    """Pillar 898: Cross-Domain IoT/Edge Firmware & Endpoint EDR/MDM Fleet Audit."""
+    rows = _q580("SELECT id, fleet_code AS rid FROM k_iot_edge_device_fleets WHERE COALESCE(default_creds_remaining,0) > 0 OR COALESCE(eol_unpatched_devices,0) > 0 UNION ALL SELECT id, fleet_code AS rid FROM k_endpoint_edr_mdm_fleets WHERE NOT edr_tamper_protection_enabled")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "XDOM_IOT_ENDPOINT_FLEET_GAP", "resource": f"server_xdom_iot_edge_endpoint_fleet_hygiene:{rid}",
+                         "detail": f"Cross-Domain IoT/Edge Firmware & Endpoint EDR/MDM Fleet Audit flagged correlated record {rid}."})
+    return _mk_p747("server_xdom_iot_edge_endpoint_fleet_hygiene", "correlated_findings_evaluated", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-xdom-iot-edge-endpoint-fleet-hygiene-audit")
+async def api_server_xdom_iot_edge_endpoint_fleet_hygiene_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_xdom_iot_edge_endpoint_fleet_hygiene()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Cross-Domain IoT/Edge Firmware & Endpoint EDR/MDM Fleet Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_xdom_esg_csrd_workforce8140_ethics() -> dict:
+    """Pillar 899: Cross-Domain ESG/CSRD, DoD 8140 Workforce & Ethics Controls Audit."""
+    rows = _q580("SELECT id, facility_code AS rid FROM k_esg_csrd_it_facilities WHERE NOT ewaste_r2v3_certified UNION ALL SELECT id, business_unit AS rid FROM k_ethics_compliance_controls WHERE COALESCE(sam_active_exclusions,0) > 0")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "XDOM_ESG_WORKFORCE_ETHICS_GAP", "resource": f"server_xdom_esg_csrd_workforce8140_ethics:{rid}",
+                         "detail": f"Cross-Domain ESG/CSRD, DoD 8140 Workforce & Ethics Controls Audit flagged correlated record {rid}."})
+    return _mk_p747("server_xdom_esg_csrd_workforce8140_ethics", "correlated_findings_evaluated", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-xdom-esg-csrd-workforce8140-ethics-audit")
+async def api_server_xdom_esg_csrd_workforce8140_ethics_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_xdom_esg_csrd_workforce8140_ethics()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Cross-Domain ESG/CSRD, DoD 8140 Workforce & Ethics Controls Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_xdom_1000_combined_executive_meta_rollup() -> dict:
+    """Pillar 900: 1,000-Combined Landmark Executive Cross-Domain Posture Meta-Audit."""
+    rows = _q580("SELECT id, system_code AS rid FROM k_sox_itgc_systems WHERE COALESCE(material_weakness_flag,0) > 0 UNION ALL SELECT id, vault_code AS rid FROM k_ransomware_cleanroom_vaults WHERE NOT immutable_worm_vault_enabled UNION ALL SELECT id, domain_code AS rid FROM k_zero_trust_ztmm_domains WHERE NOT fido2_phishing_resistant_mfa")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "XDOM_1000_COMBINED_META_GAP", "resource": f"server_xdom_1000_combined_executive_meta_rollup:{rid}",
+                         "detail": f"1,000-Combined Landmark Executive Cross-Domain Posture Meta-Audit flagged correlated record {rid}."})
+    return _mk_p747("server_xdom_1000_combined_executive_meta_rollup", "correlated_findings_evaluated", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-xdom-1000-combined-executive-meta-rollup-audit")
+async def api_server_xdom_1000_combined_executive_meta_rollup_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_xdom_1000_combined_executive_meta_rollup()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("1,000-Combined Landmark Executive Cross-Domain Posture Meta-Audit", data), media_type="text/markdown")
     return JSONResponse(data)
