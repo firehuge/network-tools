@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 0.99.0-beta.1 (2026-12-24)
+- Added Multi-Cloud VPC / Security-Group & Cloud Firewall Auditor (`app/p4/fw_cloud_vpc_sg.py`, JSON & Markdown).
+- Added FAR 52.219-9 Small Business Subcontracting Plan & eSRS Goals Auditor (JSON & Markdown, demo-seeded).
+- Added NIST AC-2 / SOC 2 CC6.2 Access Review & Policy Governance Auditor (JSON & Markdown).
+
 ## 0.98.0-beta.1 (2026-12-24)
 - Added DFARS 252.245-7003 / FAR Part 45 GFP & CAP Accountability, IUID & DCMA PMSA Readiness Auditor (`GET /api/v1/contracts/gfp-property-audit`, `k_gfp_property` table, `seed_096_gfp_property_demo`).
 - Added Multi-Vendor ZTNA, GlobalProtect & Remote-Access VPN Security Auditor (CISA ZTMM / NIST SP 800-46r2 / OMB M-22-09: `POST /api/v1/network/ztna-remote-access/audit` and `/network/ztna-remote-access/audit.md`).

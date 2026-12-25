@@ -10742,6 +10742,92 @@
         ]
       }
     },
+    "/api/v1/compliance/access-review-policy-audit": {
+      "get": {
+        "operationId": "auditAccessReviewPolicyAc2",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "default_renewal_days",
+            "required": false,
+            "schema": {
+              "default": 365,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit user access review campaigns, terminated-user retention, security policy renewals & acknowledgements, and CAPA closure (NIST AC-2(3)/CA-5/PL-1, SOC 2)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/audit-bundle": {
       "get": {
         "description": "Returns organization-scoped assessor audit bundle generation history (bundle_id, filename, sections, artifact_count, size_bytes, SHA-256 digests, Ed25519 signature status, actor, source) plus a summary rollup. Supports optional org_id query parameter.",
@@ -27724,6 +27810,74 @@
           }
         ],
         "summary": "Contract-cliff revenue at risk, option deadlines, and recompete lead-time alerts",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
+    "/api/v1/contracts/small-business-plan-audit": {
+      "get": {
+        "description": "Audits k_sb_subcontracting_plans for SB/SDB/WOSB/HUBZone/SDVOSB goal variance, FAR 52.219-16 liquidated damages exposure without good faith effort, eSRS ISR/SSR timeliness (FAR 52.219-9(l)), and missing SBLO; returns compliance score, grade and CPARS small business rating forecast (?contract_id=&shortfall_warn_pct=2.0&format=md).",
+        "operationId": "getSmallBusinessPlanAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "FAR Part 19 / SBA small business subcontracting plan (ISR/SSR) & socioeconomic goal compliance auditor (JSON or Markdown)",
         "tags": [
           "Contracts"
         ]
@@ -47895,6 +48049,101 @@
           }
         ],
         "summary": "Unified multi-vendor Firewall & Network CISO Executive Scorecard across all 6 posture auditors",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/cloud-vpc-sg/audit": {
+      "post": {
+        "description": "Audits AWS Security Groups/NACLs, Azure NSGs, GCP VPC Firewalls, and OCI Security Lists for public admin/DB port exposure, wildcard ingress/egress, VPC/NSG flow logging, and default SG hygiene.",
+        "operationId": "auditCloudVpcSg",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "checks": {
+                      "description": "Per-control multi-cloud firewall check outcomes",
+                      "type": "array"
+                    },
+                    "cis_cloud_ready": {
+                      "description": "Whether the cloud firewall policy meets CIS/NIST SC-7 baseline",
+                      "type": "boolean"
+                    },
+                    "cloud_fw_grade": {
+                      "description": "Cloud firewall posture letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "cloud_fw_score": {
+                      "description": "CIS Cloud & NIST SC-7 VPC/SG/NSG security score (0-100)",
+                      "type": "integer"
+                    },
+                    "generated_at": {
+                      "description": "UTC ISO timestamp of evaluation",
+                      "type": "string"
+                    },
+                    "provider": {
+                      "description": "Detected or specified cloud provider (aws, azure, gcp, oci, generic)",
+                      "type": "string"
+                    },
+                    "recommendations": {
+                      "description": "Prioritized cloud firewall hardening actions",
+                      "type": "array"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit multi-cloud VPC, Security Group, NACL & NSG firewall posture against CIS Cloud & NIST SC-7",
         "tags": [
           "Firewall"
         ]

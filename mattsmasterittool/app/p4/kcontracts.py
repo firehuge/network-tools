@@ -252,9 +252,39 @@ CREATE TABLE IF NOT EXISTS k_gfp_property (
 );
 """
 
+SB_PLAN_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_sb_subcontracting_plans (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER NOT NULL,
+    plan_type TEXT NOT NULL DEFAULT 'individual',
+    reporting_period TEXT NOT NULL DEFAULT 'FY2026-H2',
+    total_subcontract_dollars REAL NOT NULL DEFAULT 0.0,
+    sb_goal_pct REAL NOT NULL DEFAULT 23.0,
+    sb_actual_dollars REAL NOT NULL DEFAULT 0.0,
+    sdb_goal_pct REAL NOT NULL DEFAULT 5.0,
+    sdb_actual_dollars REAL NOT NULL DEFAULT 0.0,
+    wosb_goal_pct REAL NOT NULL DEFAULT 5.0,
+    wosb_actual_dollars REAL NOT NULL DEFAULT 0.0,
+    hubzone_goal_pct REAL NOT NULL DEFAULT 3.0,
+    hubzone_actual_dollars REAL NOT NULL DEFAULT 0.0,
+    sdvosb_goal_pct REAL NOT NULL DEFAULT 3.0,
+    sdvosb_actual_dollars REAL NOT NULL DEFAULT 0.0,
+    esrs_isr_status TEXT NOT NULL DEFAULT 'submitted',
+    esrs_ssr_status TEXT NOT NULL DEFAULT 'submitted',
+    good_faith_effort_documented INTEGER NOT NULL DEFAULT 1,
+    sblo_name TEXT DEFAULT '',
+    last_sba_review_ts TEXT DEFAULT '',
+    notes TEXT DEFAULT '',
+    created_ts TEXT DEFAULT (datetime('now'))
+);
+"""
+
+
 def migrate():
     with conn() as c:
         c.executescript(SCHEMA)
+        c.executescript(SB_PLAN_SCHEMA)
         c.executescript(GFP_SCHEMA)
         c.execute("CREATE TABLE IF NOT EXISTS fin_customer_contracts(id INTEGER PRIMARY KEY, org_id INTEGER, opp_id INTEGER, name TEXT, kind TEXT, start TEXT, end_date TEXT, value REAL, status TEXT DEFAULT 'Active', notes TEXT, created TEXT)")
         have = {r[1] for r in c.execute("PRAGMA table_info(fin_customer_contracts)").fetchall()}
@@ -6163,6 +6193,337 @@ def api_contracts_gfp_property_audit(request: Request):
             render_gfp_property_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-gfp-property-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+SB_CATEGORIES = (
+    ("SB", "Small Business", "sb"),
+    ("SDB", "Small Disadvantaged Business", "sdb"),
+    ("WOSB", "Women-Owned Small Business", "wosb"),
+    ("HUBZone", "HUBZone Small Business", "hubzone"),
+    ("SDVOSB", "Service-Disabled Veteran-Owned Small Business", "sdvosb"),
+)
+
+
+SB_REFERENCES = [
+    {"citation": "FAR Part 19", "title": "Small Business Programs", "relevance": "Policy for small business subcontracting plans and socioeconomic participation goals"},
+    {"citation": "FAR 52.219-9", "title": "Small Business Subcontracting Plan", "relevance": "Plan content, goals for SB/SDB/WOSB/HUBZone/SDVOSB, and (l) ISR/SSR reporting in eSRS"},
+    {"citation": "FAR 52.219-16", "title": "Liquidated Damages - Subcontracting Plan", "relevance": "Liquidated damages equal to the shortfall when the contractor fails to make a good faith effort"},
+    {"citation": "13 CFR 125.3", "title": "Subcontracting assistance", "relevance": "SBA subcontracting program requirements, good faith effort, and compliance reviews"},
+    {"citation": "eSRS ISR/SSR", "title": "Electronic Subcontracting Reporting System", "relevance": "Individual Subcontract Report (ISR) and Summary Subcontract Report (SSR) filing status"},
+]
+
+
+_SB_DELINQUENT = ("overdue", "rejected")
+
+
+def ensure_sb_plan_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(SB_PLAN_SCHEMA)
+    except Exception:
+        pass
+
+
+def _sb_cpars_forecast(grade: str) -> str:
+    return {"A": "Exceptional", "B": "Very Good", "C": "Satisfactory", "D": "Marginal"}.get(grade, "Unsatisfactory")
+
+
+def build_sb_subcontracting_audit(contract_id: int = 0, shortfall_warn_pct: float = 2.0) -> dict:
+    """Audit FAR 52.219-9 small business subcontracting plans: socioeconomic goal variance, eSRS ISR/SSR timeliness, SBLO, and FAR 52.219-16 exposure."""
+    ensure_sb_plan_table()
+    now_s = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    try:
+        warn = float(shortfall_warn_pct)
+    except (TypeError, ValueError):
+        warn = 2.0
+    if warn < 0:
+        warn = 0.0
+
+    plans = _safe_rows(
+        "SELECT id, org_id, contract_id, plan_type, reporting_period, total_subcontract_dollars, "
+        "sb_goal_pct, sb_actual_dollars, sdb_goal_pct, sdb_actual_dollars, wosb_goal_pct, wosb_actual_dollars, "
+        "hubzone_goal_pct, hubzone_actual_dollars, sdvosb_goal_pct, sdvosb_actual_dollars, "
+        "esrs_isr_status, esrs_ssr_status, good_faith_effort_documented, sblo_name, last_sba_review_ts, notes "
+        "FROM k_sb_subcontracting_plans ORDER BY contract_id, id"
+    )
+    contracts = _safe_rows("SELECT id, name, contract_no, status, ceiling, value FROM fin_customer_contracts")
+    cmap = {int(r["id"]): r for r in contracts}
+    if contract_id > 0:
+        plans = [p for p in plans if int(p.get("contract_id") or 0) == contract_id]
+
+    findings: list[dict] = []
+
+    def cinfo(cid):
+        c = cmap.get(cid) or {}
+        ceil = c.get("ceiling") if c.get("ceiling") is not None else c.get("value")
+        return {
+            "contract_no": str(c.get("contract_no") or ""),
+            "contract_name": str(c.get("name") or (f"Contract #{cid}" if cid else "Unassigned")),
+            "contract_ceiling": round(_safe_float(ceil), 2),
+        }
+
+    def add(p, severity, code, detail, clause, category=None):
+        cid = int(p.get("contract_id") or 0)
+        f = {
+            "severity": severity,
+            "code": code,
+            "plan_id": int(p["id"]),
+            "contract_id": cid or None,
+            "reporting_period": str(p.get("reporting_period") or ""),
+            "category": category,
+            "detail": detail,
+            "clause": clause,
+        }
+        f.update(cinfo(cid))
+        findings.append(f)
+
+    cat_tot = {k: {"goal_weighted": 0.0, "actual_dollars": 0.0, "shortfall_dollars": 0.0, "plans_below_goal": 0} for k, _, _ in SB_CATEGORIES}
+    total_sub = 0.0
+    ld_exposure = 0.0
+    by_contract: dict[int, dict] = {}
+    plans_out = []
+
+    for p in plans:
+        cid = int(p.get("contract_id") or 0)
+        total = max(0.0, _safe_float(p.get("total_subcontract_dollars")))
+        total_sub += total
+        try:
+            gfe = int(p.get("good_faith_effort_documented") if p.get("good_faith_effort_documented") is not None else 1)
+        except (TypeError, ValueError):
+            gfe = 1
+        ci = cinfo(cid)
+        bc = by_contract.setdefault(cid, {
+            "contract_id": cid or None, **ci, "plans": 0, "total_subcontract_dollars": 0.0,
+            "sb_actual_dollars": 0.0, "liquidated_damages_exposure_dollars": 0.0,
+            "critical": 0, "high": 0, "medium": 0,
+        })
+        bc["plans"] += 1
+        bc["total_subcontract_dollars"] += total
+
+        cats = {}
+        plan_ld = 0.0
+        for key, label, col in SB_CATEGORIES:
+            goal = _safe_float(p.get(f"{col}_goal_pct"))
+            actual = max(0.0, _safe_float(p.get(f"{col}_actual_dollars")))
+            actual_pct = (actual / total) * 100.0 if total > 0 else 0.0
+            variance = actual_pct - goal
+            shortfall = max(0.0, (goal / 100.0) * total - actual)
+            below = goal - actual_pct
+            cats[key] = {
+                "goal_pct": round(goal, 2),
+                "actual_dollars": round(actual, 2),
+                "actual_pct": round(actual_pct, 2),
+                "variance_pct": round(variance, 2),
+                "dollar_shortfall": round(shortfall, 2),
+            }
+            ct = cat_tot[key]
+            ct["goal_weighted"] += goal * total
+            ct["actual_dollars"] += actual
+            ct["shortfall_dollars"] += shortfall
+            if key == "SB":
+                bc["sb_actual_dollars"] += actual
+            if below > 1e-9:
+                ct["plans_below_goal"] += 1
+                if below > warn + 1e-9:
+                    if gfe == 0:
+                        add(p, "CRITICAL", "far_52_219_16_liquidated_damages_risk",
+                            f"{label} ({key}) at {actual_pct:.2f}% vs {goal:.2f}% goal ({below:.2f} pts below) with no documented good faith effort; shortfall ${shortfall:,.2f}",
+                            "FAR 52.219-16", key)
+                    else:
+                        add(p, "HIGH", "socioeconomic_goal_shortfall",
+                            f"{label} ({key}) at {actual_pct:.2f}% vs {goal:.2f}% goal ({below:.2f} pts below); good faith effort documented; shortfall ${shortfall:,.2f}",
+                            "FAR 52.219-9", key)
+                else:
+                    add(p, "MEDIUM", "socioeconomic_goal_watch",
+                        f"{label} ({key}) at {actual_pct:.2f}% vs {goal:.2f}% goal ({below:.2f} pts below, within {warn:.2f} pt tolerance); shortfall ${shortfall:,.2f}",
+                        "FAR 52.219-9", key)
+            if gfe == 0 and shortfall > 0:
+                plan_ld += shortfall
+        ld_exposure += plan_ld
+        bc["liquidated_damages_exposure_dollars"] += plan_ld
+
+        for rep_name, field in (("ISR", "esrs_isr_status"), ("SSR", "esrs_ssr_status")):
+            st = str(p.get(field) or "").strip().lower()
+            if st in _SB_DELINQUENT:
+                add(p, "HIGH", "esrs_filing_delinquent", f"eSRS {rep_name} status is {st} for {p.get('reporting_period') or 'reporting period'}", "FAR 52.219-9(l)")
+            elif st == "draft":
+                add(p, "MEDIUM", "esrs_filing_pending", f"eSRS {rep_name} is still in draft for {p.get('reporting_period') or 'reporting period'}", "FAR 52.219-9(l)")
+
+        if not str(p.get("sblo_name") or "").strip():
+            add(p, "MEDIUM", "missing_sblo_assignment", "No Small Business Liaison Officer (SBLO) assigned to administer the subcontracting plan", "FAR 52.219-9(e)")
+
+        plans_out.append({
+            "plan_id": int(p["id"]),
+            "contract_id": cid or None,
+            **ci,
+            "plan_type": str(p.get("plan_type") or "individual"),
+            "reporting_period": str(p.get("reporting_period") or ""),
+            "total_subcontract_dollars": round(total, 2),
+            "good_faith_effort_documented": gfe,
+            "esrs_isr_status": str(p.get("esrs_isr_status") or ""),
+            "esrs_ssr_status": str(p.get("esrs_ssr_status") or ""),
+            "sblo_assigned": bool(str(p.get("sblo_name") or "").strip()),
+            "liquidated_damages_exposure_dollars": round(plan_ld, 2),
+            "categories": cats,
+        })
+
+    order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2}
+    findings.sort(key=lambda f: (order.get(f["severity"], 9), f["contract_id"] or 0, f["plan_id"]))
+    crit = sum(1 for f in findings if f["severity"] == "CRITICAL")
+    high = sum(1 for f in findings if f["severity"] == "HIGH")
+    med = sum(1 for f in findings if f["severity"] == "MEDIUM")
+    for f in findings:
+        bc = by_contract.get(int(f["contract_id"] or 0))
+        if bc is not None:
+            bc[f["severity"].lower()] += 1
+
+    score = round(max(0.0, min(100.0, 100.0 - 20.0 * crit - 10.0 * high - 4.0 * med)), 1)
+    grade = _letter_grade(score)
+    forecast = _sb_cpars_forecast(grade)
+
+    categories = {}
+    for key, label, _ in SB_CATEGORIES:
+        ct = cat_tot[key]
+        act = round((ct["actual_dollars"] / total_sub) * 100.0, 2) if total_sub > 0 else 0.0
+        goal = round(ct["goal_weighted"] / total_sub, 2) if total_sub > 0 else 0.0
+        categories[key] = {
+            "label": label,
+            "actual_dollars": round(ct["actual_dollars"], 2),
+            "weighted_actual_pct": act,
+            "weighted_goal_pct": goal,
+            "variance_pct": round(act - goal, 2),
+            "dollar_shortfall": round(ct["shortfall_dollars"], 2),
+            "plans_below_goal": ct["plans_below_goal"],
+        }
+
+    plan_text = {
+        "far_52_219_16_liquidated_damages_risk": "Document and substantiate good faith efforts (outreach, sources-sought notices, mentor-protege support) for each missed goal and brief the Contracting Officer before liquidated damages are assessed.",
+        "socioeconomic_goal_shortfall": "Increase awards to the missed socioeconomic category, record outreach evidence, and update the plan corrective actions with the SBLO.",
+        "socioeconomic_goal_watch": "Monitor the category through the next reporting period and line up qualified small business sources to close the gap.",
+        "esrs_filing_delinquent": "Complete or correct the overdue or rejected eSRS ISR/SSR and resubmit for Contracting Officer acceptance.",
+        "esrs_filing_pending": "Finalize and submit the draft eSRS ISR/SSR before the reporting deadline.",
+        "missing_sblo_assignment": "Assign a Small Business Liaison Officer responsible for plan administration and eSRS reporting.",
+    }
+    remediation = []
+    for code in ("far_52_219_16_liquidated_damages_risk", "esrs_filing_delinquent", "socioeconomic_goal_shortfall", "socioeconomic_goal_watch", "esrs_filing_pending", "missing_sblo_assignment"):
+        hits = [f for f in findings if f["code"] == code]
+        if hits:
+            remediation.append({
+                "priority": len(remediation) + 1,
+                "code": code,
+                "severity": hits[0]["severity"],
+                "affected_findings": len(hits),
+                "contract_ids": sorted({h["contract_id"] for h in hits if h["contract_id"]}),
+                "action": plan_text[code],
+                "clause": hits[0]["clause"],
+            })
+
+    contracts_out = []
+    for bc in sorted(by_contract.values(), key=lambda x: (x["contract_id"] or 0)):
+        bc["total_subcontract_dollars"] = round(bc["total_subcontract_dollars"], 2)
+        bc["sb_actual_dollars"] = round(bc["sb_actual_dollars"], 2)
+        bc["sb_actual_pct"] = round((bc["sb_actual_dollars"] / bc["total_subcontract_dollars"]) * 100.0, 2) if bc["total_subcontract_dollars"] > 0 else 0.0
+        bc["liquidated_damages_exposure_dollars"] = round(bc["liquidated_damages_exposure_dollars"], 2)
+        contracts_out.append(bc)
+
+    return {
+        "generated_at": now_s,
+        "contract_id_filter": contract_id or None,
+        "shortfall_warn_pct": warn,
+        "sb_compliance_score": score,
+        "grade": grade,
+        "cpars_sb_rating_forecast": forecast,
+        "liquidated_damages_exposure_dollars": round(ld_exposure, 2),
+        "summary": {
+            "plans_audited": len(plans),
+            "contracts_with_plans": len([k for k in by_contract if k]),
+            "total_subcontract_dollars": round(total_sub, 2),
+            "categories": categories,
+            "portfolio_sb_actual_pct": categories["SB"]["weighted_actual_pct"],
+            "portfolio_sb_goal_pct": categories["SB"]["weighted_goal_pct"],
+            "liquidated_damages_exposure_dollars": round(ld_exposure, 2),
+            "sb_compliance_score": score,
+            "grade": grade,
+            "cpars_sb_rating_forecast": forecast,
+            "findings_total": len(findings),
+            "critical_findings": crit,
+            "high_findings": high,
+            "medium_findings": med,
+        },
+        "by_contract": contracts_out,
+        "plans": plans_out,
+        "findings": findings[:300],
+        "remediation_plan": remediation,
+        "references": SB_REFERENCES,
+    }
+
+
+def render_sb_subcontracting_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    lines = [
+        f"# SBA Small Business Subcontracting & CPARS Readiness Report — Grade {rep['grade']} ({rep['sb_compliance_score']}/100)",
+        f"- Generated: {rep['generated_at']}",
+        f"- CPARS Small Business Rating Forecast: **{rep['cpars_sb_rating_forecast']}**",
+        f"- Plans Audited: **{s['plans_audited']}** across **{s['contracts_with_plans']}** contract(s) | Total Subcontract Dollars: **${s['total_subcontract_dollars']:,.2f}**",
+        f"- Findings: **{s['critical_findings']}** critical | **{s['high_findings']}** high | **{s['medium_findings']}** medium | Shortfall tolerance: {rep['shortfall_warn_pct']:.2f} pts",
+        "",
+        "## Portfolio Socioeconomic Goals",
+        "",
+        "| Category | Actual $ | Weighted Actual % | Weighted Goal % | Variance (pts) | Dollar Shortfall | Plans Below Goal |",
+        "|---|---:|---:|---:|---:|---:|---:|",
+    ]
+    for key, _, _ in SB_CATEGORIES:
+        c = s["categories"][key]
+        lines.append(f"| {key} | ${c['actual_dollars']:,.2f} | {c['weighted_actual_pct']:.2f}% | {c['weighted_goal_pct']:.2f}% | {c['variance_pct']:+.2f} | ${c['dollar_shortfall']:,.2f} | {c['plans_below_goal']} |")
+    lines.extend([
+        "",
+        "## FAR 52.219-16 Liquidated Damages Exposure",
+        f"Estimated exposure: **${rep['liquidated_damages_exposure_dollars']:,.2f}** (dollar shortfalls on plans with no documented good faith effort).",
+    ])
+    if rep["by_contract"]:
+        lines.extend(["", "## Contract Breakdown", "", "| Contract | Number | Ceiling | Plans | Subcontract $ | SB Actual % | LD Exposure | Crit | High | Med |", "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|"])
+        for b in rep["by_contract"]:
+            lines.append(f"| {b['contract_name']} | {b['contract_no'] or '-'} | ${b['contract_ceiling']:,.2f} | {b['plans']} | ${b['total_subcontract_dollars']:,.2f} | {b['sb_actual_pct']:.2f}% | ${b['liquidated_damages_exposure_dollars']:,.2f} | {b['critical']} | {b['high']} | {b['medium']} |")
+    lines.extend(["", "## Findings"])
+    if rep["findings"]:
+        lines.extend(["", "| Severity | Code | Contract | Category | Detail | Clause |", "|---|---|---|---|---|---|"])
+        for f in rep["findings"]:
+            lines.append(f"| {f['severity']} | {f['code']} | {f['contract_name']} | {f['category'] or '-'} | {f['detail']} | {f['clause']} |")
+    else:
+        lines.append("No findings. Subcontracting plans meet the audited FAR Part 19 checks.")
+    lines.extend(["", "## Remediation Checklist"])
+    if rep["remediation_plan"]:
+        for r in rep["remediation_plan"]:
+            lines.append(f"- [ ] {r['priority']}. **[{r['severity']}] {r['code']}** ({r['affected_findings']} finding(s), {r['clause']}): {r['action']}")
+    else:
+        lines.append("No remediation required.")
+    lines.extend(["", "## References"])
+    for r in rep["references"]:
+        lines.append(f"- **{r['citation']}** — {r['title']}: {r['relevance']}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/small-business-plan-audit")
+def api_contracts_small_business_plan_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    try:
+        cid = max(0, int(p.get("contract_id") or 0))
+    except Exception:
+        cid = 0
+    try:
+        warn = float(p.get("shortfall_warn_pct") if p.get("shortfall_warn_pct") not in (None, "") else 2.0)
+    except Exception:
+        warn = 2.0
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_sb_subcontracting_audit(contract_id=cid, shortfall_warn_pct=warn)
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_sb_subcontracting_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-small-business-plan-audit.md"'},
         )
     return JSONResponse(rep)
 

@@ -2160,3 +2160,189 @@ def api_dr_readiness_cp4_audit(
     if str(format or "").lower() in ("md", "markdown"):
         return PlainTextResponse(_dr_readiness_cp4_markdown(report), media_type="text/markdown; charset=utf-8")
     return JSONResponse(report)
+
+
+def audit_access_review_policy_ac2(default_renewal_days: int = 365) -> dict:
+    """Audit periodic user access review campaigns, terminated-user access retention,
+    security policy renewals & acknowledgements, and CAPA closure discipline against
+    NIST SP 800-53 AC-2(3) / CA-5 / PL-1, SOC 2 CC4.2/CC6.2/CC6.3, and ISO 27001."""
+    ren_def = max(30, min(int(default_renewal_days or 365), 730))
+    now_dt = datetime.now(timezone.utc)
+
+    findings = []
+    penalty = 0
+
+    def _add(code: str, severity: str, control: str, resource: str, detail: str, weight: int):
+        nonlocal penalty
+        penalty += weight
+        findings.append({
+            "code": code,
+            "severity": severity,
+            "control": control,
+            "resource": resource,
+            "detail": detail,
+        })
+
+    campaigns_total = 0
+    campaigns_overdue = 0
+    terminated_retained = 0
+    pending_items = 0
+    policies_total = 0
+    policies_overdue = 0
+    policies_unacked = 0
+    capas_total = 0
+    capas_overdue = 0
+    capas_unverified = 0
+
+    from ..db import conn as _db_conn
+    with _db_conn() as c:
+        if _dr_table_exists(c, "cmp_ar_campaigns"):
+            crows = c.execute(
+                "SELECT id, name, due_date, status FROM cmp_ar_campaigns ORDER BY id"
+            ).fetchall()
+            campaigns_total = len(crows)
+            has_items = _dr_table_exists(c, "cmp_ar_items")
+            for camp in crows:
+                cname = str(camp["name"] or f"campaign#{camp['id']}")
+                st = str(camp["status"] or "Open").strip().lower()
+                ddt = _dr_parse_dt(camp["due_date"])
+                if st not in ("closed", "completed", "done") and ddt is not None and ddt < now_dt:
+                    campaigns_overdue += 1
+                    over_d = max(1, int((now_dt - ddt).total_seconds() // 86400))
+                    _add("ACCESS_REVIEW_CAMPAIGN_OVERDUE", "high", "AC-2(3)", cname, f"Access review campaign overdue by {over_d}d", 12)
+                if has_items:
+                    irows = c.execute(
+                        "SELECT username, person_status, decision FROM cmp_ar_items WHERE campaign_id=?",
+                        (camp["id"],),
+                    ).fetchall()
+                    for item in irows:
+                        pst = str(item["person_status"] or "").strip().lower()
+                        dec = str(item["decision"] or "").strip().lower()
+                        if pst in ("terminated", "inactive", "offboarded", "separated") and dec not in ("revoke", "revoked", "removed", "deny"):
+                            terminated_retained += 1
+                            _add(
+                                "TERMINATED_USER_ACCESS_RETAINED",
+                                "critical",
+                                "AC-2(3)",
+                                f"{cname}:{item['username'] or 'user'}",
+                                f"Inactive/terminated account ({item['person_status']}) not revoked (decision='{item['decision'] or 'pending'}')",
+                                18,
+                            )
+                        elif st not in ("closed", "completed", "done") and not dec:
+                            pending_items += 1
+            if pending_items > 0:
+                _add("ACCESS_REVIEW_ITEMS_PENDING", "medium", "AC-2(3)", "access-reviews", f"{pending_items} user access review items still awaiting reviewer decision", 6)
+
+        if _dr_table_exists(c, "cmp_policies"):
+            prows = c.execute(
+                "SELECT id, name, version, effective_date, renewal_days, active FROM cmp_policies WHERE coalesce(active,1)=1 ORDER BY id"
+            ).fetchall()
+            policies_total = len(prows)
+            has_acks = _dr_table_exists(c, "cmp_policy_acks")
+            for pol in prows:
+                pname = str(pol["name"] or f"policy#{pol['id']}")
+                rlim = max(30, int(pol["renewal_days"] or ren_def))
+                edt = _dr_parse_dt(pol["effective_date"])
+                if edt is not None:
+                    age_d = max(0, int((now_dt - edt).total_seconds() // 86400))
+                    if age_d > rlim:
+                        policies_overdue += 1
+                        _add("POLICY_RENEWAL_OVERDUE", "medium", "PL-1", pname, f"Policy v{pol['version'] or '1.0'} is {age_d}d old (renewal limit {rlim}d)", 8)
+                if has_acks:
+                    acnt = int(c.execute("SELECT COUNT(*) FROM cmp_policy_acks WHERE policy_id=?", (pol["id"],)).fetchone()[0] or 0)
+                    if acnt == 0:
+                        policies_unacked += 1
+                        _add("POLICY_ZERO_ACKNOWLEDGEMENTS", "medium", "PL-1", pname, "Active security policy has zero recorded workforce acknowledgements", 6)
+
+        if _dr_table_exists(c, "cmp_capa"):
+            krows = c.execute(
+                "SELECT id, capa_key, title, due_date, status, effectiveness_check FROM cmp_capa ORDER BY id"
+            ).fetchall()
+            capas_total = len(krows)
+            for k in krows:
+                kref = str(k["capa_key"] or k["title"] or f"capa#{k['id']}")
+                kst = str(k["status"] or "Open").strip().lower()
+                kdt = _dr_parse_dt(k["due_date"])
+                if kst not in ("closed", "completed", "verified", "done"):
+                    if kdt is not None and kdt < now_dt:
+                        capas_overdue += 1
+                        over_d = max(1, int((now_dt - kdt).total_seconds() // 86400))
+                        _add("CAPA_CLOSURE_OVERDUE", "high", "CA-5", kref, f"Open CAPA overdue by {over_d}d", 10)
+                else:
+                    if not str(k["effectiveness_check"] or "").strip():
+                        capas_unverified += 1
+                        _add("CAPA_MISSING_EFFECTIVENESS_CHECK", "medium", "CA-5", kref, "Closed CAPA lacks documented effectiveness verification", 6)
+
+    score = max(0, min(100, 100 - penalty))
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+
+    return {
+        "audited_at": now_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "frameworks": [
+            "NIST SP 800-53 AC-2(3) (Disable Inactive/Terminated Accounts & Access Reviews)",
+            "NIST SP 800-53 CA-5 (Plan of Action & Milestones / CAPA)",
+            "NIST SP 800-53 PL-1 (Security Policy & Procedures)",
+            "SOC 2 CC4.2 / CC6.2 / CC6.3 / ISO 27001 A.5.1 / A.5.18",
+        ],
+        "summary": {
+            "score": score,
+            "grade": grade,
+            "total_findings": len(findings),
+            "campaigns_total": campaigns_total,
+            "campaigns_overdue": campaigns_overdue,
+            "terminated_users_retained": terminated_retained,
+            "pending_review_items": pending_items,
+            "policies_total": policies_total,
+            "policies_overdue": policies_overdue,
+            "policies_unacked": policies_unacked,
+            "capas_total": capas_total,
+            "capas_overdue": capas_overdue,
+            "capas_unverified": capas_unverified,
+        },
+        "thresholds": {
+            "default_renewal_days": ren_def,
+        },
+        "findings": findings,
+    }
+
+
+def _access_review_policy_ac2_markdown(report: dict) -> str:
+    s = report["summary"]
+    lines = [
+        "# Access Review, Security Policy & CAPA Governance Audit (NIST AC-2(3) / CA-5 / PL-1 / SOC 2)",
+        "",
+        f"- **Audited At:** {report['audited_at']}",
+        f"- **Overall Score:** {s['score']}/100 (Grade {s['grade']})",
+        f"- **Access Review Campaigns:** {s['campaigns_total']} total ({s['campaigns_overdue']} overdue, {s['terminated_users_retained']} terminated retained, {s['pending_review_items']} pending)",
+        f"- **Active Security Policies:** {s['policies_total']} total ({s['policies_overdue']} renewal overdue, {s['policies_unacked']} zero acks)",
+        f"- **CAPA Governance:** {s['capas_total']} total ({s['capas_overdue']} overdue, {s['capas_unverified']} closed without effectiveness check)",
+        "",
+        "| Severity | Control | Code | Resource | Detail |",
+        "|---|---|---|---|---|",
+    ]
+    for f in report["findings"]:
+        lines.append(f"| {f['severity']} | {f['control']} | {f['code']} | {f['resource']} | {f['detail']} |")
+    if not report["findings"]:
+        lines.append("| clean | AC-2(3)/CA-5/PL-1 | CLEAN | all | All access reviews, security policies, and CAPAs verified |")
+    return chr(10).join(lines) + chr(10)
+
+
+@router.get("/api/v1/compliance/access-review-policy-audit")
+def api_access_review_policy_ac2_audit(
+    request: Request,
+    default_renewal_days: int = 365,
+    format: str = "json",
+):
+    from . import apiq
+
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        u = user(request)
+        require(u, *VIEW)
+
+    report = audit_access_review_policy_ac2(default_renewal_days=default_renewal_days)
+    if str(format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_access_review_policy_ac2_markdown(report), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(report)
