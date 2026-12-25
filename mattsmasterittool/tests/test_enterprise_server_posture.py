@@ -242,6 +242,16 @@ def test_enterprise_server_posture_aggregates_all_12_pillars_and_markdown(monkey
         "server_contract_renewal_owner_and_tbm_audit",
         "server_entitlement_expiry_and_orphan_audit",
         "executive_220p_server_milestone_13_synthesis",
+        "server_webhook_security_and_tls_audit",
+        "server_maint_window_governance_audit",
+        "server_charge_code_billing_and_expiry_audit",
+        "server_audit_hash_chain_and_auth_failures_audit",
+        "server_project_schedule_budget_health_audit",
+        "server_pam_checkout_overdue_and_ticket_audit",
+        "server_api_token_expiry_and_wildcard_scope_audit",
+        "server_session_hijack_and_stale_admin_audit",
+        "server_backup_run_failure_and_detail_audit",
+        "server_fim_critical_unreviewed_drift_audit",
         } == keys
 
         md = grc._enterprise_server_posture_markdown(rep)

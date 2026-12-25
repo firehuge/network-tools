@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 13.3.0-beta.1 (2026-12-25) — Double-Bot Sweep (330 Combined Posture Domains & Pillars + WAAP/TLS-Decrypt/VDI/Net-DLP Suite)
+
+### Highlights
+- **230-Pillar Enterprise Server Posture Milestone — 330 Combined Posture Domains & Pillars (100 Network + 230 Server, `v1320-server-posture-230p-milestone`):**
+  - Added Server Pillars 221–230: Webhook TLS/HMAC, Maintenance Window Governance, Charge-Code Billing, Audit Hash-Chain, Project Schedule/WBS, PAM Overdue/Reveals, API Token Wildcard/Expiry, Admin Session Hijack, Backup Run Failures, and Critical FIM Drift.
+- **Enterprise Network & Firewall WAAP / TLS-Decryption / VDI-DLP / Network-DLP Suite (`v1330-fw-waap-tlsdec-vdi-netdlp-suite`):**
+  - API Gateway & WAAP Schema Validation, GraphQL Depth & BOLA Rate-Limiting Auditor.
+  - Outbound TLS 1.3 SSL-Decryption Inspection & Privacy-Bypass Governance Auditor.
+  - VDI / DaaS Gateway (Citrix / Omnissa / AVD) Egress & Clipboard-DLP Auditor.
+  - Network DLP (ICAP / SMTP-TLS / SFTP / Web-Upload) Data-Exfiltration Prevention Auditor.
+
 ## 13.2.0-beta.1 (2026-12-25) — Enterprise Network & Firewall DNSSEC / BGP RPKI / AAA / OT Purdue L3.5 IDMZ Suite
 
 ### Highlights

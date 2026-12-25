@@ -2640,6 +2640,16 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("server_contract_renewal_owner_and_tbm_audit", "IT Contract Renewal Window, Owner & TBM Classification Audit", "ITAM / TBM / Vendor Procurement Governance", "/api/v1/compliance/server-contract-renewal-owner-and-tbm-audit", lambda: audit_server_contract_renewal_owner_and_tbm_audit()),
         ("server_entitlement_expiry_and_orphan_audit", "Hardware/Software Entitlement Expiry & Orphan Asset Audit", "ISO 19770-1 SAM / License Audit Defense", "/api/v1/compliance/server-entitlement-expiry-and-orphan-audit", lambda: audit_server_entitlement_expiry_and_orphan_audit()),
         ("executive_220p_server_milestone_13_synthesis", "Executive 220-Pillar Milestone 13 Server Risk Convergence", "NIST CSF 2.0 GV.RM / FedRAMP ConMon", "/api/v1/compliance/executive-220p-server-milestone-13-synthesis-audit", lambda: audit_executive_220p_server_milestone_13_synthesis()),
+        ("server_webhook_security_and_tls_audit", "Outbound Webhook HTTPS Enforcement & HMAC Secret Hygiene", "NIST SC-8 / OWASP Webhook Security", "/api/v1/compliance/server-webhook-security-and-tls-audit", lambda: audit_server_webhook_security_and_tls_audit()),
+        ("server_maint_window_governance_audit", "Maintenance Window Attribution, Scope & Schedule Integrity", "ITIL Change & Release / NIST CM-3", "/api/v1/compliance/server-maint-window-governance-audit", lambda: audit_server_maint_window_governance_audit()),
+        ("server_charge_code_billing_and_expiry_audit", "Billable Charge-Code Expiry, Contract Link & Project Drift", "DCAA Cost Accounting / FinOps Showback", "/api/v1/compliance/server-charge-code-billing-and-expiry-audit", lambda: audit_server_charge_code_billing_and_expiry_audit()),
+        ("server_audit_hash_chain_and_auth_failures_audit", "Audit Log Hash-Chain Integrity & Failed-Event Attribution", "NIST AU-9 / AU-10 Non-Repudiation", "/api/v1/compliance/server-audit-hash-chain-and-auth-failures-audit", lambda: audit_server_audit_hash_chain_and_auth_failures_audit()),
+        ("server_project_schedule_budget_health_audit", "IT Project Schedule Slip, Sponsorship & WBS Task Coverage", "PMBOK Schedule & Scope Control", "/api/v1/compliance/server-project-schedule-budget-health-audit", lambda: audit_server_project_schedule_budget_health_audit()),
+        ("server_pam_checkout_overdue_and_ticket_audit", "PAM Overdue Checkouts, Missing Ticket & Reveal Hygiene", "NIST AC-6 / PAM Zero Standing Privilege", "/api/v1/compliance/server-pam-checkout-overdue-and-ticket-audit", lambda: audit_server_pam_checkout_overdue_and_ticket_audit()),
+        ("server_api_token_expiry_and_wildcard_scope_audit", "API Token Wildcard Scope, IP Allowlist & Expiry Hygiene", "OWASP API Security / NIST IA-5", "/api/v1/compliance/server-api-token-expiry-and-wildcard-scope-audit", lambda: audit_server_api_token_expiry_and_wildcard_scope_audit()),
+        ("server_session_hijack_and_stale_admin_audit", "Admin Session Fingerprinting & Locked-Session Hygiene", "NIST AC-12 / Session Security", "/api/v1/compliance/server-session-hijack-and-stale-admin-audit", lambda: audit_server_session_hijack_and_stale_admin_audit()),
+        ("server_backup_run_failure_and_detail_audit", "Server Backup Job Run Failure & Diagnostic Integrity", "NIST CP-9 / ISO 22301 Backup Assurance", "/api/v1/compliance/server-backup-run-failure-and-detail-audit", lambda: audit_server_backup_run_failure_and_detail_audit()),
+        ("server_fim_critical_unreviewed_drift_audit", "Critical File Integrity Monitoring (FIM) Unreviewed Drift", "PCI-DSS Req 11.5 / NIST SI-7 FIM", "/api/v1/compliance/server-fim-critical-unreviewed-drift-audit", lambda: audit_server_fim_critical_unreviewed_drift_audit()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -7806,4 +7816,659 @@ def api_executive_220p_server_milestone_13_synthesis_audit(request: Request, for
     data = audit_executive_220p_server_milestone_13_synthesis()
     if format.lower() in ("md", "markdown"):
         return PlainTextResponse(_render_core_ops_md("Executive 220-Pillar Milestone 13 Server Risk Synthesis", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_webhook_security_and_tls_audit() -> dict:
+    """Audit active outbound webhooks for cleartext HTTP URLs, missing HMAC secret_enc, and blank event subscriptions."""
+    from ..db import q as _q
+    findings = []
+    hooks = _q("SELECT id, url, secret_enc, events, active FROM webhooks")
+
+    insecure_http = 0
+    unsigned_hooks = 0
+    empty_events = 0
+    for h in hooks:
+        if int(h["active"] or 0) == 0:
+            continue
+        url = (h["url"] or "").strip()
+        if url.lower().startswith("http://"):
+            insecure_http += 1
+            findings.append({
+                "severity": "high",
+                "code": "WEBHOOK_CLEARTEXT_HTTP_ENDPOINT",
+                "resource": f"webhook:{h['id']}",
+                "detail": f"Active webhook {h['id']} uses cleartext HTTP URL '{url}'.",
+            })
+        if not (h["secret_enc"] or "").strip():
+            unsigned_hooks += 1
+            findings.append({
+                "severity": "high",
+                "code": "WEBHOOK_MISSING_HMAC_SECRET",
+                "resource": f"webhook:{h['id']}",
+                "detail": f"Active webhook {h['id']} has no HMAC signing secret configured.",
+            })
+        if not (h["events"] or "").strip():
+            empty_events += 1
+            findings.append({
+                "severity": "medium",
+                "code": "WEBHOOK_EMPTY_EVENT_FILTER",
+                "resource": f"webhook:{h['id']}",
+                "detail": f"Active webhook {h['id']} has an empty events subscription filter.",
+            })
+
+    ded = sum(18 if f["severity"] == "high" else 10 for f in findings)
+    score = max(0, 100 - ded)
+    return {
+        "pillar": "server_webhook_security_and_tls_audit",
+        "score": score,
+        "status": "pass" if score >= 80 else ("warn" if score >= 60 else "fail"),
+        "summary": {
+            "webhooks_total": len(hooks),
+            "insecure_http": insecure_http,
+            "unsigned_hooks": unsigned_hooks,
+            "empty_events": empty_events,
+            "findings_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+def audit_server_maint_window_governance_audit() -> dict:
+    """Audit enabled maintenance windows for missing reason/who attribution, invalid start/end ordering, and empty scoped asset_ids."""
+    from ..db import q as _q
+    findings = []
+    wins = _q("SELECT id, name, scope, asset_ids, start, end, enabled, reason, who FROM maint_windows")
+
+    unattributed = 0
+    invalid_range = 0
+    empty_scope = 0
+    for w in wins:
+        if int(w["enabled"] or 0) == 0:
+            continue
+        if not (w["reason"] or "").strip() or not (w["who"] or "").strip():
+            unattributed += 1
+            findings.append({
+                "severity": "medium",
+                "code": "MAINT_WINDOW_MISSING_ATTRIBUTION",
+                "resource": f"maint_window:{w['id']}",
+                "detail": f"Enabled maintenance window '{w['name']}' lacks reason or creator attribution.",
+            })
+        st = (w["start"] or "").strip()
+        en = (w["end"] or "").strip()
+        if st and en and en <= st:
+            invalid_range += 1
+            findings.append({
+                "severity": "high",
+                "code": "MAINT_WINDOW_INVALID_TIME_RANGE",
+                "resource": f"maint_window:{w['id']}",
+                "detail": f"Maintenance window '{w['name']}' has end ({en}) <= start ({st}).",
+            })
+        if (w["scope"] or "").strip().lower() not in ("", "all", "global") and not (w["asset_ids"] or "").strip():
+            empty_scope += 1
+            findings.append({
+                "severity": "medium",
+                "code": "MAINT_WINDOW_EMPTY_ASSET_SCOPE",
+                "resource": f"maint_window:{w['id']}",
+                "detail": f"Scoped maintenance window '{w['name']}' has empty asset_ids.",
+            })
+
+    ded = sum(18 if f["severity"] == "high" else 10 for f in findings)
+    score = max(0, 100 - ded)
+    return {
+        "pillar": "server_maint_window_governance_audit",
+        "score": score,
+        "status": "pass" if score >= 80 else ("warn" if score >= 60 else "fail"),
+        "summary": {
+            "windows_total": len(wins),
+            "unattributed": unattributed,
+            "invalid_range": invalid_range,
+            "empty_scope": empty_scope,
+            "findings_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+def audit_server_charge_code_billing_and_expiry_audit() -> dict:
+    """Audit active/billable charge codes for expiration, missing contract_id, and active projects referencing expired charge codes."""
+    from ..db import q as _q
+    from datetime import date
+    findings = []
+    today = date.today()
+    codes = _q("SELECT id, code, end_date, valid_to, status, contract_id, billable FROM charge_codes")
+    projs = _q("SELECT id, name, status, charge_code_id FROM projects")
+
+    expired_ids = set()
+    expired_active = 0
+    unlinked_billable = 0
+    for c in codes:
+        st = (c["status"] or "").strip().lower()
+        if st in ("closed", "inactive", "archived"):
+            continue
+        ed = (c["valid_to"] or c["end_date"] or "").strip()[:10]
+        if ed:
+            try:
+                if date.fromisoformat(ed) < today:
+                    expired_ids.add(c["id"])
+                    expired_active += 1
+                    findings.append({
+                        "severity": "high",
+                        "code": "ACTIVE_CHARGE_CODE_EXPIRED",
+                        "resource": f"charge_code:{c['code'] or c['id']}",
+                        "detail": f"Active charge code '{c['code']}' expired on {ed}.",
+                    })
+            except ValueError:
+                pass
+        if int(c["billable"] or 0) == 1 and not c["contract_id"]:
+            unlinked_billable += 1
+            findings.append({
+                "severity": "medium",
+                "code": "BILLABLE_CHARGE_CODE_NO_CONTRACT",
+                "resource": f"charge_code:{c['code'] or c['id']}",
+                "detail": f"Billable charge code '{c['code']}' has no linked contract_id.",
+            })
+
+    proj_on_expired = 0
+    for p in projs:
+        if (p["status"] or "").strip().lower() in ("closed", "completed", "canceled"):
+            continue
+        if p["charge_code_id"] and p["charge_code_id"] in expired_ids:
+            proj_on_expired += 1
+            findings.append({
+                "severity": "high",
+                "code": "ACTIVE_PROJECT_ON_EXPIRED_CHARGE_CODE",
+                "resource": f"project:{p['id']}",
+                "detail": f"Active project '{p['name']}' bills against expired charge_code_id {p['charge_code_id']}.",
+            })
+
+    ded = sum(18 if f["severity"] == "high" else 10 for f in findings)
+    score = max(0, 100 - ded)
+    return {
+        "pillar": "server_charge_code_billing_and_expiry_audit",
+        "score": score,
+        "status": "pass" if score >= 80 else ("warn" if score >= 60 else "fail"),
+        "summary": {
+            "charge_codes_total": len(codes),
+            "expired_active": expired_active,
+            "unlinked_billable": unlinked_billable,
+            "proj_on_expired": proj_on_expired,
+            "findings_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+def audit_server_audit_hash_chain_and_auth_failures_audit() -> dict:
+    """Audit tamper-evident audit table rows for missing hash values, unattributed actors, and failed events lacking src_ip."""
+    from ..db import q as _q
+    findings = []
+    rows = _q("SELECT id, who, action, prev_hash, hash, outcome, src_ip FROM audit")
+
+    missing_hash = 0
+    failed_no_ip = 0
+    missing_actor = 0
+    for r in rows:
+        if not (r["hash"] or "").strip():
+            missing_hash += 1
+            findings.append({
+                "severity": "high",
+                "code": "AUDIT_LOG_MISSING_INTEGRITY_HASH",
+                "resource": f"audit:{r['id']}",
+                "detail": f"Audit row {r['id']} ('{r['action']}') has no tamper-evident integrity hash.",
+            })
+        if (r["outcome"] or "").strip().lower() in ("fail", "failed", "denied", "error") and not (r["src_ip"] or "").strip():
+            failed_no_ip += 1
+            findings.append({
+                "severity": "medium",
+                "code": "AUDIT_FAILURE_MISSING_SRC_IP",
+                "resource": f"audit:{r['id']}",
+                "detail": f"Failed audit event {r['id']} ('{r['action']}') recorded no src_ip.",
+            })
+        if not (r["who"] or "").strip():
+            missing_actor += 1
+            findings.append({
+                "severity": "medium",
+                "code": "AUDIT_EVENT_MISSING_ACTOR",
+                "resource": f"audit:{r['id']}",
+                "detail": f"Audit event {r['id']} ('{r['action']}') has empty actor (who).",
+            })
+
+    ded = sum(18 if f["severity"] == "high" else 10 for f in findings)
+    score = max(0, 100 - ded)
+    return {
+        "pillar": "server_audit_hash_chain_and_auth_failures_audit",
+        "score": score,
+        "status": "pass" if score >= 80 else ("warn" if score >= 60 else "fail"),
+        "summary": {
+            "audit_rows_total": len(rows),
+            "missing_hash": missing_hash,
+            "failed_no_ip": failed_no_ip,
+            "missing_actor": missing_actor,
+            "findings_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+def audit_server_project_schedule_budget_health_audit() -> dict:
+    """Audit active IT projects for past-due finish dates without closed_ts, missing owner/sponsor, and funded projects lacking WBS tasks."""
+    from ..db import q as _q
+    from datetime import date
+    findings = []
+    today = date.today()
+    projs = _q("SELECT id, name, owner, sponsor, finish, status, budget_total, closed_ts FROM projects")
+    task_projs = {r["project_id"] for r in _q("SELECT DISTINCT project_id FROM tasks")}
+
+    slipped = 0
+    unowned = 0
+    no_wbs = 0
+    for p in projs:
+        if (p["status"] or "").strip().lower() in ("closed", "completed", "canceled") or (p["closed_ts"] or "").strip():
+            continue
+        fin = (p["finish"] or "").strip()[:10]
+        if fin:
+            try:
+                if date.fromisoformat(fin) < today:
+                    slipped += 1
+                    findings.append({
+                        "severity": "high",
+                        "code": "ACTIVE_PROJECT_SCHEDULE_SLIP",
+                        "resource": f"project:{p['id']}",
+                        "detail": f"Active project '{p['name']}' is past target finish date {fin}.",
+                    })
+            except ValueError:
+                pass
+        if not (p["owner"] or "").strip() or not (p["sponsor"] or "").strip():
+            unowned += 1
+            findings.append({
+                "severity": "medium",
+                "code": "PROJECT_MISSING_OWNER_OR_SPONSOR",
+                "resource": f"project:{p['id']}",
+                "detail": f"Active project '{p['name']}' lacks owner or executive sponsor.",
+            })
+        if float(p["budget_total"] or 0.0) > 0 and p["id"] not in task_projs:
+            no_wbs += 1
+            findings.append({
+                "severity": "medium",
+                "code": "FUNDED_PROJECT_NO_WBS_TASKS",
+                "resource": f"project:{p['id']}",
+                "detail": f"Funded project '{p['name']}' (${float(p['budget_total'] or 0):,.2f}) has zero WBS tasks.",
+            })
+
+    ded = sum(18 if f["severity"] == "high" else 10 for f in findings)
+    score = max(0, 100 - ded)
+    return {
+        "pillar": "server_project_schedule_budget_health_audit",
+        "score": score,
+        "status": "pass" if score >= 80 else ("warn" if score >= 60 else "fail"),
+        "summary": {
+            "projects_total": len(projs),
+            "slipped": slipped,
+            "unowned": unowned,
+            "no_wbs": no_wbs,
+            "findings_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-webhook-security-and-tls-audit")
+def api_server_webhook_security_and_tls_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_webhook_security_and_tls_audit()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Outbound Webhook TLS & HMAC Security Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+@router.get("/api/v1/compliance/server-maint-window-governance-audit")
+def api_server_maint_window_governance_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_maint_window_governance_audit()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Maintenance Window Governance Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+@router.get("/api/v1/compliance/server-charge-code-billing-and-expiry-audit")
+def api_server_charge_code_billing_and_expiry_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_charge_code_billing_and_expiry_audit()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Charge-Code Billing & Expiry Governance Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+@router.get("/api/v1/compliance/server-audit-hash-chain-and-auth-failures-audit")
+def api_server_audit_hash_chain_and_auth_failures_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_audit_hash_chain_and_auth_failures_audit()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Audit Log Hash-Chain & Failure Attribution Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+@router.get("/api/v1/compliance/server-project-schedule-budget-health-audit")
+def api_server_project_schedule_budget_health_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_project_schedule_budget_health_audit()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("IT Project Schedule, Sponsorship & WBS Health Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_pam_checkout_overdue_and_ticket_audit() -> dict:
+    """Audit PAM credential checkouts for overdue active checkouts, missing ticket_id/reason, and excessive reveals."""
+    from ..db import q as _q
+    from datetime import date
+    findings = []
+    today = date.today()
+    rows = _q("SELECT id, cred_id, who, reason, ticket_id, due_ts, in_ts, status, reveals FROM pam_checkouts")
+
+    overdue = 0
+    no_ticket = 0
+    excessive_reveals = 0
+    for r in rows:
+        active = not (r["in_ts"] or "").strip() and (r["status"] or "").strip().lower() not in ("closed", "returned", "revoked")
+        if active:
+            dt = (r["due_ts"] or "").strip()[:10]
+            if dt:
+                try:
+                    if date.fromisoformat(dt) < today:
+                        overdue += 1
+                        findings.append({
+                            "severity": "high",
+                            "code": "PAM_CHECKOUT_OVERDUE_ACTIVE",
+                            "resource": f"pam_checkout:{r['id']}",
+                            "detail": f"PAM checkout {r['id']} by '{r['who']}' is past due_ts {dt} without check-in.",
+                        })
+                except ValueError:
+                    pass
+        if not r["ticket_id"] or not (r["reason"] or "").strip():
+            no_ticket += 1
+            findings.append({
+                "severity": "medium",
+                "code": "PAM_CHECKOUT_MISSING_TICKET_OR_REASON",
+                "resource": f"pam_checkout:{r['id']}",
+                "detail": f"PAM checkout {r['id']} by '{r['who']}' lacks ticket_id or justification reason.",
+            })
+        if int(r["reveals"] or 0) >= 5:
+            excessive_reveals += 1
+            findings.append({
+                "severity": "high",
+                "code": "PAM_CHECKOUT_EXCESSIVE_SECRET_REVEALS",
+                "resource": f"pam_checkout:{r['id']}",
+                "detail": f"PAM checkout {r['id']} recorded {r['reveals']} secret reveals (>=5 threshold).",
+            })
+
+    ded = sum(18 if f["severity"] == "high" else 10 for f in findings)
+    score = max(0, 100 - ded)
+    return {
+        "pillar": "server_pam_checkout_overdue_and_ticket_audit",
+        "score": score,
+        "status": "pass" if score >= 80 else ("warn" if score >= 60 else "fail"),
+        "summary": {
+            "checkouts_total": len(rows),
+            "overdue": overdue,
+            "no_ticket": no_ticket,
+            "excessive_reveals": excessive_reveals,
+            "findings_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+def audit_server_api_token_expiry_and_wildcard_scope_audit() -> dict:
+    """Audit active API tokens for wildcard scopes, missing allow_ips restrictions, and unrevoked expired tokens."""
+    from ..db import q as _q
+    import time
+    findings = []
+    now_ts = int(time.time())
+    tokens = _q("SELECT token_hash, name, scopes, exp, allow_ips, revoked FROM api_tokens")
+
+    wildcard = 0
+    no_ip_allow = 0
+    expired_unrevoked = 0
+    for t in tokens:
+        if int(t["revoked"] or 0) == 1:
+            continue
+        sc = (t["scopes"] or "").strip()
+        if "*" in sc:
+            wildcard += 1
+            findings.append({
+                "severity": "high",
+                "code": "API_TOKEN_WILDCARD_SCOPE",
+                "resource": f"api_token:{t['name'] or t['token_hash'][:8]}",
+                "detail": f"Active API token '{t['name']}' holds wildcard scope '{sc}'.",
+            })
+        if not (t["allow_ips"] or "").strip():
+            no_ip_allow += 1
+            findings.append({
+                "severity": "medium",
+                "code": "API_TOKEN_MISSING_IP_ALLOWLIST",
+                "resource": f"api_token:{t['name'] or t['token_hash'][:8]}",
+                "detail": f"Active API token '{t['name']}' has no allow_ips CIDR restriction.",
+            })
+        exp = t["exp"]
+        if exp is not None:
+            try:
+                if int(exp) > 0 and int(exp) < now_ts:
+                    expired_unrevoked += 1
+                    findings.append({
+                        "severity": "high",
+                        "code": "API_TOKEN_EXPIRED_NOT_REVOKED",
+                        "resource": f"api_token:{t['name'] or t['token_hash'][:8]}",
+                        "detail": f"API token '{t['name']}' is past expiration timestamp {exp} without revocation.",
+                    })
+            except (ValueError, TypeError):
+                pass
+
+    ded = sum(18 if f["severity"] == "high" else 10 for f in findings)
+    score = max(0, 100 - ded)
+    return {
+        "pillar": "server_api_token_expiry_and_wildcard_scope_audit",
+        "score": score,
+        "status": "pass" if score >= 80 else ("warn" if score >= 60 else "fail"),
+        "summary": {
+            "tokens_total": len(tokens),
+            "wildcard": wildcard,
+            "no_ip_allow": no_ip_allow,
+            "expired_unrevoked": expired_unrevoked,
+            "findings_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+def audit_server_session_hijack_and_stale_admin_audit() -> dict:
+    """Audit active user_sessions for missing IP/UA fingerprinting on admin sessions and locked sessions still marked active."""
+    from ..db import q as _q
+    findings = []
+    sessions = _q("SELECT sid, uid, role, locked_at, ip, ua, state, ended FROM user_sessions")
+
+    unfingerprinted_admin = 0
+    locked_still_active = 0
+    for s in sessions:
+        if (s["ended"] or "").strip() or (s["state"] or "").strip().lower() in ("ended", "closed", "revoked"):
+            continue
+        if (s["role"] or "").strip().lower() in ("admin", "superadmin", "owner") and (not (s["ip"] or "").strip() or not (s["ua"] or "").strip()):
+            unfingerprinted_admin += 1
+            findings.append({
+                "severity": "high",
+                "code": "ADMIN_SESSION_MISSING_IP_OR_UA",
+                "resource": f"session:{s['sid'][:8]}",
+                "detail": f"Active admin session for uid={s['uid']} lacks IP or User-Agent fingerprint.",
+            })
+        if (s["locked_at"] or "").strip() and (s["state"] or "").strip().lower() == "active":
+            locked_still_active += 1
+            findings.append({
+                "severity": "high",
+                "code": "LOCKED_SESSION_STILL_ACTIVE",
+                "resource": f"session:{s['sid'][:8]}",
+                "detail": f"Session for uid={s['uid']} has locked_at={s['locked_at']} but state='active'.",
+            })
+
+    ded = sum(18 for _ in findings)
+    score = max(0, 100 - ded)
+    return {
+        "pillar": "server_session_hijack_and_stale_admin_audit",
+        "score": score,
+        "status": "pass" if score >= 80 else ("warn" if score >= 60 else "fail"),
+        "summary": {
+            "sessions_total": len(sessions),
+            "unfingerprinted_admin": unfingerprinted_admin,
+            "locked_still_active": locked_still_active,
+            "findings_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+def audit_server_backup_run_failure_and_detail_audit() -> dict:
+    """Audit backup_runs for failed/error executions and failed runs missing diagnostic detail."""
+    from ..db import q as _q
+    findings = []
+    runs = _q("SELECT id, job_id, ts, status, detail FROM backup_runs")
+
+    failed_runs = 0
+    missing_detail = 0
+    for r in runs:
+        if (r["status"] or "").strip().lower() in ("fail", "failed", "error"):
+            failed_runs += 1
+            findings.append({
+                "severity": "high",
+                "code": "BACKUP_RUN_EXECUTION_FAILED",
+                "resource": f"backup_run:{r['id']}",
+                "detail": f"Backup job {r['job_id']} run {r['id']} failed at {r['ts']}.",
+            })
+            if not (r["detail"] or "").strip():
+                missing_detail += 1
+                findings.append({
+                    "severity": "medium",
+                    "code": "BACKUP_FAILURE_MISSING_DIAGNOSTIC_DETAIL",
+                    "resource": f"backup_run:{r['id']}",
+                    "detail": f"Failed backup run {r['id']} recorded empty diagnostic detail.",
+                })
+
+    ded = sum(18 if f["severity"] == "high" else 10 for f in findings)
+    score = max(0, 100 - ded)
+    return {
+        "pillar": "server_backup_run_failure_and_detail_audit",
+        "score": score,
+        "status": "pass" if score >= 80 else ("warn" if score >= 60 else "fail"),
+        "summary": {
+            "runs_total": len(runs),
+            "failed_runs": failed_runs,
+            "missing_detail": missing_detail,
+            "findings_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+def audit_server_fim_critical_unreviewed_drift_audit() -> dict:
+    """Audit fim_events for critical unreviewed file-integrity changes and unattributed FIM drift."""
+    from ..db import q as _q
+    findings = []
+    events = _q("SELECT id, host_id, path, change, critical, status, who, reviewed FROM fim_events")
+
+    unreviewed_crit = 0
+    unattributed = 0
+    for e in events:
+        if int(e["critical"] or 0) == 1 and int(e["reviewed"] or 0) == 0:
+            unreviewed_crit += 1
+            findings.append({
+                "severity": "high",
+                "code": "FIM_CRITICAL_CHANGE_UNREVIEWED",
+                "resource": f"fim_event:{e['id']}",
+                "detail": f"Critical FIM {e['change']} on host {e['host_id']} path '{e['path']}' is unreviewed.",
+            })
+        if not (e["who"] or "").strip():
+            unattributed += 1
+            findings.append({
+                "severity": "medium",
+                "code": "FIM_EVENT_MISSING_ACTOR",
+                "resource": f"fim_event:{e['id']}",
+                "detail": f"FIM event {e['id']} on '{e['path']}' has no attributed actor (who).",
+            })
+
+    ded = sum(18 if f["severity"] == "high" else 10 for f in findings)
+    score = max(0, 100 - ded)
+    return {
+        "pillar": "server_fim_critical_unreviewed_drift_audit",
+        "score": score,
+        "status": "pass" if score >= 80 else ("warn" if score >= 60 else "fail"),
+        "summary": {
+            "events_total": len(events),
+            "unreviewed_crit": unreviewed_crit,
+            "unattributed": unattributed,
+            "findings_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-pam-checkout-overdue-and-ticket-audit")
+def api_server_pam_checkout_overdue_and_ticket_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_pam_checkout_overdue_and_ticket_audit()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("PAM Checkout Overdue & Ticket Attribution Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+@router.get("/api/v1/compliance/server-api-token-expiry-and-wildcard-scope-audit")
+def api_server_api_token_expiry_and_wildcard_scope_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_api_token_expiry_and_wildcard_scope_audit()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("API Token Wildcard Scope & Expiry Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+@router.get("/api/v1/compliance/server-session-hijack-and-stale-admin-audit")
+def api_server_session_hijack_and_stale_admin_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_session_hijack_and_stale_admin_audit()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Admin Session Fingerprinting & Stale-Lock Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+@router.get("/api/v1/compliance/server-backup-run-failure-and-detail-audit")
+def api_server_backup_run_failure_and_detail_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_backup_run_failure_and_detail_audit()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Server Backup Run Failure & Diagnostic Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+@router.get("/api/v1/compliance/server-fim-critical-unreviewed-drift-audit")
+def api_server_fim_critical_unreviewed_drift_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_fim_critical_unreviewed_drift_audit()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Critical FIM Unreviewed Drift Audit", data), media_type="text/markdown")
     return JSONResponse(data)
