@@ -53268,6 +53268,468 @@
         ]
       }
     },
+    "/api/v1/compliance/server-opp-radar-source-https-and-sync-health-audit": {
+      "get": {
+        "operationId": "auditServerOppRadarSourceHttpsAndSyncHealth",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit enabled Opportunity Radar sources for HTTPS endpoints and sync errors",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/server-org-assign-batch-audit-trail-and-note-audit": {
+      "get": {
+        "operationId": "auditServerOrgAssignBatchAuditTrailAndNote",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit live multi-tenant bulk reassignment batches for justification notes",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/server-org-member-privileged-role-sprawl-audit": {
+      "get": {
+        "operationId": "auditServerOrgMemberPrivilegedRoleSprawl",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit tenant organization members for empty roles and admin role sprawl",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/server-oscal-ar-diff-regression-and-sha256-audit": {
+      "get": {
+        "operationId": "auditServerOscalArDiffRegressionAndSha256",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit OSCAL assessment-result diffs for newly failing controls and SHA-256 hashes",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/server-page-log-delivery-failure-audit": {
+      "get": {
+        "operationId": "auditServerPageLogDeliveryFailure",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit on-call paging delivery logs for failed or bounced notifications",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/server-page-unacknowledged-critical-alert-audit": {
+      "get": {
+        "operationId": "auditServerPageUnacknowledgedCriticalAlert",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit active critical and high on-call pages that remain unacknowledged",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/server-pam-checkout-overdue-and-ticket-audit": {
       "get": {
         "operationId": "getServerPamCheckoutOverdueAndTicketAudit",
@@ -53340,6 +53802,160 @@
           }
         ],
         "summary": "PAM overdue active checkout, missing ticket/reason & excessive secret reveals audit (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/server-pam-history-secret-rotation-attribution-audit": {
+      "get": {
+        "operationId": "auditServerPamHistorySecretRotationAttribution",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit PAM vault credential rotation history for operator attribution and reasons",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/server-patch-group-auto-schedule-and-window-audit": {
+      "get": {
+        "operationId": "auditServerPatchGroupAutoScheduleAndWindow",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit OS patch groups for maintenance windows and automated execution health",
         "tags": [
           "Compliance"
         ]
@@ -53580,6 +54196,160 @@
           }
         ],
         "summary": "Server fleet patching job & SLA compliance hygiene auditor (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/server-path-trace-hop-deny-and-spof-audit": {
+      "get": {
+        "operationId": "auditServerPathTraceHopDenyAndSpof",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit network path-trace hops for blocked verdicts and single points of failure",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/server-path-trace-spof-and-ha-resilience-audit": {
+      "get": {
+        "operationId": "auditServerPathTraceSpofAndHaResilience",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit end-to-end path traces for single points of failure and HA redundancy",
         "tags": [
           "Compliance"
         ]
@@ -63753,6 +64523,74 @@
           }
         ],
         "summary": "Get cached or live-synced eCFR Title 48 (FAR/DFARS) and Title 32 (CMMC/DoD) regulatory structure",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
+    "/api/v1/contracts/email-dmarc-mtasts-phishing-sim-audit": {
+      "get": {
+        "description": "Audits k_email_dmarc_phishing_domains of enterprise, defense and GovCon mail domains (primary corporate, government program, transactional and parked defensive domains) for email authentication and phishing-simulation governance: CISA BOD 18-01 DMARC p=reject at pct=100, SPF hard fail (-all) within the 10 DNS lookup limit, rotated 2048-bit DKIM keys, MTA-STS (RFC 8461) mode=enforce with TLS-RPT, DANE TLSA for SMTP (RFC 7672), phishing-simulation click rate (target at most 4%, critical above 8%), repeat-clicker remedial training completion (target at least 95%), open spoofed lookalike domain alerts and the 90-day phishing-simulation cadence; stores only framework and crosswalk identifiers, with no licensed text; verdict is fail when DMARC policy is not p=reject, DMARC pct is below 100, SPF hard fail is not enforced, DKIM 2048-bit keys are not rotated, click rate is above 8%, repeat-clicker training is below 80% or any spoofed lookalike alert is open; verdict is warn when not fail and MTA-STS is not enforcing, click rate is above 4%, repeat-clicker training is below 95%, or the last phishing simulation is missing or more than 90 days old; otherwise pass; returns per-domain verdict, findings, days since the last phishing simulation, summary rollups and crosswalk identifiers (?domain_tier=primary-corporate|gov-program|transactional|parked-defensive&status=active|remediation|archived&dmarc_reject_gap=true|false&spf_dkim_gap=true|false&mtasts_gap=true|false&phishing_click_breach=true|false&format=md).",
+        "operationId": "getEmailDmarcMtastsPhishingSimAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Enterprise Email Authentication (CISA BOD 18-01 DMARC p=reject / SPF / DKIM / MTA-STS / DANE) & Phishing-Simulation Click-Rate Governance auditor (CISA BOD 18-01 / NIST SP 800-177r1 / RFC 7489 / RFC 8461 / RFC 7672 / NIST SP 800-53 AT-2 / SC-8) (JSON or Markdown)",
         "tags": [
           "Contracts"
         ]
@@ -100796,6 +101634,108 @@
         ]
       }
     },
+    "/api/v1/network/dhcpv6-pd-ndp-proxy-slaac-sec/audit": {
+      "post": {
+        "operationId": "auditDhcpv6PdNdpProxySlaac",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "cidr": {
+                      "description": "RFC 5737 / RFC 3849 network CIDR scope",
+                      "type": "string"
+                    },
+                    "critical_findings": {
+                      "description": "Count of CRITICAL findings",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed failed control findings",
+                      "type": "array"
+                    },
+                    "grade": {
+                      "description": "Letter grade A-F",
+                      "type": "string"
+                    },
+                    "high_findings": {
+                      "description": "Count of HIGH findings",
+                      "type": "integer"
+                    },
+                    "platform": {
+                      "description": "Target platform or technology",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Posture score 0-100",
+                      "type": "integer"
+                    },
+                    "status": {
+                      "description": "PASS / WARN / FAIL compliance state",
+                      "type": "string"
+                    },
+                    "target_name": {
+                      "description": "Audited target identifier",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Enterprise DHCPv6 Prefix-Delegation (RFC 8415) & ND-Proxy / SLAAC Rogue-Prefix Guard Auditor",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/dmvpn-flexvpn-nhrp-ipsec-fw-sec/audit": {
       "post": {
         "operationId": "auditDmvpnFlexvpnNhrpIpsecFw",
@@ -119116,6 +120056,108 @@
           }
         ],
         "summary": "Audit east-west workload microsegmentation & host-firewall policies against NIST 800-207 & CISA ZTMM",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/mpls-l3vpn-sham-link-soo-sec/audit": {
+      "post": {
+        "operationId": "auditMplsL3vpnShamLinkSoo",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "cidr": {
+                      "description": "RFC 5737 / RFC 3849 network CIDR scope",
+                      "type": "string"
+                    },
+                    "critical_findings": {
+                      "description": "Count of CRITICAL findings",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed failed control findings",
+                      "type": "array"
+                    },
+                    "grade": {
+                      "description": "Letter grade A-F",
+                      "type": "string"
+                    },
+                    "high_findings": {
+                      "description": "Count of HIGH findings",
+                      "type": "integer"
+                    },
+                    "platform": {
+                      "description": "Target platform or technology",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Posture score 0-100",
+                      "type": "integer"
+                    },
+                    "status": {
+                      "description": "PASS / WARN / FAIL compliance state",
+                      "type": "string"
+                    },
+                    "target_name": {
+                      "description": "Audited target identifier",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Enterprise MPLS L3VPN PE-CE Loop-Prevention (RFC 4577 OSPF Sham-Link / BGP SoO) Boundary Auditor",
         "tags": [
           "Firewall"
         ]
@@ -138019,6 +139061,108 @@
         ]
       }
     },
+    "/api/v1/network/socks5-http-connect-proxy-sec/audit": {
+      "post": {
+        "operationId": "auditSocks5HttpConnectProxy",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "cidr": {
+                      "description": "RFC 5737 / RFC 3849 network CIDR scope",
+                      "type": "string"
+                    },
+                    "critical_findings": {
+                      "description": "Count of CRITICAL findings",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed failed control findings",
+                      "type": "array"
+                    },
+                    "grade": {
+                      "description": "Letter grade A-F",
+                      "type": "string"
+                    },
+                    "high_findings": {
+                      "description": "Count of HIGH findings",
+                      "type": "integer"
+                    },
+                    "platform": {
+                      "description": "Target platform or technology",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Posture score 0-100",
+                      "type": "integer"
+                    },
+                    "status": {
+                      "description": "PASS / WARN / FAIL compliance state",
+                      "type": "string"
+                    },
+                    "target_name": {
+                      "description": "Audited target identifier",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Enterprise SOCKS5 (RFC 1928) & Explicit HTTP CONNECT Egress Proxy Anti-Pivot Firewall Auditor",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/split-tunnel-local-breakout/audit": {
       "post": {
         "description": "Audits GlobalProtect/Prisma, FortiSASE, Cisco Secure Client, and Zscaler ZCC split-tunnel configs for verified SaaS-only scope, local-LAN isolation, inline CASB/DLP tenant restrictions, split-DNS leak protection, and always-on kill-switch.",
@@ -140807,6 +141951,108 @@
           }
         ],
         "summary": "Audit enterprise UC/SIP SBC perimeters for TLS 1.3 + SRTP, disabled SIP ALG, international toll-fraud velocity caps & voice VLAN ACLs",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/upnp-natpmp-pcp-pinhole-sec/audit": {
+      "post": {
+        "operationId": "auditUpnpNatpmpPcpPinhole",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "cidr": {
+                      "description": "RFC 5737 / RFC 3849 network CIDR scope",
+                      "type": "string"
+                    },
+                    "critical_findings": {
+                      "description": "Count of CRITICAL findings",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed failed control findings",
+                      "type": "array"
+                    },
+                    "grade": {
+                      "description": "Letter grade A-F",
+                      "type": "string"
+                    },
+                    "high_findings": {
+                      "description": "Count of HIGH findings",
+                      "type": "integer"
+                    },
+                    "platform": {
+                      "description": "Target platform or technology",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Posture score 0-100",
+                      "type": "integer"
+                    },
+                    "status": {
+                      "description": "PASS / WARN / FAIL compliance state",
+                      "type": "string"
+                    },
+                    "target_name": {
+                      "description": "Audited target identifier",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Enterprise Perimeter UPnP-IGD / NAT-PMP / PCP (RFC 6887) Unauthorized Pinholing & SSDP Block Auditor",
         "tags": [
           "Firewall"
         ]

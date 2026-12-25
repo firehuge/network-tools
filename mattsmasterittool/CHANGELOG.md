@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 18.9.0-beta.1 (2026-12-25) — 580 Combined Posture (480 Server + 100 Network), Email Auth/DMARC/Phishing Auditor & MPLS Sham-Link/UPnP/DHCPv6-PD/SOCKS5 Suite
+
+### Highlights
+- **Enterprise Server Posture 480-Pillar Milestone (`v1880-server-posture-480p-milestone`):**
+  - Added Server Posture Pillars 471–480, advancing MMIT to **580 Combined Posture Domains & Pillars (480 Server + 100 Network)**.
+- **Enterprise Email Authentication (CISA BOD 18-01 DMARC/SPF/DKIM/MTA-STS/DANE) & Phishing-Simulation Auditor (`v1870-email-dmarc-mtasts-phishing-sim-audit`):**
+  - Added `GET /api/v1/contracts/email-dmarc-mtasts-phishing-sim-audit` and `k_email_dmarc_phishing_domains` (6 seeded demo domains `EML-01`..`EML-06`).
+- **MPLS Sham-Link/SoO, UPnP/NAT-PMP/PCP, DHCPv6-PD/SLAAC & SOCKS5/HTTP CONNECT Suite (`v1880-fw-mplssham-upnp-dhcpv6pd-socks5-suite`, `FWV82A`–`FWV82D`):**
+  - Added four enterprise network/firewall auditors covering RFC 4577 MPLS L3VPN loop prevention, RFC 6887 unauthorized pinholing, RFC 8415 DHCPv6-PD/SLAAC rogue-prefix defense, and RFC 1928 SOCKS5/CONNECT egress proxy anti-pivot controls.
+
 ## 18.8.0-beta.1 (2026-12-25) — 570 Combined Posture (470 Server + 100 Network), Cert Pack v16 & GETVPN/L2TPv3/ICAP-TLS/SCTP-DTLS Suite
 
 ### Highlights

@@ -629,6 +629,8 @@ def migrate():
 
         c.executescript(DB_SECURITY_TDE_CLUSTERS_SCHEMA)
 
+        c.executescript(EMAIL_DMARC_PHISHING_DOMAINS_SCHEMA)
+
 
 # ---------------- access ----------------
 def _gate(u):
@@ -37416,5 +37418,364 @@ def api_contracts_db_security_tde_masking_dba_audit(request: Request):
             render_db_security_tde_masking_dba_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-db-security-tde-masking-dba-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+# ---------------- v18.70 enterprise email authentication (CISA BOD 18-01 DMARC p=reject / SPF / DKIM / MTA-STS / DANE) & phishing-simulation click-rate governance ----------------
+
+EMAIL_DMARC_PHISHING_DOMAINS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_email_dmarc_phishing_domains (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER,
+    domain_code TEXT NOT NULL,
+    domain_name TEXT NOT NULL,
+    domain_owner TEXT,
+    domain_tier TEXT NOT NULL DEFAULT 'primary-corporate',
+    dmarc_policy TEXT NOT NULL DEFAULT 'none',
+    dmarc_pct INTEGER NOT NULL DEFAULT 100,
+    spf_hardfail_enforced INTEGER NOT NULL DEFAULT 0,
+    dkim_2048_rotated INTEGER NOT NULL DEFAULT 0,
+    mtasts_enforcing INTEGER NOT NULL DEFAULT 0,
+    dane_tlsa_enabled INTEGER NOT NULL DEFAULT 0,
+    phishing_sim_click_rate_pct REAL NOT NULL DEFAULT 0,
+    repeat_clicker_training_pct REAL NOT NULL DEFAULT 0,
+    spoofed_lookalike_alerts_open INTEGER NOT NULL DEFAULT 0,
+    last_phishing_sim_date TEXT,
+    status TEXT NOT NULL DEFAULT 'active',
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (org_id, domain_code)
+);
+"""
+
+
+EMAIL_DMARC_TIERS = ("primary-corporate", "gov-program", "transactional", "parked-defensive")
+
+
+EMAIL_DMARC_POLICIES = ("none", "quarantine", "reject")
+
+
+EMAIL_DMARC_STATUSES = ("active", "remediation", "archived")
+
+
+EMAIL_DMARC_SIM_MAX_DAYS = 90
+
+
+EMAIL_DMARC_CLICK_TARGET_PCT = 4.0
+
+
+EMAIL_DMARC_CLICK_CRIT_PCT = 8.0
+
+
+EMAIL_DMARC_TRAINING_FAIL_PCT = 80.0
+
+
+EMAIL_DMARC_TRAINING_TARGET_PCT = 95.0
+
+
+EMAIL_DMARC_CROSSWALK_IDS = [
+    "CISA-BOD-18-01",
+    "NIST-SP-800-177r1",
+    "RFC-7489-DMARC",
+    "RFC-8461-MTA-STS",
+    "RFC-7672-DANE-SMTP",
+    "NIST-SP-800-53-AT-2",
+    "NIST-SP-800-53-SC-8",
+]
+
+
+def ensure_email_dmarc_phishing_domains_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(EMAIL_DMARC_PHISHING_DOMAINS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _eml_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def _eml_float(v, default: float = 0.0) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def build_email_dmarc_mtasts_phishing_sim_audit(domain_tier: str = "", status: str = "", dmarc_reject_gap=None,
+                                               spf_dkim_gap=None, mtasts_gap=None, phishing_click_breach=None) -> dict:
+    """Audit enterprise mail domains for CISA BOD 18-01 DMARC p=reject at 100 percent, SPF hard fail (-all) with at most 10 DNS lookups, rotated 2048-bit DKIM keys, MTA-STS enforce mode with TLS-RPT, DANE TLSA for SMTP, phishing-simulation click rate, repeat-clicker training completion, open spoofed lookalike domain alerts and the 90-day phishing-simulation cadence."""
+    ensure_email_dmarc_phishing_domains_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    tier_filter = str(domain_tier or "").strip().lower()
+    if tier_filter not in EMAIL_DMARC_TIERS:
+        tier_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in EMAIL_DMARC_STATUSES:
+        status_filter = ""
+    dmarc_filter = _vt_bool_filter(dmarc_reject_gap)
+    spf_filter = _vt_bool_filter(spf_dkim_gap)
+    mtasts_filter = _vt_bool_filter(mtasts_gap)
+    click_filter = _vt_bool_filter(phishing_click_breach)
+
+    rows = _safe_rows(
+        "SELECT id, org_id, domain_code, domain_name, domain_owner, domain_tier, dmarc_policy, dmarc_pct, "
+        "spf_hardfail_enforced, dkim_2048_rotated, mtasts_enforcing, dane_tlsa_enabled, "
+        "phishing_sim_click_rate_pct, repeat_clicker_training_pct, spoofed_lookalike_alerts_open, "
+        "last_phishing_sim_date, status, notes, created_at, updated_at "
+        "FROM k_email_dmarc_phishing_domains ORDER BY domain_code, id"
+    )
+
+    domains: list[dict] = []
+    for r in rows:
+        code = str(r.get("domain_code") or "").strip()
+        name = str(r.get("domain_name") or "").strip()
+        label = f"{code} {name}".strip()
+        tier = str(r.get("domain_tier") or "").strip().lower() or "primary-corporate"
+        policy = str(r.get("dmarc_policy") or "none").strip().lower() or "none"
+        pct = max(0, min(100, _ci_int(r.get("dmarc_pct"), 100)))
+        spf = 1 if _bcp_flag(r.get("spf_hardfail_enforced"), 0) else 0
+        dkim = 1 if _bcp_flag(r.get("dkim_2048_rotated"), 0) else 0
+        mtasts = 1 if _bcp_flag(r.get("mtasts_enforcing"), 0) else 0
+        dane = 1 if _bcp_flag(r.get("dane_tlsa_enabled"), 0) else 0
+        click = _eml_float(r.get("phishing_sim_click_rate_pct"), 0.0)
+        training = _eml_float(r.get("repeat_clicker_training_pct"), 0.0)
+        lookalike = max(0, _ci_int(r.get("spoofed_lookalike_alerts_open"), 0))
+        dstatus = str(r.get("status") or "active").strip().lower() or "active"
+
+        sim_raw = str(r.get("last_phishing_sim_date") or "").strip()
+        sim_d = _vt_date(sim_raw)
+        days_sim = (today - sim_d).days if sim_d is not None else None
+        sim_overdue = days_sim is None or days_sim > EMAIL_DMARC_SIM_MAX_DAYS
+
+        policy_gap = policy != "reject"
+        pct_gap = pct < 100
+        dmarc_gap = policy_gap or pct_gap
+        spf_gap = spf == 0
+        dkim_gap = dkim == 0
+        spf_dkim = spf_gap or dkim_gap
+        mta_gap = mtasts == 0
+        dane_gap = dane == 0
+        click_breach = click > EMAIL_DMARC_CLICK_TARGET_PCT
+        click_crit = click > EMAIL_DMARC_CLICK_CRIT_PCT
+        training_fail = training < EMAIL_DMARC_TRAINING_FAIL_PCT
+        training_warn = training < EMAIL_DMARC_TRAINING_TARGET_PCT
+        lookalike_open = lookalike > 0
+
+        found: list[dict] = []
+
+        def add(severity, fcode, crosswalk, detail):
+            found.append({"severity": severity, "code": fcode, "crosswalk_id": crosswalk, "detail": detail})
+
+        if policy_gap:
+            add("critical", "email_dmarc_policy_not_reject", "CISA-BOD-18-01",
+                f"{label}: DMARC policy is p={policy}; CISA BOD 18-01 requires p=reject")
+        if pct_gap:
+            add("critical", "email_dmarc_pct_below_100", "RFC-7489-DMARC",
+                f"{label}: DMARC pct={pct} applies the policy to only part of mail; pct=100 is required")
+        if spf_gap:
+            add("critical", "email_spf_hardfail_not_enforced", "NIST-SP-800-177r1",
+                f"{label}: SPF does not end in -all hard fail or exceeds the 10 DNS lookup limit")
+        if dkim_gap:
+            add("critical", "email_dkim_2048_not_rotated", "NIST-SP-800-177r1",
+                f"{label}: DKIM signing keys are not 2048-bit or are not rotated on schedule")
+        if click_crit:
+            add("critical", "email_phishing_sim_click_rate_above_8_pct", "NIST-SP-800-53-AT-2",
+                f"{label}: phishing-simulation click rate {click}% is above the 8% critical threshold")
+        if training_fail:
+            add("critical", "email_repeat_clicker_training_below_80_pct", "NIST-SP-800-53-AT-2",
+                f"{label}: repeat-clicker remedial training completion {training}% is below 80%")
+        if lookalike_open:
+            add("critical", "email_spoofed_lookalike_alerts_open", "CISA-BOD-18-01",
+                f"{label}: {lookalike} spoofed or lookalike domain alert(s) remain open")
+        if mta_gap:
+            add("medium", "email_mtasts_not_enforcing", "RFC-8461-MTA-STS",
+                f"{label}: MTA-STS is not in mode=enforce with TLS-RPT reporting")
+        if dane_gap:
+            add("low", "email_dane_tlsa_not_enabled", "RFC-7672-DANE-SMTP",
+                f"{label}: DANE TLSA records for inbound SMTP are not published")
+        if EMAIL_DMARC_CLICK_TARGET_PCT < click <= EMAIL_DMARC_CLICK_CRIT_PCT:
+            add("medium", "email_phishing_sim_click_rate_above_4_pct", "NIST-SP-800-53-AT-2",
+                f"{label}: phishing-simulation click rate {click}% is above the 4% target")
+        if EMAIL_DMARC_TRAINING_FAIL_PCT <= training < EMAIL_DMARC_TRAINING_TARGET_PCT:
+            add("medium", "email_repeat_clicker_training_below_95_pct", "NIST-SP-800-53-AT-2",
+                f"{label}: repeat-clicker remedial training completion {training}% is below the 95% target")
+        if sim_overdue:
+            if days_sim is None:
+                add("medium", "email_phishing_sim_overdue_90d", "NIST-SP-800-53-AT-2",
+                    f"{label}: phishing simulation overdue (last simulation date missing; simulations required at least every 90 days)")
+            else:
+                add("medium", "email_phishing_sim_overdue_90d", "NIST-SP-800-53-AT-2",
+                    f"{label}: phishing simulation overdue (last simulation {days_sim} day(s) ago; simulations required at least every 90 days)")
+
+        fail_hit = (dmarc_gap or spf_dkim or click_crit or training_fail or lookalike_open)
+        warn_hit = mta_gap or click_breach or training_warn or sim_overdue
+        if fail_hit:
+            verdict = "fail"
+        elif warn_hit:
+            verdict = "warn"
+        else:
+            verdict = "pass"
+
+        domains.append({
+            "domain_id": int(r["id"]), "org_id": r.get("org_id"),
+            "domain_code": code, "domain_name": name,
+            "domain_owner": str(r.get("domain_owner") or "").strip(),
+            "domain_tier": tier,
+            "dmarc_policy": policy,
+            "dmarc_pct": pct,
+            "dmarc_reject_gap": bool(dmarc_gap),
+            "spf_hardfail_enforced": spf,
+            "dkim_2048_rotated": dkim,
+            "spf_dkim_gap": bool(spf_dkim),
+            "mtasts_enforcing": mtasts,
+            "mtasts_gap": bool(mta_gap),
+            "dane_tlsa_enabled": dane,
+            "dane_gap": bool(dane_gap),
+            "phishing_sim_click_rate_pct": click,
+            "phishing_click_breach": bool(click_breach),
+            "repeat_clicker_training_pct": training,
+            "spoofed_lookalike_alerts_open": lookalike,
+            "last_phishing_sim_date": sim_raw or None,
+            "days_since_phishing_sim": days_sim,
+            "sim_overdue": bool(sim_overdue),
+            "status": dstatus,
+            "verdict": verdict,
+            "notes": str(r.get("notes") or ""),
+            "created_at": str(r.get("created_at") or "") or None,
+            "updated_at": str(r.get("updated_at") or "") or None,
+            "findings": found,
+        })
+
+    if tier_filter:
+        domains = [x for x in domains if x["domain_tier"] == tier_filter]
+    if status_filter:
+        domains = [x for x in domains if x["status"] == status_filter]
+    if dmarc_filter is not None:
+        domains = [x for x in domains if int(x["dmarc_reject_gap"]) == dmarc_filter]
+    if spf_filter is not None:
+        domains = [x for x in domains if int(x["spf_dkim_gap"]) == spf_filter]
+    if mtasts_filter is not None:
+        domains = [x for x in domains if int(x["mtasts_gap"]) == mtasts_filter]
+    if click_filter is not None:
+        domains = [x for x in domains if int(x["phishing_click_breach"]) == click_filter]
+
+    n = len(domains)
+    pass_n = sum(1 for x in domains if x["verdict"] == "pass")
+    warn_n = sum(1 for x in domains if x["verdict"] == "warn")
+    fail_n = sum(1 for x in domains if x["verdict"] == "fail")
+    summary = {
+        "total_domains": n,
+        "pass_count": pass_n,
+        "warn_count": warn_n,
+        "fail_count": fail_n,
+        "dmarc_reject_gap_count": sum(1 for x in domains if x["dmarc_reject_gap"]),
+        "spf_dkim_gap_count": sum(1 for x in domains if x["spf_dkim_gap"]),
+        "mtasts_gap_count": sum(1 for x in domains if x["mtasts_gap"]),
+        "dane_gap_count": sum(1 for x in domains if x["dane_gap"]),
+        "phishing_click_breach_count": sum(1 for x in domains if x["phishing_click_breach"]),
+        "sim_overdue_count": sum(1 for x in domains if x["sim_overdue"]),
+        "spoofed_lookalike_alerts_total": sum(x["spoofed_lookalike_alerts_open"] for x in domains),
+        "avg_phishing_click_rate_pct": round(sum(x["phishing_sim_click_rate_pct"] for x in domains) / n, 1) if n else 0.0,
+        "avg_repeat_clicker_training_pct": round(sum(x["repeat_clicker_training_pct"] for x in domains) / n, 1) if n else 0.0,
+        "compliance_score_pct": round((pass_n + 0.5 * warn_n) * 100.0 / n, 1) if n else 100.0,
+        "crosswalk_ids": list(EMAIL_DMARC_CROSSWALK_IDS),
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "domain_tier": tier_filter or None,
+            "status": status_filter or None,
+            "dmarc_reject_gap": None if dmarc_filter is None else bool(dmarc_filter),
+            "spf_dkim_gap": None if spf_filter is None else bool(spf_filter),
+            "mtasts_gap": None if mtasts_filter is None else bool(mtasts_filter),
+            "phishing_click_breach": None if click_filter is None else bool(click_filter),
+        },
+        "summary": summary,
+        "domains": domains,
+        "crosswalk_ids": list(EMAIL_DMARC_CROSSWALK_IDS),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "verdict is fail when DMARC policy is not p=reject, DMARC pct is below 100, SPF hard fail (-all) is not enforced, DKIM 2048-bit keys are not rotated, phishing-simulation click rate is above 8%, repeat-clicker training completion is below 80%, or any spoofed lookalike domain alert is open",
+            "verdict is warn when not fail and MTA-STS is not enforcing, phishing-simulation click rate is above 4%, repeat-clicker training completion is below 95%, or the last phishing simulation is missing or more than 90 days old; otherwise pass",
+            "DANE TLSA is reported as an informational gap and does not change the verdict",
+            "compliance_score_pct is pass domains plus half of warn domains, divided by total domains, times 100 (100.0 when no domains match)",
+            "crosswalk identifiers only; no licensed standard text is stored",
+        ],
+    }
+
+
+def render_email_dmarc_mtasts_phishing_sim_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _eml_md
+    dv = lambda v: v if v else "-"
+    lines = [
+        "# Enterprise Email Authentication (CISA BOD 18-01 DMARC p=reject / SPF / DKIM / MTA-STS / DANE) & Phishing-Simulation Click-Rate Governance Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Mail domains audited: {s['total_domains']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Compliance score: {s['compliance_score_pct']}%",
+        f"- Domains without DMARC p=reject at 100%: {s['dmarc_reject_gap_count']}",
+        f"- Domains without SPF hard fail or rotated 2048-bit DKIM: {s['spf_dkim_gap_count']}",
+        f"- Domains without MTA-STS enforce mode: {s['mtasts_gap_count']}",
+        f"- Domains without DANE TLSA for SMTP: {s['dane_gap_count']}",
+        f"- Domains with phishing-simulation click rate above 4%: {s['phishing_click_breach_count']}",
+        f"- Domains with phishing simulation missing or older than 90 days: {s['sim_overdue_count']}",
+        f"- Open spoofed lookalike domain alerts: {s['spoofed_lookalike_alerts_total']}",
+        f"- Average phishing-simulation click rate: {s['avg_phishing_click_rate_pct']}%",
+        f"- Average repeat-clicker training completion: {s['avg_repeat_clicker_training_pct']}%",
+        "",
+        "## Mail Domains",
+        "",
+        "| Domain | Name | Tier | DMARC | pct | SPF -all | DKIM 2048 | MTA-STS | DANE | Click % | Training % | Lookalike open | Last simulation | Status | Verdict |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+    for x in rep["domains"]:
+        lines.append(
+            f"| {md(x['domain_code'])} | {md(x['domain_name'])} | {md(x['domain_tier'])} | {md(x['dmarc_policy'])} | "
+            f"{x['dmarc_pct']} | {x['spf_hardfail_enforced']} | {x['dkim_2048_rotated']} | {x['mtasts_enforcing']} | "
+            f"{x['dane_tlsa_enabled']} | {x['phishing_sim_click_rate_pct']} | {x['repeat_clicker_training_pct']} | "
+            f"{x['spoofed_lookalike_alerts_open']} | {dv(x['last_phishing_sim_date'])} | {md(x['status'])} | {x['verdict']} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["domains"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['domain_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings. Mail domains meet the audited DMARC p=reject, SPF hard fail, DKIM 2048-bit rotation, MTA-STS enforce, phishing-simulation click rate, repeat-clicker training and 90-day simulation cadence checks.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/email-dmarc-mtasts-phishing-sim-audit")
+def api_contracts_email_dmarc_mtasts_phishing_sim_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_email_dmarc_mtasts_phishing_sim_audit(
+        domain_tier=p.get("domain_tier") or "", status=p.get("status") or "",
+        dmarc_reject_gap=p.get("dmarc_reject_gap"),
+        spf_dkim_gap=p.get("spf_dkim_gap"),
+        mtasts_gap=p.get("mtasts_gap"),
+        phishing_click_breach=p.get("phishing_click_breach"),
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_email_dmarc_mtasts_phishing_sim_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-email-dmarc-mtasts-phishing-sim-audit.md"'},
         )
     return JSONResponse(rep)

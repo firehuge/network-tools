@@ -2890,6 +2890,16 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("server_oidc_mtls_link_subject_and_upn_audit", "OIDC/PIV mTLS Certificate Binding Audit", "Identity & Authentication", "/api/v1/compliance/server-oidc-mtls-link-subject-and-upn-audit", lambda: audit_server_oidc_mtls_link_subject_and_upn_audit()),
         ("server_oncall_contact_channel_and_https_webhook_audit", "On-Call Contact Reachability & Webhook Audit", "Incident Response & Resilience", "/api/v1/compliance/server-oncall-contact-channel-and-https-webhook-audit", lambda: audit_server_oncall_contact_channel_and_https_webhook_audit()),
         ("server_oncall_schedule_member_coverage_audit", "On-Call Schedule Member Coverage Audit", "Incident Response & Resilience", "/api/v1/compliance/server-oncall-schedule-member-coverage-audit", lambda: audit_server_oncall_schedule_member_coverage_audit()),
+        ("server_opp_radar_source_https_and_sync_health_audit", "Opportunity Radar Source HTTPS & Health Audit", "Integrations & Telemetry", "/api/v1/compliance/server-opp-radar-source-https-and-sync-health-audit", lambda: audit_server_opp_radar_source_https_and_sync_health_audit()),
+        ("server_org_member_privileged_role_sprawl_audit", "Organization Member Role-Sprawl Audit", "Identity & Access Governance", "/api/v1/compliance/server-org-member-privileged-role-sprawl-audit", lambda: audit_server_org_member_privileged_role_sprawl_audit()),
+        ("server_oscal_ar_diff_regression_and_sha256_audit", "OSCAL Assessment Diff Regression Audit", "GRC & Continuous Monitoring", "/api/v1/compliance/server-oscal-ar-diff-regression-and-sha256-audit", lambda: audit_server_oscal_ar_diff_regression_and_sha256_audit()),
+        ("server_page_log_delivery_failure_audit", "On-Call Page Delivery Failure Audit", "Incident Response & Resilience", "/api/v1/compliance/server-page-log-delivery-failure-audit", lambda: audit_server_page_log_delivery_failure_audit()),
+        ("server_page_unacknowledged_critical_alert_audit", "Unacknowledged Critical On-Call Page Audit", "Incident Response & Resilience", "/api/v1/compliance/server-page-unacknowledged-critical-alert-audit", lambda: audit_server_page_unacknowledged_critical_alert_audit()),
+        ("server_pam_history_secret_rotation_attribution_audit", "PAM Credential Rotation History Audit", "Privileged Access Management", "/api/v1/compliance/server-pam-history-secret-rotation-attribution-audit", lambda: audit_server_pam_history_secret_rotation_attribution_audit()),
+        ("server_patch_group_auto_schedule_and_window_audit", "OS Patch Group Schedule & Automation Audit", "Patch & Firmware Governance", "/api/v1/compliance/server-patch-group-auto-schedule-and-window-audit", lambda: audit_server_patch_group_auto_schedule_and_window_audit()),
+        ("server_path_trace_hop_deny_and_spof_audit", "Path-Trace Hop Verdict & SPOF Audit", "Network Resilience & Pathing", "/api/v1/compliance/server-path-trace-hop-deny-and-spof-audit", lambda: audit_server_path_trace_hop_deny_and_spof_audit()),
+        ("server_path_trace_spof_and_ha_resilience_audit", "Path-Trace SPOF & HA Resilience Audit", "Network Resilience & Pathing", "/api/v1/compliance/server-path-trace-spof-and-ha-resilience-audit", lambda: audit_server_path_trace_spof_and_ha_resilience_audit()),
+        ("server_org_assign_batch_audit_trail_and_note_audit", "Multi-Tenant Reassignment Audit-Trail Check", "Tenancy & Audit Governance", "/api/v1/compliance/server-org-assign-batch-audit-trail-and-note-audit", lambda: audit_server_org_assign_batch_audit_trail_and_note_audit()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -19761,4 +19771,332 @@ async def api_server_oncall_schedule_member_coverage_audit(request: Request, for
     data = audit_server_oncall_schedule_member_coverage_audit()
     if (format or "").lower() in ("md", "markdown"):
         return PlainTextResponse(_render_core_ops_md("On-Call Schedule Member Coverage Audit", data), media_type="text/markdown")
+    return data
+
+def audit_server_opp_radar_source_https_and_sync_health_audit() -> dict:
+    """Pillar 471: Opportunity Radar Source HTTPS & Sync-Error Health Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, name, endpoint_url, enabled, last_status, last_error FROM opp_radar_sources ORDER BY id ASC LIMIT 500")
+    findings = []
+    for r in rows:
+        if not r["enabled"]:
+            continue
+        res = f"opp_radar_src:{r['id']}:{r['name']}"
+        url = (r["endpoint_url"] or "").strip().lower()
+        if url and not url.startswith("https://"):
+            findings.append({"code": "OPP_RADAR_SOURCE_NON_HTTPS", "severity": "high", "resource": res, "detail": f"Enabled Opportunity Radar source {res} uses non-HTTPS endpoint ({url})."})
+        if (r["last_status"] or "").lower() in ("error", "failed") or (r["last_error"] or "").strip():
+            findings.append({"code": "OPP_RADAR_SOURCE_SYNC_FAILED", "severity": "medium", "resource": res, "detail": f"Enabled Opportunity Radar source {res} reported sync failure."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_opp_radar_source_https_and_sync_health_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"sources_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 SC-8", "NIST SP 800-53 SI-4", "SOC 2 A1.2"],
+    }
+
+
+@router.get("/api/v1/compliance/server-opp-radar-source-https-and-sync-health-audit")
+async def api_server_opp_radar_source_https_and_sync_health_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_opp_radar_source_https_and_sync_health_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Opportunity Radar Source HTTPS & Health Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_org_member_privileged_role_sprawl_audit() -> dict:
+    """Pillar 472: Tenant Organization Member Privileged-Role Sprawl & Empty-Role Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT username, org_id, role FROM org_members ORDER BY org_id ASC, username ASC LIMIT 500")
+    findings = []
+    admin_by_org = {}
+    for r in rows:
+        res = f"org_member:org:{r['org_id']}:{r['username']}"
+        role = (r["role"] or "").strip().lower()
+        if not role:
+            findings.append({"code": "ORG_MEMBER_EMPTY_ROLE", "severity": "medium", "resource": res, "detail": f"Org member {res} has an empty RBAC role."})
+        if role in ("admin", "owner", "superadmin"):
+            admin_by_org[r["org_id"]] = admin_by_org.get(r["org_id"], 0) + 1
+    for oid, cnt in admin_by_org.items():
+        if cnt > 5:
+            findings.append({"code": "ORG_ADMIN_ROLE_SPRAWL", "severity": "medium", "resource": f"org:{oid}", "detail": f"Org {oid} has {cnt} admin/owner members (>5 least-privilege threshold)."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_org_member_privileged_role_sprawl_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"members_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 AC-6", "CIS v8 5.4", "SOC 2 CC6.3"],
+    }
+
+
+@router.get("/api/v1/compliance/server-org-member-privileged-role-sprawl-audit")
+async def api_server_org_member_privileged_role_sprawl_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_org_member_privileged_role_sprawl_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Organization Member Role-Sprawl Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_oscal_ar_diff_regression_and_sha256_audit() -> dict:
+    """Pillar 473: OSCAL Assessment-Results Diff Compliance-Regression & SHA-256 Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, title, baseline_sha256, current_sha256, newly_failing_count FROM oscal_ar_diffs ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"oscal_diff:{r['id']}:{r['title']}"
+        if int(r["newly_failing_count"] or 0) > 0:
+            findings.append({"code": "OSCAL_AR_REGRESSION_DETECTED", "severity": "high", "resource": res, "detail": f"OSCAL assessment diff {res} detected {r['newly_failing_count']} newly failing controls."})
+        if not (r["baseline_sha256"] or "").strip() or not (r["current_sha256"] or "").strip():
+            findings.append({"code": "OSCAL_AR_MISSING_SHA256", "severity": "medium", "resource": res, "detail": f"OSCAL assessment diff {res} lacks baseline or current SHA-256 digest."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_oscal_ar_diff_regression_and_sha256_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"diffs_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST OSCAL 1.1", "FedRAMP ConMon", "NIST SP 800-53 CA-7"],
+    }
+
+
+@router.get("/api/v1/compliance/server-oscal-ar-diff-regression-and-sha256-audit")
+async def api_server_oscal_ar_diff_regression_and_sha256_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_oscal_ar_diff_regression_and_sha256_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("OSCAL Assessment Diff Regression Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_page_log_delivery_failure_audit() -> dict:
+    """Pillar 474: On-Call Paging Delivery-Log Failure Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, page_id, target, channel, result FROM page_log ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"page_log:{r['id']}:page:{r['page_id']}:{r['channel'] or 'ch'}"
+        rv = (r["result"] or "").lower()
+        if any(w in rv for w in ("fail", "error", "bounce", "rejected", "timeout")):
+            findings.append({"code": "PAGE_DELIVERY_FAILED", "severity": "high", "resource": res, "detail": f"On-call page delivery {res} failed (result={r['result']})."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_page_log_delivery_failure_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"deliveries_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 IR-4", "SOC 2 A1.2", "ISO 27001 A.5.25"],
+    }
+
+
+@router.get("/api/v1/compliance/server-page-log-delivery-failure-audit")
+async def api_server_page_log_delivery_failure_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_page_log_delivery_failure_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("On-Call Page Delivery Failure Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_page_unacknowledged_critical_alert_audit() -> dict:
+    """Pillar 475: Unacknowledged Critical/High On-Call Pager Escalation Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, title, severity, status, acked_by, loops FROM pages ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        st = (r["status"] or "").lower()
+        if st in ("resolved", "closed", "suppressed"):
+            continue
+        res = f"page:{r['id']}:{r['title'] or 'alert'}"
+        sev = (r["severity"] or "").lower()
+        if sev in ("critical", "high", "sev1", "p1") and not (r["acked_by"] or "").strip():
+            findings.append({"code": "CRITICAL_PAGE_UNACKNOWLEDGED", "severity": "high", "resource": res, "detail": f"Active {sev} page {res} remains unacknowledged (loops={r['loops']})."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_page_unacknowledged_critical_alert_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"pages_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 IR-4", "SOC 2 CC7.4", "ITIL v4 Incident Management"],
+    }
+
+
+@router.get("/api/v1/compliance/server-page-unacknowledged-critical-alert-audit")
+async def api_server_page_unacknowledged_critical_alert_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_page_unacknowledged_critical_alert_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Unacknowledged Critical On-Call Page Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_pam_history_secret_rotation_attribution_audit() -> dict:
+    """Pillar 476: PAM Vault Credential Rotation History Attribution & Encryption Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, cred_id, who, secret_enc, reason FROM pam_history ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"pam_hist:{r['id']}:cred:{r['cred_id']}"
+        if not (r["who"] or "").strip() or not (r["reason"] or "").strip():
+            findings.append({"code": "PAM_HISTORY_MISSING_ATTRIBUTION", "severity": "medium", "resource": res, "detail": f"PAM history entry {res} lacks operator attribution or rotation reason."})
+        if not (r["secret_enc"] or "").strip():
+            findings.append({"code": "PAM_HISTORY_EMPTY_SECRET_ARCHIVE", "severity": "low", "resource": res, "detail": f"PAM history entry {res} lacks encrypted historical secret blob."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_pam_history_secret_rotation_attribution_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"entries_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 IA-5", "NIST SP 800-53 AU-3", "PCI DSS 8.3"],
+    }
+
+
+@router.get("/api/v1/compliance/server-pam-history-secret-rotation-attribution-audit")
+async def api_server_pam_history_secret_rotation_attribution_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_pam_history_secret_rotation_attribution_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("PAM Credential Rotation History Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_patch_group_auto_schedule_and_window_audit() -> dict:
+    """Pillar 477: OS Patch Group Maintenance-Window & Automated-Patching Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, name, maint_day, maint_time, auto_enabled, last_auto_run FROM patch_groups ORDER BY id ASC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"patch_grp:{r['id']}:{r['name']}"
+        if not (r["maint_day"] or "").strip() or not (r["maint_time"] or "").strip():
+            findings.append({"code": "PATCH_GROUP_MISSING_WINDOW", "severity": "medium", "resource": res, "detail": f"OS patch group {res} lacks maint_day or maint_time schedule."})
+        if r["auto_enabled"] and not (r["last_auto_run"] or "").strip():
+            findings.append({"code": "PATCH_GROUP_AUTO_NEVER_RAN", "severity": "low", "resource": res, "detail": f"Auto-enabled OS patch group {res} has never completed an automatic run."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_patch_group_auto_schedule_and_window_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"groups_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 SI-2", "CIS v8 7.3", "SOC 2 CC7.1"],
+    }
+
+
+@router.get("/api/v1/compliance/server-patch-group-auto-schedule-and-window-audit")
+async def api_server_patch_group_auto_schedule_and_window_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_patch_group_auto_schedule_and_window_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("OS Patch Group Schedule & Automation Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_path_trace_hop_deny_and_spof_audit() -> dict:
+    """Pillar 478: Network Path-Trace Hop Deny-Verdict & Single-Point-of-Failure Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, trace_id, hop_order, stage, device_name, verdict, redundancy FROM path_trace_hops ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"trace_hop:{r['id']}:trace:{r['trace_id']}:{r['device_name'] or r['stage']}"
+        if (r["verdict"] or "").lower() in ("deny", "drop", "blocked", "unreachable"):
+            findings.append({"code": "PATH_TRACE_HOP_BLOCKED", "severity": "medium", "resource": res, "detail": f"Path trace hop {res} returned verdict={r['verdict']}."})
+        if (r["redundancy"] or "").lower() in ("spof", "single", "none"):
+            findings.append({"code": "PATH_TRACE_HOP_SPOF", "severity": "high", "resource": res, "detail": f"Path trace hop {res} has redundancy={r['redundancy']} (single point of failure)."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_path_trace_hop_deny_and_spof_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"hops_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 SC-5", "NIST SP 800-53 CP-8", "SOC 2 A1.2"],
+    }
+
+
+@router.get("/api/v1/compliance/server-path-trace-hop-deny-and-spof-audit")
+async def api_server_path_trace_hop_deny_and_spof_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_path_trace_hop_deny_and_spof_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Path-Trace Hop Verdict & SPOF Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_path_trace_spof_and_ha_resilience_audit() -> dict:
+    """Pillar 479: End-to-End Network Path-Trace SPOF & High-Availability Resilience Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, name, source_cidr, dest_ip, dest_port, status, spof_count, has_ha FROM path_traces ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"path_trace:{r['id']}:{r['name'] or r['dest_ip'] or r['source_cidr']}"
+        if int(r["spof_count"] or 0) > 0:
+            findings.append({"code": "PATH_TRACE_HAS_SPOFS", "severity": "high", "resource": res, "detail": f"Path trace {res} identified {r['spof_count']} single points of failure."})
+        if not r["has_ha"]:
+            findings.append({"code": "PATH_TRACE_NO_HA", "severity": "medium", "resource": res, "detail": f"Path trace {res} lacks redundant HA pathing."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_path_trace_spof_and_ha_resilience_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"traces_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 CP-8", "SOC 2 A1.2", "ISO 22301"],
+    }
+
+
+@router.get("/api/v1/compliance/server-path-trace-spof-and-ha-resilience-audit")
+async def api_server_path_trace_spof_and_ha_resilience_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_path_trace_spof_and_ha_resilience_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Path-Trace SPOF & HA Resilience Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_org_assign_batch_audit_trail_and_note_audit() -> dict:
+    """Pillar 480: Multi-Tenant Bulk Org-Reassignment Audit-Trail & Justification Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, org_id, actor, note, dry_run, undone FROM org_assign_batches ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        if r["dry_run"]:
+            continue
+        res = f"org_assign_batch:{r['id']}:org:{r['org_id']}"
+        if not (r["note"] or "").strip():
+            findings.append({"code": "ORG_ASSIGN_BATCH_NO_JUSTIFICATION", "severity": "medium", "resource": res, "detail": f"Live multi-tenant reassignment batch {res} by {r['actor']} lacks a justification note."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_org_assign_batch_audit_trail_and_note_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"batches_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 AU-3", "NIST SP 800-53 AC-4", "SOC 2 CC6.1"],
+    }
+
+
+@router.get("/api/v1/compliance/server-org-assign-batch-audit-trail-and-note-audit")
+async def api_server_org_assign_batch_audit_trail_and_note_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_org_assign_batch_audit_trail_and_note_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Multi-Tenant Reassignment Audit-Trail Check", data), media_type="text/markdown")
     return data
