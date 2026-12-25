@@ -2388,7 +2388,7 @@ def _extract_pillar_metrics(raw: dict) -> tuple[int, list[dict]]:
 
 
 def audit_enterprise_server_posture(top_n: int = 15) -> dict:
-    """Unified 20-Pillar Enterprise Server & Compliance Executive Posture Scorecard
+    """Unified 23-Pillar Enterprise Server & Compliance Executive Posture Scorecard
     aggregating Fleet Drift, PKI/TLS, Containers 800-190, Zero Trust Identity,
     Change Control, Incident/Vuln SLA, Vendor SCRM, Audit-Log Retention,
     Cryptographic Posture, DR RTO/RPO, OS Hardening Baseline, and Access Review/Policy/CAPA."""
@@ -2418,6 +2418,9 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("privacy_training_ato", "Privacy (PIA), Security Training & ATO", "AT-2 / PT-2 / CA-6", "/api/v1/compliance/privacy-training-ato-audit", lambda: audit_privacy_training_ato()),
         ("endpoint_agent_hygiene", "Endpoint Agent Hygiene, Listeners & Certs", "CM-6 / CM-7 / SC-12", "/api/v1/sbom/endpoint-agent-hygiene-audit", lambda: _sbom.audit_endpoint_agent_hygiene()),
         ("api_token_webhook", "API Token Lifecycle & Webhook Signing", "IA-5 / SC-8 / SC-23", "/api/v1/compliance/api-token-webhook-audit", lambda: audit_api_token_webhook()),
+        ("cloud_posture_evidence", "Multi-Cloud Posture (CSPM) & Evidence Vault", "CA-7 / CM-8 / AU-9", "/api/v1/sbom/cloud-posture-evidence-audit", lambda: _sbom.audit_cloud_posture_evidence()),
+        ("acr_cert_automation", "ACR Cert Automation & CT Shadow-Certs", "SC-12 / SC-17 / CA/B 47d", "/api/v1/sbom/acr-cert-automation-audit", lambda: _sbom.audit_acr_cert_automation()),
+        ("vuln_scan_hostkey", "Vuln-Scan KEV/EPSS & SSH Host-Key Hygiene", "RA-5 / SI-2 / BOD 22-01", "/api/v1/compliance/vuln-scan-hostkey-audit", lambda: audit_vuln_scan_hostkey()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -2498,7 +2501,7 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
 def _enterprise_server_posture_markdown(report: dict) -> str:
     s = report["summary"]
     lines = [
-        "# 20-Pillar Enterprise Server & Compliance Executive Posture Scorecard",
+        "# 23-Pillar Enterprise Server & Compliance Executive Posture Scorecard",
         "",
         f"- **Audited At:** {report['audited_at']}",
         f"- **Overall Enterprise Score:** {s['overall_score']}/100 (Grade {s['overall_grade']})",

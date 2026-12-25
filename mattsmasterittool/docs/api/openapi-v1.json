@@ -55414,6 +55414,101 @@
         ]
       }
     },
+    "/api/v1/network/oob-bastion-console/audit": {
+      "post": {
+        "description": "Audits Opengear, Avocent, Cisco Terminal Server, iDRAC/iLO/IPMI VLANs, and SSH jump-hosts for dedicated OOB VRF isolation, encrypted SSHv2/TLS/IPMI-17 protocols, MFA/SSO/TACACS+ auth, session recording to SIEM, source allowlisting, and cellular failover.",
+        "operationId": "auditOobBastionConsole",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "checks": {
+                      "description": "Per-control OOB & bastion security check outcomes",
+                      "type": "array"
+                    },
+                    "generated_at": {
+                      "description": "UTC ISO timestamp of evaluation",
+                      "type": "string"
+                    },
+                    "nist_ac17_oob_ready": {
+                      "description": "Whether OOB console & bastion network meets NIST AC-17 / STIG baseline",
+                      "type": "boolean"
+                    },
+                    "oob_security_grade": {
+                      "description": "OOB & bastion security letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "oob_security_score": {
+                      "description": "NIST AC-17 / DISA STIG OOB & bastion security score (0-100)",
+                      "type": "integer"
+                    },
+                    "recommendations": {
+                      "description": "Prioritized OOB console, BMC & bastion hardening actions",
+                      "type": "array"
+                    },
+                    "vendor": {
+                      "description": "Detected or specified OOB console / bastion platform",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit OOB console server, BMC/IPMI VLAN & SSH bastion network security (NIST AC-17 / STIG)",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/ot-ics-purdue/audit": {
       "post": {
         "description": "Audits Level 3.5 IT/OT DMZ conduit enforcement, zero OT internet egress, industrial protocol DPI allow-lists (Modbus/DNP3/OPC-UA/BACnet), jump-host/data-diode access, inter-zone default-deny, and OT SIEM/IDS telemetry.",

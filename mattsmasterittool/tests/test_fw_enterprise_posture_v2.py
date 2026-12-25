@@ -1,9 +1,9 @@
-"""Unit tests for Unified 32-Domain Enterprise Network & Firewall Security Posture Index."""
+"""Unit tests for Unified 35-Domain Enterprise Network & Firewall Security Posture Index."""
 import pytest
 from app.p4 import fw_enterprise_posture_v2 as EP
 
 
-def test_enterprise_posture_multi_domain_and_all_32():
+def test_enterprise_posture_multi_domain_and_all_35():
     multi = EP.build_enterprise_network_posture(
         configs_by_domain={
             "mgmt_plane": (
@@ -33,9 +33,9 @@ def test_enterprise_posture_multi_domain_and_all_32():
     full = EP.build_enterprise_network_posture(
         "set rulebase security rules allow-https from trust to untrust service https action allow log-setting siem\n"
     )
-    assert full["domains_evaluated"] == 32
+    assert full["domains_evaluated"] == 35
     md = EP.render_enterprise_network_posture_markdown(full)
-    assert "Unified 32-Domain Enterprise Network" in md
+    assert "Unified 35-Domain Enterprise Network" in md
     assert "mgmt_plane" in md
 
 

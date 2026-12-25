@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 2.8.0-beta.1 (2026-12-25)
+- Added OOB Console Server, BMC/IPMI VLAN & SSH Bastion Network Security Auditor (`POST /api/v1/network/oob-bastion-console/audit` & `.md`, NIST AC-17 / DISA STIG).
+
 ## 2.7.0-beta.1 (2026-12-25)
 - Added Firewall Rule Hit-Count, Recertification & Stale-Policy Decommission Auditor (`POST /api/v1/network/rule-decommission/audit` & `.md`, PCI-DSS 4.0 Req 1.2.7 / NIST CM-7).
 - Added NTP, NTS & Network Time-Synchronization Security Auditor (`POST /api/v1/network/ntp-time-security/audit` & `.md`, NIST AU-8 / RFC 8915).
