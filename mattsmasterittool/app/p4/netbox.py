@@ -1145,3 +1145,91 @@ def api_netbox_prefixes(request: Request):
             for idx, r in enumerate(raw, 1)
         ]
     return apiq.listing_py(request, tok, "NetBox prefixes", rows, COLS_PREFIXES, tuple(c[0] for c in COLS_PREFIXES))
+
+
+# ── Pillar 111: NetBox DCIM/IPAM Source-of-Truth Sync Hygiene Auditor ─────────
+
+def audit_netbox_sync_hygiene(*, top_n: int = 25) -> dict:
+    """Audit netbox_connections and netbox_devices for disabled TLS verification, failed connectivity tests, and unlinked present devices."""
+    from datetime import datetime, timezone
+    from ..db import q as _q
+    now_iso = datetime.now(timezone.utc).isoformat()
+    try:
+        conns = [dict(r) for r in _q("SELECT id, scope_key, base_url, verify_tls, last_test_ok, last_sync_ts FROM netbox_connections WHERE enabled=1 LIMIT 100")]
+    except Exception:
+        conns = []
+    try:
+        unlinked = [dict(r) for r in _q("SELECT conn_id, remote_id, name, site_name, primary_ip FROM netbox_devices WHERE present=1 AND asset_id IS NULL LIMIT 500")]
+    except Exception:
+        unlinked = []
+    no_tls = [c for c in conns if int(c.get("verify_tls") or 0) == 0]
+    failed_test = [c for c in conns if c.get("last_test_ok") is not None and int(c.get("last_test_ok") or 0) == 0]
+    never_synced = [c for c in conns if not (c.get("last_sync_ts") or "").strip()]
+    findings = []
+    for c in no_tls[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "netbox_tls_verify_disabled",
+            "conn_id": c.get("id"),
+            "detail": f"NetBox connection #{c.get('id')} ({c.get('base_url')}) has TLS verification disabled.",
+        })
+    for c in failed_test[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "netbox_connectivity_test_failed",
+            "conn_id": c.get("id"),
+            "detail": f"NetBox connection #{c.get('id')} failed its last connectivity test.",
+        })
+    for c in never_synced[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "netbox_never_synced",
+            "conn_id": c.get("id"),
+            "detail": f"Enabled NetBox connection #{c.get('id')} has never completed a sync.",
+        })
+    if unlinked:
+        findings.append({
+            "severity": "low",
+            "category": "netbox_unlinked_devices",
+            "detail": f"{len(unlinked)} present NetBox device(s) are not linked to an MMIT asset_id.",
+        })
+    score = 100
+    score -= min(35, len(no_tls) * 20)
+    score -= min(35, len(failed_test) * 20)
+    score -= min(20, len(never_synced) * 10)
+    score -= min(10, 10 if unlinked else 0)
+    score = max(0, score)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.compliance.netbox_sync_hygiene.v1",
+        "generated_at": now_iso,
+        "score": score,
+        "grade": grade,
+        "summary": {
+            "enabled_connections": len(conns),
+            "tls_verify_disabled": len(no_tls),
+            "failed_test_connections": len(failed_test),
+            "never_synced_connections": len(never_synced),
+            "unlinked_devices": len(unlinked),
+        },
+        "findings": findings[:top_n],
+        "findings_count": len(findings),
+    }
+
+
+@router.get("/api/v1/compliance/netbox-sync-hygiene-audit")
+def api_netbox_sync_hygiene_audit(request: Request, top_n: int = 25, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_netbox_sync_hygiene(top_n=max(1, min(int(top_n), 200)))
+    if (format or "").lower() == "md":
+        sm = data["summary"]
+        lines = [
+            f"# NetBox DCIM/IPAM Source-of-Truth Sync Hygiene ({data['grade']} / {data['score']})",
+            f"- Enabled Connections: {sm['enabled_connections']} | TLS Unverified: {sm['tls_verify_disabled']} | Failed Tests: {sm['failed_test_connections']} | Unlinked Devices: {sm['unlinked_devices']}",
+        ]
+        for f in data["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return JSONResponse(data)

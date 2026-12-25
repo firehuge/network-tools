@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 9.6.0-beta.1 (2026-12-25)
+- **PKI Auto-Enrollment, Cloud Transit Gateway Inspection, Private 5G/CBRS APN & GraphQL/gRPC Schema WAF Suite (`v950-fw-pki-tgw-5g-gql-suite`):** Added 4 enterprise network/API security auditors (`fw_pki_scep_est_acme_enrollment_perimeter_auditor`, `fw_cloud_transit_gateway_peering_inspection_auditor`, `fw_industrial_5g_private_lte_apn_perimeter_auditor`, `fw_api_graphql_grpc_schema_waf_enforcement_auditor`).
+
 ## 9.5.0-beta.1 (2026-12-25) — Ed25519-Signed Milestone
 - **NARA M-23-07 / SEC 17a-4 WORM Electronic Records & FOIA/DSR SLA Auditor (`v920-nara-foia-records-governance-audit`):** Added `GET /api/v1/contracts/nara-foia-records-governance-audit` (+ `?format=md`), `k_nara_foia_record_schedules`, and seeded demo data.
 - **Software Supply-Chain Registry Egress, Cloud IMDSv2/SSRF Guard, Mainframe TN3270E/MQ Enclave & Zero-Trust Micro-Perimeter Drift Suite (`v940-fw-milestone-950-mega-suite`):** Added 4 flagship enterprise network/security auditors.

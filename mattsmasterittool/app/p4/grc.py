@@ -2414,7 +2414,7 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
     from . import snmptraps as _snmp
     from . import chgctl as _chgctl
     from . import cisrollup as _cisr, backups as _bkp, cfgchanges as _cc, certmon as _cm, svcmon as _sm, syslogd as _sl
-    from . import cisrollup as _cisr, backups as _bkp, cfgchanges as _cc, certmon as _cm, svcmon as _sm, syslogd as _sl, auto_evidence as _aev, cfgcopy as _ccopy, cisattest as _cat, segmentation_matrix as _segm, topo as _topo, auditlog as _auditlog, certauto as _certauto, container_agent as _container_agent, dcimx as _dcimx, enterprise_connectors as _entconn, awsposture as _awsp, cloudposture as _cloudp, evidencepkg as _evpkg, integrations_hub as _inthub, monv2 as _monv2, profiles as _profiles, problems as _problems, oncall as _oncall, repsched as _repsched, webauthn as _webauthn, sessions as _sessions, useradmin as _useradmin, oidc as _oidc, jirapd as _jirapd, netcfg as _netcfg
+    from . import cisrollup as _cisr, backups as _bkp, cfgchanges as _cc, certmon as _cm, svcmon as _sm, syslogd as _sl, auto_evidence as _aev, cfgcopy as _ccopy, cisattest as _cat, segmentation_matrix as _segm, topo as _topo, auditlog as _auditlog, certauto as _certauto, container_agent as _container_agent, dcimx as _dcimx, enterprise_connectors as _entconn, awsposture as _awsp, cloudposture as _cloudp, evidencepkg as _evpkg, integrations_hub as _inthub, monv2 as _monv2, profiles as _profiles, problems as _problems, oncall as _oncall, repsched as _repsched, webauthn as _webauthn, sessions as _sessions, useradmin as _useradmin, oidc as _oidc, jirapd as _jirapd, netcfg as _netcfg, netbox as _netbox, licenses as _licenses, itil_iso20k as _itil_iso20k, pathtrace as _pathtrace, netpatch as _netpatch
 
     limit_n = max(5, min(int(top_n or 15), 50))
     now_dt = datetime.now(timezone.utc)
@@ -2530,6 +2530,11 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("oidc_mtls_binding_hygiene", "OIDC Federation State & mTLS Client-Cert Binding Hygiene", "OMB M-22-09 / RFC 8705 / NIST IA-2", "/api/v1/compliance/oidc-mtls-binding-audit", lambda: _oidc.audit_oidc_mtls_binding_hygiene()),
         ("itsm_jira_pd_sync", "ITSM Jira & PagerDuty Connector Sync Reliability", "ITIL v4 / NIST SP 800-53 IR-6", "/api/v1/compliance/itsm-jira-pd-sync-audit", lambda: _jirapd.audit_itsm_jira_pd_sync()),
         ("infra_config_drift", "Infrastructure Config Target & Unacknowledged Drift Hygiene", "NIST SP 800-53 CM-3 / CIS v8 4.1", "/api/v1/compliance/infra-config-drift-audit", lambda: _netcfg.audit_infra_config_drift()),
+        ("netbox_sync_hygiene", "NetBox DCIM/IPAM Source-of-Truth Sync Hygiene", "NIST SP 800-53 CM-8 / CIS v8 1.1", "/api/v1/compliance/netbox-sync-hygiene-audit", lambda: _netbox.audit_netbox_sync_hygiene()),
+        ("sam_license_compliance", "Software Asset Management & License Compliance Hygiene", "ISO/IEC 19770-1 / CIS v8 2.1", "/api/v1/compliance/sam-license-compliance-audit", lambda: _licenses.audit_sam_license_compliance()),
+        ("iso20k_service_readiness", "ISO/IEC 20000-1 & ITIL v4 Service Management Readiness", "ISO/IEC 20000-1 / ITIL v4", "/api/v1/compliance/iso20k-service-readiness-audit", lambda: _itil_iso20k.audit_iso20k_service_readiness()),
+        ("path_trace_spof_resilience", "Critical Service Path-Trace SPOF & HA Resilience", "NIST SP 800-53 CP-8 / ISO 22301", "/api/v1/compliance/path-trace-spof-resilience-audit", lambda: _pathtrace.audit_path_trace_spof_resilience()),
+        ("infra_patch_plan_hygiene", "Infrastructure Patch Baseline & Rollout Plan Hygiene", "NIST SP 800-53 SI-2 / CISA KEV", "/api/v1/compliance/infra-patch-plan-hygiene-audit", lambda: _netpatch.audit_infra_patch_plan_hygiene()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}

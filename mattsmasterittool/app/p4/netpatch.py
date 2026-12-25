@@ -816,3 +816,78 @@ def org_snapshot(org_id):
     out["devices"] = devs; out["plans"] = prow
     out["by_vendor"] = [agg[k] for k in sorted(agg, key=str.lower)]
     return out
+
+
+# ── Pillar 115: Infrastructure Patch Baseline & Rollout Plan Hygiene ──────────
+
+def audit_infra_patch_plan_hygiene(*, top_n: int = 25) -> dict:
+    """Audit network_patch_plans for blocked/failed plans, plans missing rollback notes, and unlinked change tickets."""
+    from datetime import datetime, timezone
+    now_iso = datetime.now(timezone.utc).isoformat()
+    try:
+        plans = [dict(r) for r in q("SELECT id, asset_id, vendor, target_version, change_id, status, blocked_reason, rollback_notes FROM network_patch_plans ORDER BY id DESC LIMIT 500")]
+    except Exception:
+        plans = []
+    blocked = [pl for pl in plans if (pl.get("status") or "").lower() in ("blocked", "failed", "rolled_back")]
+    no_rollback = [pl for pl in plans if (pl.get("status") or "").lower() in ("planned", "approved", "in_progress") and not (pl.get("rollback_notes") or "").strip()]
+    no_change = [pl for pl in plans if (pl.get("status") or "").lower() in ("planned", "approved", "in_progress") and pl.get("change_id") is None]
+    findings = []
+    for pl in blocked[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "patch_plan_blocked_or_failed",
+            "plan_id": pl.get("id"),
+            "detail": f"Patch plan #{pl.get('id')} for asset #{pl.get('asset_id')} ({pl.get('vendor')} -> {pl.get('target_version')}) is '{pl.get('status')}' ({pl.get('blocked_reason')}).",
+        })
+    for pl in no_rollback[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "patch_plan_missing_rollback_notes",
+            "plan_id": pl.get("id"),
+            "detail": f"Active patch plan #{pl.get('id')} for asset #{pl.get('asset_id')} has no documented rollback_notes.",
+        })
+    for pl in no_change[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "patch_plan_missing_change_ticket",
+            "plan_id": pl.get("id"),
+            "detail": f"Active patch plan #{pl.get('id')} for asset #{pl.get('asset_id')} has no linked change_id.",
+        })
+    score = 100
+    score -= min(40, len(blocked) * 15)
+    score -= min(30, len(no_rollback) * 10)
+    score -= min(30, len(no_change) * 10)
+    score = max(0, score)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.compliance.infra_patch_plan_hygiene.v1",
+        "generated_at": now_iso,
+        "score": score,
+        "grade": grade,
+        "summary": {
+            "total_plans": len(plans),
+            "blocked_or_failed_plans": len(blocked),
+            "missing_rollback_notes": len(no_rollback),
+            "missing_change_ticket": len(no_change),
+        },
+        "findings": findings[:top_n],
+        "findings_count": len(findings),
+    }
+
+
+@router.get("/api/v1/compliance/infra-patch-plan-hygiene-audit")
+def api_infra_patch_plan_hygiene_audit(request: Request, top_n: int = 25, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_infra_patch_plan_hygiene(top_n=max(1, min(int(top_n), 200)))
+    if (format or "").lower() == "md":
+        sm = data["summary"]
+        lines = [
+            f"# Infrastructure Patch Baseline & Rollout Plan Hygiene ({data['grade']} / {data['score']})",
+            f"- Plans: {sm['total_plans']} | Blocked/Failed: {sm['blocked_or_failed_plans']} | Missing Rollback: {sm['missing_rollback_notes']} | Missing Change Ticket: {sm['missing_change_ticket']}",
+        ]
+        for f in data["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return JSONResponse(data)

@@ -971,3 +971,79 @@ def api_list_itil_iso20k(
     payload["summary"] = summary
     hdrs = {k: v for k, v in resp.headers.items() if k.lower() not in ("content-length", "content-type")}
     return JSONResponse(payload, headers=hdrs)
+
+
+# ── Pillar 113: ISO/IEC 20000-1 & ITIL v4 Service Management Readiness ────────
+
+def audit_iso20k_service_readiness(*, top_n: int = 25) -> dict:
+    """Audit itil_iso20k_assessments for non-compliant/gap overrides, unowned clauses, and undocumented overrides."""
+    from datetime import datetime, timezone
+    from ..db import q as _q
+    now_iso = datetime.now(timezone.utc).isoformat()
+    try:
+        rows = [dict(r) for r in _q("SELECT id, framework, item_code, status_override, auditor_notes, owner_group FROM itil_iso20k_assessments ORDER BY id DESC LIMIT 500")]
+    except Exception:
+        rows = []
+    gaps = [r for r in rows if (r.get("status_override") or "").lower() in ("gap", "fail", "non_compliant", "missing")]
+    unowned = [r for r in rows if not (r.get("owner_group") or "").strip()]
+    no_notes = [r for r in rows if (r.get("status_override") or "").strip() and not (r.get("auditor_notes") or "").strip()]
+    findings = []
+    for r in gaps[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "iso20k_control_gap",
+            "assessment_id": r.get("id"),
+            "detail": f"{r.get('framework')} item '{r.get('item_code')}' is marked '{r.get('status_override')}'.",
+        })
+    for r in unowned[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "iso20k_item_unowned",
+            "assessment_id": r.get("id"),
+            "detail": f"{r.get('framework')} item '{r.get('item_code')}' has no owner_group assigned.",
+        })
+    for r in no_notes[:top_n]:
+        findings.append({
+            "severity": "low",
+            "category": "iso20k_override_missing_rationale",
+            "assessment_id": r.get("id"),
+            "detail": f"{r.get('framework')} item '{r.get('item_code')}' has status_override without auditor_notes.",
+        })
+    score = 100
+    score -= min(45, len(gaps) * 15)
+    score -= min(35, len(unowned) * 10)
+    score -= min(20, len(no_notes) * 5)
+    score = max(0, score)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.compliance.iso20k_service_readiness.v1",
+        "generated_at": now_iso,
+        "score": score,
+        "grade": grade,
+        "summary": {
+            "total_assessments": len(rows),
+            "control_gaps": len(gaps),
+            "unowned_items": len(unowned),
+            "undocumented_overrides": len(no_notes),
+        },
+        "findings": findings[:top_n],
+        "findings_count": len(findings),
+    }
+
+
+@router.get("/api/v1/compliance/iso20k-service-readiness-audit")
+def api_iso20k_service_readiness_audit(request: Request, top_n: int = 25, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_iso20k_service_readiness(top_n=max(1, min(int(top_n), 200)))
+    if (format or "").lower() == "md":
+        sm = data["summary"]
+        lines = [
+            f"# ISO/IEC 20000-1 & ITIL v4 Service Management Readiness ({data['grade']} / {data['score']})",
+            f"- Assessments: {sm['total_assessments']} | Gaps: {sm['control_gaps']} | Unowned: {sm['unowned_items']} | Undocumented Overrides: {sm['undocumented_overrides']}",
+        ]
+        for f in data["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return JSONResponse(data)

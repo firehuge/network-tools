@@ -1698,3 +1698,78 @@ def api_link_pathtrace(request: Request, tid: int):
     except LookupError:
         raise apiq.ApiError(404, "not_found", "Path trace not found")
     return res
+
+
+# ── Pillar 114: Critical Service Path-Trace SPOF & HA Resilience Auditor ──────
+
+def audit_path_trace_spof_resilience(*, top_n: int = 25) -> dict:
+    """Audit path_traces for single points of failure (spof_count > 0), non-HA critical paths, and blocked/error traces."""
+    from datetime import datetime, timezone
+    now_iso = datetime.now(timezone.utc).isoformat()
+    try:
+        traces = [dict(r) for r in q("SELECT id, name, source_cidr, dest_ip, dest_port, status, spof_count, has_ha FROM path_traces ORDER BY id DESC LIMIT 500")]
+    except Exception:
+        traces = []
+    spofs = [t for t in traces if int(t.get("spof_count") or 0) > 0]
+    no_ha = [t for t in traces if int(t.get("has_ha") or 0) == 0]
+    blocked = [t for t in traces if (t.get("status") or "").lower() in ("blocked", "denied", "error", "unreachable")]
+    findings = []
+    for t in spofs[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "service_path_spof_detected",
+            "trace_id": t.get("id"),
+            "detail": f"Path trace '{t.get('name')}' ({t.get('source_cidr')} -> {t.get('dest_ip')}:{t.get('dest_port')}) has {t.get('spof_count')} single point(s) of failure.",
+        })
+    for t in no_ha[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "service_path_lacks_ha",
+            "trace_id": t.get("id"),
+            "detail": f"Path trace '{t.get('name')}' has no high-availability redundancy (has_ha=0).",
+        })
+    for t in blocked[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "service_path_blocked_or_error",
+            "trace_id": t.get("id"),
+            "detail": f"Path trace '{t.get('name')}' ended with status '{t.get('status')}'.",
+        })
+    score = 100
+    score -= min(45, len(spofs) * 15)
+    score -= min(30, len(no_ha) * 10)
+    score -= min(25, len(blocked) * 10)
+    score = max(0, score)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.compliance.path_trace_spof_resilience.v1",
+        "generated_at": now_iso,
+        "score": score,
+        "grade": grade,
+        "summary": {
+            "total_traces": len(traces),
+            "traces_with_spof": len(spofs),
+            "traces_without_ha": len(no_ha),
+            "blocked_or_error_traces": len(blocked),
+        },
+        "findings": findings[:top_n],
+        "findings_count": len(findings),
+    }
+
+
+@router.get("/api/v1/compliance/path-trace-spof-resilience-audit")
+def api_path_trace_spof_resilience_audit(request: Request, top_n: int = 25, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_path_trace_spof_resilience(top_n=max(1, min(int(top_n), 200)))
+    if (format or "").lower() == "md":
+        sm = data["summary"]
+        lines = [
+            f"# Critical Service Path-Trace SPOF & HA Resilience ({data['grade']} / {data['score']})",
+            f"- Traces: {sm['total_traces']} | With SPOF: {sm['traces_with_spof']} | Without HA: {sm['traces_without_ha']} | Blocked/Error: {sm['blocked_or_error_traces']}",
+        ]
+        for f in data["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return JSONResponse(data)

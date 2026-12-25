@@ -536,3 +536,84 @@ def elp(org: int = 0, u=Depends(user)):
 def api_pos(org: int = 0, u=Depends(user)):
     require(u, *VIEW); return JSONResponse([{k: v for k, v in p.items() if k not in ("entitlements", "expiring")} for p in _pos_for(u, org)])
 JINJA = {}
+
+
+# ── Pillar 112: Software Asset Management & License Compliance Hygiene ────────
+
+def audit_sam_license_compliance(*, top_n: int = 25) -> dict:
+    """Audit sam_products and sam_entitlements for expired license entitlements, zero-quantity entitlements, and prohibited software products."""
+    from datetime import datetime, timezone
+    now_iso = datetime.now(timezone.utc).isoformat()
+    today = now_iso[:10]
+    try:
+        prods = [dict(r) for r in q("SELECT id, name, publisher, prohibited FROM sam_products LIMIT 500")]
+    except Exception:
+        prods = []
+    try:
+        ents = [dict(r) for r in q("SELECT id, product_id, qty, vendor, end_date FROM sam_entitlements LIMIT 500")]
+    except Exception:
+        ents = []
+    prohibited = [pr for pr in prods if int(pr.get("prohibited") or 0) == 1]
+    expired_ents = [e for e in ents if (e.get("end_date") or "").strip() and (e.get("end_date") or "")[:10] < today]
+    zero_qty = [e for e in ents if int(e.get("qty") or 0) <= 0]
+    findings = []
+    for e in expired_ents[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "expired_software_entitlement",
+            "entitlement_id": e.get("id"),
+            "detail": f"SAM entitlement #{e.get('id')} (product #{e.get('product_id')}, vendor '{e.get('vendor')}') expired on {e.get('end_date')}.",
+        })
+    for e in zero_qty[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "zero_quantity_entitlement",
+            "entitlement_id": e.get("id"),
+            "detail": f"SAM entitlement #{e.get('id')} has zero or negative licensed quantity ({e.get('qty')}).",
+        })
+    for pr in prohibited[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "prohibited_software_cataloged",
+            "product_id": pr.get("id"),
+            "detail": f"Prohibited software product '{pr.get('name')}' ({pr.get('publisher')}) is flagged in SAM catalog.",
+        })
+    score = 100
+    score -= min(40, len(expired_ents) * 15)
+    score -= min(35, len(prohibited) * 15)
+    score -= min(25, len(zero_qty) * 10)
+    score = max(0, score)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.compliance.sam_license_compliance.v1",
+        "generated_at": now_iso,
+        "score": score,
+        "grade": grade,
+        "summary": {
+            "total_products": len(prods),
+            "prohibited_products": len(prohibited),
+            "total_entitlements": len(ents),
+            "expired_entitlements": len(expired_ents),
+            "zero_qty_entitlements": len(zero_qty),
+        },
+        "findings": findings[:top_n],
+        "findings_count": len(findings),
+    }
+
+
+@router.get("/api/v1/compliance/sam-license-compliance-audit")
+def api_sam_license_compliance_audit(request: Request, top_n: int = 25, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_sam_license_compliance(top_n=max(1, min(int(top_n), 200)))
+    if (format or "").lower() == "md":
+        sm = data["summary"]
+        lines = [
+            f"# Software Asset Management & License Compliance Hygiene ({data['grade']} / {data['score']})",
+            f"- Products: {sm['total_products']} (prohibited {sm['prohibited_products']}) | Entitlements: {sm['total_entitlements']} (expired {sm['expired_entitlements']}, zero-qty {sm['zero_qty_entitlements']})",
+        ]
+        for f in data["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return JSONResponse(data)
