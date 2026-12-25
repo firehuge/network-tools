@@ -134,6 +134,8 @@ from . import fw_remediation_cli_synthesizer as FWREMC
 from . import fw_compliance_poam_crosswalk as FWPOAM
 from . import fw_change_blast_radius_simulator as FWBLAS
 from . import fw_executive_boardroom_scorecard as FWEXEC
+from . import fw_attack_path_lateral_analyzer as FWAPTH
+from . import fw_cert_tls_fleet_expiry_radar as FWCRAD
 from . import fw_macsec_link_encryption as FWMAC
 from . import fw_api_gateway_mtls as FWAGW
 from . import fw_snmp_telemetry_security as FWSNMP
@@ -575,6 +577,8 @@ PUBLIC = {
     ("POST", "/api/v1/network/compliance-poam-crosswalk/generate"): _I("generateNetworkCompliancePoamCrosswalk", "100-Domain Multi-Framework Network Compliance Crosswalk & Automated FedRAMP/CMMC POA&M Generator", "compliance:read", "Firewall", FWPOAM.COLS_COMPLIANCE_POAM, desc="Maps all 100 network posture domains across NIST 800-53r5, CMMC 2.0 L2, FedRAMP High, PCI-DSS 4.0, CISA ZTMM 2.0, and NSA CNSA 2.0, and generates SLA-prioritized POA&M remediation schedules."),
     ("POST", "/api/v1/network/change-blast-radius/simulate"): _I("simulateFirewallChangeBlastRadius", "Pre-change firewall rule & routing blast-radius regression simulator with automated CAB Go/No-Go gating", "compliance:read", "Firewall", FWBLAS.COLS_BLAST_RADIUS, desc="Evaluates proposed firewall/router config changes against current baselines to catch newly introduced any-any permits, exposed management, weak crypto, disabled enforcement/logging, and control-plane regressions before CAB approval."),
     ("POST", "/api/v1/network/executive-boardroom-scorecard/generate"): _I("generateNetworkExecutiveBoardroomScorecard", "CISO & Boardroom 100-Domain Enterprise Network Security Executive Scorecard across 8 risk categories", "compliance:read", "Firewall", FWEXEC.COLS_BOARDROOM_SCORECARD, desc="Rolls up all 100 network posture domains into 8 executive risk categories with overall letter grade, readiness counts, and top 5 remediation priorities."),
+    ("POST", "/api/v1/network/attack-path-lateral/analyze"): _I("analyzeFirewallAttackPaths", "Firewall zone & east-west transitive attack-path / lateral-movement graph analyzer with Mermaid export", "compliance:read", "Firewall", FWAPTH.COLS_ATTACK_PATH, desc="Runs BFS reachability across firewall zone rules to uncover multi-hop transitive attack paths from untrusted/DMZ/guest zones to Tier-0/AD/DB/OT crown-jewel zones with lateral-port risk scoring and Mermaid diagrams."),
+    ("POST", "/api/v1/network/cert-tls-fleet-radar/analyze"): _I("analyzeFirewallCertTlsFleetRadar", "Firewall & network TLS/IPsec certificate fleet expiry, weak-crypto & auto-renewal readiness radar", "compliance:read", "Firewall", FWCRAD.COLS_CERT_FLEET_RADAR, desc="Audits firewall management, VPN/IKEv2, and VIP certificates for imminent expiry, weak key lengths, SHA-1/MD5 signatures, legacy TLS < 1.2, and manual-only renewal, generating a prioritized 1-click rotation queue."),
     ("POST", "/api/v1/network/enterprise-posture/audit"): _I("auditEnterpriseNetworkPosture", "Unified 100-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Security Posture Index", "compliance:read", "Firewall", FWEP.COLS_ENTERPRISE_NET_POSTURE, desc="Aggregates up to 100 multi-vendor network and firewall security auditors into a single boardroom posture index."),
     ("POST", "/api/v1/network/enterprise-posture/audit"): _I("auditEnterpriseNetworkPosture", "Unified 70-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Security Posture Index", "compliance:read", "Firewall", FWEP.COLS_ENTERPRISE_NET_POSTURE, desc="Aggregates up to 70 multi-vendor network and firewall security auditors into a single boardroom posture index."),
     ("POST", "/api/v1/network/enterprise-posture/audit"): _I("auditEnterpriseNetworkPosture", "Unified 68-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Security Posture Index", "compliance:read", "Firewall", FWEP.COLS_ENTERPRISE_NET_POSTURE, desc="Aggregates up to 68 multi-vendor network and firewall security auditors into a single boardroom posture index."),
@@ -1298,6 +1302,8 @@ _EXTRA_TREES = {
     ("POST", "/api/v1/network/compliance-poam-crosswalk/generate"): {c[0]: True for c in FWPOAM.COLS_COMPLIANCE_POAM},
     ("POST", "/api/v1/network/change-blast-radius/simulate"): {c[0]: True for c in FWBLAS.COLS_BLAST_RADIUS},
     ("POST", "/api/v1/network/executive-boardroom-scorecard/generate"): {c[0]: True for c in FWEXEC.COLS_BOARDROOM_SCORECARD},
+    ("POST", "/api/v1/network/attack-path-lateral/analyze"): {c[0]: True for c in FWAPTH.COLS_ATTACK_PATH},
+    ("POST", "/api/v1/network/cert-tls-fleet-radar/analyze"): {c[0]: True for c in FWCRAD.COLS_CERT_FLEET_RADAR},
     ("POST", "/api/v1/network/split-tunnel-local-breakout/audit"): {c[0]: True for c in FWST.COLS_SPLIT_TUNNEL_BREAKOUT},
     ("POST", "/api/v1/network/macsec-link-encryption/audit"): {c[0]: True for c in FWMAC.COLS_MACSEC_LINK_ENCRYPTION},
     ("POST", "/api/v1/network/api-gateway-mtls/audit"): {c[0]: True for c in FWAGW.COLS_API_GATEWAY_MTLS},

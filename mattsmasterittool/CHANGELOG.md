@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 7.1.0-beta.1 (2026-12-25)
+- **Firewall Zone-to-Zone Attack Path & Lateral-Movement Graph Analyzer (`fw_attack_path_lateral_analyzer.py`):** Added `POST /api/v1/network/attack-path-lateral/analyze` (JSON + `?format=md`) with BFS transitive attack-path discovery (untrusted/DMZ/guest -> Tier-0/AD/DB/OT crown jewels), lateral-port risk scoring, and Mermaid graph output.
+- **Firewall/Network TLS & IPsec Certificate Fleet Expiry Radar (`fw_cert_tls_fleet_expiry_radar.py`):** Added `POST /api/v1/network/cert-tls-fleet-radar/analyze` (JSON + `?format=md`) detecting expiring certs, weak keys/SHA-1, legacy TLS, and manual-only renewals with prioritized 1-click rotation queues.
+
 ## 7.0.0-beta.1 (2026-12-25) — Ed25519-Signed Milestone
 - **66-Pillar Enterprise Server Posture Index (166 Combined Posture Domains & Pillars: 100 Network + 66 Server):** Expanded `/api/v1/compliance/enterprise-server-posture` with 6 new auditors: 21 CFR Part 11 Electronic Signature Integrity (`esign-approval-audit`), Audit Bundle Signing & Export Freshness (`audit-bundle-freshness-audit`), External Auditor Window & PBC Readiness (`audit-pbc-readiness-audit`), Evidence Vault Chain-of-Custody & Class-C Captures (`evidence-vault-custody-audit`), Host Listening Port Exposure (`host-port-exposure-audit`), and Certificate Transparency Radar & Renewal Milestones (`cert-ct-radar-audit`).
 - **Cumulative Signed Milestone since `6.5.0-beta.1`:** Includes 100-Domain Network & Firewall Posture Milestone (Domains 85–100), 8-Platform Firewall Remediation CLI Synthesizer (`PAN-OS`, `FortiOS`, `IOS-XE`, `FTD`, `BIG-IP`, `pfSense`, `Junos`, `VyOS`), 100-Domain 6-Framework Compliance & FedRAMP/CMMC POA&M Crosswalk, NISPOM (32 CFR Part 117) FCL / ICD 705 SCIF / Physical Badge-Access Auditor, and Enterprise & GovCon Insider Threat / Trusted Workforce 2.0 Continuous Vetting (SEAD 3/4) Auditor.

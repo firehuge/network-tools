@@ -54100,6 +54100,97 @@
         ]
       }
     },
+    "/api/v1/network/attack-path-lateral/analyze": {
+      "post": {
+        "description": "Runs BFS reachability across firewall zone rules to uncover multi-hop transitive attack paths from untrusted/DMZ/guest zones to Tier-0/AD/DB/OT crown-jewel zones with lateral-port risk scoring and Mermaid diagrams.",
+        "operationId": "analyzeFirewallAttackPaths",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "attack_paths_found": {
+                      "description": "Total transitive attack paths from untrusted to crown-jewel zones",
+                      "type": "integer"
+                    },
+                    "crown_jewels_isolated": {
+                      "description": "True when zero transitive paths reach crown-jewel zones",
+                      "type": "boolean"
+                    },
+                    "lateral_risk_score": {
+                      "description": "Attack-path lateral-movement risk score (0-100, lower is safer)",
+                      "type": "integer"
+                    },
+                    "permit_edges": {
+                      "description": "Total permitted zone-to-zone rule edges",
+                      "type": "integer"
+                    },
+                    "shortest_hop_count": {
+                      "description": "Hop count of shortest attack path (0 if fully isolated)",
+                      "type": "integer"
+                    },
+                    "zones_analyzed": {
+                      "description": "Total distinct firewall zones in topology graph",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Firewall zone & east-west transitive attack-path / lateral-movement graph analyzer with Mermaid export",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/bgp-flowspec-rtbh-ddos/audit": {
       "post": {
         "description": "Audits Cisco IOS-XR, Juniper Junos, Arista EOS, and scrubbing centers for RFC 8955 FlowSpec origin validation, TCAM max-prefix caps, RFC 7999 RTBH/scrubbing triggers, BCP 38 uRPF anti-spoofing, NetFlow/IPFIX anomaly detection, and SIEM logging.",
@@ -54665,6 +54756,97 @@
           }
         ],
         "summary": "Audit CDN edge WAF, bot management & origin-shield lockdown (NIST SC-5/SC-7)",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/cert-tls-fleet-radar/analyze": {
+      "post": {
+        "description": "Audits firewall management, VPN/IKEv2, and VIP certificates for imminent expiry, weak key lengths, SHA-1/MD5 signatures, legacy TLS < 1.2, and manual-only renewal, generating a prioritized 1-click rotation queue.",
+        "operationId": "analyzeFirewallCertTlsFleetRadar",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "certs_evaluated": {
+                      "description": "Total firewall/network certificates evaluated",
+                      "type": "integer"
+                    },
+                    "critical_expiring_count": {
+                      "description": "Expired or <= 7-day expiring certificates",
+                      "type": "integer"
+                    },
+                    "fleet_health_score": {
+                      "description": "Certificate fleet health & auto-renewal score (0-100)",
+                      "type": "integer"
+                    },
+                    "fleet_healthy": {
+                      "description": "True when fleet_health_score >= 85 and zero critical expirations",
+                      "type": "boolean"
+                    },
+                    "manual_only_count": {
+                      "description": "Certificates lacking automated ACME/EST/AD-CS renewal",
+                      "type": "integer"
+                    },
+                    "weak_crypto_count": {
+                      "description": "Certificates with weak key size or legacy SHA-1/MD5 signature",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Firewall & network TLS/IPsec certificate fleet expiry, weak-crypto & auto-renewal readiness radar",
         "tags": [
           "Firewall"
         ]
