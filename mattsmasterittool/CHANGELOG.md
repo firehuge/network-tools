@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 23.6.0-beta.1 (2026-12-25)
+
+### Highlights (1,200 Combined Posture Landmark)
+- **Enterprise Server Posture 1,100P / 1,200 Combined Landmark (`v2350-server-posture-1100p-1200-combined-landmark`):**
+  - Added 25 Cloud & DNS operational posture pillars (`1076`–`1100`), reaching the **1,200 combined posture domains & pillars landmark (`1,100 Server + 100 Network`)**.
+- **Enterprise GovCon Capture-to-Win & Shipley Color-Team Proposal Readiness Auditor (`v2220-govcon-shipley-color-team-ptw-oci-proposal-audit`):**
+  - Added Shipley Color-Team (Blue/Pink/Red/Gold), Price-to-Win (PTW), OCI, and compliance-matrix proposal gate auditor (`k_govcon_shipley_proposal_gates`, demo-seeded `BID-01`..`BID-06`, JSON + Markdown).
+- **Enterprise Firewall Suite `FWV125A`–`FWV125D` (`v2350-fw-milestone-235-mega-suite`):**
+  - Added QUIC `Retry` Token & 3x Amplification Guard (`RFC 9000`, `FWV125A`), HTTP/3 `QPACK` Dynamic-Table & Blocked-Streams Guard (`RFC 9204`, `FWV125B`), DNS `ZONEMD` Zone-Digest Integrity Guard (`RFC 8976`, `FWV125C`), and DNS `EDE` Extended DNS Errors & Diagnostic-Leak Guard (`RFC 8914`, `FWV125D`).
+
 ## 23.5.0-beta.1 (2026-12-25)
 
 ### Highlights (Ed25519-Signed Landmark Release)

@@ -647,6 +647,7 @@ def migrate():
         ensure_fedramp_conmon_poam_packages_table()
         c.executescript(PCI_V4_CDE_ENCLAVES_SCHEMA)
         ensure_hipaa_ephi_systems_table()
+        ensure_govcon_shipley_proposal_gates_table()
         ensure_cscrm_dfars7012_ndaa889_vendors_table()
         ensure_finops_focus_v11_governance_table()
         ensure_pqc_cnsa2_crypto_systems_table()
@@ -47417,3 +47418,288 @@ def api_contracts_dfars7012_ndaa889_fasc_cscrm_supply_chain_audit(request: Reque
     tok = apiq.authenticate(request, "compliance:read")
     org_id = tok.get("org_id") if isinstance(tok, dict) else None
     return JSONResponse(build_dfars7012_ndaa889_fasc_cscrm_supply_chain_audit(org_id=org_id))
+
+# ---------------- v22.20 enterprise GovCon capture-to-win and Shipley color-team proposal readiness (Gate 1-4 reviews, Pink/Red/Gold team scores, price-to-win, OCI mitigation and Section L/M compliance) auditor ----------------
+GOVCON_SHIPLEY_PROPOSAL_GATES_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_shipley_proposal_gates (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    proposal_code TEXT NOT NULL,
+    opportunity_name TEXT NOT NULL,
+    agency_customer TEXT NOT NULL,
+    contract_vehicle TEXT NOT NULL,
+    total_contract_value_usd REAL DEFAULT 0.0,
+    pwin_pct REAL DEFAULT 0.0,
+    current_gate TEXT NOT NULL,
+    rfp_due_date TEXT DEFAULT '',
+    section_lm_matrix_complete INTEGER DEFAULT 1,
+    pink_team_passed INTEGER DEFAULT 1,
+    red_team_score INTEGER DEFAULT 85,
+    gold_team_exec_signed INTEGER DEFAULT 1,
+    ptw_model_validated INTEGER DEFAULT 1,
+    bid_vs_ptw_delta_pct REAL DEFAULT 0.0,
+    oci_conflict_flagged INTEGER DEFAULT 0,
+    oci_mitigation_plan_approved INTEGER DEFAULT 0,
+    teaming_agreements_executed INTEGER DEFAULT 1,
+    past_perf_cpars_verified INTEGER DEFAULT 1,
+    key_personnel_lois_signed INTEGER DEFAULT 1,
+    notes TEXT DEFAULT '',
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(org_id, proposal_code)
+);
+"""
+
+
+SHIPLEY_PROPOSAL_GATES = ("gate1_interest", "gate2_bid_decision", "gate3_proposal_ready", "gate4_gold_signoff", "submitted")
+
+
+SHIPLEY_LATE_GATES = ("gate3_proposal_ready", "gate4_gold_signoff", "submitted")
+
+
+SHIPLEY_FINAL_GATES = ("gate4_gold_signoff", "submitted")
+
+
+SHIPLEY_RED_TEAM_MIN_SCORE = 70
+
+
+SHIPLEY_PTW_OVERRUN_PCT = 5.0
+
+
+SHIPLEY_IMMINENT_RFP_DAYS = 10
+
+
+SHIPLEY_REF_LIFECYCLE = "Shipley Capture & Proposal Lifecycle (Gates 1-4 / Pink-Red-Gold)"
+
+
+SHIPLEY_REF_OCI = "FAR Subpart 9.5 (Organizational Conflicts of Interest)"
+
+
+SHIPLEY_REF_LM = "FAR 15.305 (Proposal Evaluation - Section L & M Compliance)"
+
+
+SHIPLEY_REF_PTW = "Price-to-Win (PTW) & Independent Government Cost Estimate (IGCE) Discipline"
+
+
+GOVCON_SHIPLEY_FRAMEWORK_REFS = [
+    SHIPLEY_REF_LIFECYCLE,
+    SHIPLEY_REF_OCI,
+    SHIPLEY_REF_LM,
+    SHIPLEY_REF_PTW,
+]
+
+
+def ensure_govcon_shipley_proposal_gates_table() -> None:
+    """Create k_govcon_shipley_proposal_gates if missing."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_SHIPLEY_PROPOSAL_GATES_SCHEMA)
+    except Exception:
+        pass
+
+
+def _shipley_org_int(org_id):
+    if org_id is None or str(org_id).strip() == "":
+        return None
+    try:
+        return int(str(org_id).strip())
+    except (TypeError, ValueError):
+        return -1
+
+
+def _shipley_flag(v, default: int = 0) -> int:
+    return 1 if _ci_int(v, default) == 1 else 0
+
+
+def _shipley_float(v, default: float = 0.0) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def build_govcon_shipley_color_team_ptw_oci_proposal_audit(org_id=None) -> dict:
+    """Audit GovCon capture and proposal opportunities for Shipley Gate 1-4 readiness, Pink/Red/Gold color-team reviews, Section L/M compliance matrices, price-to-win validation and overruns, FAR 9.5 organizational conflicts of interest, teaming agreements, past performance and key personnel letters of intent."""
+    ensure_govcon_shipley_proposal_gates_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _shipley_org_int(org_id)
+    if org_filter is None:
+        rows = []
+    else:
+        rows = _safe_rows(
+            "SELECT id, org_id, proposal_code, opportunity_name, agency_customer, contract_vehicle, "
+            "total_contract_value_usd, pwin_pct, current_gate, rfp_due_date, section_lm_matrix_complete, "
+            "pink_team_passed, red_team_score, gold_team_exec_signed, ptw_model_validated, bid_vs_ptw_delta_pct, "
+            "oci_conflict_flagged, oci_mitigation_plan_approved, teaming_agreements_executed, "
+            "past_perf_cpars_verified, key_personnel_lois_signed, notes, created_at "
+            "FROM k_govcon_shipley_proposal_gates WHERE org_id = ? ORDER BY proposal_code, id",
+            (org_filter,),
+        )
+
+    proposals: list[dict] = []
+    flat: list[dict] = []
+    for r in rows:
+        code = str(r.get("proposal_code") or "").strip()
+        name = str(r.get("opportunity_name") or "").strip()
+        label = f"{code} {name}".strip()
+        vehicle = str(r.get("contract_vehicle") or "").strip()
+        tcv = _shipley_float(r.get("total_contract_value_usd"))
+        pwin = _shipley_float(r.get("pwin_pct"))
+        gate = str(r.get("current_gate") or "").strip().lower()
+        due_raw = str(r.get("rfp_due_date") or "").strip()
+        due_d = _vt_date(due_raw)
+        days_due = (due_d - today).days if due_d is not None else None
+        lm_ok = _shipley_flag(r.get("section_lm_matrix_complete"), 1)
+        pink = _shipley_flag(r.get("pink_team_passed"), 1)
+        red_score = _ci_int(r.get("red_team_score"), 85)
+        gold = _shipley_flag(r.get("gold_team_exec_signed"), 1)
+        ptw_ok = _shipley_flag(r.get("ptw_model_validated"), 1)
+        delta = _shipley_float(r.get("bid_vs_ptw_delta_pct"))
+        oci = _shipley_flag(r.get("oci_conflict_flagged"), 0)
+        oci_mit = _shipley_flag(r.get("oci_mitigation_plan_approved"), 0)
+        teaming = _shipley_flag(r.get("teaming_agreements_executed"), 1)
+        cpars = _shipley_flag(r.get("past_perf_cpars_verified"), 1)
+        lois = _shipley_flag(r.get("key_personnel_lois_signed"), 1)
+        late = gate in SHIPLEY_LATE_GATES
+        final = gate in SHIPLEY_FINAL_GATES
+        weighted = tcv * pwin / 100.0
+
+        found: list[dict] = []
+
+        def add(rule_id, severity, message, ref):
+            found.append({"proposal_code": code, "rule_id": rule_id, "severity": severity,
+                          "message": message, "lifecycle_ref": ref})
+
+        if oci == 1 and oci_mit == 0:
+            add("SHIPLEY-CRIT-OCI-UNMITIGATED", "critical",
+                f"{label}: organizational conflict of interest is flagged without an approved FAR 9.5 mitigation plan",
+                SHIPLEY_REF_OCI)
+        if late and lm_ok == 0:
+            add("SHIPLEY-CRIT-SECTION-LM-MATRIX", "critical",
+                f"{label}: Section L/M compliance matrix is incomplete at gate {gate}",
+                SHIPLEY_REF_LM)
+        if final and red_score < SHIPLEY_RED_TEAM_MIN_SCORE:
+            add("SHIPLEY-CRIT-RED-TEAM-SCORE", "critical",
+                f"{label}: Red Team score {red_score} is below 70 at gate {gate}",
+                SHIPLEY_REF_LIFECYCLE)
+        if final and gold == 0:
+            add("SHIPLEY-CRIT-GOLD-SIGNOFF", "critical",
+                f"{label}: Gold Team executive signoff is missing at gate {gate}",
+                SHIPLEY_REF_LIFECYCLE)
+        if late and ptw_ok == 0:
+            add("SHIPLEY-HIGH-PTW-UNVALIDATED", "high",
+                f"{label}: price-to-win model is not validated at gate {gate}",
+                SHIPLEY_REF_PTW)
+        if delta > SHIPLEY_PTW_OVERRUN_PCT:
+            add("SHIPLEY-HIGH-PTW-OVERRUN", "high",
+                f"{label}: bid price is {delta:.1f}% above the price-to-win target, more than 5%",
+                SHIPLEY_REF_PTW)
+        if late and teaming == 0:
+            add("SHIPLEY-HIGH-TEAMING-AGREEMENT", "high",
+                f"{label}: teaming agreements are not executed at gate {gate}",
+                SHIPLEY_REF_LIFECYCLE)
+        if late and pink == 0:
+            add("SHIPLEY-HIGH-PINK-TEAM", "high",
+                f"{label}: Pink Team review has not passed at gate {gate}",
+                SHIPLEY_REF_LIFECYCLE)
+        if cpars == 0:
+            add("SHIPLEY-MED-PAST-PERF-CPARS", "medium",
+                f"{label}: past performance (CPARS) references are not verified",
+                SHIPLEY_REF_LM)
+        if lois == 0:
+            add("SHIPLEY-MED-KEY-PERSONNEL-LOI", "medium",
+                f"{label}: key personnel letters of intent are not signed",
+                SHIPLEY_REF_LM)
+        if gate != "submitted" and days_due is not None and 0 <= days_due <= SHIPLEY_IMMINENT_RFP_DAYS and gold == 0:
+            add("SHIPLEY-MED-IMMINENT-RFP-NO-GOLD", "medium",
+                f"{label}: RFP is due in {days_due} day(s) and Gold Team executive signoff is missing",
+                SHIPLEY_REF_LIFECYCLE)
+
+        sev_rank = {"critical": 3, "high": 2, "medium": 1}
+        severity = max((f["severity"] for f in found), key=lambda s: sev_rank[s]) if found else "none"
+        status = "fail" if severity == "critical" else ("warn" if found else "pass")
+        flat.extend(found)
+        proposals.append({
+            "proposal_id": int(r["id"]),
+            "org_id": _shipley_org_int(r.get("org_id")),
+            "proposal_code": code,
+            "opportunity_name": name,
+            "agency_customer": str(r.get("agency_customer") or "").strip(),
+            "contract_vehicle": vehicle,
+            "total_contract_value_usd": round(tcv, 2),
+            "pwin_pct": round(pwin, 2),
+            "weighted_tcv_usd": round(weighted, 2),
+            "current_gate": gate,
+            "rfp_due_date": due_raw,
+            "days_to_rfp_due": days_due,
+            "section_lm_matrix_complete": lm_ok,
+            "pink_team_passed": pink,
+            "red_team_score": red_score,
+            "gold_team_exec_signed": gold,
+            "ptw_model_validated": ptw_ok,
+            "bid_vs_ptw_delta_pct": round(delta, 2),
+            "oci_conflict_flagged": oci,
+            "oci_mitigation_plan_approved": oci_mit,
+            "teaming_agreements_executed": teaming,
+            "past_perf_cpars_verified": cpars,
+            "key_personnel_lois_signed": lois,
+            "findings": found,
+            "severity": severity,
+            "status": status,
+            "is_at_risk": bool(found),
+            "notes": str(r.get("notes") or ""),
+        })
+
+    n = len(proposals)
+    crit_n = sum(1 for f in flat if f["severity"] == "critical")
+    high_n = sum(1 for f in flat if f["severity"] == "high")
+    med_n = sum(1 for f in flat if f["severity"] == "medium")
+    ready = sum(1 for p in proposals if p["status"] == "pass")
+    if crit_n:
+        overall = "fail"
+    elif high_n or med_n:
+        overall = "warn"
+    else:
+        overall = "pass"
+    summary = {
+        "total_proposals": n,
+        "critical_findings": crit_n,
+        "high_findings": high_n,
+        "medium_findings": med_n,
+        "submission_ready_proposals": ready,
+        "total_pipeline_tcv_usd": round(sum(p["total_contract_value_usd"] for p in proposals), 2),
+        "weighted_pipeline_tcv_usd": round(sum(p["total_contract_value_usd"] * p["pwin_pct"] / 100.0 for p in proposals), 2),
+        "at_risk_pipeline_tcv_usd": round(sum(p["total_contract_value_usd"] for p in proposals if p["is_at_risk"]), 2),
+        "unmitigated_oci_proposals": sum(
+            1 for p in proposals if p["oci_conflict_flagged"] == 1 and p["oci_mitigation_plan_approved"] == 0),
+        "red_team_failures": sum(
+            1 for p in proposals if p["current_gate"] in SHIPLEY_FINAL_GATES and p["red_team_score"] < SHIPLEY_RED_TEAM_MIN_SCORE),
+        "ptw_overruns": sum(1 for p in proposals if p["bid_vs_ptw_delta_pct"] > SHIPLEY_PTW_OVERRUN_PCT),
+        "missing_section_lm_matrices": sum(
+            1 for p in proposals if p["current_gate"] in SHIPLEY_LATE_GATES and p["section_lm_matrix_complete"] == 0),
+        "proposal_readiness_score_pct": round(ready / n * 100.0, 2) if n else 0.0,
+        "overall_status": overall,
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "org_id": org_filter,
+        "summary": summary,
+        "proposals": proposals,
+        "findings": flat,
+        "framework_refs": list(GOVCON_SHIPLEY_FRAMEWORK_REFS),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "days_to_rfp_due is rfp_due_date minus today in days, or null when the date is empty or invalid",
+            "weighted_pipeline_tcv_usd is the sum of total contract value times pwin_pct divided by 100",
+            "at_risk_pipeline_tcv_usd is the total contract value of proposals with one or more findings",
+            "proposal_readiness_score_pct is the share of proposals with no findings, as a percentage",
+        ],
+    }
+
+
+@router.get("/api/v1/contracts/govcon-shipley-color-team-ptw-oci-proposal-audit")
+def api_contracts_govcon_shipley_color_team_ptw_oci_proposal_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    return JSONResponse(build_govcon_shipley_color_team_ptw_oci_proposal_audit(org_id=org_id))
