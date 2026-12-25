@@ -31,3 +31,6 @@ fe3864a30b4c32c938e241341f51f9755347ac16:mattsmasterittool/tests/test_netpatch_l
 # 2026-12-20: 2 verified gitleaks false positives in 0.55.0-beta.1: docstring ("secret-redacted, SHA-256-hashed") in auto_evidence.py and synthetic redaction test fixture in test_b16_integrations_hub.py
 d8c33b23ba4155bebc0f4a6d91b061444e966f31:mattsmasterittool/app/p4/auto_evidence.py:generic-api-key:3
 d8c33b23ba4155bebc0f4a6d91b061444e966f31:mattsmasterittool/tests/test_b16_integrations_hub.py:generic-api-key:177
+# 2026-12-25: 2 verified gitleaks false positives: synthetic "CN=EnterpriseCA" cert issuer in test_crypto_posture_audit.py and fake EC key redaction test fixture ("IFakeSecretKeyMaterial...") in test_vendor_diag.py
+c12fa46cfc7687d5797815f932e7bf50c8b7a678:mattsmasterittool/tests/test_crypto_posture_audit.py:generic-api-key:119
+0f512645d9796f5e63cfdfc6d82ba453f5149860:mattsmasterittool/tests/test_vendor_diag.py:private-key:42
