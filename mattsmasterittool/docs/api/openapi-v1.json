@@ -62284,6 +62284,74 @@
         ]
       }
     },
+    "/api/v1/proposals/compliance-matrix-audit": {
+      "get": {
+        "description": "Audits active proposals in bd_opps/bd_requirements/bd_pricing for mandatory Shall/Must requirement coverage, unassigned owners, $0 pricing lines, and <=14d disqualification risk (?opp_id=&format=markdown).",
+        "operationId": "getRfpComplianceMatrixAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "RFP Section L/M compliance matrix shred completeness, pricing BOE check & GAO bid-protest risk auditor (JSON or Markdown)",
+        "tags": [
+          "Proposals"
+        ]
+      }
+    },
     "/api/v1/proposals/win-loss": {
       "get": {
         "description": "List Win/Loss & FAR 15.505/15.506 debriefing records for capture analytics.",

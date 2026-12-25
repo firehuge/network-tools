@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 0.93.0-beta.1 (2026-12-24)
+- Added RFP Section L/M Compliance Matrix, Pricing BOE Check & GAO Bid-Protest Risk Auditor (`GET /api/v1/proposals/compliance-matrix-audit`, JSON & Markdown).
+
 ## 0.92.0-beta.1 (2026-12-24)
 - Added Multi-Vendor Firewall TLS/SSL Inspection & NIST SP 800-52r2 Cipher Compliance Auditor (`POST /api/v1/network/tls-inspect/audit` and `/network/tls-inspect/audit.md`).
 

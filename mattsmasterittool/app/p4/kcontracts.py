@@ -5321,3 +5321,155 @@ def api_contracts_transition_clause_audit(request: Request):
             headers={"Content-Disposition": 'attachment; filename="mmit-transition-clause-audit.md"'},
         )
     return JSONResponse(rep)
+
+
+# ── v0.92: RFP Section L/M Compliance Matrix & GAO Bid-Protest Risk Auditor ──
+
+def build_rfp_compliance_matrix_audit(opp_id: int = 0) -> dict:
+    """Audit active proposal RFP Section L/M compliance matrices (bd_requirements) & pricing completeness (bd_pricing) for disqualification risk."""
+    now = dt.datetime.now(dt.timezone.utc)
+    now_s = now.strftime("%Y-%m-%d %H:%M:%S UTC")
+    today = now.date()
+
+    opps = _safe_rows(
+        "SELECT id, number, name, customer_name, stage, est_value, due_ts FROM bd_opps ORDER BY est_value DESC"
+    )
+    reqs = _safe_rows(
+        "SELECT id, opp_id, ref, text, req_type, response_status, owner, response FROM bd_requirements ORDER BY opp_id, sort, id"
+    )
+    prices = _safe_rows("SELECT id, opp_id, category, qty, unit_cost FROM bd_pricing")
+
+    req_by_opp: dict[int, list[dict]] = {}
+    for r in reqs:
+        req_by_opp.setdefault(int(r["opp_id"]), []).append(r)
+    price_by_opp: dict[int, list[dict]] = {}
+    for pr in prices:
+        price_by_opp.setdefault(int(pr["opp_id"]), []).append(pr)
+
+    audited = []
+    critical_risks = []
+    total_must = 0
+    total_must_done = 0
+
+    for o in opps:
+        oid = int(o["id"])
+        if opp_id > 0 and oid != opp_id:
+            continue
+        st = str(o.get("stage") or "").strip().lower()
+        if opp_id == 0 and st in ("won", "lost", "closed", "no-bid"):
+            continue
+        o_reqs = req_by_opp.get(oid, [])
+        o_prices = price_by_opp.get(oid, [])
+        must_reqs = [r for r in o_reqs if str(r.get("req_type") or "Must").strip().lower() in ("must", "shall", "mandatory")]
+        done_statuses = ("complete", "completed", "done", "reviewed", "final", "approved")
+        must_done = [
+            r for r in must_reqs
+            if str(r.get("response_status") or "").strip().lower() in done_statuses and str(r.get("response") or "").strip()
+        ]
+        unassigned = [r for r in must_reqs if not str(r.get("owner") or "").strip()]
+        zero_price = [p for p in o_prices if _safe_float(p.get("unit_cost")) <= 0]
+
+        total_must += len(must_reqs)
+        total_must_done += len(must_done)
+        rate_pct = round((len(must_done) / len(must_reqs)) * 100.0, 1) if must_reqs else 0.0
+
+        days_to_due = None
+        due_s = str(o.get("due_ts") or "")[:10]
+        try:
+            days_to_due = (dt.date.fromisoformat(due_s) - today).days
+        except Exception:
+            pass
+
+        issues = []
+        if not o_reqs:
+            issues.append("No Section L/M compliance matrix shredded yet")
+        elif rate_pct < 90.0:
+            issues.append(f"Mandatory requirement coverage {rate_pct}% ({len(must_done)}/{len(must_reqs)} complete)")
+        if unassigned:
+            issues.append(f"{len(unassigned)} mandatory requirement(s) missing an owner")
+        if not o_prices:
+            issues.append("No BOE / pricing lines entered")
+        elif zero_price:
+            issues.append(f"{len(zero_price)} pricing line(s) have $0 unit cost")
+
+        risk = "low"
+        if (days_to_due is not None and days_to_due <= 14 and rate_pct < 90.0) or (not o_reqs and _safe_float(o.get("est_value")) >= 1000000.0):
+            risk = "critical"
+        elif issues:
+            risk = "medium"
+
+        entry = {
+            "opp_id": oid,
+            "number": o.get("number") or "",
+            "name": o.get("name") or f"Opp #{oid}",
+            "customer_name": o.get("customer_name") or "",
+            "stage": o.get("stage") or "",
+            "est_value": round(_safe_float(o.get("est_value")), 2),
+            "due_date": due_s,
+            "days_to_due": days_to_due,
+            "total_requirements": len(o_reqs),
+            "mandatory_count": len(must_reqs),
+            "mandatory_complete": len(must_done),
+            "mandatory_coverage_pct": rate_pct,
+            "unassigned_mandatory": len(unassigned),
+            "pricing_lines": len(o_prices),
+            "zero_cost_pricing_lines": len(zero_price),
+            "disqualification_risk": risk,
+            "issues": issues,
+        }
+        audited.append(entry)
+        if risk == "critical":
+            critical_risks.append(entry)
+
+    overall_rate = round((total_must_done / total_must) * 100.0, 1) if total_must > 0 else 100.0
+    score = round(max(0.0, overall_rate - len(critical_risks) * 10.0), 1)
+    return {
+        "generated_at": now_s,
+        "opp_id_filter": opp_id,
+        "compliance_matrix_score": score,
+        "compliance_matrix_grade": _letter_grade(score),
+        "summary": {
+            "active_proposals_audited": len(audited),
+            "critical_disqualification_risks": len(critical_risks),
+            "total_mandatory_requirements": total_must,
+            "completed_mandatory_requirements": total_must_done,
+            "overall_mandatory_coverage_pct": overall_rate,
+        },
+        "critical_risks": critical_risks[:25],
+        "proposals": audited[:50],
+    }
+
+
+def render_rfp_compliance_matrix_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    lines = [
+        f"# RFP Section L/M Compliance Matrix & Bid-Protest Risk Audit — Grade {rep['compliance_matrix_grade']} ({rep['compliance_matrix_score']}%)",
+        f"- Generated: {rep['generated_at']}",
+        f"- Proposals Audited: **{s['active_proposals_audited']}** | Critical Disqualification Risks: **{s['critical_disqualification_risks']}**",
+        f"- Mandatory Requirement Coverage: **{s['overall_mandatory_coverage_pct']}%** ({s['completed_mandatory_requirements']}/{s['total_mandatory_requirements']} complete)",
+    ]
+    if rep["critical_risks"]:
+        lines.extend(["", "## Critical Red-Team / Disqualification Risks"])
+        for c in rep["critical_risks"]:
+            lines.append(f"- `{c['number'] or c['opp_id']}` **{c['name']}** (due `{c['due_date'] or 'TBD'}`, coverage {c['mandatory_coverage_pct']}%): {'; '.join(c['issues'])}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/proposals/compliance-matrix-audit")
+def api_proposals_compliance_matrix_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    try:
+        oid = max(0, int(p.get("opp_id") or 0))
+    except Exception:
+        oid = 0
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_rfp_compliance_matrix_audit(opp_id=oid)
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_rfp_compliance_matrix_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-rfp-compliance-matrix-audit.md"'},
+        )
+    return JSONResponse(rep)
