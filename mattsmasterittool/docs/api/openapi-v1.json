@@ -86383,6 +86383,113 @@
         ]
       }
     },
+    "/api/v1/network/dpu-smartnic-bluefield-pensando-sec/audit": {
+      "post": {
+        "description": "Evaluates enterprise SmartNIC/DPU hardware-offloaded firewalling against NIST SP 800-207 and CISA ZTMM v2.0.",
+        "operationId": "auditDpuSmartnicBluefieldPensandoSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "dpu_fabric_domain": {
+                      "description": "Enterprise SmartNIC / DPU hardware-offload firewall domain",
+                      "type": "string"
+                    },
+                    "dpu_hardware_stack": {
+                      "description": "DPU Stack (NVIDIA BlueField-3, AMD Pensando Elba, Intel IPU)",
+                      "type": "string"
+                    },
+                    "dpu_policy_drop_tamper_siem": {
+                      "description": "Hardware-offloaded ACL drops & DPU control-plane tamper events streamed to SIEM",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified SmartNIC / DPU hardware-offload firewall findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "oob_dpu_mgmt_vrf_isolated": {
+                      "description": "DPU management & BMC interfaces isolated on dedicated OOB management VRF",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "signed_doca_p4_firmware_boot": {
+                      "description": "Cryptographically signed DOCA/P4 DPU firmware & secure boot verified",
+                      "type": "boolean"
+                    },
+                    "sriov_vf_pcie_dma_isolated": {
+                      "description": "SR-IOV Virtual Function & PCIe ACS/IOMMU DMA isolation enforced per tenant",
+                      "type": "boolean"
+                    },
+                    "zero_trust_dpu_mode_isolated": {
+                      "description": "Zero-Trust DPU mode enforced (host OS blocked from administering DPU control plane)",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit SmartNIC / DPU (NVIDIA BlueField / AMD Pensando / Intel IPU) hardware-offloaded firewall isolation, ZT DPU mode, signed DOCA/P4 firmware & SR-IOV ACS",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/dr-gslb-anycast-bgp-failover/audit": {
       "post": {
         "description": "Evaluates network DR GSLB and BGP failover resilience against ISO 22301, NIST CP-10 and FFIEC BCM.",
@@ -102660,6 +102767,113 @@
         ]
       }
     },
+    "/api/v1/network/net-hwrot-sudi-tpm2-secureboot-sec/audit": {
+      "post": {
+        "description": "Evaluates enterprise network appliance hardware Root-of-Trust and secure boot against NIST SP 800-193.",
+        "operationId": "auditNetHwrotSudiTpm2SecurebootSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "appliance_fleet_domain": {
+                      "description": "Enterprise network appliance hardware root-of-trust fleet domain",
+                      "type": "string"
+                    },
+                    "bootloader_rommon_jtag_locked": {
+                      "description": "BIOS/ROMMON/GRUB password-locked and physical JTAG/USB auto-boot disabled",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified network hardware root-of-trust & secure boot findings",
+                      "type": "string"
+                    },
+                    "firmware_tamper_siem_alerts": {
+                      "description": "Bootloader violations, unsigned image loads & PCR drift alert SOC SIEM",
+                      "type": "boolean"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "hardware_secure_boot_verified": {
+                      "description": "Hardware-anchored Secure Boot & TPM 2.0 / SUDI measured boot active",
+                      "type": "boolean"
+                    },
+                    "periodic_remote_attestation": {
+                      "description": "Automated periodic hardware PCR / SUDI remote attestation verifies fleet integrity",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "signed_firmware_anti_rollback": {
+                      "description": "Vendor-signed OS/BIOS images enforced with anti-rollback protection",
+                      "type": "boolean"
+                    },
+                    "vendor_hwrot_stack": {
+                      "description": "Hardware RoT Stack (Cisco SUDI/TAm, PAN-OS Secure Boot, FortiGate BIOS L2, Juniper TPM2)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit network appliance hardware Root-of-Trust (Cisco SUDI / PAN-OS Secure Boot / FortiGate BIOS L2 / Juniper TPM 2.0), signed firmware anti-rollback & bootloader lock",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/net-mgmt-plane-netconf-snmpv3-sec/audit": {
       "post": {
         "description": "Evaluates network device management-plane hardening against DISA STIG Network Mgmt Plane and NIST CM-7/SC-8.",
@@ -113303,6 +113517,113 @@
         ]
       }
     },
+    "/api/v1/network/sdp-spa-appgate-openziti-darkcloud-sec/audit": {
+      "post": {
+        "description": "Evaluates CSA SDP 2.0 dark-cloud and SPA security posture against NIST SP 800-207.",
+        "operationId": "auditSdpSpaAppgateOpenzitiDarkcloudSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "continuous_endpoint_attestation": {
+                      "description": "Continuous device-certificate & EDR posture attestation revokes compromised sessions",
+                      "type": "boolean"
+                    },
+                    "dark_cloud_zero_open_ports": {
+                      "description": "Default-drop edge gateways expose zero open TCP ports to unauthenticated scanners",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified Software-Defined Perimeter (SDP / SPA) findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "per_app_mtls13_entitlements": {
+                      "description": "Least-privilege per-application mTLS 1.3 micro-tunnels replace flat subnet VPNs",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "sdp_gateway_domain": {
+                      "description": "Enterprise Software-Defined Perimeter (SDP / SPA) dark-cloud domain",
+                      "type": "string"
+                    },
+                    "sdp_platform_stack": {
+                      "description": "SDP Stack (Appgate SDP, OpenZiti, CSA SDP 2.0 Gateway)",
+                      "type": "string"
+                    },
+                    "spa_invalid_knock_siem_alerts": {
+                      "description": "Invalid SPA knocks, replay attempts & controller policy denials alert SOC SIEM",
+                      "type": "boolean"
+                    },
+                    "spa_replay_window_hmac_ed25519": {
+                      "description": "Cryptographic SPA knock (HMAC-SHA256/Ed25519) enforces strict nonce & replay window",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Software-Defined Perimeter (SDP) & Single-Packet Authorization (SPA) dark-cloud gateways for zero open TCP ports, replay-protected knocks & per-app mTLS 1.3",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/sdwan-app-aware-overlay/audit": {
       "post": {
         "description": "Audits Cisco Catalyst SD-WAN, Prisma SD-WAN, Fortinet Secure SD-WAN, and VeloCloud for AES-256-GCM overlay crypto, enterprise PKI cert pinning, end-to-end VRF segmentation, pairwise rekeying, branch DIA NGFW/SSE inspection, and SIEM telemetry.",
@@ -116095,6 +116416,113 @@
           }
         ],
         "summary": "Audit SD-Branch & SASE local-breakout split-tunnel policies against CISA TIC 3.0 & NIST SP 800-46r2",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/srv6-srmpls-sid-boundary-hmac-sec/audit": {
+      "post": {
+        "description": "Evaluates SRv6 and SR-MPLS backbone security against IETF RFC 8754, RFC 8986, and RFC 8253.",
+        "operationId": "auditSrv6SrmplsSidBoundaryHmacSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "edge_srh_sid_ingress_acl": {
+                      "description": "Domain-boundary edge ACLs drop all external packets targeting internal SRv6 SID blocks",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified Segment Routing (SRv6 / SR-MPLS) security findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "sr_backbone_domain": {
+                      "description": "Enterprise Segment Routing (SRv6 / SR-MPLS) backbone domain",
+                      "type": "string"
+                    },
+                    "sr_pce_pcep_tls_encrypted": {
+                      "description": "SR-PCE controller sessions enforce PCEP-TLS (RFC 8253) mutual authentication",
+                      "type": "boolean"
+                    },
+                    "sr_routing_stack": {
+                      "description": "SR Stack (Cisco IOS-XR SRv6 uSID, Juniper SR-MPLS, Arista EOS SRv6)",
+                      "type": "string"
+                    },
+                    "srh_hmac_tlv_validated": {
+                      "description": "RFC 8754 SRH HMAC TLV authentication validates sensitive steering & service-chain SIDs",
+                      "type": "boolean"
+                    },
+                    "srh_spoof_drop_siem_alerts": {
+                      "description": "Boundary SRH/SID spoofing drops & PCEP-TLS session anomalies alert SOC SIEM",
+                      "type": "boolean"
+                    },
+                    "ti_lfa_loop_free_resilience": {
+                      "description": "TI-LFA sub-50ms topology-independent loop-free failover active on core links",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Segment Routing (SRv6 / SR-MPLS) domain-boundary SID ingress ACLs, SRH HMAC TLV verification, PCEP-TLS controller encryption & TI-LFA failover",
         "tags": [
           "Firewall"
         ]

@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 15.7.0-beta.1 (2026-12-25) — SmartNIC/DPU Hardware-Offload Firewall, SDP/SPA Dark-Cloud, Hardware Root-of-Trust & SRv6 Auditors
+
+### Highlights
+- **Enterprise Network & Firewall v15.6.0 Suite (`v1560-fw-dpu-sdp-hwrot-srv6-suite`, `FWV60A`–`FWV60D`):**
+  - SmartNIC / DPU Hardware-Offload Firewall (NVIDIA BlueField / AMD Pensando / Intel IPU) Auditor.
+  - Software-Defined Perimeter (SDP / SPA Dark-Cloud) Auditor.
+  - Network Hardware Root-of-Trust / SUDI / TPM 2.0 Secure Boot Auditor.
+  - Segment Routing (SRv6 / SR-MPLS) SID Boundary & HMAC Integrity Auditor.
+
 ## 15.6.0-beta.1 (2026-12-25) — TPRM SIG-Lite / SOC 2 Bridge-Letter / Fourth-Party Concentration & ESG / EU CSRD / ISSB IFRS S2 IT Carbon & PUE Auditors
 
 ### Highlights

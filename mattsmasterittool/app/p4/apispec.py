@@ -70,6 +70,10 @@ from . import fw_ipv6_dualstack as FWV6
 from . import fw_mgmt_plane as FWMGMT
 from . import fw_k8s_netpol_mesh as FWK8S
 from . import fw_enterprise_posture_v2 as FWEP
+from . import fw_enterprise_smartnic_dpu_hardware_offload_firewall_isolation_auditor as FWV60A
+from . import fw_enterprise_sdp_single_packet_authorization_spa_dark_cloud_auditor as FWV60B
+from . import fw_enterprise_network_hardware_rot_sudi_tpm2_secure_boot_firmware_auditor as FWV60C
+from . import fw_enterprise_segment_routing_srv6_srmpls_sid_boundary_hmac_auditor as FWV60D
 from . import fw_enterprise_zero_trust_identity_aware_proxy_iap_ssh_rdp_bastion_auditor as FWV59A
 from . import fw_enterprise_dns_dhcp_ipam_ddi_infoblox_bluecat_ha_integrity_auditor as FWV59B
 from . import fw_enterprise_cdn_edge_waf_origin_shield_mtls_cache_poisoning_auditor as FWV59C
@@ -1151,6 +1155,10 @@ PUBLIC = {
     ("POST", "/api/v1/network/ddi-infoblox-bluecat-grid-ha-sec/audit"): _I("auditDdiInfobloxBluecatGridHaSec", "Audit core DDI grids (Infoblox/BlueCat/EfficientIP) for encrypted Grid-Master HA, strict split-horizon DNS isolation, DHCP failover + rogue-lease guard & TSIG-authenticated AXFR", "compliance:read", "Firewall", FWV59B.COLS_DDI_GRID, desc="Evaluates enterprise DDI Grid HA and DNS/DHCP integrity against NIST SP 800-81-2 and DISA DNS/DHCP STIG."),
     ("POST", "/api/v1/network/cdn-edge-waf-origin-mtls-cache-sec/audit"): _I("auditCdnEdgeWafOriginMtlsCacheSec", "Audit CDN & Edge WAFs (Cloudflare/Akamai/Fastly/CloudFront) for mTLS Authenticated Origin Pulls, active OWASP Block mode (<4h virtual patch), cache-poisoning guards & TLS 1.3 HSTS preload", "compliance:read", "Firewall", FWV59C.COLS_CDN_WAF, desc="Evaluates enterprise CDN and Edge WAF security against OWASP Web Security Testing Guide and NIST SC-7."),
     ("POST", "/api/v1/network/net-forensics-full-pcap-custody-sec/audit"): _I("auditNetForensicsFullPcapCustodySec", "Audit continuous full-PCAP network forensics (Endace/Arkime/NetScout) for lossless line-rate optical TAP capture, >=14d PCAP + 90d index retention, AES-256/SHA-256 chain-of-custody & SOAR carving", "compliance:read", "Firewall", FWV59D.COLS_PCAP_FORENSICS, desc="Evaluates enterprise full-PCAP network forensics and evidence custody against NIST SP 800-86 and OMB M-21-31 EL3."),
+    ("POST", "/api/v1/network/dpu-smartnic-bluefield-pensando-sec/audit"): _I("auditDpuSmartnicBluefieldPensandoSec", "Audit SmartNIC / DPU (NVIDIA BlueField / AMD Pensando / Intel IPU) hardware-offloaded firewall isolation, ZT DPU mode, signed DOCA/P4 firmware & SR-IOV ACS", "compliance:read", "Firewall", FWV60A.COLS_DPU_SMARTNIC, desc="Evaluates enterprise SmartNIC/DPU hardware-offloaded firewalling against NIST SP 800-207 and CISA ZTMM v2.0."),
+    ("POST", "/api/v1/network/sdp-spa-appgate-openziti-darkcloud-sec/audit"): _I("auditSdpSpaAppgateOpenzitiDarkcloudSec", "Audit Software-Defined Perimeter (SDP) & Single-Packet Authorization (SPA) dark-cloud gateways for zero open TCP ports, replay-protected knocks & per-app mTLS 1.3", "compliance:read", "Firewall", FWV60B.COLS_SDP_SPA, desc="Evaluates CSA SDP 2.0 dark-cloud and SPA security posture against NIST SP 800-207."),
+    ("POST", "/api/v1/network/net-hwrot-sudi-tpm2-secureboot-sec/audit"): _I("auditNetHwrotSudiTpm2SecurebootSec", "Audit network appliance hardware Root-of-Trust (Cisco SUDI / PAN-OS Secure Boot / FortiGate BIOS L2 / Juniper TPM 2.0), signed firmware anti-rollback & bootloader lock", "compliance:read", "Firewall", FWV60C.COLS_NET_HWROT, desc="Evaluates enterprise network appliance hardware Root-of-Trust and secure boot against NIST SP 800-193."),
+    ("POST", "/api/v1/network/srv6-srmpls-sid-boundary-hmac-sec/audit"): _I("auditSrv6SrmplsSidBoundaryHmacSec", "Audit Segment Routing (SRv6 / SR-MPLS) domain-boundary SID ingress ACLs, SRH HMAC TLV verification, PCEP-TLS controller encryption & TI-LFA failover", "compliance:read", "Firewall", FWV60D.COLS_SRV6_SRMPLS, desc="Evaluates SRv6 and SR-MPLS backbone security against IETF RFC 8754, RFC 8986, and RFC 8253."),
     ("POST", "/api/v1/network/enterprise-posture/audit"): _I("auditEnterpriseNetworkPosture", "Unified 100-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Security Posture Index", "compliance:read", "Firewall", FWEP.COLS_ENTERPRISE_NET_POSTURE, desc="Aggregates up to 100 multi-vendor network and firewall security auditors into a single boardroom posture index."),
     ("POST", "/api/v1/network/enterprise-posture/audit"): _I("auditEnterpriseNetworkPosture", "Unified 70-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Security Posture Index", "compliance:read", "Firewall", FWEP.COLS_ENTERPRISE_NET_POSTURE, desc="Aggregates up to 70 multi-vendor network and firewall security auditors into a single boardroom posture index."),
     ("POST", "/api/v1/network/enterprise-posture/audit"): _I("auditEnterpriseNetworkPosture", "Unified 68-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Security Posture Index", "compliance:read", "Firewall", FWEP.COLS_ENTERPRISE_NET_POSTURE, desc="Aggregates up to 68 multi-vendor network and firewall security auditors into a single boardroom posture index."),
@@ -2302,6 +2310,10 @@ _EXTRA_TREES = {
     ("POST", "/api/v1/network/ddi-infoblox-bluecat-grid-ha-sec/audit"): {c[0]: True for c in FWV59B.COLS_DDI_GRID},
     ("POST", "/api/v1/network/cdn-edge-waf-origin-mtls-cache-sec/audit"): {c[0]: True for c in FWV59C.COLS_CDN_WAF},
     ("POST", "/api/v1/network/net-forensics-full-pcap-custody-sec/audit"): {c[0]: True for c in FWV59D.COLS_PCAP_FORENSICS},
+    ("POST", "/api/v1/network/dpu-smartnic-bluefield-pensando-sec/audit"): {c[0]: True for c in FWV60A.COLS_DPU_SMARTNIC},
+    ("POST", "/api/v1/network/sdp-spa-appgate-openziti-darkcloud-sec/audit"): {c[0]: True for c in FWV60B.COLS_SDP_SPA},
+    ("POST", "/api/v1/network/net-hwrot-sudi-tpm2-secureboot-sec/audit"): {c[0]: True for c in FWV60C.COLS_NET_HWROT},
+    ("POST", "/api/v1/network/srv6-srmpls-sid-boundary-hmac-sec/audit"): {c[0]: True for c in FWV60D.COLS_SRV6_SRMPLS},
     ("POST", "/api/v1/network/enterprise-posture/audit"): {c[0]: True for c in FWEP.COLS_ENTERPRISE_NET_POSTURE},
     ("POST", "/api/v1/network/ssl-vpn-edge/audit"): {c[0]: True for c in FWSSLVPN.COLS_SSL_VPN_EDGE},
     ("POST", "/api/v1/network/post-quantum-tls-vpn/audit"): {c[0]: True for c in FWPQC.COLS_POST_QUANTUM_TLS_VPN},
