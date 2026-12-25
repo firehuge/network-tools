@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 20.6.0-beta.1 (2026-12-25) — EU DORA / NYDFS / FFIEC ICT Operational Resilience & SRLG/SACK-Panic/Proxy-ARP/EEM Suite
+
+### Highlights
+- **EU DORA / NYDFS 23 NYCRR Part 500 / FFIEC ICT Operational Resilience & TLPT Auditor (`v1990-dora-tlpt-ict-resilience-audit`):**
+  - Added `GET /api/v1/contracts/dora-tlpt-ict-resilience-audit` auditing 4h major-incident notify SLA, TLPT/TIBER-EU, Critical ICT Third-Party concentration & exit strategy, Register of Information, and RTO/RPO drills (`k_dora_ict_resilience_services`).
+- **MPLS-TE SRLG, TCP SACK-Panic/RFC 5961, Proxy-ARP/GARP & NetOps EEM/XML-API Suite (`v2060-fw-srlg-sack-garp-eem-suite`, `FWV98A`–`FWV98D`):**
+  - Added four enterprise network/firewall auditors covering MPLS-TE SRLG (RFC 4202/4203), TCP SYN-Cookies / SACK-Panic / RFC 5961 RST, Proxy-ARP (RFC 1027) & GARP flood/cache-poisoning, and NetOps EEM / Junos Event-Scripts / PAN-OS XML-API least-privilege RBAC.
+
 ## 20.5.0-beta.1 (2026-12-25) — Ed25519-Signed Milestone: 710 Combined Posture (610 Server + 100 Network), GenAI/Shadow-LLM DLP & CARP/BGP-RR/PMTUD/NSSA Suite
 
 ### Highlights

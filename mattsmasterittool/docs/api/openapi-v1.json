@@ -74606,6 +74606,74 @@
         ]
       }
     },
+    "/api/v1/contracts/dora-tlpt-ict-resilience-audit": {
+      "get": {
+        "description": "Audits k_dora_ict_resilience_services of ICT services across core payments, clearing and settlement, identity and authentication, customer banking and regulatory reporting functions under EU DORA 2022/2554, US NYDFS Part 500, FFIEC CAT and UK PRA SS1/21 regimes for 4-hour major incident notification SLA readiness, TLPT / TIBER-EU completion, open critical TLPT findings, critical ICT third-party exit strategy testing, concentration risk, register of information completeness, RTO / RPO resilience drills and resilience test freshness; stores only framework and crosswalk identifiers, with no licensed text; status is fail when the 4-hour notification SLA is not ready, TLPT / TIBER-EU is incomplete, critical TLPT findings are open, the exit strategy is untested, the RTO / RPO drill has not passed, concentration risk is above 80%, register of information completeness is below 85%, or the last resilience test date is missing or more than 365 days old; status is warn when not fail and concentration risk is above 60% and at most 80%, register of information completeness is at least 85% and below 95%, or the last resilience test is more than 180 and at most 365 days old; otherwise pass; returns per-service status, gap flags, findings, resilience test age in days, summary rollups and crosswalk identifiers (?function_tier=core_payments|clearing_settlement|identity_auth|customer_banking|regulatory_reporting&business_unit=<name>&regime=eu_dora_2022_2554|us_nydfs_500|ffiec_cat|uk_pra_ss1_21&status=fail|warn|pass&tlpt_ready_only=1|true|yes&high_concentration_only=1|true|yes&format=md).",
+        "operationId": "getDoraTlptIctResilienceAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Enterprise DORA (EU Reg. 2022/2554) / NYDFS Part 500 / FFIEC ICT Operational Resilience, TLPT / TIBER-EU & Critical ICT Third-Party Concentration-Risk auditor (JSON or Markdown)",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/dr-failover-immutable-rto-rpo-audit": {
       "get": {
         "description": "Audits k_dr_failover_rto_rpo_tiers of enterprise, finance, defense and SaaS DR tiers (tier0 mission critical, tier1 financial core, tier2 business ops and tier3 support) for immutable WORM / air-gapped ransomware-resistant backup vault enablement, measured failover RTO from the last failover drill against the contractual RTO SLA, measured restore RPO against the contractual RPO SLA, full cross-region or bare-metal restore drill freshness (within 180 days), tested out-of-band backup encryption key escrow and break-glass restore credentials, cross-region / multi-AZ geographic replica separation of at least 100 miles and unresolved DR failover drill action items; stores only framework and crosswalk identifiers, with no licensed text; flags a missing immutable backup vault, a measured failover RTO above target and a measured restore RPO above target as critical, flags a failover drill missing or more than 180 days old, untested key escrow and a missing geographically separated replica as high, and flags unresolved drill action items as medium; returns per-tier DR score (starts at 100 minus finding penalties, floor 0), pass/warn/fail status, findings, days since failover drill, RTO/RPO breach flags, summary rollups and crosswalk identifiers (?criticality_tier=tier0_mission_critical|tier1_financial_core|tier2_business_ops|tier3_support&status=pass|warn|fail&immutable_airgap_vault=true|false&rto_breached=true|false&rpo_breached=true|false&q=&format=md).",
@@ -134397,6 +134465,100 @@
         ]
       }
     },
+    "/api/v1/network/mpls-te-srlg-ero-diversity-sec/audit": {
+      "post": {
+        "operationId": "auditMplsTeSrlgEroDiversity",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "audited_count": {
+                      "description": "Number of evaluated devices/domains",
+                      "type": "integer"
+                    },
+                    "average_score": {
+                      "description": "Mean compliance score across evaluated items (0-100)",
+                      "type": "number"
+                    },
+                    "failing_count": {
+                      "description": "Number of non-compliant devices/domains (score < 85)",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Per-item compliance scores and failed controls",
+                      "type": "array"
+                    },
+                    "passing_count": {
+                      "description": "Number of compliant devices/domains (score >= 85)",
+                      "type": "integer"
+                    },
+                    "standards": {
+                      "description": "Mapped RFC/IEEE/IEC/NIST standards",
+                      "type": "array"
+                    },
+                    "status": {
+                      "description": "Audit execution status (ok)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Enterprise MPLS-TE SRLG (Shared Risk Link Group, RFC 4202/4203) & Explicit-Path (ERO) Diversity & Hijack Guard",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/mpls-tp-g8113-oam-gach-sec/audit": {
       "post": {
         "operationId": "auditMplsTpG8113OamGach",
@@ -139267,6 +139429,100 @@
           }
         ],
         "summary": "Audit NetOps automation pipelines (NetBox/Nautobot + Ansible AAP + Vault) for zero hardcoded Git secrets, ephemeral device tokens, dual-approval PRs & OOB runner VRFs",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/netops-eem-event-script-rbac-sec/audit": {
+      "post": {
+        "operationId": "auditNetopsEemEventScriptRbac",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "audited_count": {
+                      "description": "Number of evaluated devices/domains",
+                      "type": "integer"
+                    },
+                    "average_score": {
+                      "description": "Mean compliance score across evaluated items (0-100)",
+                      "type": "number"
+                    },
+                    "failing_count": {
+                      "description": "Number of non-compliant devices/domains (score < 85)",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Per-item compliance scores and failed controls",
+                      "type": "array"
+                    },
+                    "passing_count": {
+                      "description": "Number of compliant devices/domains (score >= 85)",
+                      "type": "integer"
+                    },
+                    "standards": {
+                      "description": "Mapped RFC/IEEE/IEC/NIST standards",
+                      "type": "array"
+                    },
+                    "status": {
+                      "description": "Audit execution status (ok)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Enterprise Network-Device Automation (EEM / Junos Event-Scripts / PAN-OS XML-API) Least-Privilege RBAC & Commit-Guard",
         "tags": [
           "Firewall"
         ]
@@ -146463,6 +146719,100 @@
           }
         ],
         "summary": "Audit enterprise Private 5G/CBRS/LTE APNs for NGFW termination, IMSI/IMEI SIM lock, slice VRFs & IPSec user-plane",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/proxy-arp-rfc1027-garp-poison-sec/audit": {
+      "post": {
+        "operationId": "auditProxyArpRfc1027GarpPoison",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "audited_count": {
+                      "description": "Number of evaluated devices/domains",
+                      "type": "integer"
+                    },
+                    "average_score": {
+                      "description": "Mean compliance score across evaluated items (0-100)",
+                      "type": "number"
+                    },
+                    "failing_count": {
+                      "description": "Number of non-compliant devices/domains (score < 85)",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Per-item compliance scores and failed controls",
+                      "type": "array"
+                    },
+                    "passing_count": {
+                      "description": "Number of compliant devices/domains (score >= 85)",
+                      "type": "integer"
+                    },
+                    "standards": {
+                      "description": "Mapped RFC/IEEE/IEC/NIST standards",
+                      "type": "array"
+                    },
+                    "status": {
+                      "description": "Audit execution status (ok)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Enterprise Proxy-ARP (RFC 1027) Disablement & Gratuitous-ARP (GARP) Flood / Cache-Poisoning Guard",
         "tags": [
           "Firewall"
         ]
@@ -156611,6 +156961,100 @@
           }
         ],
         "summary": "Network Logging & Flow-Telemetry Integrity (Syslog-over-TLS RFC 5425, IPFIX/NetFlow v9 & Tamper-Proof SIEM) Auditor",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/tcp-syn-cookie-rfc4987-sack-sec/audit": {
+      "post": {
+        "operationId": "auditTcpSynCookieRfc4987Sack",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "audited_count": {
+                      "description": "Number of evaluated devices/domains",
+                      "type": "integer"
+                    },
+                    "average_score": {
+                      "description": "Mean compliance score across evaluated items (0-100)",
+                      "type": "number"
+                    },
+                    "failing_count": {
+                      "description": "Number of non-compliant devices/domains (score < 85)",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Per-item compliance scores and failed controls",
+                      "type": "array"
+                    },
+                    "passing_count": {
+                      "description": "Number of compliant devices/domains (score >= 85)",
+                      "type": "integer"
+                    },
+                    "standards": {
+                      "description": "Mapped RFC/IEEE/IEC/NIST standards",
+                      "type": "array"
+                    },
+                    "status": {
+                      "description": "Audit execution status (ok)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Enterprise TCP SYN-Cookies (RFC 4987), SACK-Panic / Low-MSS Exhaustion & TCP-Reset Spoofing Perimeter Guard",
         "tags": [
           "Firewall"
         ]

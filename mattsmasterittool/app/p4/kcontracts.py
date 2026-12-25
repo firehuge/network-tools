@@ -643,6 +643,7 @@ def migrate():
         c.executescript(IOT_EDGE_DEVICE_FLEETS_SCHEMA)
         c.executescript(CSCRM_HARDWARE_LOTS_SCHEMA)
         c.executescript(GENAI_LLM_DEPLOYMENTS_SCHEMA)
+        c.executescript(DORA_ICT_RESILIENCE_SERVICES_SCHEMA)
 
 
 # ---------------- access ----------------
@@ -41482,5 +41483,366 @@ def api_contracts_genai_shadow_llm_dlp_guardrail_audit(request: Request):
             render_genai_shadow_llm_dlp_guardrail_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-genai-shadow-llm-dlp-guardrail-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+
+# ---------------- v19.90 enterprise DORA, NYDFS Part 500 and FFIEC ICT operational resilience auditor (TLPT / TIBER-EU, critical ICT third-party concentration risk) ----------------
+DORA_ICT_RESILIENCE_SERVICES_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_dora_ict_resilience_services (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    service_code TEXT NOT NULL,
+    service_name TEXT NOT NULL,
+    function_tier TEXT NOT NULL,
+    business_unit TEXT NOT NULL,
+    regime TEXT NOT NULL,
+    daily_tx_volume_k INTEGER NOT NULL DEFAULT 0,
+    incident_4h_notify_sla_ready INTEGER NOT NULL DEFAULT 0,
+    tlpt_tiber_completed INTEGER NOT NULL DEFAULT 0,
+    tlpt_open_critical_findings INTEGER NOT NULL DEFAULT 0,
+    ctpp_exit_strategy_tested INTEGER NOT NULL DEFAULT 0,
+    ctpp_concentration_risk_pct REAL NOT NULL DEFAULT 0.0,
+    roi_register_complete_pct REAL NOT NULL DEFAULT 0.0,
+    rto_rpo_drill_passed INTEGER NOT NULL DEFAULT 0,
+    last_resilience_test_date TEXT,
+    owner_team TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(org_id, service_code)
+);
+"""
+
+
+DORA_ICT_FUNCTION_TIERS = ("core_payments", "clearing_settlement", "identity_auth", "customer_banking", "regulatory_reporting")
+
+
+DORA_ICT_REGIMES = ("eu_dora_2022_2554", "us_nydfs_500", "ffiec_cat", "uk_pra_ss1_21")
+
+
+DORA_ICT_VERDICTS = ("fail", "warn", "pass")
+
+
+DORA_ICT_CONCENTRATION_WARN_PCT = 60.0
+
+
+DORA_ICT_CONCENTRATION_FAIL_PCT = 80.0
+
+
+DORA_ICT_ROI_FAIL_PCT = 85.0
+
+
+DORA_ICT_ROI_TARGET_PCT = 95.0
+
+
+DORA_ICT_TEST_WARN_DAYS = 180
+
+
+DORA_ICT_TEST_FAIL_DAYS = 365
+
+
+DORA_ICT_CROSSWALK = [
+    "EU-DORA-ART-11",
+    "EU-DORA-ART-19",
+    "EU-DORA-ART-26-TLPT",
+    "EU-DORA-ART-28-ROI",
+    "EU-DORA-ART-30-EXIT",
+    "NYDFS-23NYCRR500",
+    "FFIEC-BCM",
+    "UK-PRA-SS1-21",
+]
+
+
+def ensure_dora_ict_resilience_services_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(DORA_ICT_RESILIENCE_SERVICES_SCHEMA)
+    except Exception:
+        pass
+
+
+def _dora_ict_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def _dora_ict_float(v, default: float = 0.0) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def _dora_ict_only_filter(v) -> bool:
+    return str(v if v is not None else "").strip().lower() in ("1", "true", "yes")
+
+
+def build_dora_tlpt_ict_resilience_audit(function_tier: str = "", business_unit: str = "", regime: str = "",
+                                         status: str = "", tlpt_ready_only=None, high_concentration_only=None,
+                                         org_id=None) -> dict:
+    """Audit ICT services for DORA, NYDFS Part 500, FFIEC and UK PRA operational resilience: 4-hour major incident notification readiness, TLPT / TIBER-EU testing and open critical findings, critical ICT third-party exit strategy testing and concentration risk, register of information completeness and RTO / RPO resilience drill results."""
+    ensure_dora_ict_resilience_services_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    tier_filter = str(function_tier or "").strip().lower()
+    if tier_filter not in DORA_ICT_FUNCTION_TIERS:
+        tier_filter = ""
+    unit_filter = str(business_unit or "").strip().lower()
+    regime_filter = str(regime or "").strip().lower()
+    if regime_filter not in DORA_ICT_REGIMES:
+        regime_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in DORA_ICT_VERDICTS:
+        status_filter = ""
+    tlpt_filter = _dora_ict_only_filter(tlpt_ready_only)
+    conc_filter = _dora_ict_only_filter(high_concentration_only)
+    org_filter = None if org_id is None or org_id == "" else str(org_id).strip()
+
+    rows = _safe_rows(
+        "SELECT id, org_id, service_code, service_name, function_tier, business_unit, regime, daily_tx_volume_k, "
+        "incident_4h_notify_sla_ready, tlpt_tiber_completed, tlpt_open_critical_findings, ctpp_exit_strategy_tested, "
+        "ctpp_concentration_risk_pct, roi_register_complete_pct, rto_rpo_drill_passed, last_resilience_test_date, "
+        "owner_team, notes "
+        "FROM k_dora_ict_resilience_services ORDER BY service_code, id"
+    )
+
+    services: list[dict] = []
+    for r in rows:
+        if org_filter is not None and str(r.get("org_id")).strip() != org_filter:
+            continue
+        code = str(r.get("service_code") or "").strip()
+        name = str(r.get("service_name") or "").strip()
+        label = f"{code} {name}".strip()
+        tier = str(r.get("function_tier") or "").strip().lower()
+        unit = str(r.get("business_unit") or "").strip()
+        svc_regime = str(r.get("regime") or "").strip().lower()
+        volume = max(0, _ci_int(r.get("daily_tx_volume_k"), 0))
+        sla_4h = 1 if _bcp_flag(r.get("incident_4h_notify_sla_ready"), 0) else 0
+        tlpt_done = 1 if _bcp_flag(r.get("tlpt_tiber_completed"), 0) else 0
+        tlpt_open = max(0, _ci_int(r.get("tlpt_open_critical_findings"), 0))
+        exit_tested = 1 if _bcp_flag(r.get("ctpp_exit_strategy_tested"), 0) else 0
+        conc = _dora_ict_float(r.get("ctpp_concentration_risk_pct"), 0.0)
+        roi = _dora_ict_float(r.get("roi_register_complete_pct"), 0.0)
+        drill = 1 if _bcp_flag(r.get("rto_rpo_drill_passed"), 0) else 0
+
+        test_raw = str(r.get("last_resilience_test_date") or "").strip()
+        test_d = _vt_date(test_raw)
+        test_age = (today - test_d).days if test_d is not None else None
+
+        fail_gaps: list[str] = []
+        warn_gaps: list[str] = []
+        details: dict[str, str] = {}
+        if not sla_4h:
+            fail_gaps.append("incident_4h_notify_sla_missing")
+            details["incident_4h_notify_sla_missing"] = f"{label}: the 4-hour major ICT incident notification SLA is not ready"
+        if not tlpt_done:
+            fail_gaps.append("tlpt_tiber_incomplete")
+            details["tlpt_tiber_incomplete"] = f"{label}: threat-led penetration testing (TLPT / TIBER-EU) has not been completed"
+        if tlpt_open > 0:
+            fail_gaps.append("tlpt_critical_findings_open")
+            details["tlpt_critical_findings_open"] = f"{label}: {tlpt_open} critical TLPT finding(s) remain open"
+        if not exit_tested:
+            fail_gaps.append("ctpp_exit_strategy_untested")
+            details["ctpp_exit_strategy_untested"] = f"{label}: the exit strategy for critical ICT third-party providers has not been tested"
+        if not drill:
+            fail_gaps.append("rto_rpo_resilience_drill_failed")
+            details["rto_rpo_resilience_drill_failed"] = f"{label}: the RTO / RPO operational resilience drill has not passed"
+        if conc > DORA_ICT_CONCENTRATION_FAIL_PCT:
+            fail_gaps.append("ctpp_concentration_critical")
+            details["ctpp_concentration_critical"] = f"{label}: critical ICT third-party concentration risk {conc}% is above 80%"
+        elif conc > DORA_ICT_CONCENTRATION_WARN_PCT:
+            warn_gaps.append("ctpp_concentration_elevated")
+            details["ctpp_concentration_elevated"] = f"{label}: critical ICT third-party concentration risk {conc}% is above 60%"
+        if roi < DORA_ICT_ROI_FAIL_PCT:
+            fail_gaps.append("roi_register_incomplete_critical")
+            details["roi_register_incomplete_critical"] = f"{label}: register of information completeness {roi}% is below 85%"
+        elif roi < DORA_ICT_ROI_TARGET_PCT:
+            warn_gaps.append("roi_register_partial")
+            details["roi_register_partial"] = f"{label}: register of information completeness {roi}% is below the 95% target"
+        if test_age is None:
+            fail_gaps.append("resilience_test_overdue")
+            details["resilience_test_overdue"] = f"{label}: no resilience test date is recorded"
+        elif test_age > DORA_ICT_TEST_FAIL_DAYS:
+            fail_gaps.append("resilience_test_overdue")
+            details["resilience_test_overdue"] = f"{label}: last resilience test was {test_age} day(s) ago, more than 365 days"
+        elif test_age > DORA_ICT_TEST_WARN_DAYS:
+            warn_gaps.append("resilience_test_aging")
+            details["resilience_test_aging"] = f"{label}: last resilience test was {test_age} day(s) ago, more than 180 days"
+
+        if fail_gaps:
+            verdict = "fail"
+        elif warn_gaps:
+            verdict = "warn"
+        else:
+            verdict = "pass"
+        gaps = fail_gaps + warn_gaps
+        findings = [{"severity": "critical", "code": g, "detail": details[g]} for g in fail_gaps]
+        findings += [{"severity": "medium", "code": g, "detail": details[g]} for g in warn_gaps]
+
+        services.append({
+            "service_id": int(r["id"]), "org_id": r.get("org_id"),
+            "service_code": code, "service_name": name,
+            "function_tier": tier,
+            "business_unit": unit,
+            "regime": svc_regime,
+            "daily_tx_volume_k": volume,
+            "incident_4h_notify_sla_ready": sla_4h,
+            "tlpt_tiber_completed": tlpt_done,
+            "tlpt_open_critical_findings": tlpt_open,
+            "ctpp_exit_strategy_tested": exit_tested,
+            "ctpp_concentration_risk_pct": conc,
+            "roi_register_complete_pct": roi,
+            "rto_rpo_drill_passed": drill,
+            "last_resilience_test_date": test_raw or None,
+            "test_age_days": test_age,
+            "tlpt_ready": bool(tlpt_done and tlpt_open == 0),
+            "owner_team": str(r.get("owner_team") or ""),
+            "status": verdict,
+            "verdict": verdict,
+            "gaps": gaps,
+            "fail_gaps": fail_gaps,
+            "warn_gaps": warn_gaps,
+            "findings": findings,
+            "notes": str(r.get("notes") or ""),
+        })
+
+    if tier_filter:
+        services = [x for x in services if x["function_tier"] == tier_filter]
+    if unit_filter:
+        services = [x for x in services if x["business_unit"].lower() == unit_filter]
+    if regime_filter:
+        services = [x for x in services if x["regime"] == regime_filter]
+    if status_filter:
+        services = [x for x in services if x["status"] == status_filter]
+    if tlpt_filter:
+        services = [x for x in services if x["tlpt_tiber_completed"] == 1 and x["tlpt_open_critical_findings"] == 0]
+    if conc_filter:
+        services = [x for x in services if x["ctpp_concentration_risk_pct"] > DORA_ICT_CONCENTRATION_WARN_PCT]
+
+    n = len(services)
+    pass_n = sum(1 for x in services if x["status"] == "pass")
+    warn_n = sum(1 for x in services if x["status"] == "warn")
+    fail_n = sum(1 for x in services if x["status"] == "fail")
+    if fail_n:
+        overall = "fail"
+    elif warn_n:
+        overall = "warn"
+    else:
+        overall = "pass"
+    summary = {
+        "total_services": n,
+        "total_daily_tx_volume_k": sum(x["daily_tx_volume_k"] for x in services),
+        "pass_count": pass_n,
+        "warn_count": warn_n,
+        "fail_count": fail_n,
+        "tlpt_incomplete_count": sum(1 for x in services if x["tlpt_tiber_completed"] != 1),
+        "total_tlpt_open_critical_findings": sum(x["tlpt_open_critical_findings"] for x in services),
+        "incident_4h_sla_missing_count": sum(1 for x in services if x["incident_4h_notify_sla_ready"] != 1),
+        "exit_strategy_untested_count": sum(1 for x in services if x["ctpp_exit_strategy_tested"] != 1),
+        "rto_rpo_failed_count": sum(1 for x in services if x["rto_rpo_drill_passed"] != 1),
+        "high_concentration_services": sum(1 for x in services if x["ctpp_concentration_risk_pct"] > DORA_ICT_CONCENTRATION_WARN_PCT),
+        "avg_ctpp_concentration_risk_pct": round(sum(x["ctpp_concentration_risk_pct"] for x in services) / n, 1) if n else 0.0,
+        "avg_roi_register_complete_pct": round(sum(x["roi_register_complete_pct"] for x in services) / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "compliance_crosswalk": list(DORA_ICT_CROSSWALK),
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "function_tier": tier_filter or None,
+            "business_unit": unit_filter or None,
+            "regime": regime_filter or None,
+            "status": status_filter or None,
+            "tlpt_ready_only": True if tlpt_filter else None,
+            "high_concentration_only": True if conc_filter else None,
+        },
+        "summary": summary,
+        "services": services,
+        "crosswalk": list(DORA_ICT_CROSSWALK),
+        "crosswalk_ids": list(DORA_ICT_CROSSWALK),
+        "compliance_crosswalk": list(DORA_ICT_CROSSWALK),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "status is fail when the 4-hour major incident notification SLA is not ready, TLPT / TIBER-EU testing is incomplete, critical TLPT findings are open, the critical ICT third-party exit strategy is untested, the RTO / RPO resilience drill has not passed, concentration risk is above 80%, register of information completeness is below 85%, or the last resilience test date is missing or more than 365 days old",
+            "status is warn when not fail and concentration risk is above 60% and at most 80%, register of information completeness is at least 85% and below 95%, or the last resilience test is more than 180 and at most 365 days old; otherwise pass",
+            "warn gap flags are still recorded on a service whose status is fail",
+            "averages are the unweighted mean across the services returned",
+            "overall_status is fail when any service fails, warn when none fail and any service warns, otherwise pass",
+            "crosswalk identifiers only; no licensed regulation text is stored",
+        ],
+    }
+
+
+def render_dora_tlpt_ict_resilience_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _dora_ict_md
+    dv = lambda v: v if v is not None and v != "" else "-"
+    lines = [
+        "# Enterprise DORA / NYDFS Part 500 / FFIEC ICT Operational Resilience, TLPT / TIBER-EU & Critical ICT Third-Party Concentration-Risk Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Services audited: {s['total_services']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Overall status: {s['overall_status']}",
+        f"- Total daily transaction volume (thousands): {s['total_daily_tx_volume_k']}",
+        f"- Services with TLPT / TIBER-EU incomplete: {s['tlpt_incomplete_count']}",
+        f"- Open critical TLPT findings: {s['total_tlpt_open_critical_findings']}",
+        f"- Services missing the 4-hour incident notification SLA: {s['incident_4h_sla_missing_count']}",
+        f"- Services with an untested exit strategy: {s['exit_strategy_untested_count']}",
+        f"- Services failing the RTO / RPO resilience drill: {s['rto_rpo_failed_count']}",
+        f"- Services with concentration risk above 60%: {s['high_concentration_services']}",
+        f"- Average critical ICT third-party concentration risk: {s['avg_ctpp_concentration_risk_pct']}%",
+        f"- Average register of information completeness: {s['avg_roi_register_complete_pct']}%",
+        "",
+        "## Services",
+        "",
+        "| Service | Name | Function tier | Business unit | Regime | Daily tx (k) | 4h SLA | TLPT done | TLPT open critical | Exit tested | Concentration % | RoI % | RTO/RPO drill | Last resilience test | Test age (days) | Status | Gaps |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+    for x in rep["services"]:
+        lines.append(
+            f"| {md(x['service_code'])} | {md(x['service_name'])} | {md(x['function_tier'])} | {md(x['business_unit'])} | "
+            f"{md(x['regime'])} | {x['daily_tx_volume_k']} | {x['incident_4h_notify_sla_ready']} | {x['tlpt_tiber_completed']} | "
+            f"{x['tlpt_open_critical_findings']} | {x['ctpp_exit_strategy_tested']} | {x['ctpp_concentration_risk_pct']} | "
+            f"{x['roi_register_complete_pct']} | {x['rto_rpo_drill_passed']} | {dv(x['last_resilience_test_date'])} | "
+            f"{dv(x['test_age_days'])} | {x['status']} | {md(', '.join(x['gaps'])) or '-'} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["services"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['service_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings. Services meet the audited 4-hour incident notification, TLPT / TIBER-EU testing, critical finding closure, exit strategy testing, concentration risk, register of information completeness, RTO / RPO drill and resilience test freshness checks.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/dora-tlpt-ict-resilience-audit")
+def api_contracts_dora_tlpt_ict_resilience_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    fmt = str(p.get("format") or "json").strip().lower()
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    rep = build_dora_tlpt_ict_resilience_audit(
+        function_tier=p.get("function_tier") or "", business_unit=p.get("business_unit") or "",
+        regime=p.get("regime") or "", status=p.get("status") or "",
+        tlpt_ready_only=p.get("tlpt_ready_only"),
+        high_concentration_only=p.get("high_concentration_only"),
+        org_id=org_id,
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_dora_tlpt_ict_resilience_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-dora-tlpt-ict-resilience-audit.md"'},
         )
     return JSONResponse(rep)
