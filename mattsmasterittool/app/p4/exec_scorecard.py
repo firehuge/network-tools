@@ -3128,6 +3128,191 @@ def v15_enterprise_assurance_rollups():
     return out
 
 
+V16_MILESTONE = "18.5.0-beta.1"
+V16_TABLES = (
+    "k_cloud_iam_federation_accounts", "k_pki_kms_hsm_keystores", "k_soc_siem_m2131_programs",
+    "k_zta_cisa_ztmm_enclaves", "k_ot_ics_iec62443_zones", "k_api_security_owasp_gateways",
+)
+V16_ROLLUP_KEYS = (
+    "cloud_iam_oidc", "pki_kms_hsm_pqc", "soc_siem_m2131", "zta_cisa_ztmm",
+    "ot_ics_iec62443", "api_security_owasp",
+)
+V16_AUDITOR_ENDPOINTS = [
+    "GET /api/v1/contracts/cloud-iam-root-mfa-oidc-audit",
+    "GET /api/v1/contracts/pki-kms-hsm-pqc-agility-audit",
+    "GET /api/v1/contracts/soc-siem-omb-m2131-log-audit",
+    "GET /api/v1/contracts/zta-cisa-ztmm-dod-m2209-audit",
+    "GET /api/v1/contracts/ot-ics-nerc-cip-iec62443-audit",
+    "GET /api/v1/contracts/api-security-owasp-shadow-oauth-audit",
+]
+V16_CROSSWALK_IDS = [
+    "CIS-Cloud-IAM-Benchmarks",
+    "NIST-SP-800-57-KeyMgmt",
+    "OMB-M-21-31-Logging",
+    "CISA-ZTMM-v2.0",
+    "IEC-62443-Zones-Conduits",
+    "OWASP-API-Top-10-2023",
+]
+V16_FRAMEWORKS = (
+    "Multi-cloud IAM root hardware MFA, stale static access keys & OIDC workload federation (CIS Cloud IAM, NIST IA-2 / AC-6)",
+    "PKI / KMS / HSM FIPS 140-3 backing, key rotation & post-quantum cryptography roadmap (NIST SP 800-57, OMB M-23-02)",
+    "SOC MTTD / MTTR, SIEM log retention & SOAR governance (OMB M-21-31 EL1-EL3)",
+    "Zero Trust Architecture maturity, phishing-resistant MFA & microsegmentation (CISA ZTMM v2.0, DoD ZT FY27, OMB M-22-09)",
+    "OT / ICS Purdue-model segmentation, NERC CIP, IEC 62443 & safety-instrumented system isolation (NIST SP 800-82r3)",
+    "API security, shadow-API inventory, OAuth2 / mTLS & rate limiting (OWASP API Security Top 10 2023)",
+)
+_V16_SOC_ACTIVE_MIN_MONTHS = 12
+_V16_SOC_COLD_MIN_MONTHS = 18
+_V16_ZTA_MFA_MIN_PCT = 90.0
+_V16_ZTA_MICROSEG_MIN_PCT = 50.0
+_V16_ZTA_DOD_FY27_MIN_PCT = 60.0
+
+
+def v16_modern_cloud_zt_ot_api_rollups():
+    """Live 17.6.0-18.5.0 modern cloud, zero-trust, OT and API assurance rollups: multi-cloud IAM root MFA / OIDC federation, PKI / KMS / HSM / PQC agility, SOC / SIEM OMB M-21-31 logging, ZTA CISA ZTMM v2.0 enclaves, OT / ICS IEC 62443 zones and OWASP API security gateways. Each query is a fixed SELECT; a register that is not provisioned yet counts as zero."""
+    iam = _static_rows(
+        "SELECT org_id, account_code, cloud_provider, root_hw_mfa_no_keys, stale_static_keys_count, "
+        "oidc_workload_federation, cross_acct_trust_scoped, wildcard_admin_policies_count, immutable_audit_trail "
+        "FROM k_cloud_iam_federation_accounts"
+    )
+    pki = _static_rows(
+        "SELECT org_id, keystore_code, keystore_class, hsm_fips_backed, weak_crypto_keys_count, "
+        "auto_rotation_enforced, overdue_rotation_keys_count, quorum_key_ceremony, pqc_roadmap_filed "
+        "FROM k_pki_kms_hsm_keystores"
+    )
+    soc = _static_rows(
+        "SELECT org_id, program_code, m2131_target_tier, m2131_achieved_tier, active_retention_months, "
+        "cold_retention_months, tamper_evident_signing, soc_24x7_staffed, mttd_target_minutes, mttd_actual_minutes, "
+        "mttr_target_minutes, mttr_actual_minutes, open_crit_unacknowledged FROM k_soc_siem_m2131_programs"
+    )
+    zta = _static_rows(
+        "SELECT org_id, enclave_code, phishing_resistant_mfa_pct, device_edr_attestation_pct, "
+        "east_west_microseg_pct, tls13_mtls_enforced, data_at_rest_encrypted_pct, token_max_ttl_minutes, "
+        "dod_fy27_target_pct, open_implicit_trust_exceptions FROM k_zta_cisa_ztmm_enclaves"
+    )
+    ot = _static_rows(
+        "SELECT org_id, zone_code, purdue_level, iec62443_target_sl, iec62443_achieved_sl, esp_dmz_enforced, "
+        "data_diode_unidirectional, sis_physically_isolated, vendor_remote_mfa_recorded, ot_passive_ids_enabled, "
+        "unpatched_kev_ot_assets FROM k_ot_ics_iec62443_zones"
+    )
+    api = _static_rows(
+        "SELECT org_id, gateway_code, exposure_tier, openapi_registered_pct, shadow_zombie_endpoints, "
+        "unauthenticated_sensitive_endpoints, oauth2_mtls_enforced, rate_limit_waf_enforced, "
+        "schema_validation_blocking, open_crit_high_api_findings FROM k_api_security_owasp_gateways"
+    )
+
+    def n(rows, fn):
+        return sum(1 for r in rows if fn(r))
+
+    def tot(rows, col):
+        return int(sum(max(0.0, _f(r.get(col))) for r in rows))
+
+    def off(col):
+        return lambda r: _flag(r.get(col), 0) == 0
+
+    def pos(col):
+        return lambda r: _f(r.get(col)) > 0
+
+    def sla_miss(actual, target):
+        return lambda r: _f(r.get(target)) > 0 and _f(r.get(actual)) > _f(r.get(target))
+
+    entries = [
+        {"record_count": len(iam), "total_accounts": len(iam),
+         "root_mfa_gap_count": n(iam, off("root_hw_mfa_no_keys")),
+         "stale_static_keys_total": tot(iam, "stale_static_keys_count"),
+         "static_key_gap_count": n(iam, pos("stale_static_keys_count")),
+         "oidc_federation_gap_count": n(iam, off("oidc_workload_federation")),
+         "cross_account_trust_gap_count": n(iam, off("cross_acct_trust_scoped")),
+         "wildcard_admin_policies_total": tot(iam, "wildcard_admin_policies_count"),
+         "wildcard_admin_gap_count": n(iam, pos("wildcard_admin_policies_count")),
+         "immutable_audit_trail_gap_count": n(iam, off("immutable_audit_trail"))},
+        {"record_count": len(pki), "total_keystores": len(pki),
+         "fips_hsm_gap_count": n(pki, off("hsm_fips_backed")),
+         "rotation_gap_count": n(pki, lambda r: _flag(r.get("auto_rotation_enforced"), 0) == 0
+                                 or _f(r.get("overdue_rotation_keys_count")) > 0),
+         "auto_rotation_gap_count": n(pki, off("auto_rotation_enforced")),
+         "overdue_rotation_keys_total": tot(pki, "overdue_rotation_keys_count"),
+         "keystores_with_overdue_rotation": n(pki, pos("overdue_rotation_keys_count")),
+         "pqc_plan_gap_count": n(pki, off("pqc_roadmap_filed")),
+         "weak_crypto_keys_total": tot(pki, "weak_crypto_keys_count"),
+         "quorum_ceremony_gap_count": n(pki, off("quorum_key_ceremony"))},
+        {"record_count": len(soc), "total_programs": len(soc),
+         "retention_gap_count": n(soc, lambda r: _f(r.get("active_retention_months")) < _V16_SOC_ACTIVE_MIN_MONTHS
+                                  or _f(r.get("cold_retention_months")) < _V16_SOC_COLD_MIN_MONTHS),
+         "mttd_gap_count": n(soc, sla_miss("mttd_actual_minutes", "mttd_target_minutes")),
+         "mttr_gap_count": n(soc, sla_miss("mttr_actual_minutes", "mttr_target_minutes")),
+         "unacknowledged_crit_total": tot(soc, "open_crit_unacknowledged"),
+         "unacknowledged_crit_gap_count": n(soc, pos("open_crit_unacknowledged")),
+         "tamper_evident_gap_count": n(soc, off("tamper_evident_signing")),
+         "soc_24x7_gap_count": n(soc, off("soc_24x7_staffed"))},
+        {"record_count": len(zta), "total_enclaves": len(zta),
+         "phishing_mfa_gap_count": n(zta, lambda r: _f(r.get("phishing_resistant_mfa_pct")) < _V16_ZTA_MFA_MIN_PCT),
+         "microseg_gap_count": n(zta, lambda r: _f(r.get("east_west_microseg_pct")) < _V16_ZTA_MICROSEG_MIN_PCT),
+         "dod_fy27_at_risk_count": n(zta, lambda r: _f(r.get("dod_fy27_target_pct")) < _V16_ZTA_DOD_FY27_MIN_PCT),
+         "tls13_mtls_gap_count": n(zta, off("tls13_mtls_enforced")),
+         "open_implicit_trust_exceptions_total": tot(zta, "open_implicit_trust_exceptions")},
+        {"record_count": len(ot), "total_zones": len(ot),
+         "esp_dmz_gap_count": n(ot, off("esp_dmz_enforced")),
+         "sis_isolation_gap_count": n(ot, off("sis_physically_isolated")),
+         "unpatched_kev_ot_assets_total": tot(ot, "unpatched_kev_ot_assets"),
+         "kev_gap_count": n(ot, pos("unpatched_kev_ot_assets")),
+         "vendor_remote_mfa_gap_count": n(ot, off("vendor_remote_mfa_recorded")),
+         "ot_passive_ids_gap_count": n(ot, off("ot_passive_ids_enabled"))},
+        {"record_count": len(api), "total_gateways": len(api),
+         "shadow_zombie_endpoints_total": tot(api, "shadow_zombie_endpoints"),
+         "shadow_api_gap_count": n(api, pos("shadow_zombie_endpoints")),
+         "oauth_mtls_gap_count": n(api, off("oauth2_mtls_enforced")),
+         "rate_limit_gap_count": n(api, off("rate_limit_waf_enforced")),
+         "unauthenticated_sensitive_endpoints_total": tot(api, "unauthenticated_sensitive_endpoints"),
+         "open_crit_high_api_findings_total": tot(api, "open_crit_high_api_findings"),
+         "schema_validation_gap_count": n(api, off("schema_validation_blocking"))},
+    ]
+    gap_keys = (
+        ("root_mfa_gap_count", "static_key_gap_count", "oidc_federation_gap_count"),
+        ("fips_hsm_gap_count", "rotation_gap_count", "pqc_plan_gap_count"),
+        ("retention_gap_count", "mttd_gap_count", "mttr_gap_count", "unacknowledged_crit_gap_count"),
+        ("phishing_mfa_gap_count", "microseg_gap_count", "dod_fy27_at_risk_count"),
+        ("esp_dmz_gap_count", "sis_isolation_gap_count", "kev_gap_count"),
+        ("shadow_api_gap_count", "oauth_mtls_gap_count", "rate_limit_gap_count"),
+    )
+    present = [_table_present(t) for t in V16_TABLES]
+    out = {}
+    for i, key in enumerate(V16_ROLLUP_KEYS):
+        e = dict(entries[i])
+        e["gaps"] = sum(e[k] for k in gap_keys[i])
+        e.update({"total": e["record_count"], "domain": V16_FRAMEWORKS[i], "framework": V16_FRAMEWORKS[i],
+                  "table": V16_TABLES[i], "endpoint": V16_AUDITOR_ENDPOINTS[i],
+                  "crosswalk_id": V16_CROSSWALK_IDS[i], "table_present": present[i]})
+        out[key] = e
+    net = _network_posture_domains()
+    srv = _server_posture_pillars()
+    total = sum(e["record_count"] for e in entries)
+    out.update({
+        "v16_milestone": V16_MILESTONE,
+        "cert_pack_version": "v16",
+        "domains_audited": len(V16_ROLLUP_KEYS),
+        "auditors_total": len(V16_ROLLUP_KEYS),
+        "tables_present_count": sum(1 for p in present if p),
+        "total_records": total,
+        "total_v16_tracked_records": total,
+        "domains_with_data": sum(1 for e in entries if e["record_count"] > 0),
+        "gaps_total": sum(out[k]["gaps"] for k in V16_ROLLUP_KEYS),
+        "stale_static_keys_total": entries[0]["stale_static_keys_total"],
+        "overdue_rotation_keys_total": entries[1]["overdue_rotation_keys_total"],
+        "unacknowledged_crit_total": entries[2]["unacknowledged_crit_total"],
+        "unpatched_kev_ot_assets_total": entries[4]["unpatched_kev_ot_assets_total"],
+        "shadow_zombie_endpoints_total": entries[5]["shadow_zombie_endpoints_total"],
+        "v16_auditor_endpoints": list(V16_AUDITOR_ENDPOINTS),
+        "v16_crosswalk_ids": list(V16_CROSSWALK_IDS),
+        "network_posture_domains": net,
+        "server_posture_pillars": srv,
+        "combined_posture_domains_and_pillars": net + srv,
+        "posture_scale_label": f"{net + srv} Combined Posture Domains & Pillars ({srv} Server + {net} Network)",
+        "milestone_posture_target": "540+ Combined Posture Domains & Pillars (440+ Server + 100 Network)",
+    })
+    return out
+
+
 def build_enterprise_certification_pack(org_label=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -3156,6 +3341,7 @@ def build_enterprise_certification_pack(org_label=None):
     v13 = v13_resilience_finops_ai_rollups()
     v14 = v14_enterprise_governance_rollups()
     v15 = v15_enterprise_assurance_rollups()
+    v16 = v16_modern_cloud_zt_ot_api_rollups()
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -3207,6 +3393,7 @@ def build_enterprise_certification_pack(org_label=None):
         "v13_milestone": V13_MILESTONE,
         "v14_milestone": V14_MILESTONE,
         "v15_milestone": V15_MILESTONE,
+        "v16_milestone": V16_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -3243,6 +3430,8 @@ def build_enterprise_certification_pack(org_label=None):
         "total_v14_tracked_records": v14["total_v14_tracked_records"],
         "v15_enterprise_assurance_rollups": v15,
         "total_v15_tracked_records": v15["total_v15_tracked_records"],
+        "v16_modern_cloud_zt_ot_api_rollups": v16,
+        "total_v16_tracked_records": v16["total_v16_tracked_records"],
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",
@@ -3319,6 +3508,7 @@ def render_certification_pack_markdown(rep):
         f"**Certification Pack v13 Milestone:** {rep.get('v13_milestone', V13_MILESTONE)} (Ed25519-Signed Milestone 15.5.0-beta.1, 400 Combined Posture Domains & Pillars: 300 Server + 100 Network)",
         f"**Certification Pack v14 Milestone:** {rep.get('v14_milestone', V14_MILESTONE)} (Ed25519-Signed Milestone 16.5.0-beta.1, 420+ Combined Posture Domains & Pillars: 320+ Server + 100 Network)",
         f"**Certification Pack v15 Milestone:** {rep.get('v15_milestone', V15_MILESTONE)} (Ed25519-Signed Milestone 17.5.0-beta.1, 470+ Combined Posture Domains & Pillars: 370+ Server + 100 Network)",
+        f"**Certification Pack v16 Milestone:** {rep.get('v16_milestone', V16_MILESTONE)} (Ed25519-Signed Milestone 18.5.0-beta.1, 540+ Combined Posture Domains & Pillars: 440+ Server + 100 Network)",
         "",
         f"Pillars: {s['pillars_total']} | Certified ready: {s['certified_ready']} | Remediation required: {s['remediation_required']} | "
         f"Critical blockers: {s['critical_blocker']} | Evidence records: {s['evidence_total']}",
@@ -3752,6 +3942,53 @@ def render_certification_pack_markdown(rep):
                   f"| Combined posture domains & pillars (live, v15) | {v15.get('combined_posture_domains_and_pillars', 0)} |",
                   "",
                   "**v15 crosswalks:** " + ", ".join(v15.get("v15_crosswalk_ids") or [])]
+    v16 = rep.get("v16_modern_cloud_zt_ot_api_rollups") or {}
+    if v16:
+        def _v16_note(key):
+            e = v16.get(key) or {}
+            return "live" if e.get("table_present") else "not yet provisioned"
+        ci = v16.get("cloud_iam_oidc") or {}
+        pk = v16.get("pki_kms_hsm_pqc") or {}
+        so = v16.get("soc_siem_m2131") or {}
+        zt = v16.get("zta_cisa_ztmm") or {}
+        oz = v16.get("ot_ics_iec62443") or {}
+        ag = v16.get("api_security_owasp") or {}
+        lines += ["", f"## Modern Cloud, Zero-Trust, OT & API Assurance Rollups (v16 — {rep.get('v16_milestone', V16_MILESTONE)})", "",
+                  f"Target milestone: **{v16.get('milestone_posture_target', '540+ Combined Posture Domains & Pillars (440+ Server + 100 Network)')}**. "
+                  f"Live posture scale: **{v16.get('posture_scale_label', '')}**.", "",
+                  "| Metric | Live Value |", "|---|---|",
+                  f"| Multi-cloud IAM federation accounts ({BT}k_cloud_iam_federation_accounts{BT}, {_v16_note('cloud_iam_oidc')}) | {ci.get('record_count', 0)} |",
+                  f"| Accounts without root hardware MFA (or with root access keys) | {ci.get('root_mfa_gap_count', 0)} |",
+                  f"| Accounts with stale static access keys | {ci.get('static_key_gap_count', 0)} |",
+                  f"| Accounts without OIDC workload federation | {ci.get('oidc_federation_gap_count', 0)} |",
+                  f"| PKI / KMS / HSM keystores ({BT}k_pki_kms_hsm_keystores{BT}, {_v16_note('pki_kms_hsm_pqc')}) | {pk.get('record_count', 0)} |",
+                  f"| Keystores not backed by a FIPS 140-3 HSM | {pk.get('fips_hsm_gap_count', 0)} |",
+                  f"| Keystores without enforced rotation or with overdue key rotation | {pk.get('rotation_gap_count', 0)} |",
+                  f"| Keystores without a filed post-quantum roadmap | {pk.get('pqc_plan_gap_count', 0)} |",
+                  f"| SOC / SIEM OMB M-21-31 programs ({BT}k_soc_siem_m2131_programs{BT}, {_v16_note('soc_siem_m2131')}) | {so.get('record_count', 0)} |",
+                  f"| Programs below the 12-month active / 18-month cold log retention minimums | {so.get('retention_gap_count', 0)} |",
+                  f"| Programs missing the MTTD target | {so.get('mttd_gap_count', 0)} |",
+                  f"| Programs missing the MTTR target | {so.get('mttr_gap_count', 0)} |",
+                  f"| Programs with unacknowledged critical alerts | {so.get('unacknowledged_crit_gap_count', 0)} |",
+                  f"| Zero Trust CISA ZTMM enclaves ({BT}k_zta_cisa_ztmm_enclaves{BT}, {_v16_note('zta_cisa_ztmm')}) | {zt.get('record_count', 0)} |",
+                  f"| Enclaves with phishing-resistant MFA below 90% | {zt.get('phishing_mfa_gap_count', 0)} |",
+                  f"| Enclaves with east-west microsegmentation below 50% | {zt.get('microseg_gap_count', 0)} |",
+                  f"| Enclaves at risk against the DoD Zero Trust FY27 target (below 60%) | {zt.get('dod_fy27_at_risk_count', 0)} |",
+                  f"| OT / ICS IEC 62443 zones ({BT}k_ot_ics_iec62443_zones{BT}, {_v16_note('ot_ics_iec62443')}) | {oz.get('record_count', 0)} |",
+                  f"| Zones without an enforced ESP / industrial DMZ | {oz.get('esp_dmz_gap_count', 0)} |",
+                  f"| Zones without physically isolated safety-instrumented systems | {oz.get('sis_isolation_gap_count', 0)} |",
+                  f"| Zones with unpatched known-exploited OT assets | {oz.get('kev_gap_count', 0)} |",
+                  f"| API security gateways ({BT}k_api_security_owasp_gateways{BT}, {_v16_note('api_security_owasp')}) | {ag.get('record_count', 0)} |",
+                  f"| Gateways with shadow / zombie API endpoints | {ag.get('shadow_api_gap_count', 0)} |",
+                  f"| Gateways without enforced OAuth2 / mTLS | {ag.get('oauth_mtls_gap_count', 0)} |",
+                  f"| Gateways without enforced rate limiting / WAF | {ag.get('rate_limit_gap_count', 0)} |",
+                  f"| Modern cloud, zero-trust, OT & API domains audited (v16) | {v16.get('domains_audited', 0)} |",
+                  f"| Modern cloud, zero-trust, OT & API domains with data (v16) | {v16.get('domains_with_data', 0)} |",
+                  f"| Total v16 tracked records | {v16.get('total_records', 0)} |",
+                  f"| Total v16 assurance gaps | {v16.get('gaps_total', 0)} |",
+                  f"| Combined posture domains & pillars (live, v16) | {v16.get('combined_posture_domains_and_pillars', 0)} |",
+                  "",
+                  "**v16 crosswalks:** " + ", ".join(v16.get("v16_crosswalk_ids") or [])]
     lines += ["", "## Attestation Manifest", "", "| Evidence Endpoint | Domain | Frameworks |", "|---|---|---|"]
     for a in rep["attestation_manifest"]:
         lines.append(f"| {BT}{a['endpoint']}{BT} | {_md(a['domain'])} | {_md(', '.join(a['frameworks']))} |")

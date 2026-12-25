@@ -2880,6 +2880,16 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("server_netbox_device_cmdb_mapping_and_status_audit", "NetBox Device CMDB Mapping & Status Audit", "DCIM & IPAM Governance", "/api/v1/compliance/server-netbox-device-cmdb-mapping-and-status-audit", lambda: audit_server_netbox_device_cmdb_mapping_and_status_audit()),
         ("server_netbox_ip_address_dns_and_ipam_mapping_audit", "NetBox IP Address Mapping & DNS Hygiene Audit", "DCIM & IPAM Governance", "/api/v1/compliance/server-netbox-ip-address-dns-and-ipam-mapping-audit", lambda: audit_server_netbox_ip_address_dns_and_ipam_mapping_audit()),
         ("server_netbox_prefix_subnet_mapping_and_status_audit", "NetBox Prefix Subnet Mapping Audit", "DCIM & IPAM Governance", "/api/v1/compliance/server-netbox-prefix-subnet-mapping-and-status-audit", lambda: audit_server_netbox_prefix_subnet_mapping_and_status_audit()),
+        ("server_netbox_site_status_and_facility_audit", "NetBox Site Status & Facility Audit", "DCIM & IPAM Governance", "/api/v1/compliance/server-netbox-site-status-and-facility-audit", lambda: audit_server_netbox_site_status_and_facility_audit()),
+        ("server_network_patch_baseline_min_version_audit", "Network Patch Baseline Minimum-Version Audit", "Patch & Firmware Governance", "/api/v1/compliance/server-network-patch-baseline-min-version-audit", lambda: audit_server_network_patch_baseline_min_version_audit()),
+        ("server_network_patch_exec_failure_and_error_audit", "Network Patch Execution Failure Audit", "Patch & Firmware Governance", "/api/v1/compliance/server-network-patch-exec-failure-and-error-audit", lambda: audit_server_network_patch_exec_failure_and_error_audit()),
+        ("server_network_patch_group_maint_window_audit", "Network Patch Group Maintenance Window Audit", "Patch & Firmware Governance", "/api/v1/compliance/server-network-patch-group-maint-window-audit", lambda: audit_server_network_patch_group_maint_window_audit()),
+        ("server_network_patch_plan_approval_and_change_audit", "Network Patch Plan Change & Approval Audit", "Patch & Firmware Governance", "/api/v1/compliance/server-network-patch-plan-approval-and-change-audit", lambda: audit_server_network_patch_plan_approval_and_change_audit()),
+        ("server_ocr_result_failure_and_pii_flag_audit", "Evidence OCR Failure & PII Detection Audit", "Data Privacy & Evidence Hygiene", "/api/v1/compliance/server-ocr-result-failure-and-pii-flag-audit", lambda: audit_server_ocr_result_failure_and_pii_flag_audit()),
+        ("server_oidc_auth_state_expired_unused_audit", "OIDC PKCE Auth-State Hygiene Audit", "Identity & Authentication", "/api/v1/compliance/server-oidc-auth-state-expired-unused-audit", lambda: audit_server_oidc_auth_state_expired_unused_audit()),
+        ("server_oidc_mtls_link_subject_and_upn_audit", "OIDC/PIV mTLS Certificate Binding Audit", "Identity & Authentication", "/api/v1/compliance/server-oidc-mtls-link-subject-and-upn-audit", lambda: audit_server_oidc_mtls_link_subject_and_upn_audit()),
+        ("server_oncall_contact_channel_and_https_webhook_audit", "On-Call Contact Reachability & Webhook Audit", "Incident Response & Resilience", "/api/v1/compliance/server-oncall-contact-channel-and-https-webhook-audit", lambda: audit_server_oncall_contact_channel_and_https_webhook_audit()),
+        ("server_oncall_schedule_member_coverage_audit", "On-Call Schedule Member Coverage Audit", "Incident Response & Resilience", "/api/v1/compliance/server-oncall-schedule-member-coverage-audit", lambda: audit_server_oncall_schedule_member_coverage_audit()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -19422,4 +19432,333 @@ async def api_server_netbox_prefix_subnet_mapping_and_status_audit(request: Requ
     data = audit_server_netbox_prefix_subnet_mapping_and_status_audit()
     if (format or "").lower() in ("md", "markdown"):
         return PlainTextResponse(_render_core_ops_md("NetBox Prefix Subnet Mapping Audit", data), media_type="text/markdown")
+    return data
+
+def audit_server_netbox_site_status_and_facility_audit() -> dict:
+    """Pillar 461: NetBox Synced Site Status & Facility-Attribution Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT conn_id, remote_id, name, status, facility, device_count, present FROM netbox_sites ORDER BY conn_id ASC, remote_id ASC LIMIT 500")
+    findings = []
+    for r in rows:
+        if not r["present"]:
+            continue
+        res = f"netbox_site:{r['conn_id']}:{r['name'] or r['remote_id']}"
+        st = (r["status"] or "").lower()
+        if st in ("retired", "decommissioning") and int(r["device_count"] or 0) > 0:
+            findings.append({"code": "NETBOX_RETIRED_SITE_HAS_DEVICES", "severity": "medium", "resource": res, "detail": f"NetBox site {res} is {st} while still hosting {r['device_count']} devices."})
+        if st == "active" and not (r["facility"] or "").strip():
+            findings.append({"code": "NETBOX_SITE_MISSING_FACILITY", "severity": "low", "resource": res, "detail": f"Active NetBox site {res} lacks physical facility metadata."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_netbox_site_status_and_facility_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"sites_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 PE-2", "NIST SP 800-53 CM-8", "ISO 27001 A.7.1"],
+    }
+
+
+@router.get("/api/v1/compliance/server-netbox-site-status-and-facility-audit")
+async def api_server_netbox_site_status_and_facility_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_netbox_site_status_and_facility_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("NetBox Site Status & Facility Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_network_patch_baseline_min_version_audit() -> dict:
+    """Pillar 462: Network Firmware Patch Baseline Minimum-Version & Advisory Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, vendor, model, target_version, min_version, advisory FROM network_patch_baselines ORDER BY id ASC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"net_patch_base:{r['id']}:{r['vendor']}:{r['model'] or 'all'}"
+        if not (r["min_version"] or "").strip():
+            findings.append({"code": "NET_PATCH_BASELINE_MISSING_MIN_VERSION", "severity": "medium", "resource": res, "detail": f"Network patch baseline {res} has no min_version floor defined."})
+        if not (r["advisory"] or "").strip():
+            findings.append({"code": "NET_PATCH_BASELINE_MISSING_ADVISORY", "severity": "low", "resource": res, "detail": f"Network patch baseline {res} lacks linked security advisory reference."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_network_patch_baseline_min_version_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"baselines_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 SI-2", "CISA KEV", "CIS v8 7.4"],
+    }
+
+
+@router.get("/api/v1/compliance/server-network-patch-baseline-min-version-audit")
+async def api_server_network_patch_baseline_min_version_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_network_patch_baseline_min_version_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Network Patch Baseline Minimum-Version Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_network_patch_exec_failure_and_error_audit() -> dict:
+    """Pillar 463: Network Firmware Patch Execution Failure & Error Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, plan_id, target_version, status, error FROM network_patch_exec ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"net_patch_exec:{r['id']}:plan:{r['plan_id']}"
+        st = (r["status"] or "").lower()
+        if st in ("failed", "error", "aborted", "rolled_back") or (r["error"] or "").strip():
+            findings.append({"code": "NET_PATCH_EXEC_FAILED", "severity": "high", "resource": res, "detail": f"Network patch execution {res} failed (status={st})."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_network_patch_exec_failure_and_error_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"executions_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 SI-2", "NIST SP 800-53 CM-3", "SOC 2 CC8.1"],
+    }
+
+
+@router.get("/api/v1/compliance/server-network-patch-exec-failure-and-error-audit")
+async def api_server_network_patch_exec_failure_and_error_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_network_patch_exec_failure_and_error_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Network Patch Execution Failure Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_network_patch_group_maint_window_audit() -> dict:
+    """Pillar 464: Network Patch Ring Maintenance-Window Assignment Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, name, ring, maint_window FROM network_patch_groups ORDER BY id ASC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"net_patch_grp:{r['id']}:{r['name']}"
+        if not (r["maint_window"] or "").strip():
+            findings.append({"code": "NET_PATCH_GROUP_NO_MAINT_WINDOW", "severity": "medium", "resource": res, "detail": f"Network patch group {res} (ring={r['ring']}) has no maintenance window configured."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_network_patch_group_maint_window_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"groups_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 CM-3", "ITIL v4 Change Enablement", "SOC 2 A1.2"],
+    }
+
+
+@router.get("/api/v1/compliance/server-network-patch-group-maint-window-audit")
+async def api_server_network_patch_group_maint_window_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_network_patch_group_maint_window_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Network Patch Group Maintenance Window Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_network_patch_plan_approval_and_change_audit() -> dict:
+    """Pillar 465: Network Patch Plan Change-Ticket, Approval & Blocked-State Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, asset_id, vendor, change_id, status, blocked_reason, approved_by FROM network_patch_plans ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"net_patch_plan:{r['id']}:asset:{r['asset_id']}"
+        st = (r["status"] or "").lower()
+        if st in ("running", "in_progress", "completed", "applied"):
+            if not r["change_id"]:
+                findings.append({"code": "NET_PATCH_PLAN_MISSING_CHANGE_ID", "severity": "high", "resource": res, "detail": f"Executed network patch plan {res} has no linked change_id."})
+            if not (r["approved_by"] or "").strip():
+                findings.append({"code": "NET_PATCH_PLAN_UNAPPROVED", "severity": "high", "resource": res, "detail": f"Executed network patch plan {res} lacks approved_by sign-off."})
+        elif st in ("blocked", "failed") or (r["blocked_reason"] or "").strip():
+            findings.append({"code": "NET_PATCH_PLAN_BLOCKED_OR_FAILED", "severity": "medium", "resource": res, "detail": f"Network patch plan {res} is blocked/failed (status={st})."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_network_patch_plan_approval_and_change_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"plans_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 CM-3", "NIST SP 800-53 SI-2", "SOC 2 CC8.1"],
+    }
+
+
+@router.get("/api/v1/compliance/server-network-patch-plan-approval-and-change-audit")
+async def api_server_network_patch_plan_approval_and_change_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_network_patch_plan_approval_and_change_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Network Patch Plan Change & Approval Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_ocr_result_failure_and_pii_flag_audit() -> dict:
+    """Pillar 466: Evidence OCR Extraction Failure, Low-Confidence & PII Detection Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, src_kind, src_id, state, mean_conf, source_sha256, pii FROM ocr_results ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"ocr:{r['id']}:{r['src_kind']}:{r['src_id']}"
+        st = (r["state"] or "").lower()
+        if st in ("failed", "error"):
+            findings.append({"code": "OCR_EXTRACTION_FAILED", "severity": "medium", "resource": res, "detail": f"Evidence OCR job {res} failed (state={st})."})
+        if (r["pii"] or "").strip() not in ("", "[]", "{}", "none", "0"):
+            findings.append({"code": "OCR_PII_DETECTED_IN_EVIDENCE", "severity": "high", "resource": res, "detail": f"Evidence OCR job {res} flagged potential unredacted PII."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_ocr_result_failure_and_pii_flag_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"ocr_jobs_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 PT-2", "GDPR Art. 32", "NIST SP 800-122 PII"],
+    }
+
+
+@router.get("/api/v1/compliance/server-ocr-result-failure-and-pii-flag-audit")
+async def api_server_ocr_result_failure_and_pii_flag_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ocr_result_failure_and_pii_flag_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Evidence OCR Failure & PII Detection Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_oidc_auth_state_expired_unused_audit() -> dict:
+    """Pillar 467: OIDC PKCE Auth-State Nonce, Redirect-URI HTTPS & Expiry Hygiene Audit."""
+    from ..db import q as _q
+    import time as _time
+    rows = _q("SELECT state, redirect_uri, expires_at, used FROM oidc_auth_state ORDER BY created_at DESC LIMIT 500")
+    findings = []
+    now = _time.time()
+    for r in rows:
+        res = f"oidc_state:{(r['state'] or '')[:12]}"
+        uri = (r["redirect_uri"] or "").strip().lower()
+        if uri and not (uri.startswith("https://") or uri.startswith("http://127.0.0.1") or uri.startswith("http://localhost")):
+            findings.append({"code": "OIDC_NON_HTTPS_REDIRECT_URI", "severity": "high", "resource": res, "detail": f"OIDC auth state {res} uses non-HTTPS redirect_uri ({uri})."})
+        if not r["used"] and float(r["expires_at"] or 0) < now - 3600:
+            findings.append({"code": "OIDC_STALE_EXPIRED_STATE", "severity": "low", "resource": res, "detail": f"Unused OIDC auth state {res} expired over 1 hour ago without cleanup."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_oidc_auth_state_expired_unused_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"states_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["RFC 7636 PKCE", "OIDC Core 1.0", "NIST SP 800-63B"],
+    }
+
+
+@router.get("/api/v1/compliance/server-oidc-auth-state-expired-unused-audit")
+async def api_server_oidc_auth_state_expired_unused_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_oidc_auth_state_expired_unused_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("OIDC PKCE Auth-State Hygiene Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_oidc_mtls_link_subject_and_upn_audit() -> dict:
+    """Pillar 468: OIDC/PIV mTLS User Certificate Binding Subject-DN & SAN-UPN Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, user_id, subject_dn, san_upn, updated_by FROM oidc_mtls_links ORDER BY id ASC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"mtls_link:{r['id']}:user:{r['user_id']}"
+        if not (r["subject_dn"] or "").strip() and not (r["san_upn"] or "").strip():
+            findings.append({"code": "MTLS_LINK_EMPTY_IDENTITY", "severity": "high", "resource": res, "detail": f"mTLS link {res} binds neither subject_dn nor san_upn."})
+        if not (r["updated_by"] or "").strip():
+            findings.append({"code": "MTLS_LINK_UNATTRIBUTED", "severity": "low", "resource": res, "detail": f"mTLS link {res} lacks updated_by administrative attribution."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_oidc_mtls_link_subject_and_upn_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"links_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["FIPS 201 PIV/CAC", "NIST SP 800-63B AAL3", "OMB M-22-09"],
+    }
+
+
+@router.get("/api/v1/compliance/server-oidc-mtls-link-subject-and-upn-audit")
+async def api_server_oidc_mtls_link_subject_and_upn_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_oidc_mtls_link_subject_and_upn_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("OIDC/PIV mTLS Certificate Binding Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_oncall_contact_channel_and_https_webhook_audit() -> dict:
+    """Pillar 469: On-Call Contact Reachability & HTTPS Webhook Transport Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT username, email, phone, webhook, channels FROM oncall_contacts ORDER BY username ASC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"oncall_contact:{r['username']}"
+        if not (r["email"] or "").strip() and not (r["phone"] or "").strip() and not (r["webhook"] or "").strip():
+            findings.append({"code": "ONCALL_CONTACT_UNREACHABLE", "severity": "high", "resource": res, "detail": f"On-call contact {res} has no email, phone, or webhook configured."})
+        wh = (r["webhook"] or "").strip().lower()
+        if wh and not wh.startswith("https://"):
+            findings.append({"code": "ONCALL_WEBHOOK_NON_HTTPS", "severity": "high", "resource": res, "detail": f"On-call contact {res} uses non-HTTPS webhook ({wh})."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_oncall_contact_channel_and_https_webhook_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"contacts_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 IR-4", "SOC 2 A1.2", "ISO 22301"],
+    }
+
+
+@router.get("/api/v1/compliance/server-oncall-contact-channel-and-https-webhook-audit")
+async def api_server_oncall_contact_channel_and_https_webhook_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_oncall_contact_channel_and_https_webhook_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("On-Call Contact Reachability & Webhook Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_oncall_schedule_member_coverage_audit() -> dict:
+    """Pillar 470: On-Call Rotation Schedule Member-Redundancy & Coverage Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, name, group_name, members FROM oncall_schedules ORDER BY id ASC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"oncall_sched:{r['id']}:{r['name'] or 'sched'}"
+        mems = [m.strip() for m in (r["members"] or "").replace("[", "").replace("]", "").replace('"', "").split(",") if m.strip()]
+        if len(mems) == 0:
+            findings.append({"code": "ONCALL_SCHEDULE_EMPTY", "severity": "high", "resource": res, "detail": f"On-call schedule {res} has zero rotation members."})
+        elif len(mems) == 1:
+            findings.append({"code": "ONCALL_SCHEDULE_SINGLE_POINT_OF_FAILURE", "severity": "medium", "resource": res, "detail": f"On-call schedule {res} has only 1 member (single point of failure)."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_oncall_schedule_member_coverage_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"schedules_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 CP-2", "NIST SP 800-53 IR-4", "SOC 2 A1.2"],
+    }
+
+
+@router.get("/api/v1/compliance/server-oncall-schedule-member-coverage-audit")
+async def api_server_oncall_schedule_member_coverage_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_oncall_schedule_member_coverage_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("On-Call Schedule Member Coverage Audit", data), media_type="text/markdown")
     return data

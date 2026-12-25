@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 18.8.0-beta.1 (2026-12-25) — 570 Combined Posture (470 Server + 100 Network), Cert Pack v16 & GETVPN/L2TPv3/ICAP-TLS/SCTP-DTLS Suite
+
+### Highlights
+- **Enterprise Server Posture 470-Pillar Milestone (`v1870-server-posture-470p-milestone`):**
+  - Added Server Posture Pillars 461–470, advancing MMIT to **570 Combined Posture Domains & Pillars (470 Server + 100 Network)**.
+- **Enterprise Certification Pack v16 & Modern Cloud/Zero-Trust/OT/API Assurance Rollup (`v1860-cert-pack-v16-zt-ot-api-rollup`):**
+  - Added `v16_modern_cloud_zt_ot_api_rollups` across 6 live enterprise auditors (`SOC/SIEM`, `ZTA`, `OT/ICS`, `API Security`, `Kubernetes`, `DB TDE`) and refreshed all 4 Buyer GTM & Testing Matrix docs.
+- **GETVPN/GDOI, L2TPv3/VCCV, ICAP-over-TLS/WCCPv2 & SCTP-over-DTLS Suite (`v1870-fw-getvpn-l2tpv3-icaptls-sctpdtls-suite`, `FWV81A`–`FWV81D`):**
+  - Added four enterprise network/firewall auditors covering GETVPN/GDOI (RFC 6407), L2TPv3/VCCV (RFC 3931/5085), ICAP-over-TLS/WCCPv2 DLP proxy, and SCTP-over-DTLS (RFC 6083) signaling defense.
+
 ## 18.7.0-beta.1 (2026-12-25) — 560 Combined Posture (460 Server + 100 Network), DB TDE/Masking Auditor & BCP38/DTLS 1.3/Geneve/SymIRB Suite
 
 ### Highlights

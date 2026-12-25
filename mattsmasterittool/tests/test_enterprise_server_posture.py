@@ -482,6 +482,16 @@ def test_enterprise_server_posture_aggregates_all_12_pillars_and_markdown(monkey
         "server_netbox_device_cmdb_mapping_and_status_audit",
         "server_netbox_ip_address_dns_and_ipam_mapping_audit",
         "server_netbox_prefix_subnet_mapping_and_status_audit",
+        "server_netbox_site_status_and_facility_audit",
+        "server_network_patch_baseline_min_version_audit",
+        "server_network_patch_exec_failure_and_error_audit",
+        "server_network_patch_group_maint_window_audit",
+        "server_network_patch_plan_approval_and_change_audit",
+        "server_ocr_result_failure_and_pii_flag_audit",
+        "server_oidc_auth_state_expired_unused_audit",
+        "server_oidc_mtls_link_subject_and_upn_audit",
+        "server_oncall_contact_channel_and_https_webhook_audit",
+        "server_oncall_schedule_member_coverage_audit",
         } == keys
 
         md = grc._enterprise_server_posture_markdown(rep)
