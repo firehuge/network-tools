@@ -3313,6 +3313,198 @@ def v16_modern_cloud_zt_ot_api_rollups():
     return out
 
 
+
+V17_MILESTONE = "19.0.0-beta.1"
+V17_TABLES = (
+    "k_email_dmarc_phishing_domains", "k_saas_sspm_tenants", "k_endpoint_edr_mdm_fleets",
+    "k_nhi_secret_vault_domains", "k_sec_awareness_board_programs",
+)
+V17_ROLLUP_KEYS = (
+    "email_dmarc_phishing", "saas_sspm_oauth", "endpoint_edr_mdm_fde",
+    "nhi_secrets_vault", "sec_awareness_board_gov",
+)
+V17_AUDITOR_ENDPOINTS = [
+    "GET /api/v1/contracts/email-dmarc-mtasts-phishing-sim-audit",
+    "GET /api/v1/contracts/saas-sspm-oauth-shadow-sharing-audit",
+    "GET /api/v1/contracts/endpoint-edr-mdm-fde-cis-audit",
+    "GET /api/v1/contracts/nhi-secrets-vault-scanning-audit",
+    "GET /api/v1/contracts/sec-awareness-training-board-gov-audit",
+]
+V17_CROSSWALK_IDS = [
+    "CISA-BOD-18-01-Email-Security",
+    "CIS-SaaS-Benchmarks-SSPM",
+    "CIS-Benchmarks-Endpoint-Hardening",
+    "OWASP-NHI-Top-10",
+    "NIST-SP-800-53-AT-2-Awareness",
+]
+V17_FRAMEWORKS = (
+    "Email authentication DMARC reject / SPF / DKIM / MTA-STS / DANE and phishing-simulation click rates (CISA BOD 18-01)",
+    "SaaS security posture, SSO with MFA, SCIM deprovisioning, high-risk OAuth grants and public share links (CIS SaaS Benchmarks)",
+    "Endpoint EDR, MDM enrollment, FIPS full-disk encryption, TPM 2.0 secure boot and CIS workstation hardening (NIST SP 800-53 CM-6 / SI-3)",
+    "Non-human identity vault management, static secret age, orphaned NHIs, Git secret scanning and leaked-secret alerts (OWASP NHI Top 10)",
+    "Security awareness training, role-based training, IR tabletop exercises and board cybersecurity governance (NIST SP 800-53 AT-2 / AT-3)",
+)
+V17_POSTURE_LANDMARK = "600+ Combined Posture Domains & Pillars (520+ Server + 100 Network)"
+_V17_EMAIL_CLICK_TARGET_PCT = 4.0
+_V17_SAAS_OAUTH_FAIL_GRANTS = 3
+_V17_SAAS_SHARE_FAIL_LINKS = 5
+_V17_ENDPOINT_EDR_FAIL_PCT = 95.0
+_V17_ENDPOINT_FDE_FAIL_PCT = 97.0
+_V17_ENDPOINT_CIS_TARGET_PCT = 90.0
+_V17_NHI_VAULT_TARGET_PCT = 95.0
+_V17_AWARENESS_FAIL_PCT = 85.0
+_V17_AWARENESS_BOARD_MIN_BRIEFINGS = 2
+
+
+def v17_workforce_endpoint_nhi_rollups():
+    """Live 18.6.0-19.4.0 workforce, endpoint, SaaS and NHI assurance rollups: email DMARC / phishing simulation domains, SaaS SSPM / OAuth tenants, endpoint EDR / MDM / FDE fleets, NHI secret-vault domains and security awareness / board governance programs. Each query is a fixed SELECT; a register that is not provisioned yet counts as zero."""
+    email = _static_rows(
+        "SELECT org_id, domain_code, domain_tier, dmarc_policy, dmarc_pct, spf_hardfail_enforced, dkim_2048_rotated, "
+        "mtasts_enforcing, dane_tlsa_enabled, phishing_sim_click_rate_pct, repeat_clicker_training_pct, "
+        "spoofed_lookalike_alerts_open, status FROM k_email_dmarc_phishing_domains"
+    )
+    saas = _static_rows(
+        "SELECT org_id, tenant_code, app_tier, sso_mfa_enforced, scim_auto_deprov, high_risk_oauth_grants, "
+        "public_anonymous_share_links, stale_admin_accounts, audit_log_siem_streaming, sspm_cis_pass_pct, status "
+        "FROM k_saas_sspm_tenants"
+    )
+    endpoint = _static_rows(
+        "SELECT org_id, fleet_code, fleet_tier, status, total_endpoints, edr_active_pct, edr_tamper_protection_enabled, "
+        "mdm_enrolled_pct, fde_fips_encrypted_pct, tpm2_secure_boot_pct, cis_benchmark_pass_pct, local_admin_removed_pct, "
+        "critical_os_patch_sla_met, stale_checkin_endpoints, usb_removable_media_blocked FROM k_endpoint_edr_mdm_fleets"
+    )
+    nhi = _static_rows(
+        "SELECT org_id, domain_code, environment_tier, status, total_nhi_identities, vault_managed_pct, "
+        "dynamic_short_ttl_pct, static_secrets_over_90d, orphan_unowned_nhi_count, overprivileged_wildcard_nhi_count, "
+        "git_precommit_secret_scan_enabled, open_leaked_secret_alerts, vault_audit_siem_stream_enabled, "
+        "auto_rotation_enabled FROM k_nhi_secret_vault_domains"
+    )
+    # The security awareness / board governance register ships with a later release; check sqlite_master first.
+    awareness_present = _table_present("k_sec_awareness_board_programs")
+    awareness = _static_rows(
+        "SELECT org_id, program_code, regulatory_tier, status, headcount, annual_awareness_complete_pct, "
+        "newhire_30d_complete_pct, role_based_dev_admin_pct, overdue_learners_count, board_briefings_last_12m, "
+        "sec_materiality_playbook_tested, ciso_board_charter_current FROM k_sec_awareness_board_programs"
+    ) if awareness_present else []
+
+    def n(rows, fn):
+        return sum(1 for r in rows if fn(r))
+
+    def tot(rows, col):
+        return int(sum(max(0.0, _f(r.get(col))) for r in rows))
+
+    def off(col):
+        return lambda r: _flag(r.get(col), 0) == 0
+
+    def pos(col):
+        return lambda r: _f(r.get(col)) > 0
+
+    def policy(value):
+        return lambda r: str(r.get("dmarc_policy") or "none").strip().lower() == value
+
+    entries = [
+        {"record_count": len(email), "total_domains": len(email),
+         "dmarc_reject_count": n(email, policy("reject")),
+         "dmarc_quarantine_count": n(email, policy("quarantine")),
+         "dmarc_none_count": n(email, lambda r: str(r.get("dmarc_policy") or "none").strip().lower() not in ("reject", "quarantine")),
+         "dmarc_reject_gap_count": n(email, lambda r: not policy("reject")(r)),
+         "spf_hardfail_gap_count": n(email, off("spf_hardfail_enforced")),
+         "dkim_rotation_gap_count": n(email, off("dkim_2048_rotated")),
+         "mtasts_gap_count": n(email, off("mtasts_enforcing")),
+         "dane_tlsa_gap_count": n(email, off("dane_tlsa_enabled")),
+         "phishing_click_gap_count": n(email, lambda r: _f(r.get("phishing_sim_click_rate_pct")) > _V17_EMAIL_CLICK_TARGET_PCT),
+         "lookalike_alerts_open_total": tot(email, "spoofed_lookalike_alerts_open")},
+        {"record_count": len(saas), "total_tenants": len(saas),
+         "sso_mfa_gap_count": n(saas, off("sso_mfa_enforced")),
+         "scim_deprov_gap_count": n(saas, off("scim_auto_deprov")),
+         "high_risk_oauth_grants_total": tot(saas, "high_risk_oauth_grants"),
+         "oauth_risk_gap_count": n(saas, lambda r: _f(r.get("high_risk_oauth_grants")) >= _V17_SAAS_OAUTH_FAIL_GRANTS),
+         "public_share_links_total": tot(saas, "public_anonymous_share_links"),
+         "public_share_gap_count": n(saas, lambda r: _f(r.get("public_anonymous_share_links")) >= _V17_SAAS_SHARE_FAIL_LINKS),
+         "stale_admin_accounts_total": tot(saas, "stale_admin_accounts"),
+         "siem_streaming_gap_count": n(saas, off("audit_log_siem_streaming"))},
+        {"record_count": len(endpoint), "total_fleets": len(endpoint),
+         "total_endpoints": tot(endpoint, "total_endpoints"),
+         "edr_gap_count": n(endpoint, lambda r: _f(r.get("edr_active_pct")) < _V17_ENDPOINT_EDR_FAIL_PCT
+                            or _flag(r.get("edr_tamper_protection_enabled"), 0) == 0),
+         "mdm_gap_count": n(endpoint, lambda r: _f(r.get("mdm_enrolled_pct")) < _V17_ENDPOINT_EDR_FAIL_PCT),
+         "fde_gap_count": n(endpoint, lambda r: _f(r.get("fde_fips_encrypted_pct")) < _V17_ENDPOINT_FDE_FAIL_PCT),
+         "cis_gap_count": n(endpoint, lambda r: _f(r.get("cis_benchmark_pass_pct")) < _V17_ENDPOINT_CIS_TARGET_PCT),
+         "patch_sla_gap_count": n(endpoint, off("critical_os_patch_sla_met")),
+         "stale_checkin_endpoints_total": tot(endpoint, "stale_checkin_endpoints")},
+        {"record_count": len(nhi), "total_domains": len(nhi),
+         "total_nhi_identities": tot(nhi, "total_nhi_identities"),
+         "vault_managed_gap_count": n(nhi, lambda r: _f(r.get("vault_managed_pct")) < _V17_NHI_VAULT_TARGET_PCT),
+         "static_secrets_over_90d_total": tot(nhi, "static_secrets_over_90d"),
+         "orphan_unowned_nhi_total": tot(nhi, "orphan_unowned_nhi_count"),
+         "overprivileged_wildcard_nhi_total": tot(nhi, "overprivileged_wildcard_nhi_count"),
+         "git_secret_scan_gap_count": n(nhi, off("git_precommit_secret_scan_enabled")),
+         "open_leaked_secret_alerts_total": tot(nhi, "open_leaked_secret_alerts"),
+         "leaked_secret_alert_gap_count": n(nhi, pos("open_leaked_secret_alerts"))},
+        {"record_count": len(awareness), "total_programs": len(awareness),
+         "total_headcount": tot(awareness, "headcount"),
+         "annual_awareness_gap_count": n(awareness, lambda r: _f(r.get("annual_awareness_complete_pct")) < _V17_AWARENESS_FAIL_PCT),
+         "overdue_learners_total": tot(awareness, "overdue_learners_count"),
+         "board_briefing_gap_count": n(awareness, lambda r: _f(r.get("board_briefings_last_12m")) < _V17_AWARENESS_BOARD_MIN_BRIEFINGS),
+         "ciso_board_charter_gap_count": n(awareness, off("ciso_board_charter_current"))},
+    ]
+    gap_keys = (
+        ("dmarc_reject_gap_count", "spf_hardfail_gap_count", "dkim_rotation_gap_count", "mtasts_gap_count",
+         "phishing_click_gap_count"),
+        ("sso_mfa_gap_count", "scim_deprov_gap_count", "oauth_risk_gap_count", "public_share_gap_count"),
+        ("edr_gap_count", "mdm_gap_count", "fde_gap_count", "cis_gap_count", "patch_sla_gap_count"),
+        ("vault_managed_gap_count", "git_secret_scan_gap_count", "leaked_secret_alert_gap_count"),
+        ("annual_awareness_gap_count", "board_briefing_gap_count", "ciso_board_charter_gap_count"),
+    )
+    present = [_table_present(t) for t in V17_TABLES]
+    out = {}
+    for i, key in enumerate(V17_ROLLUP_KEYS):
+        e = dict(entries[i])
+        e["gaps"] = sum(e[k] for k in gap_keys[i])
+        e.update({"total": e["record_count"], "domain": V17_FRAMEWORKS[i], "framework": V17_FRAMEWORKS[i],
+                  "table": V17_TABLES[i], "endpoint": V17_AUDITOR_ENDPOINTS[i],
+                  "crosswalk_id": V17_CROSSWALK_IDS[i], "table_present": present[i]})
+        out[key] = e
+    net = _network_posture_domains()
+    srv = _server_posture_pillars()
+    total = sum(e["record_count"] for e in entries)
+    auditors_present = sum(1 for p in present if p)
+    out["v17_summary"] = {
+        "milestone": V17_MILESTONE,
+        "cert_pack_version": "v17",
+        "auditors_total": len(V17_ROLLUP_KEYS),
+        "auditors_present": auditors_present,
+        "total_records_tracked": total,
+        "domains_with_data": sum(1 for e in entries if e["record_count"] > 0),
+        "gaps_total": sum(out[k]["gaps"] for k in V17_ROLLUP_KEYS),
+        "combined_posture_landmark": V17_POSTURE_LANDMARK,
+    }
+    out.update({
+        "v17_milestone": V17_MILESTONE,
+        "cert_pack_version": "v17",
+        "domains_audited": len(V17_ROLLUP_KEYS),
+        "auditors_total": len(V17_ROLLUP_KEYS),
+        "auditors_present": auditors_present,
+        "tables_present_count": auditors_present,
+        "total_records": total,
+        "total_v17_tracked_records": total,
+        "domains_with_data": sum(1 for e in entries if e["record_count"] > 0),
+        "gaps_total": sum(out[k]["gaps"] for k in V17_ROLLUP_KEYS),
+        "dmarc_reject_count": entries[0]["dmarc_reject_count"],
+        "total_endpoints": entries[2]["total_endpoints"],
+        "total_nhi_identities": entries[3]["total_nhi_identities"],
+        "open_leaked_secret_alerts_total": entries[3]["open_leaked_secret_alerts_total"],
+        "v17_auditor_endpoints": list(V17_AUDITOR_ENDPOINTS),
+        "v17_crosswalk_ids": list(V17_CROSSWALK_IDS),
+        "network_posture_domains": net,
+        "server_posture_pillars": srv,
+        "combined_posture_domains_and_pillars": net + srv,
+        "posture_scale_label": f"{net + srv} Combined Posture Domains & Pillars ({srv} Server + {net} Network)",
+        "milestone_posture_target": V17_POSTURE_LANDMARK,
+    })
+    return out
+
+
 def build_enterprise_certification_pack(org_label=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -3342,6 +3534,7 @@ def build_enterprise_certification_pack(org_label=None):
     v14 = v14_enterprise_governance_rollups()
     v15 = v15_enterprise_assurance_rollups()
     v16 = v16_modern_cloud_zt_ot_api_rollups()
+    v17 = v17_workforce_endpoint_nhi_rollups()
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -3394,6 +3587,7 @@ def build_enterprise_certification_pack(org_label=None):
         "v14_milestone": V14_MILESTONE,
         "v15_milestone": V15_MILESTONE,
         "v16_milestone": V16_MILESTONE,
+        "v17_milestone": V17_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -3432,6 +3626,8 @@ def build_enterprise_certification_pack(org_label=None):
         "total_v15_tracked_records": v15["total_v15_tracked_records"],
         "v16_modern_cloud_zt_ot_api_rollups": v16,
         "total_v16_tracked_records": v16["total_v16_tracked_records"],
+        "v17_workforce_endpoint_nhi_rollups": v17,
+        "total_v17_tracked_records": v17["total_v17_tracked_records"],
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",
@@ -3509,6 +3705,7 @@ def render_certification_pack_markdown(rep):
         f"**Certification Pack v14 Milestone:** {rep.get('v14_milestone', V14_MILESTONE)} (Ed25519-Signed Milestone 16.5.0-beta.1, 420+ Combined Posture Domains & Pillars: 320+ Server + 100 Network)",
         f"**Certification Pack v15 Milestone:** {rep.get('v15_milestone', V15_MILESTONE)} (Ed25519-Signed Milestone 17.5.0-beta.1, 470+ Combined Posture Domains & Pillars: 370+ Server + 100 Network)",
         f"**Certification Pack v16 Milestone:** {rep.get('v16_milestone', V16_MILESTONE)} (Ed25519-Signed Milestone 18.5.0-beta.1, 540+ Combined Posture Domains & Pillars: 440+ Server + 100 Network)",
+        f"**Certification Pack v17 Milestone:** {rep.get('v17_milestone', V17_MILESTONE)} (Ed25519-Signed Milestone 19.0.0-beta.1, 600+ Combined Posture Domains & Pillars: 520+ Server + 100 Network)",
         "",
         f"Pillars: {s['pillars_total']} | Certified ready: {s['certified_ready']} | Remediation required: {s['remediation_required']} | "
         f"Critical blockers: {s['critical_blocker']} | Evidence records: {s['evidence_total']}",
@@ -3989,6 +4186,46 @@ def render_certification_pack_markdown(rep):
                   f"| Combined posture domains & pillars (live, v16) | {v16.get('combined_posture_domains_and_pillars', 0)} |",
                   "",
                   "**v16 crosswalks:** " + ", ".join(v16.get("v16_crosswalk_ids") or [])]
+    v17 = rep.get("v17_workforce_endpoint_nhi_rollups") or {}
+    if v17:
+        def _v17_note(key):
+            e = v17.get(key) or {}
+            return "live" if e.get("table_present") else "not yet provisioned"
+        v17s = v17.get("v17_summary") or {}
+        em = v17.get("email_dmarc_phishing") or {}
+        ss = v17.get("saas_sspm_oauth") or {}
+        ep = v17.get("endpoint_edr_mdm_fde") or {}
+        nh = v17.get("nhi_secrets_vault") or {}
+        aw = v17.get("sec_awareness_board_gov") or {}
+        lines += ["", f"## Enterprise Certification Pack v17 ({rep.get('v17_milestone', V17_MILESTONE)} — Workforce, Endpoint, SaaS & NHI Assurance Rollup)", "",
+                  f"Target milestone: **{v17.get('milestone_posture_target', V17_POSTURE_LANDMARK)}**. "
+                  f"Live posture scale: **{v17.get('posture_scale_label', '')}**.", "",
+                  "| Metric | Live Value |", "|---|---|",
+                  f"| Email DMARC / phishing-simulation domains ({BT}k_email_dmarc_phishing_domains{BT}, {_v17_note('email_dmarc_phishing')}) | {em.get('total_domains', 0)} |",
+                  f"| Domains enforcing DMARC reject | {em.get('dmarc_reject_count', 0)} |",
+                  f"| Domains not yet enforcing DMARC reject | {em.get('dmarc_reject_gap_count', 0)} |",
+                  f"| Domains with phishing-simulation click rate above 4% | {em.get('phishing_click_gap_count', 0)} |",
+                  f"| SaaS SSPM tenants ({BT}k_saas_sspm_tenants{BT}, {_v17_note('saas_sspm_oauth')}) | {ss.get('total_tenants', 0)} |",
+                  f"| Tenants without SSO with MFA | {ss.get('sso_mfa_gap_count', 0)} |",
+                  f"| Tenants without SCIM automatic deprovisioning | {ss.get('scim_deprov_gap_count', 0)} |",
+                  f"| Tenants with 3 or more high-risk OAuth grants | {ss.get('oauth_risk_gap_count', 0)} |",
+                  f"| Endpoint EDR / MDM / FDE fleets ({BT}k_endpoint_edr_mdm_fleets{BT}, {_v17_note('endpoint_edr_mdm_fde')}) | {ep.get('total_fleets', 0)} |",
+                  f"| Endpoints across tracked fleets | {ep.get('total_endpoints', 0)} |",
+                  f"| Fleets with EDR active below 95% or tamper protection off | {ep.get('edr_gap_count', 0)} |",
+                  f"| Fleets with FIPS full-disk encryption below 97% | {ep.get('fde_gap_count', 0)} |",
+                  f"| Fleets with CIS benchmark pass rate below 90% | {ep.get('cis_gap_count', 0)} |",
+                  f"| NHI secret-vault domains ({BT}k_nhi_secret_vault_domains{BT}, {_v17_note('nhi_secrets_vault')}) | {nh.get('total_domains', 0)} |",
+                  f"| Non-human identities across tracked domains | {nh.get('total_nhi_identities', 0)} |",
+                  f"| Open leaked-secret alerts | {nh.get('open_leaked_secret_alerts_total', 0)} |",
+                  f"| Security awareness / board governance programs ({BT}k_sec_awareness_board_programs{BT}, {_v17_note('sec_awareness_board_gov')}) | {aw.get('total_programs', 0)} |",
+                  f"| Programs with annual awareness completion below 85% | {aw.get('annual_awareness_gap_count', 0)} |",
+                  f"| Workforce, endpoint, SaaS & NHI auditors present (v17) | {v17s.get('auditors_present', 0)} of {v17.get('auditors_total', 0)} |",
+                  f"| Workforce, endpoint, SaaS & NHI domains with data (v17) | {v17.get('domains_with_data', 0)} |",
+                  f"| Total v17 tracked records | {v17s.get('total_records_tracked', 0)} |",
+                  f"| Total v17 assurance gaps | {v17.get('gaps_total', 0)} |",
+                  f"| Combined posture landmark (v17) | {v17s.get('combined_posture_landmark', V17_POSTURE_LANDMARK)} |",
+                  "",
+                  "**v17 crosswalks:** " + ", ".join(v17.get("v17_crosswalk_ids") or [])]
     lines += ["", "## Attestation Manifest", "", "| Evidence Endpoint | Domain | Frameworks |", "|---|---|---|"]
     for a in rep["attestation_manifest"]:
         lines.append(f"| {BT}{a['endpoint']}{BT} | {_md(a['domain'])} | {_md(', '.join(a['frameworks']))} |")

@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 19.6.0-beta.1 (2026-12-25) — 640 Combined Posture (540 Server + 100 Network) & Cert Pack v17 Workforce/Endpoint/NHI Rollup
+
+### Highlights
+- **Enterprise Server Posture 540-Pillar Milestone (`v1950-server-posture-540p-milestone`):**
+  - Added Server Posture Pillars 531–540, advancing MMIT to **640 Combined Posture Domains & Pillars (540 Server + 100 Network)**.
+- **Enterprise Certification Pack v17 & Workforce / Endpoint / SaaS / NHI Rollup (`v1920-cert-pack-v17-workforce-endpoint-nhi-rollup`):**
+  - Added Certification Pack v17 rollup endpoint in `app/p4/exec_scorecard.py` and refreshed `docs/COMPETITIVE-BATTLECARD.md`, `docs/EXECUTIVE-OVERVIEW.md`, `docs/GOVCON-CAPTURE-TO-DELIVERY.md`, and `docs/TESTING-MATRIX.md`.
+
 ## 19.5.0-beta.1 (2026-12-25) — Ed25519-Signed Milestone: 630 Combined Posture, Sec-Awareness & Board Cyber-Governance, and Milestone 19.5 Mega Network Suite
 
 ### Highlights

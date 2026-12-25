@@ -2950,6 +2950,16 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("server_cmmc_objectives", "CMMC Objective Assessment Evidence Audit", "Compliance & GRC Governance", "/api/v1/compliance/server-cmmc-objectives-audit", lambda: audit_server_cmmc_objectives()),
         ("server_cmp_audit_dates", "Compliance Audit Schedule Governance", "Compliance & GRC Governance", "/api/v1/compliance/server-cmp-audit-dates-audit", lambda: audit_server_cmp_audit_dates()),
         ("server_cmp_cdrl_log", "Contract Deliverable Log Integrity Audit", "Compliance & GRC Governance", "/api/v1/compliance/server-cmp-cdrl-log-audit", lambda: audit_server_cmp_cdrl_log()),
+        ("server_cmp_policies", "Server Compliance Policy Lifecycle & Renewal Audit", "Compliance & GRC Governance", "/api/v1/compliance/server-cmp-policies-audit", lambda: audit_server_cmp_policies()),
+        ("server_cmp_policy_acks", "Server Policy Acknowledgement & E-Signature Audit", "Compliance & GRC Governance", "/api/v1/compliance/server-cmp-policy-acks-audit", lambda: audit_server_cmp_policy_acks()),
+        ("server_cmp_qbr_snapshots", "Server QBR Snapshot Integrity & CDRL Linkage Audit", "Compliance & GRC Governance", "/api/v1/compliance/server-cmp-qbr-snapshots-audit", lambda: audit_server_cmp_qbr_snapshots()),
+        ("server_conmon_poam_links", "Server ConMon POA&M Promotion & Closure Audit", "Compliance & GRC Governance", "/api/v1/compliance/server-conmon-poam-links-audit", lambda: audit_server_conmon_poam_links()),
+        ("server_conmon_runs", "Server ConMon Monthly Execution & Attribution Audit", "Compliance & GRC Governance", "/api/v1/compliance/server-conmon-runs-audit", lambda: audit_server_conmon_runs()),
+        ("server_contact_role_defs", "Server Contact Role Definition Governance Audit", "Compliance & GRC Governance", "/api/v1/compliance/server-contact-role-defs-audit", lambda: audit_server_contact_role_defs()),
+        ("server_control_class", "Server Control Classification & Review Governance Audit", "Compliance & GRC Governance", "/api/v1/compliance/server-control-class-audit", lambda: audit_server_control_class()),
+        ("server_control_class_hist", "Server Control Classification History & Audit Trail", "Compliance & GRC Governance", "/api/v1/compliance/server-control-class-hist-audit", lambda: audit_server_control_class_hist()),
+        ("server_control_evidence_policy", "Server Control Evidence Policy & Max-Age Audit", "Compliance & GRC Governance", "/api/v1/compliance/server-control-evidence-policy-audit", lambda: audit_server_control_evidence_policy()),
+        ("server_crosswalk_custom_text", "Server Crosswalk Custom Text Attribution & Integrity Audit", "Compliance & GRC Governance", "/api/v1/compliance/server-crosswalk-custom-text-audit", lambda: audit_server_crosswalk_custom_text()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -22105,3 +22115,359 @@ async def api_server_cmp_cdrl_log_audit(request: Request, format: str = "json"):
     if format == "md":
         return PlainTextResponse(_render_core_ops_md("Server Contract Deliverable Log Integrity Audit", data), media_type="text/markdown")
     return data
+
+# ── Enterprise Server Posture Pillars 531-540 (v19.4.0-beta.1: 540p Milestone) ──
+
+
+def audit_server_cmp_policies() -> dict:
+    """Pillar 531: Compliance policy lifecycle, effective date, renewal cadence, and group scope audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, org_id, name, kind, version, effective_date, renewal_days, summary, required_groups, active FROM cmp_policies ORDER BY id")
+    findings = []
+    active_count = 0
+    for r in rows:
+        pid = r["id"]
+        name = (r["name"] or f"policy-{pid}").strip()
+        if int(r["active"] or 0):
+            active_count += 1
+            if not (r["effective_date"] or "").strip():
+                findings.append({"severity": "medium", "code": "CMP_POLICY_NO_EFFECTIVE_DATE", "resource": f"cmp_policy:{pid}", "detail": f"Active policy {name!r} has no effective_date."})
+            rdays = r["renewal_days"]
+            if rdays is None or int(rdays) <= 0 or int(rdays) > 365:
+                findings.append({"severity": "medium", "code": "CMP_POLICY_RENEWAL_CADENCE", "resource": f"cmp_policy:{pid}", "detail": f"Active policy {name!r} has non-standard renewal_days={rdays} (expected 1..365)."})
+            if not (r["required_groups"] or "").strip():
+                findings.append({"severity": "medium", "code": "CMP_POLICY_NO_REQUIRED_GROUPS", "resource": f"cmp_policy:{pid}", "detail": f"Active policy {name!r} has no required_groups assigned."})
+            if not (r["summary"] or "").strip():
+                findings.append({"severity": "medium", "code": "CMP_POLICY_NO_SUMMARY", "resource": f"cmp_policy:{pid}", "detail": f"Active policy {name!r} has an empty summary."})
+    score = max(0, 100 - len(findings) * 10)
+    return {
+        "pillar": "server_cmp_policies",
+        "score": score,
+        "status": "pass" if not findings else ("warn" if score >= 70 else "fail"),
+        "summary": {"total_policies": len(rows), "active_policies": active_count, "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-cmp-policies-audit")
+async def api_server_cmp_policies_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_cmp_policies()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Compliance Policy Lifecycle & Renewal Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_cmp_policy_acks() -> dict:
+    """Pillar 532: Policy acknowledgement version, timestamp, and e-signature linkage audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, policy_id, username, version, ts, esign_id FROM cmp_policy_acks ORDER BY id")
+    findings = []
+    for r in rows:
+        aid = r["id"]
+        user = (r["username"] or "").strip()
+        if not user:
+            findings.append({"severity": "medium", "code": "POLICY_ACK_NO_USER", "resource": f"cmp_policy_ack:{aid}", "detail": f"Policy acknowledgement {aid} has blank username."})
+        if not (r["version"] or "").strip():
+            findings.append({"severity": "medium", "code": "POLICY_ACK_NO_VERSION", "resource": f"cmp_policy_ack:{aid}", "detail": f"Policy acknowledgement {aid} for policy {r['policy_id']} is missing version."})
+        if not (r["ts"] or "").strip():
+            findings.append({"severity": "medium", "code": "POLICY_ACK_NO_TIMESTAMP", "resource": f"cmp_policy_ack:{aid}", "detail": f"Policy acknowledgement {aid} is missing acknowledgement timestamp."})
+        if r["esign_id"] is None:
+            findings.append({"severity": "medium", "code": "POLICY_ACK_NO_ESIGN", "resource": f"cmp_policy_ack:{aid}", "detail": f"Policy acknowledgement {aid} for {user or 'unknown'} lacks esign_id."})
+    score = max(0, 100 - len(findings) * 10)
+    return {
+        "pillar": "server_cmp_policy_acks",
+        "score": score,
+        "status": "pass" if not findings else ("warn" if score >= 70 else "fail"),
+        "summary": {"total_acks": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-cmp-policy-acks-audit")
+async def api_server_cmp_policy_acks_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_cmp_policy_acks()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Policy Acknowledgement & E-Signature Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_cmp_qbr_snapshots() -> dict:
+    """Pillar 533: QBR snapshot SHA-256 integrity, reporting period, and CDRL linkage audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, org_id, title, period_from, period_to, html, sha256, cdrl_id, created, who FROM cmp_qbr_snapshots ORDER BY id")
+    findings = []
+    for r in rows:
+        sid = r["id"]
+        title = (r["title"] or f"qbr-{sid}").strip()
+        if not (r["sha256"] or "").strip():
+            findings.append({"severity": "medium", "code": "QBR_SNAPSHOT_NO_SHA256", "resource": f"cmp_qbr_snapshot:{sid}", "detail": f"QBR snapshot {title!r} is missing SHA-256 digest."})
+        if not (r["period_from"] or "").strip() or not (r["period_to"] or "").strip():
+            findings.append({"severity": "medium", "code": "QBR_SNAPSHOT_NO_PERIOD", "resource": f"cmp_qbr_snapshot:{sid}", "detail": f"QBR snapshot {title!r} is missing period_from or period_to."})
+        if not (r["html"] or "").strip():
+            findings.append({"severity": "medium", "code": "QBR_SNAPSHOT_EMPTY_HTML", "resource": f"cmp_qbr_snapshot:{sid}", "detail": f"QBR snapshot {title!r} has empty HTML body."})
+        if r["cdrl_id"] is None:
+            findings.append({"severity": "medium", "code": "QBR_SNAPSHOT_NO_CDRL", "resource": f"cmp_qbr_snapshot:{sid}", "detail": f"QBR snapshot {title!r} is not linked to a cdrl_id."})
+    score = max(0, 100 - len(findings) * 10)
+    return {
+        "pillar": "server_cmp_qbr_snapshots",
+        "score": score,
+        "status": "pass" if not findings else ("warn" if score >= 70 else "fail"),
+        "summary": {"total_snapshots": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-cmp-qbr-snapshots-audit")
+async def api_server_cmp_qbr_snapshots_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_cmp_qbr_snapshots()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server QBR Snapshot Integrity & CDRL Linkage Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_conmon_poam_links() -> dict:
+    """Pillar 534: ConMon-to-POA&M promotion attribution, severity tracking, and closure audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, org_id, source_key, source_table, poam_id, severity, status, promoted_by, promoted_at, cleared_at, closed_at FROM conmon_poam_links ORDER BY id")
+    findings = []
+    for r in rows:
+        lid = r["id"]
+        sev = (r["severity"] or "").strip().lower()
+        st = (r["status"] or "").strip().lower()
+        if st == "active" and sev in ("critical", "high"):
+            if not (r["promoted_by"] or "").strip() or not (r["promoted_at"] or "").strip():
+                findings.append({"severity": "medium", "code": "CONMON_POAM_NO_PROMOTION_ATTRIB", "resource": f"conmon_poam_link:{lid}", "detail": f"Active {sev} ConMon POA&M link {r['source_key']!r} lacks promoted_by or promoted_at."})
+        if st in ("closed", "resolved") and not (r["closed_at"] or "").strip():
+            findings.append({"severity": "medium", "code": "CONMON_POAM_CLOSED_NO_TS", "resource": f"conmon_poam_link:{lid}", "detail": f"Closed ConMon POA&M link {r['source_key']!r} is missing closed_at."})
+        if st == "cleared" and not (r["cleared_at"] or "").strip():
+            findings.append({"severity": "medium", "code": "CONMON_POAM_CLEARED_NO_TS", "resource": f"conmon_poam_link:{lid}", "detail": f"Cleared ConMon POA&M link {r['source_key']!r} is missing cleared_at."})
+    score = max(0, 100 - len(findings) * 10)
+    return {
+        "pillar": "server_conmon_poam_links",
+        "score": score,
+        "status": "pass" if not findings else ("warn" if score >= 70 else "fail"),
+        "summary": {"total_links": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-conmon-poam-links-audit")
+async def api_server_conmon_poam_links_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_conmon_poam_links()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server ConMon POA&M Promotion & Closure Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_conmon_runs() -> dict:
+    """Pillar 535: Monthly ConMon execution attribution, system binding, and summary audit."""
+    from ..db import q as _q
+    rows = _q('SELECT id, system_id, month, ts, "by", summary FROM conmon_runs ORDER BY id')
+    findings = []
+    for r in rows:
+        rid = r["id"]
+        if r["system_id"] is None:
+            findings.append({"severity": "medium", "code": "CONMON_RUN_NO_SYSTEM", "resource": f"conmon_run:{rid}", "detail": f"ConMon run {rid} is missing system_id."})
+        if not (r["month"] or "").strip():
+            findings.append({"severity": "medium", "code": "CONMON_RUN_NO_MONTH", "resource": f"conmon_run:{rid}", "detail": f"ConMon run {rid} is missing month."})
+        if not (r["ts"] or "").strip() or not (r["by"] or "").strip():
+            findings.append({"severity": "medium", "code": "CONMON_RUN_NO_ATTRIB", "resource": f"conmon_run:{rid}", "detail": f"ConMon run {rid} is missing operator attribution or timestamp."})
+        if not (r["summary"] or "").strip():
+            findings.append({"severity": "medium", "code": "CONMON_RUN_NO_SUMMARY", "resource": f"conmon_run:{rid}", "detail": f"ConMon run {rid} has an empty summary."})
+    score = max(0, 100 - len(findings) * 10)
+    return {
+        "pillar": "server_conmon_runs",
+        "score": score,
+        "status": "pass" if not findings else ("warn" if score >= 70 else "fail"),
+        "summary": {"total_runs": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-conmon-runs-audit")
+async def api_server_conmon_runs_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_conmon_runs()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server ConMon Monthly Execution & Attribution Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_contact_role_defs() -> dict:
+    """Pillar 536: Contact role definition naming, org scoping, and active-state governance audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, org_id, name, active FROM contact_role_defs ORDER BY id")
+    findings = []
+    active_count = 0
+    for r in rows:
+        rid = r["id"]
+        if not (r["name"] or "").strip():
+            findings.append({"severity": "medium", "code": "CONTACT_ROLE_BLANK_NAME", "resource": f"contact_role_def:{rid}", "detail": f"Contact role definition {rid} has blank name."})
+        if r["org_id"] is None:
+            findings.append({"severity": "medium", "code": "CONTACT_ROLE_NO_ORG", "resource": f"contact_role_def:{rid}", "detail": f"Contact role definition {rid} ({r['name']!r}) is missing org_id."})
+        if int(r["active"] or 0):
+            active_count += 1
+        else:
+            findings.append({"severity": "medium", "code": "CONTACT_ROLE_INACTIVE", "resource": f"contact_role_def:{rid}", "detail": f"Contact role definition {rid} ({r['name']!r}) is inactive."})
+    score = max(0, 100 - len(findings) * 10)
+    return {
+        "pillar": "server_contact_role_defs",
+        "score": score,
+        "status": "pass" if not findings else ("warn" if score >= 70 else "fail"),
+        "summary": {"total_roles": len(rows), "active_roles": active_count, "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-contact-role-defs-audit")
+async def api_server_contact_role_defs_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_contact_role_defs()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Contact Role Definition Governance Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_control_class() -> dict:
+    """Pillar 537: Control classification state, review attestation, evidence kind, and AI-disable justification audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, framework_key, ctrl_id, class, basis, evidence_kind, state, reason, ai_disabled, reviewed_by, reviewed_ts FROM control_class ORDER BY id")
+    findings = []
+    for r in rows:
+        res = f"control_class:{r['framework_key']}:{r['ctrl_id']}"
+        if r["class"] in ("A", "B") and r["state"] == "none":
+            findings.append({"severity": "medium", "code": "CONTROL_CLASS_UNDECIDED", "resource": res, "detail": f"Class {r['class']} control {r['ctrl_id']} has state='none'."})
+        if not (r["evidence_kind"] or "").strip():
+            findings.append({"severity": "medium", "code": "CONTROL_CLASS_NO_EVIDENCE_KIND", "resource": res, "detail": f"Control {r['ctrl_id']} has no evidence_kind mapped."})
+        if int(r["ai_disabled"] or 0) and not (r["reason"] or "").strip():
+            findings.append({"severity": "medium", "code": "CONTROL_CLASS_AI_DISABLED_NO_REASON", "resource": res, "detail": f"Control {r['ctrl_id']} has ai_disabled=1 without reason."})
+        if not (r["reviewed_by"] or "").strip() or not (r["reviewed_ts"] or "").strip():
+            findings.append({"severity": "medium", "code": "CONTROL_CLASS_UNREVIEWED", "resource": res, "detail": f"Control {r['ctrl_id']} lacks reviewed_by or reviewed_ts."})
+    score = max(0, 100 - len(findings) * 10)
+    return {
+        "pillar": "server_control_class",
+        "score": score,
+        "status": "pass" if not findings else ("warn" if score >= 70 else "fail"),
+        "summary": {"total_controls": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-control-class-audit")
+async def api_server_control_class_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_control_class()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Control Classification & Review Governance Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_control_class_hist() -> dict:
+    """Pillar 538: Control classification change history attribution, justification, and state-regression audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, framework_key, ctrl_id, old_class, new_class, old_state, new_state, reason, who, ts FROM control_class_hist ORDER BY id")
+    findings = []
+    for r in rows:
+        hid = r["id"]
+        res = f"control_class_hist:{hid}"
+        if not (r["reason"] or "").strip():
+            findings.append({"severity": "medium", "code": "CONTROL_HIST_NO_REASON", "resource": res, "detail": f"Classification change {hid} on {r['ctrl_id']} has no reason."})
+        if not (r["who"] or "").strip() or not (r["ts"] or "").strip():
+            findings.append({"severity": "medium", "code": "CONTROL_HIST_NO_ATTRIB", "resource": res, "detail": f"Classification change {hid} on {r['ctrl_id']} lacks who or ts."})
+        if (r["old_state"] or "") == "decides" and (r["new_state"] or "") == "none":
+            findings.append({"severity": "medium", "code": "CONTROL_HIST_STATE_REGRESSION", "resource": res, "detail": f"Control {r['ctrl_id']} regressed from state='decides' to 'none'."})
+    score = max(0, 100 - len(findings) * 10)
+    return {
+        "pillar": "server_control_class_hist",
+        "score": score,
+        "status": "pass" if not findings else ("warn" if score >= 70 else "fail"),
+        "summary": {"total_changes": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-control-class-hist-audit")
+async def api_server_control_class_hist_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_control_class_hist()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Control Classification History & Audit Trail", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_control_evidence_policy() -> dict:
+    """Pillar 539: Control evidence freshness max-age, required evidence kinds, and policy attribution audit."""
+    from ..db import q as _q
+    rows = _q("SELECT framework_key, ctrl_id, max_age_days, required_kinds, set_by, set_ts FROM control_evidence_policy ORDER BY framework_key, ctrl_id")
+    findings = []
+    for r in rows:
+        res = f"control_evidence_policy:{r['framework_key']}:{r['ctrl_id']}"
+        mad = r["max_age_days"]
+        if mad is None or int(mad) <= 0 or int(mad) > 365:
+            findings.append({"severity": "medium", "code": "EVIDENCE_POLICY_MAX_AGE", "resource": res, "detail": f"Evidence policy for {r['ctrl_id']} has non-standard max_age_days={mad} (expected 1..365)."})
+        if not (r["required_kinds"] or "").strip():
+            findings.append({"severity": "medium", "code": "EVIDENCE_POLICY_NO_KINDS", "resource": res, "detail": f"Evidence policy for {r['ctrl_id']} has no required_kinds."})
+        if not (r["set_by"] or "").strip() or not (r["set_ts"] or "").strip():
+            findings.append({"severity": "medium", "code": "EVIDENCE_POLICY_NO_ATTRIB", "resource": res, "detail": f"Evidence policy for {r['ctrl_id']} lacks set_by or set_ts."})
+    score = max(0, 100 - len(findings) * 10)
+    return {
+        "pillar": "server_control_evidence_policy",
+        "score": score,
+        "status": "pass" if not findings else ("warn" if score >= 70 else "fail"),
+        "summary": {"total_policies": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-control-evidence-policy-audit")
+async def api_server_control_evidence_policy_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_control_evidence_policy()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Control Evidence Policy & Max-Age Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_crosswalk_custom_text() -> dict:
+    """Pillar 540: Custom crosswalk requirement text completeness and import attribution audit."""
+    from ..db import q as _q
+    rows = _q("SELECT org_id, pack_key, req_id, description, imported_by, imported_ts FROM crosswalk_custom_text ORDER BY org_id, pack_key, req_id")
+    findings = []
+    for r in rows:
+        res = f"crosswalk_custom_text:{r['org_id']}:{r['pack_key']}:{r['req_id']}"
+        desc = (r["description"] or "").strip()
+        if len(desc) < 10:
+            findings.append({"severity": "medium", "code": "CROSSWALK_TEXT_TOO_SHORT", "resource": res, "detail": f"Custom crosswalk text for {r['req_id']} is blank or too short (<10 chars)."})
+        if not (r["imported_by"] or "").strip() or not (r["imported_ts"] or "").strip():
+            findings.append({"severity": "medium", "code": "CROSSWALK_TEXT_NO_ATTRIB", "resource": res, "detail": f"Custom crosswalk text for {r['req_id']} lacks imported_by or imported_ts."})
+    score = max(0, 100 - len(findings) * 10)
+    return {
+        "pillar": "server_crosswalk_custom_text",
+        "score": score,
+        "status": "pass" if not findings else ("warn" if score >= 70 else "fail"),
+        "summary": {"total_entries": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-crosswalk-custom-text-audit")
+async def api_server_crosswalk_custom_text_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_crosswalk_custom_text()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Crosswalk Custom Text Attribution & Integrity Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
