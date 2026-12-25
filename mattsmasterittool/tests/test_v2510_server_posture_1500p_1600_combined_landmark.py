@@ -105,9 +105,9 @@ def test_v2510_server_posture_1500p_1600_combined_landmark():
             con.close()
 
             rollup = grc.audit_enterprise_server_posture()
-            assert rollup["summary"]["pillars_total"] == 1500
-            assert rollup["summary"]["pillars_total"] + 100 == 1600
-            assert len(rollup["pillars"]) == 1500
+            assert rollup["summary"]["pillars_total"] == 1525
+            assert rollup["summary"]["pillars_total"] + 100 == 1625
+            assert len(rollup["pillars"]) == 1525
             by_key = {p["key"]: p for p in rollup["pillars"]}
             for k in NEW_KEYS:
                 assert k in by_key, f"Missing landmark pillar {k}"

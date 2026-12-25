@@ -4415,6 +4415,131 @@ def v25_export_wage_gfp_sourcing_rollups(org_id=None):
     return out
 
 
+
+V26_MILESTONE = "25.5.0-beta.1"
+V26_FRAMEWORKS_ADDED = [
+    "FAR Subpart 9.5 OCI Mitigation Plans, Contracting Officer Disclosure & Firewall Enclaves",
+    "FAR Part 30 / 48 CFR 9903 CAS DS-1 Disclosure Statements & DCAA CAS Noncompliance",
+    "FAR 15.403-4 TINA Certified Cost or Pricing Data & FAR 52.215-10 Defective Pricing",
+    "FAR 4.804 Contract Closeout, FAR 42.708 Quick-Closeout & DD 1594",
+]
+# Fixed statements per register (table names are never built at runtime). Each entry is
+# (scoped to the caller organization, whole register, value kind). A register that is not provisioned yet counts as zero.
+V26_SQL = {
+    "oci_mitigation": {
+        "total_plans": (
+            "SELECT COUNT(*) AS n FROM k_govcon_oci_mitigation_plans WHERE org_id = ?",
+            "SELECT COUNT(*) AS n FROM k_govcon_oci_mitigation_plans", "int"),
+        "disclosure_gap_count": (
+            "SELECT COUNT(*) AS n FROM k_govcon_oci_mitigation_plans WHERE (COALESCE(co_disclosure_submitted, 1) = 0 OR COALESCE(co_plan_approved, 1) = 0) AND org_id = ?",
+            "SELECT COUNT(*) AS n FROM k_govcon_oci_mitigation_plans WHERE (COALESCE(co_disclosure_submitted, 1) = 0 OR COALESCE(co_plan_approved, 1) = 0)", "int"),
+        "firewall_gap_count": (
+            "SELECT COUNT(*) AS n FROM k_govcon_oci_mitigation_plans WHERE COALESCE(firewall_enclave_enforced, 1) = 0 AND org_id = ?",
+            "SELECT COUNT(*) AS n FROM k_govcon_oci_mitigation_plans WHERE COALESCE(firewall_enclave_enforced, 1) = 0", "int"),
+        "active_protest_count": (
+            "SELECT COUNT(*) AS n FROM k_govcon_oci_mitigation_plans WHERE COALESCE(open_protest_or_inquiry, 0) = 1 AND org_id = ?",
+            "SELECT COUNT(*) AS n FROM k_govcon_oci_mitigation_plans WHERE COALESCE(open_protest_or_inquiry, 0) = 1", "int"),
+        "total_contract_value_usd": (
+            "SELECT COALESCE(SUM(contract_value_usd), 0.0) AS n FROM k_govcon_oci_mitigation_plans WHERE org_id = ?",
+            "SELECT COALESCE(SUM(contract_value_usd), 0.0) AS n FROM k_govcon_oci_mitigation_plans", "usd"),
+    },
+    "cas_disclosure": {
+        "total_segments": (
+            "SELECT COUNT(*) AS n FROM k_govcon_cas_disclosure_units WHERE org_id = ?",
+            "SELECT COUNT(*) AS n FROM k_govcon_cas_disclosure_units", "int"),
+        "full_cas_count": (
+            "SELECT COUNT(*) AS n FROM k_govcon_cas_disclosure_units WHERE UPPER(TRIM(cas_tier)) = 'FULL' AND org_id = ?",
+            "SELECT COUNT(*) AS n FROM k_govcon_cas_disclosure_units WHERE UPPER(TRIM(cas_tier)) = 'FULL'", "int"),
+        "open_dcaa_noncompliance_total": (
+            "SELECT COALESCE(SUM(open_dcaa_noncompliance_count), 0) AS n FROM k_govcon_cas_disclosure_units WHERE org_id = ?",
+            "SELECT COALESCE(SUM(open_dcaa_noncompliance_count), 0) AS n FROM k_govcon_cas_disclosure_units", "int"),
+        "total_cas_award_volume_usd": (
+            "SELECT COALESCE(SUM(cas_award_volume_usd), 0.0) AS n FROM k_govcon_cas_disclosure_units WHERE org_id = ?",
+            "SELECT COALESCE(SUM(cas_award_volume_usd), 0.0) AS n FROM k_govcon_cas_disclosure_units", "usd"),
+        "total_estimated_cost_impact_usd": (
+            "SELECT COALESCE(SUM(estimated_cost_impact_usd), 0.0) AS n FROM k_govcon_cas_disclosure_units WHERE org_id = ?",
+            "SELECT COALESCE(SUM(estimated_cost_impact_usd), 0.0) AS n FROM k_govcon_cas_disclosure_units", "usd"),
+    },
+    "tina_pricing": {
+        "total_submissions": (
+            "SELECT COUNT(*) AS n FROM k_govcon_tina_pricing_submissions WHERE org_id = ?",
+            "SELECT COUNT(*) AS n FROM k_govcon_tina_pricing_submissions", "int"),
+        "ccpd_gap_count": (
+            "SELECT COUNT(*) AS n FROM k_govcon_tina_pricing_submissions WHERE COALESCE(ccpd_package_submitted, 1) = 0 AND org_id = ?",
+            "SELECT COUNT(*) AS n FROM k_govcon_tina_pricing_submissions WHERE COALESCE(ccpd_package_submitted, 1) = 0", "int"),
+        "open_defective_pricing_count": (
+            "SELECT COUNT(*) AS n FROM k_govcon_tina_pricing_submissions WHERE COALESCE(open_dcaa_defective_pricing_audit, 0) = 1 AND org_id = ?",
+            "SELECT COUNT(*) AS n FROM k_govcon_tina_pricing_submissions WHERE COALESCE(open_dcaa_defective_pricing_audit, 0) = 1", "int"),
+        "total_proposed_value_usd": (
+            "SELECT COALESCE(SUM(proposed_value_usd), 0.0) AS n FROM k_govcon_tina_pricing_submissions WHERE org_id = ?",
+            "SELECT COALESCE(SUM(proposed_value_usd), 0.0) AS n FROM k_govcon_tina_pricing_submissions", "usd"),
+        "total_estimated_price_reduction_usd": (
+            "SELECT COALESCE(SUM(estimated_price_reduction_usd), 0.0) AS n FROM k_govcon_tina_pricing_submissions WHERE org_id = ?",
+            "SELECT COALESCE(SUM(estimated_price_reduction_usd), 0.0) AS n FROM k_govcon_tina_pricing_submissions", "usd"),
+    },
+    "contract_closeout": {
+        "total_cases": (
+            "SELECT COUNT(*) AS n FROM k_govcon_contract_closeout_cases WHERE org_id = ?",
+            "SELECT COUNT(*) AS n FROM k_govcon_contract_closeout_cases", "int"),
+        "dd1594_pending_count": (
+            "SELECT COUNT(*) AS n FROM k_govcon_contract_closeout_cases WHERE COALESCE(dd1594_filed, 1) = 0 AND org_id = ?",
+            "SELECT COUNT(*) AS n FROM k_govcon_contract_closeout_cases WHERE COALESCE(dd1594_filed, 1) = 0", "int"),
+        "unsettled_rates_count": (
+            "SELECT COUNT(*) AS n FROM k_govcon_contract_closeout_cases WHERE COALESCE(final_rates_settled, 1) = 0 AND org_id = ?",
+            "SELECT COUNT(*) AS n FROM k_govcon_contract_closeout_cases WHERE COALESCE(final_rates_settled, 1) = 0", "int"),
+        "release_gap_count": (
+            "SELECT COUNT(*) AS n FROM k_govcon_contract_closeout_cases WHERE COALESCE(release_of_claims_signed, 1) = 0 AND org_id = ?",
+            "SELECT COUNT(*) AS n FROM k_govcon_contract_closeout_cases WHERE COALESCE(release_of_claims_signed, 1) = 0", "int"),
+        "total_unliquidated_funds_usd": (
+            "SELECT COALESCE(SUM(unliquidated_funds_usd), 0.0) AS n FROM k_govcon_contract_closeout_cases WHERE org_id = ?",
+            "SELECT COALESCE(SUM(unliquidated_funds_usd), 0.0) AS n FROM k_govcon_contract_closeout_cases", "usd"),
+    },
+}
+V26_TOTAL_KEYS = {
+    "oci_mitigation": "total_plans",
+    "cas_disclosure": "total_segments",
+    "tina_pricing": "total_submissions",
+    "contract_closeout": "total_cases",
+}
+
+
+def _v26_value(group, key, org):
+    """Run one fixed v26 rollup query; a missing register or any query error counts as zero."""
+    scoped, whole, kind = V26_SQL[group][key]
+    zero = 0 if kind == "int" else 0.0
+    if org is False:
+        return zero
+    try:
+        rows = q(scoped, (org,)) if isinstance(org, int) else q(whole)
+        rows = [dict(r) for r in rows]
+        val = rows[0]["n"] if rows else 0
+        if kind == "int":
+            return int(val or 0)
+        return round(float(val or 0.0), 2)
+    except Exception:
+        return zero
+
+
+def v26_oci_cas_tina_closeout_rollups(org_id=None):
+    """Live 25.5.0-beta.1 Ed25519-signed landmark rollups for the caller's organization: FAR Subpart 9.5 OCI mitigation plans, Contracting Officer disclosure gaps, firewall enclave gaps and active protests; FAR Part 30 CAS business segments, Full CAS segments, open DCAA CAS noncompliance reports, CAS award volume and estimated cost impact; FAR 15.403-4 TINA pricing submissions, certified cost or pricing data gaps, open DCAA defective-pricing audits, proposed value and estimated price reductions; and FAR 4.804 contract closeout cases, pending DD 1594 filings, unsettled final indirect rates, release-of-claims gaps and unliquidated funds. Counts are scoped to the caller organization as an INTEGER; a register that is not provisioned yet counts as zero and is never created here."""
+    org = _v21_org_int(org_id)
+    srv = _server_posture_pillars()
+    net = _network_posture_domains()
+    out = {
+        "signed_landmark_version": V26_MILESTONE,
+        "cert_pack_tier": "v26",
+        "server_posture_pillars": srv,
+        "network_posture_pillars": net,
+        "combined_posture_pillars": srv + net,
+    }
+    for group, keys in V26_SQL.items():
+        out[group] = {key: _v26_value(group, key, org) for key in keys}
+    out["total_v26_audited_records"] = sum(out[g][k] for g, k in V26_TOTAL_KEYS.items())
+    out["frameworks_added"] = list(V26_FRAMEWORKS_ADDED)
+    out["org_id"] = org if isinstance(org, int) else None
+    return out
+
+
 def build_enterprise_certification_pack(org_label=None, org_id=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -4453,6 +4578,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
     v23 = v23_shipley_dcaa_ma_ai_rollups(org_id)
     v24 = v24_subcontracting_cpars_evms_nispom_rollups(org_id)
     v25 = v25_export_wage_gfp_sourcing_rollups(org_id)
+    v26 = v26_oci_cas_tina_closeout_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -4514,6 +4640,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v23_milestone": V23_MILESTONE,
         "v24_milestone": V24_MILESTONE,
         "v25_milestone": V25_MILESTONE,
+        "v26_milestone": V26_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -4567,6 +4694,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v23_shipley_dcaa_ma_ai_rollups": v23,
         "v24_subcontracting_cpars_evms_nispom_rollups": v24,
         "v25_export_wage_gfp_sourcing_rollups": v25,
+        "v26_oci_cas_tina_closeout_rollups": v26,
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",

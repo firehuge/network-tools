@@ -99,9 +99,9 @@ def test_v2480_server_posture_1425p_compliance_privacy():
             con.close()
 
             rollup = grc.audit_enterprise_server_posture()
-            assert rollup["summary"]["pillars_total"] == 1500
-            assert rollup["summary"]["pillars_total"] + 100 == 1600
-            assert len(rollup["pillars"]) == 1500
+            assert rollup["summary"]["pillars_total"] == 1525
+            assert rollup["summary"]["pillars_total"] + 100 == 1625
+            assert len(rollup["pillars"]) == 1525
             pillar_map = {p["key"]: p for p in rollup["pillars"]}
             for k in NEW_KEYS:
                 assert k in pillar_map, f"Missing pillar {k}"

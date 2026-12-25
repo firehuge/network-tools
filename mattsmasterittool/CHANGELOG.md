@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 25.9.0-beta.1 (2026-12-25)
+
+### Highlights
+- **1,525 Server + 100 Network = 1,625 Combined Posture (`v2520-server-posture-1525p-deep-govcon-privacy-soc-infra-ops`):**
+  - Added `+25` live operational Server Posture pillars (`1501`–`1525`) covering deep GovCon, privacy, SOC, and infrastructure operations.
+- **Enterprise Certification Pack v26 & Buyer GTM Refresh (`v2410-cert-pack-v26-landmark-255-gtm-refresh`):**
+  - Added `v26_milestone` (`25.5.0-beta.1`) and OCI/CAS/TINA/Closeout rollups to `GET /api/v1/exec/enterprise-certification-pack` and refreshed all 4 Buyer GTM & Testing Matrix docs.
+- **Enterprise Firewall Suite `FWV146A`–`FWV146D` (`v2560-fw-daytime13-verbtamper650-csv1236-redos1333-suite`):**
+  - Added Legacy Daytime (`13`) / Time (`37`) / Sysstat (`11`) / Netstat (`15`) FW, HTTP Verb Tampering (`CWE-650`) & Method-Override WAF, CSV Formula Injection (`CWE-1236`) & DDE Export WAF, and ReDoS (`CWE-1333`) & JSON/XML Nesting-Depth DoS WAF guards.
+
 ## 25.8.0-beta.1 (2026-12-25)
 
 ### Highlights
