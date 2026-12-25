@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 16.5.0-beta.1 (2026-12-25) — Ed25519-Signed Milestone: Workforce IAM JML Access Recertification & Anycast DNS / QUIC-MASQUE / Zero-Trust Microseg / Wi-Fi 802.1X-RadSec Auditors
+
+### Highlights
+- **Workforce IAM Joiner-Mover-Leaver (JML), Orphaned-Account & Privileged Access Recertification Auditor (`v1620-iam-jml-access-review-audit`):**
+  - Added enterprise IAM JML lifecycle, orphaned account detection, and privileged access recertification compliance auditing with seeded demo data.
+- **4 Milestone Network & Zero-Trust Security Auditors (`v1650-fw-milestone-165-mega-suite`, `FWV66A`–`FWV66D`):**
+  - **Global Anycast DNS / BGP ECMP Health-Check DR** blackhole & withdrawal guard auditor.
+  - **QUIC / HTTP/3 & MASQUE UDP/443 DPI-Evasion Egress Firewall** auditor.
+  - **Host-Based Zero-Trust Microsegmentation (Illumio / Guardicore / WFP / nftables)** lateral-movement isolation auditor.
+  - **Enterprise Wi-Fi 802.1X / RadSec / Passpoint HS2.0 WIPS** wireless perimeter auditor.
+- **Ed25519-Signed GitHub Prerelease (`mmit-v16.5.0-beta.1`):**
+  - Signed release archives, CycloneDX SBOM, and `SHA256SUMS.sig` verified against the repository's public Ed25519 release key.
+
 ## 16.4.0-beta.1 (2026-12-25) — Multicast IGMPv3/PIM-SSM, L2 Discovery LLDP/CDP Guard, IPv6 First-Hop Security & Telecom/5G SEPP Signaling FW Auditors
 
 ### Highlights

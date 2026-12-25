@@ -536,6 +536,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/contracts/glba-nydfs500-finserv-audit` | `compliance:read` | GLBA Safeguards Rule & NYDFS 23 NYCRR Part 500 Financial Services Cybersecurity, Qualified Individual Board Report, 72-Hour Incident SLA & Annual CISO Certification auditor (JSON or Markdown) |
 | `GET /api/v1/contracts/gsa-prc-mfc-pricing-audit` | `compliance:read` | Enterprise & GovCon GSA MAS Price Reductions Clause (GSAR 552.238-81 / PRC), Most-Favored-Customer (MFC), IFF (0.75%) & TDR Commercial Sales Practice pricing auditor (JSON or Markdown) |
 | `GET /api/v1/contracts/hipaa-hitech-baa-phi-audit` | `compliance:read` | HIPAA / HITECH Business Associate Agreement, ePHI Safeguards, Security Risk Analysis & Breach Notification SLA auditor (JSON or Markdown) |
+| `GET /api/v1/contracts/iam-jml-access-review-audit` | `compliance:read` | Workforce IAM Joiner-Mover-Leaver (JML), Orphaned-Account & Privileged Access Recertification auditor (SOX ITGC / NIST 800-53 AC-2 / ISO 27001 A.5.18 / SoD) (JSON or Markdown) |
 | `GET /api/v1/contracts/insider-threat-vetting-audit` | `compliance:read` | Enterprise & GovCon insider threat program, Trusted Workforce 2.0 Continuous Vetting (SEAD 3/4) & privileged offboarding auditor (JSON or Markdown) |
 | `GET /api/v1/contracts/iso22301-bcms-bia-dr-audit` | `compliance:read` | ISO 22301:2019 Business Continuity Management (BCMS), BIA & Failover RTO/RPO Exercise Readiness auditor (JSON or Markdown) |
 | `GET /api/v1/contracts/iso27001-soc2-isms-audit` | `compliance:read` | ISO/IEC 27001:2022 ISMS & SOC 2 Type II Continuous Control, Surveillance Audit, Statement of Applicability (SoA) & Bridge-Letter Readiness auditor (JSON or Markdown) |
@@ -684,6 +685,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/ai-rdma-rocev2-fabric/audit` | `compliance:read` | Audit AI / HPC Data-Center RDMA (RoCEv2) & InfiniBand fabric security against NIST SC-7/SC-8/SC-5 |
 | `POST /api/v1/network/anycast-ddos-scrubbing-gre-pni-sec/audit` | `compliance:read` | Audit BGP Anycast DDoS scrubbing (Magic Transit/Prolexic/Radware) for always-on/sub-30s diversion, origin anti-bypass ACLs, redundant GRE/PNI return tunnels & quarterly drills |
 | `POST /api/v1/network/anycast-ddos-scrubbing-gre-return/audit` | `compliance:read` | Audit Anycast BGP DDoS scrubbing for auto-diversion, origin bypass ACLs, redundant GRE/IPsec return tunnels & RPKI ROAs |
+| `POST /api/v1/network/anycast-dns-bgp-ecmp-dr-sec/audit` | `compliance:read` | Global Anycast DNS / Edge BGP ECMP Health-Check Withdrawal & Blackhole DR Auditor |
 | `POST /api/v1/network/anycast-gslb-resilience/audit` | `compliance:read` | Audit GSLB, Anycast BGP/DNS Failover & Multi-Region Edge Resilience (NIST CP-10 / SC-5) |
 | `POST /api/v1/network/api-gateway-mtls/audit` | `compliance:read` | Audit API Gateway mTLS, OAuth2/JWT & Rate Limiting (NIST SP 800-204B / OWASP API) |
 | `POST /api/v1/network/api-gateway-waf-owasp/audit` | `compliance:read` | Audit API gateways & WAFs against OWASP API Top 10 (2023) & PCI-DSS 4.0 Req 6.4.2 |
@@ -1009,6 +1011,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/ptp-ieee1588-gnss-ntp-nts-sec/audit` | `compliance:read` | Audit IEEE 1588 PTP & NTP time-sync networks for redundant GNSS/holdover grandmasters, RFC 8915 NTS/PTP auth, locked peer ACLs & GNSS anti-spoofing detection |
 | `POST /api/v1/network/ptp-ieee1588-timing/audit` | `compliance:read` | Audit Precision Time Protocol (PTP / IEEE 1588v2) & PNT timing security against NIST SC-45 & CISA PNT |
 | `POST /api/v1/network/public-dns-caa-mta-sts-takeover/audit` | `compliance:read` | Audit public domains for DNS CAA CA locks, enforced MTA-STS & TLS-RPT, dangling-CNAME subdomain takeover prevention & zone alerts |
+| `POST /api/v1/network/quic-http3-masque-udp443-fw-sec/audit` | `compliance:read` | QUIC / HTTP/3 (RFC 9000) & MASQUE Proxy (RFC 9298) UDP/443 DPI-Evasion & Egress Firewall Auditor |
 | `POST /api/v1/network/quic-http3-transport/audit` | `compliance:read` | Audit HTTP/3 & QUIC (UDP/443) NGFW inspection & downgrade policies against NSA/CISA & NIST SC-7 |
 | `POST /api/v1/network/ransomware-lateral-containment-canary/audit` | `compliance:read` | Audit internal networks for workstation P2P SMB/RDP blocking, Tier-0 AD/backup ringfencing, internal deception canaries & automated <60s NAC/firewall quarantine kill-switches |
 | `POST /api/v1/network/ravpn-alwayson-splittunnel-hip-sec/audit` | `compliance:read` | Audit remote-access VPN gateways (GlobalProtect, Secure Client, FortiClient) for Always-On cert+FIDO2 MFA, governed split-tunnel, HIP EDR gating & disabled WebVPN |
@@ -1109,6 +1112,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/wan-optical-l1-encrypt-diversity/audit` | `compliance:read` | Audit carrier WAN & DWDM circuits for L1 OTN AES-256 / MACsec encryption, KMZ-verified physical path diversity, sub-second BFD & BGP auth |
 | `POST /api/v1/network/webhook-egress-ssrf-signing/audit` | `compliance:read` | Audit outbound webhook dispatchers for post-DNS SSRF blocking, HMAC/mTLS signing, FQDN allowlists & strict TLS |
 | `POST /api/v1/network/webrtc-turn-media-perimeter/audit` | `compliance:read` | Audit WebRTC TURN/STUN & real-time media-relay perimeter security against RFC 8656 & NIST SC-7/SC-8 |
+| `POST /api/v1/network/wifi-8021x-radsec-passpoint-wips-sec/audit` | `compliance:read` | Enterprise Wi-Fi 802.1X / RadSec (RFC 6614), Passpoint (Hotspot 2.0) & Rogue Evil-Twin WIPS Auditor |
 | `POST /api/v1/network/wifi-wpa3-eaptls-pmf-wips-guard/audit` | `compliance:read` | Audit corporate Wi-Fi 6E/7 fleets for WPA3-Enterprise EAP-TLS certs, 802.11w PMF required, WIPS rogue-AP auto-containment & dynamic VLAN role isolation |
 | `POST /api/v1/network/wifi-wpa3/audit` | `compliance:read` | Audit enterprise Wi-Fi & WPA3-Enterprise WLAN security against NIST SP 800-153 & PCI-DSS 4.0 |
 | `POST /api/v1/network/wifi6e-wpa3-ent-owe-rogue-wips/audit` | `compliance:read` | Audit enterprise campus Wi-Fi 6E/7 WLANs for WPA3-Enterprise EAP-TLS + 802.11w PMF, OWE isolated guest SSIDs, 24/7 WIPS rogue-AP/evil-twin containment & RadSec TLS AAA |
@@ -1121,6 +1125,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/zt-connector-tunnel/audit` | `compliance:read` | Audit Zero-Trust App Connectors & outbound-only reverse-proxy tunnels against CISA ZTMM & NIST 800-207 |
 | `POST /api/v1/network/zt-microperimeter-policy-drift/audit` | `compliance:read` | Audit firewall and microsegmentation baselines for zero any-any/shadow rules, GitOps sync, ticket tags & east-west deny |
 | `POST /api/v1/network/zt-microseg-host-fw-policy/audit` | `compliance:read` | Audit zero-trust host microsegmentation enclaves for Full Enforcement Tier-0 ring-fencing, east-west SMB/RDP blocks & CMDB label sync |
+| `POST /api/v1/network/zt-microseg-illumio-guardicore-hostfw-sec/audit` | `compliance:read` | Host-Based Zero-Trust Microsegmentation (Illumio / Akamai Guardicore / Windows WFP / nftables) Policy Auditor |
 | `POST /api/v1/network/zt-microsegmentation-host-ew-policy/audit` | `compliance:read` | Audit Zero-Trust host microsegmentation (Illumio/Guardicore/NSX) for enforce-mode ring-fencing, blocked tier-skipping & peer lateral port denial |
 | `POST /api/v1/network/ztna-clientless-rdp-ssh-bastion/audit` | `compliance:read` | Audit clientless ZTNA, browser-isolated RDP/SSH bastions & session recording against NIST 800-207 |
 | `POST /api/v1/network/ztna-iap-device-trust/audit` | `compliance:read` | Audit ZTNA/IAP per-app scoping, mTLS device attestation, <=12h TTL & SCIM instant revoke |

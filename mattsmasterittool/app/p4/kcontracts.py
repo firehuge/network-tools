@@ -598,6 +598,8 @@ def migrate():
             BEGIN SELECT RAISE(ABORT, 'a new CLIN starts unfunded; add a funding modification'); END""")
         c.execute("INSERT OR IGNORE INTO settings(k, v) VALUES('k_runout_days', '60')")
 
+        c.executescript(IAM_JML_ACCESS_REVIEW_SCHEMA)
+
 
 # ---------------- access ----------------
 def _gate(u):
@@ -32278,5 +32280,291 @@ def api_contracts_legal_hold_worm_retention_audit(request: Request):
             render_legal_hold_worm_retention_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-legal-hold-worm-retention-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+
+
+# ---------------- v16.20 Workforce IAM Joiner-Mover-Leaver (JML), orphaned-account & privileged access recertification ----------------
+
+IAM_JML_ACCESS_REVIEW_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_iam_jml_access_reviews (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER,
+    system_code TEXT NOT NULL,
+    system_name TEXT NOT NULL,
+    identity_store_type TEXT NOT NULL DEFAULT 'cloud_idp',
+    leaver_deprovision_sla_hours INTEGER NOT NULL DEFAULT 0,
+    orphaned_active_accounts INTEGER NOT NULL DEFAULT 0,
+    sod_toxic_conflicts_open INTEGER NOT NULL DEFAULT 0,
+    last_priv_recert_date TEXT,
+    breakglass_accounts_vaulted INTEGER NOT NULL DEFAULT 0,
+    service_accounts_owned_pct INTEGER NOT NULL DEFAULT 0,
+    owner_name TEXT,
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (org_id, system_code)
+);
+"""
+
+
+IAM_JML_STORE_TYPES = ("active_directory", "cloud_idp", "erp_sox", "pam_vault", "saas_critical")
+
+
+IAM_JML_STATUSES = ("pass", "warn", "fail")
+
+
+IAM_JML_CROSSWALK_IDS = [
+    "SOX-404-ITGC-Access",
+    "NIST-SP-800-53-AC-2",
+    "ISO-27001-A5.18-Access",
+    "AICPA-SOC2-CC6.2-CC6.3",
+    "CIS-v8-5-Account-Mgmt",
+]
+
+
+IAM_JML_LEAVER_TARGET_HOURS = 24
+IAM_JML_LEAVER_CRITICAL_HOURS = 72
+IAM_JML_RECERT_MAX_DAYS = 90
+IAM_JML_SVC_OWNER_MIN_PCT = 95
+
+
+def ensure_iam_jml_access_review_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(IAM_JML_ACCESS_REVIEW_SCHEMA)
+    except Exception:
+        pass
+
+
+def _iam_jml_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def build_iam_jml_access_review_audit(identity_store_type: str = "", status: str = "", breakglass_accounts_vaulted=None,
+                                      has_orphaned_accounts=None, has_sod_conflicts=None, q: str = "") -> dict:
+    """Audit workforce IAM identity stores for Joiner-Mover-Leaver (JML) hygiene: terminated-employee leaver deprovisioning SLA, active orphaned accounts with no HR employee or contractor record, unresolved Segregation of Duties toxic-role conflicts, quarterly privileged access recertification, break-glass emergency accounts vaulted in PAM with checkout alerting, and named human ownership of non-human service accounts."""
+    ensure_iam_jml_access_review_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    type_filter = str(identity_store_type or "").strip().lower()
+    if type_filter not in IAM_JML_STORE_TYPES:
+        type_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in IAM_JML_STATUSES:
+        status_filter = ""
+    bg_filter = _vt_bool_filter(breakglass_accounts_vaulted)
+    orphan_filter = _vt_bool_filter(has_orphaned_accounts)
+    sod_filter = _vt_bool_filter(has_sod_conflicts)
+    q_filter = str(q or "").strip().lower()
+
+    rows = _safe_rows(
+        "SELECT id, org_id, system_code, system_name, identity_store_type, leaver_deprovision_sla_hours, "
+        "orphaned_active_accounts, sod_toxic_conflicts_open, last_priv_recert_date, breakglass_accounts_vaulted, "
+        "service_accounts_owned_pct, owner_name, notes, created_at "
+        "FROM k_iam_jml_access_reviews ORDER BY system_code, id"
+    )
+
+    systems: list[dict] = []
+    for r in rows:
+        code = str(r.get("system_code") or "").strip()
+        name = str(r.get("system_name") or "").strip()
+        stype = str(r.get("identity_store_type") or "").strip().lower()
+        label = f"{code} {name}".strip()
+        found: list[dict] = []
+
+        def add(severity, fcode, crosswalk, penalty, detail):
+            found.append({"severity": severity, "code": fcode, "crosswalk_id": crosswalk, "penalty": penalty, "detail": detail})
+
+        sla_h = max(0, _ci_int(r.get("leaver_deprovision_sla_hours"), 0))
+        orphan_n = max(0, _ci_int(r.get("orphaned_active_accounts"), 0))
+        sod_n = max(0, _ci_int(r.get("sod_toxic_conflicts_open"), 0))
+        bg_ok = 1 if _bcp_flag(r.get("breakglass_accounts_vaulted"), 0) else 0
+        svc_pct = max(0, min(100, _ci_int(r.get("service_accounts_owned_pct"), 0)))
+
+        if orphan_n > 0:
+            add("critical", "iam_orphaned_active_accounts", "NIST-SP-800-53-AC-2", 35,
+                f"{label}: active orphaned accounts with no HR employment record ({orphan_n} account(s)) - SOX ITGC / NIST AC-2 failure")
+        if sod_n > 0:
+            add("critical", "iam_sod_toxic_conflicts_open", "SOX-404-ITGC-Access", 30,
+                f"{label}: unresolved Segregation of Duties toxic-role conflicts ({sod_n} conflict(s))")
+        if sla_h > IAM_JML_LEAVER_CRITICAL_HOURS:
+            add("critical", "iam_leaver_deprovision_sla_over_72h", "AICPA-SOC2-CC6.2-CC6.3", 30,
+                f"{label}: leaver deprovisioning SLA exceeds 72 hours ({sla_h} hour(s) observed)")
+        elif sla_h > IAM_JML_LEAVER_TARGET_HOURS:
+            add("high", "iam_leaver_deprovision_sla_over_24h", "AICPA-SOC2-CC6.2-CC6.3", 15,
+                f"{label}: leaver deprovisioning SLA exceeds 24-hour target ({sla_h} hour(s) observed)")
+        if bg_ok == 0:
+            add("critical", "iam_breakglass_accounts_not_vaulted", "CIS-v8-5-Account-Mgmt", 25,
+                f"{label}: break-glass emergency accounts not vaulted in PAM with checkout alerts")
+
+        recert_raw = str(r.get("last_priv_recert_date") or "").strip()
+        recert_d = _vt_date(recert_raw)
+        days_recert = (today - recert_d).days if recert_d is not None else None
+        recert_overdue = days_recert is None or days_recert > IAM_JML_RECERT_MAX_DAYS
+        if days_recert is None:
+            add("high", "iam_priv_recert_overdue_90d", "ISO-27001-A5.18-Access", 20,
+                f"{label}: quarterly privileged access recertification overdue > 90 days (recertification date missing)")
+        elif days_recert > IAM_JML_RECERT_MAX_DAYS:
+            add("high", "iam_priv_recert_overdue_90d", "ISO-27001-A5.18-Access", 20,
+                f"{label}: quarterly privileged access recertification overdue > 90 days (last completed {days_recert} day(s) ago)")
+        if svc_pct < IAM_JML_SVC_OWNER_MIN_PCT:
+            add("high", "iam_service_account_ownership_below_95_pct", "NIST-SP-800-53-AC-2", 15,
+                f"{label}: service-account human ownership below 95% threshold ({svc_pct}%)")
+
+        score = max(0, 100 - sum(f["penalty"] for f in found))
+        crit = sum(1 for f in found if f["severity"] == "critical")
+        high = sum(1 for f in found if f["severity"] == "high")
+        med = sum(1 for f in found if f["severity"] == "medium")
+        if crit > 0 or score < 60:
+            computed = "fail"
+        elif (60 <= score < 85) or high > 0 or med > 0:
+            computed = "warn"
+        else:
+            computed = "pass"
+
+        systems.append({
+            "system_id": int(r["id"]), "org_id": r.get("org_id"),
+            "system_code": code, "system_name": name,
+            "identity_store_type": stype,
+            "leaver_deprovision_sla_hours": sla_h,
+            "leaver_sla_breached": bool(sla_h > IAM_JML_LEAVER_TARGET_HOURS),
+            "orphaned_active_accounts": orphan_n,
+            "has_orphaned_accounts": bool(orphan_n > 0),
+            "sod_toxic_conflicts_open": sod_n,
+            "has_sod_conflicts": bool(sod_n > 0),
+            "last_priv_recert_date": recert_raw or None,
+            "days_since_priv_recert": days_recert,
+            "priv_recert_overdue": bool(recert_overdue),
+            "breakglass_accounts_vaulted": bg_ok,
+            "service_accounts_owned_pct": svc_pct,
+            "owner_name": str(r.get("owner_name") or "").strip(),
+            "notes": str(r.get("notes") or ""),
+            "created_at": str(r.get("created_at") or "") or None,
+            "critical_findings": crit, "high_findings": high, "medium_findings": med,
+            "score": score, "status": computed,
+            "findings": found,
+        })
+
+    if type_filter:
+        systems = [x for x in systems if x["identity_store_type"] == type_filter]
+    if status_filter:
+        systems = [x for x in systems if x["status"] == status_filter]
+    if bg_filter is not None:
+        systems = [x for x in systems if x["breakglass_accounts_vaulted"] == bg_filter]
+    if orphan_filter is not None:
+        systems = [x for x in systems if int(x["has_orphaned_accounts"]) == orphan_filter]
+    if sod_filter is not None:
+        systems = [x for x in systems if int(x["has_sod_conflicts"]) == sod_filter]
+    if q_filter:
+        systems = [x for x in systems if any(
+            q_filter in str(x.get(k) or "").lower()
+            for k in ("system_code", "system_name", "owner_name"))]
+
+    n = len(systems)
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "identity_store_type": type_filter or None,
+            "status": status_filter or None,
+            "breakglass_accounts_vaulted": None if bg_filter is None else bool(bg_filter),
+            "has_orphaned_accounts": None if orphan_filter is None else bool(orphan_filter),
+            "has_sod_conflicts": None if sod_filter is None else bool(sod_filter),
+            "q": q_filter or None,
+        },
+        "summary": {
+            "total_systems": n,
+            "pass_count": sum(1 for x in systems if x["status"] == "pass"),
+            "warn_count": sum(1 for x in systems if x["status"] == "warn"),
+            "fail_count": sum(1 for x in systems if x["status"] == "fail"),
+            "total_orphaned_accounts": sum(x["orphaned_active_accounts"] for x in systems),
+            "orphaned_systems_count": sum(1 for x in systems if x["has_orphaned_accounts"]),
+            "total_sod_conflicts": sum(x["sod_toxic_conflicts_open"] for x in systems),
+            "sod_systems_count": sum(1 for x in systems if x["has_sod_conflicts"]),
+            "sla_breach_count": sum(1 for x in systems if x["leaver_sla_breached"]),
+            "breakglass_gap_count": sum(1 for x in systems if x["breakglass_accounts_vaulted"] == 0),
+            "recert_overdue_count": sum(1 for x in systems if x["priv_recert_overdue"]),
+            "service_acct_gap_count": sum(1 for x in systems if x["service_accounts_owned_pct"] < IAM_JML_SVC_OWNER_MIN_PCT),
+            "avg_iam_score": round(sum(x["score"] for x in systems) / n, 1) if n else 100.0,
+        },
+        "systems": systems,
+        "crosswalk_ids": list(IAM_JML_CROSSWALK_IDS),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "days_since_priv_recert is the number of days since the last completed quarterly privileged access recertification, or null when the date is missing",
+            "score starts at 100 and subtracts the penalty of each finding, floored at 0",
+            "status is fail when any critical finding exists or score is below 60, warn when score is 60 to 84 or any high or medium finding exists, else pass",
+            "active orphaned accounts with no HR employment record, unresolved Segregation of Duties toxic-role conflicts, a leaver deprovisioning SLA above 72 hours and break-glass emergency accounts not vaulted in PAM are critical",
+            "a leaver deprovisioning SLA above 24 and up to 72 hours, a missing or more than 90-day-old privileged access recertification and service-account human ownership below 95% are high",
+            "sla_breach_count counts systems whose leaver deprovisioning SLA exceeds the 24-hour target",
+            "crosswalk identifiers only; no licensed standard text is stored",
+        ],
+    }
+
+
+def render_iam_jml_access_review_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _iam_jml_md
+    lines = [
+        "# Workforce IAM Joiner-Mover-Leaver (JML), Orphaned-Account & Privileged Access Recertification Audit (SOX ITGC / NIST 800-53 AC-2 / ISO 27001 A.5.18 / SoD)",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Systems audited: {s['total_systems']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Average IAM score: {s['avg_iam_score']} / 100",
+        f"- Systems with active orphaned accounts: {s['orphaned_systems_count']} ({s['total_orphaned_accounts']} account(s) total)",
+        f"- Systems with open Segregation of Duties toxic-role conflicts: {s['sod_systems_count']} ({s['total_sod_conflicts']} conflict(s) total)",
+        f"- Systems with leaver deprovisioning SLA above the 24-hour target: {s['sla_breach_count']}",
+        f"- Systems with break-glass emergency accounts not vaulted in PAM: {s['breakglass_gap_count']}",
+        f"- Systems with privileged access recertification missing or older than 90 days: {s['recert_overdue_count']}",
+        f"- Systems with service-account human ownership below 95%: {s['service_acct_gap_count']}",
+        "",
+        "## Systems",
+        "",
+        "| System | Name | Store type | Score | Status | Leaver SLA (h) | Orphaned | SoD open | Last priv recert | Days since recert | Break-glass vaulted | Svc acct owned % |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in rep["systems"]:
+        dv = lambda v: "-" if v is None else str(v)
+        lines.append(
+            f"| {md(x['system_code'])} | {md(x['system_name'])} | {md(x['identity_store_type'])} | {x['score']} | {x['status']} | "
+            f"{x['leaver_deprovision_sla_hours']} | {x['orphaned_active_accounts']} | {x['sod_toxic_conflicts_open']} | "
+            f"{dv(x['last_priv_recert_date'])} | {dv(x['days_since_priv_recert'])} | {x['breakglass_accounts_vaulted']} | {x['service_accounts_owned_pct']} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["systems"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['system_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/iam-jml-access-review-audit")
+def api_contracts_iam_jml_access_review_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_iam_jml_access_review_audit(
+        identity_store_type=p.get("identity_store_type") or "", status=p.get("status") or "",
+        breakglass_accounts_vaulted=p.get("breakglass_accounts_vaulted"),
+        has_orphaned_accounts=p.get("has_orphaned_accounts"),
+        has_sod_conflicts=p.get("has_sod_conflicts"), q=p.get("q") or "",
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_iam_jml_access_review_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-iam-jml-access-review-audit.md"'},
         )
     return JSONResponse(rep)
