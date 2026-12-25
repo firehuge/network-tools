@@ -1933,3 +1933,230 @@ def api_audit_log_retention_au11(request: Request, min_active_days: int = 365, f
     if str(format or "").lower() in ("md", "markdown"):
         return PlainTextResponse(_audit_log_retention_au11_markdown(report), media_type="text/markdown; charset=utf-8")
     return JSONResponse(report)
+
+
+def _dr_parse_dt(raw: str):
+    txt = str(raw or "").strip()
+    if not txt:
+        return None
+    for fmt in ("%Y-%m-%dT%H:%M:%SZ", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d"):
+        try:
+            return datetime.strptime(txt[:19], fmt).replace(tzinfo=timezone.utc)
+        except ValueError:
+            continue
+    return None
+
+
+def _dr_table_exists(c, name: str) -> bool:
+    return bool(c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone())
+
+
+def audit_dr_readiness_cp4(default_cadence_days: int = 180, default_review_days: int = 365) -> dict:
+    """Audit server & service disaster recovery targets, live failover exercises,
+    RTO/RPO attainment, and formal contingency plan reviews against
+    NIST SP 800-53 CP-2 / CP-4 / CP-10, FedRAMP Moderate/High, ISO 22301, and SOC 2 A1.3."""
+    cadence_def = max(30, min(int(default_cadence_days or 180), 730))
+    review_def = max(30, min(int(default_review_days or 365), 730))
+    now_dt = datetime.now(timezone.utc)
+
+    findings = []
+    penalty = 0
+
+    def _add(code: str, severity: str, control: str, resource: str, detail: str, weight: int):
+        nonlocal penalty
+        penalty += weight
+        findings.append({
+            "code": code,
+            "severity": severity,
+            "control": control,
+            "resource": resource,
+            "detail": detail,
+        })
+
+    targets_total = 0
+    targets_tested = 0
+    targets_overdue = 0
+    rto_breaches = 0
+    rpo_breaches = 0
+    exercises_failed = 0
+    plans_total = 0
+    plans_overdue = 0
+
+    from ..db import conn as _db_conn
+    with _db_conn() as c:
+        if _dr_table_exists(c, "dr_service_targets"):
+            trows = c.execute(
+                "SELECT id, service_name, tier, target_rto_minutes, target_rpo_minutes, "
+                "test_cadence_days, recovery_site, owner_name, status "
+                "FROM dr_service_targets WHERE lower(coalesce(status,'active'))='active' ORDER BY id"
+            ).fetchall()
+            targets_total = len(trows)
+            has_ex = _dr_table_exists(c, "dr_exercises")
+            for t in trows:
+                svc = str(t["service_name"] or f"target#{t['id']}")
+                tier = str(t["tier"] or "tier1_high").lower()
+                is_tier1 = ("tier1" in tier) or ("high" in tier) or ("crit" in tier)
+                cad = max(30, int(t["test_cadence_days"] or cadence_def))
+                if not str(t["recovery_site"] or "").strip():
+                    _add("DR_MISSING_RECOVERY_SITE", "high", "CP-7", svc, "Active DR service target has no designated off-site recovery location", 10)
+                if not str(t["owner_name"] or "").strip():
+                    _add("DR_MISSING_OWNER", "medium", "CP-2", svc, "Active DR service target has no assigned recovery owner", 5)
+
+                ex = None
+                if has_ex:
+                    ex = c.execute(
+                        "SELECT id, exercise_type, executed_at, actual_rto_minutes, actual_rpo_minutes, sla_status, outcome "
+                        "FROM dr_exercises WHERE target_id=? ORDER BY executed_at DESC, id DESC LIMIT 1",
+                        (t["id"],),
+                    ).fetchone()
+                if not ex:
+                    targets_overdue += 1
+                    _add(
+                        "DR_NEVER_TESTED",
+                        "critical" if is_tier1 else "high",
+                        "CP-4",
+                        svc,
+                        f"No DR exercise recorded for {tier} service target",
+                        18 if is_tier1 else 12,
+                    )
+                    continue
+
+                targets_tested += 1
+                ex_dt = _dr_parse_dt(ex["executed_at"])
+                if ex_dt is not None:
+                    age_d = max(0, int((now_dt - ex_dt).total_seconds() // 86400))
+                    if age_d > cad:
+                        targets_overdue += 1
+                        _add("DR_TEST_OVERDUE", "high", "CP-4", svc, f"Last DR exercise was {age_d}d ago (cadence {cad}d)", 12)
+                outcome = str(ex["outcome"] or "").strip().lower()
+                if outcome and outcome not in ("passed", "pass", "success", "met"):
+                    exercises_failed += 1
+                    _add("DR_EXERCISE_FAILED", "critical", "CP-4", svc, f"Latest DR exercise outcome was '{ex['outcome']}'", 18)
+                t_rto = int(t["target_rto_minutes"] or 0)
+                a_rto = int(ex["actual_rto_minutes"] or 0)
+                if t_rto > 0 and a_rto > t_rto:
+                    rto_breaches += 1
+                    _add("DR_RTO_BREACH", "high", "CP-10", svc, f"Actual RTO {a_rto}m exceeded target {t_rto}m", 12)
+                t_rpo = int(t["target_rpo_minutes"] or 0)
+                a_rpo = int(ex["actual_rpo_minutes"] or 0)
+                if t_rpo > 0 and a_rpo > t_rpo:
+                    rpo_breaches += 1
+                    _add("DR_RPO_BREACH", "high", "CP-9", svc, f"Actual RPO {a_rpo}m exceeded target {t_rpo}m", 12)
+                ex_type = str(ex["exercise_type"] or "").strip().lower()
+                if is_tier1 and ex_type == "tabletop":
+                    _add("DR_TIER1_TABLETOP_ONLY", "medium", "CP-4(1)", svc, "Tier-1 critical service last tested via tabletop only (functional failover test required)", 8)
+
+        if _dr_table_exists(c, "cmp_dr_plans"):
+            prows = c.execute(
+                "SELECT id, name, rto_min, rpo_min, failover_steps, owner, review_days, last_reviewed "
+                "FROM cmp_dr_plans ORDER BY id"
+            ).fetchall()
+            plans_total = len(prows)
+            has_pt = _dr_table_exists(c, "cmp_dr_tests")
+            for p in prows:
+                pname = str(p["name"] or f"plan#{p['id']}")
+                if not str(p["failover_steps"] or "").strip():
+                    _add("DR_PLAN_MISSING_RUNBOOK", "high", "CP-2", pname, "Contingency plan has no documented failover runbook steps", 10)
+                rev_lim = max(30, int(p["review_days"] or review_def))
+                rdt = _dr_parse_dt(p["last_reviewed"])
+                if rdt is None:
+                    plans_overdue += 1
+                    _add("DR_PLAN_REVIEW_OVERDUE", "medium", "CP-2(1)", pname, "Contingency plan has never been formally reviewed", 8)
+                else:
+                    rage = max(0, int((now_dt - rdt).total_seconds() // 86400))
+                    if rage > rev_lim:
+                        plans_overdue += 1
+                        _add("DR_PLAN_REVIEW_OVERDUE", "medium", "CP-2(1)", pname, f"Contingency plan last reviewed {rage}d ago (limit {rev_lim}d)", 8)
+                if has_pt:
+                    pt = c.execute(
+                        "SELECT actual_rto_min, actual_rpo_min, result FROM cmp_dr_tests WHERE plan_id=? ORDER BY test_date DESC, id DESC LIMIT 1",
+                        (p["id"],),
+                    ).fetchone()
+                    if pt:
+                        res = str(pt["result"] or "").strip().lower()
+                        if res and res not in ("pass", "passed", "success", "met"):
+                            exercises_failed += 1
+                            _add("DR_PLAN_TEST_FAILED", "high", "CP-4", pname, f"Latest formal DR plan test result was '{pt['result']}'", 14)
+                        if p["rto_min"] and pt["actual_rto_min"] and int(pt["actual_rto_min"]) > int(p["rto_min"]):
+                            rto_breaches += 1
+                            _add("DR_PLAN_RTO_BREACH", "high", "CP-10", pname, f"Plan test actual RTO {pt['actual_rto_min']}m > target {p['rto_min']}m", 10)
+                        if p["rpo_min"] and pt["actual_rpo_min"] and int(pt["actual_rpo_min"]) > int(p["rpo_min"]):
+                            rpo_breaches += 1
+                            _add("DR_PLAN_RPO_BREACH", "high", "CP-9", pname, f"Plan test actual RPO {pt['actual_rpo_min']}m > target {p['rpo_min']}m", 10)
+
+    score = max(0, min(100, 100 - penalty))
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+
+    return {
+        "audited_at": now_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "frameworks": [
+            "NIST SP 800-53 CP-2 (Contingency Plan)",
+            "NIST SP 800-53 CP-4 (Contingency Plan Testing)",
+            "NIST SP 800-53 CP-10 (System Recovery & Reconstitution)",
+            "ISO 22301 / SOC 2 A1.3",
+        ],
+        "summary": {
+            "score": score,
+            "grade": grade,
+            "total_findings": len(findings),
+            "targets_total": targets_total,
+            "targets_tested": targets_tested,
+            "targets_overdue": targets_overdue,
+            "rto_breaches": rto_breaches,
+            "rpo_breaches": rpo_breaches,
+            "exercises_failed": exercises_failed,
+            "plans_total": plans_total,
+            "plans_overdue": plans_overdue,
+        },
+        "thresholds": {
+            "default_cadence_days": cadence_def,
+            "default_review_days": review_def,
+        },
+        "findings": findings,
+    }
+
+
+def _dr_readiness_cp4_markdown(report: dict) -> str:
+    s = report["summary"]
+    lines = [
+        "# Server Disaster Recovery & RTO/RPO Readiness Audit (NIST CP-2 / CP-4 / CP-10 / ISO 22301)",
+        "",
+        f"- **Audited At:** {report['audited_at']}",
+        f"- **Overall Score:** {s['score']}/100 (Grade {s['grade']})",
+        f"- **Service Targets:** {s['targets_total']} active ({s['targets_tested']} tested, {s['targets_overdue']} untested/overdue)",
+        f"- **RTO / RPO Breaches:** {s['rto_breaches']} / {s['rpo_breaches']} (Failed Exercises: {s['exercises_failed']})",
+        f"- **Formal DR Plans:** {s['plans_total']} total ({s['plans_overdue']} review overdue)",
+        "",
+        "| Severity | Control | Code | Resource | Detail |",
+        "|---|---|---|---|---|",
+    ]
+    for f in report["findings"]:
+        lines.append(f"| {f['severity']} | {f['control']} | {f['code']} | {f['resource']} | {f['detail']} |")
+    if not report["findings"]:
+        lines.append("| clean | CP-2/CP-4 | CLEAN | all | All DR targets, exercises, and contingency plans verified |")
+    return chr(10).join(lines) + chr(10)
+
+
+@router.get("/api/v1/compliance/dr-readiness-audit")
+def api_dr_readiness_cp4_audit(
+    request: Request,
+    default_cadence_days: int = 180,
+    default_review_days: int = 365,
+    format: str = "json",
+):
+    from . import apiq
+
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        u = user(request)
+        require(u, *VIEW)
+
+    report = audit_dr_readiness_cp4(
+        default_cadence_days=default_cadence_days,
+        default_review_days=default_review_days,
+    )
+    if str(format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_dr_readiness_cp4_markdown(report), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(report)

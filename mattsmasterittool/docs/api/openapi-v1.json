@@ -17325,6 +17325,101 @@
         ]
       }
     },
+    "/api/v1/compliance/dr-readiness-audit": {
+      "get": {
+        "operationId": "auditDrReadinessCp4",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "default_cadence_days",
+            "required": false,
+            "schema": {
+              "default": 180,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "default_review_days",
+            "required": false,
+            "schema": {
+              "default": 365,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit server DR service targets, failover exercises, RTO/RPO attainment, and contingency plan reviews (NIST SP 800-53 CP-2/CP-4/CP-10, ISO 22301, SOC 2 A1.3)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/evidence-pack": {
       "get": {
         "description": "Aggregates live CMDB, Agent SBOM/KEV/EPSS, OS EOL, NIST OSCAL, TLS cert, firewall EDL/BGP, and POA&M evidence into an auditor-ready JSON pack (?framework=CMMC-L2|FEDRAMP-MODERATE|FEDRAMP-HIGH|NIST-800-53).",
@@ -55781,6 +55876,101 @@
           }
         ],
         "summary": "Audit multi-vendor IPsec/IKEv2 VPN configs against NIST SP 800-77 Rev 1 & FIPS 140-3",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/waf-api/audit": {
+      "post": {
+        "description": "Audits active WAF blocking mode, OWASP CRS SQLi/XSS/RCE coverage, API schema/method enforcement, L7 bot defense/rate-limiting, security response headers, and server banner suppression across 5 WAF/ADC vendors.",
+        "operationId": "auditWafApiSecurity",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "checks": {
+                      "description": "Per-control WAF & API security check outcomes",
+                      "type": "array"
+                    },
+                    "generated_at": {
+                      "description": "UTC ISO timestamp of evaluation",
+                      "type": "string"
+                    },
+                    "pci_waf_ready": {
+                      "description": "Whether the WAF meets PCI-DSS 4.0 Req 6.4.2 active blocking baseline",
+                      "type": "boolean"
+                    },
+                    "recommendations": {
+                      "description": "Prioritized WAF & API hardening actions",
+                      "type": "array"
+                    },
+                    "vendor": {
+                      "description": "Detected or specified WAF / ADC / reverse-proxy vendor",
+                      "type": "string"
+                    },
+                    "waf_grade": {
+                      "description": "WAF/API security letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "waf_score": {
+                      "description": "OWASP & PCI-DSS 4.0 Req 6.4.2 WAF/API security score (0-100)",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit multi-vendor WAF, reverse-proxy & OWASP API security against PCI-DSS 4.0 Req 6.4.2",
         "tags": [
           "Firewall"
         ]

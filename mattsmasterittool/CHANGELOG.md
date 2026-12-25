@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 0.97.0-beta.1 (2026-12-24)
+- Added Multi-Vendor WAF, Reverse-Proxy & OWASP API Security Auditor (PCI-DSS 4.0 Req 6.4.2 / NIST SI-10: `POST /api/v1/network/waf-api/audit` and `/network/waf-api/audit.md`).
+- Added NIST CP-2/CP-4/CP-10, ISO 22301 & SOC 2 A1.3 DR Service Targets, Live Exercises & RTO/RPO Readiness Auditor (`GET /api/v1/compliance/dr-readiness-audit`, JSON & Markdown).
+
 ## 0.96.0-beta.1 (2026-12-24)
 - Added Multi-Vendor SD-WAN, SASE & Cloud-Edge Security Auditor (NIST SP 800-207 / CISA Cloud TRA: `POST /api/v1/network/sdwan-edge/audit` and `/network/sdwan-edge/audit.md`).
 - Added Unified Cross-Domain Enterprise & GovCon Board Risk Register (`GET /api/v1/exec/board-risk-register`, JSON & Markdown) and refreshed Buyer GTM docs.
