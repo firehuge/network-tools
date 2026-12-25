@@ -35084,6 +35084,74 @@
         ]
       }
     },
+    "/api/v1/contracts/zero-trust-m2209-governance-audit": {
+      "get": {
+        "description": "Audits k_zero_trust_governance_programs against OMB M-22-09 Moving the U.S. Government Toward Zero Trust Cybersecurity Principles, the CISA Zero Trust Maturity Model (ZTMM) v2.0 five-pillar framework, the DoD Zero Trust Strategy and FY2027 Target Level implementation plan, and NIST SP 800-207 Zero Trust Architecture; flags phishing-resistant MFA (FIDO2/PIV/WebAuthn) adoption below the 75% mandate, two or more pillars stuck at the Traditional maturity stage, a passed Zero Trust target deadline with average pillar maturity below Advanced 3.0, phishing-resistant MFA adoption below the 95% enterprise target, managed endpoint EDR enrollment below 90%, east-west internal traffic encryption below 80%, an unfunded Zero Trust budget gap of 250,000 USD or more, a single pillar at the Traditional stage, a missing CIO/CISO executive sponsor and a Zero Trust POA&M backlog of 10 or more open items; returns per-program pillar maturity average, traditional pillar count, budget gap, days to deadline, Zero Trust readiness score and PASS/WARN/FAIL grade, summary KPIs, overall grade and prioritized remediation (?framework_profile=omb_m2209|dod_zt_fy27|cisa_ztmm_2_0|enterprise_zt&status=active|remediating|at_risk|certified&at_risk_only=1|true|0|false&funding_gap_only=1|true|0|false&contract_id=&format=md).",
+        "operationId": "getZeroTrustM2209GovernanceAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Enterprise & Federal Zero Trust Architecture (OMB M-22-09 / CISA ZTMM 2.0 / DoD Zero Trust FY27) executive governance & pillar maturity auditor (JSON or Markdown)",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/{kid}/evm": {
       "get": {
         "description": "Returns paginated period-by-period Earned Value Management metrics (BAC, PV/BCWS, EV/BCWP, AC/ACWP, CV, SV, CPI, SPI, EAC, ETC, VAC, TCPI) for a contract.",
@@ -58220,6 +58288,105 @@
         ]
       }
     },
+    "/api/v1/network/dhcp-snooping-arp-ndp-spoof/audit": {
+      "post": {
+        "description": "Evaluates first-hop Layer-2/Layer-3 anti-spoofing defenses against NIST SC-7 and CIS L2 Benchmarks.",
+        "operationId": "auditDhcpSnoopingArpNdpSpoof",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "dai_enabled": {
+                      "description": "Dynamic ARP Inspection (DAI) enforced on access ports",
+                      "type": "boolean"
+                    },
+                    "dhcp_snooping_enabled": {
+                      "description": "DHCP Snooping enabled with trusted uplinks only",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified first-hop spoofing gaps",
+                      "type": "array"
+                    },
+                    "ip_source_guard_enabled": {
+                      "description": "IP Source Guard binding enforced",
+                      "type": "boolean"
+                    },
+                    "ipv6_savi_nd_inspection": {
+                      "description": "IPv6 SAVI / Neighbor Discovery inspection enabled",
+                      "type": "boolean"
+                    },
+                    "score": {
+                      "description": "First-hop anti-spoofing score (0-100)",
+                      "type": "integer"
+                    },
+                    "status": {
+                      "description": "Compliance status (PASS/WARN/FAIL)",
+                      "type": "string"
+                    },
+                    "vlan_zone": {
+                      "description": "Access VLAN or site zone identifier",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit access VLANs for DHCP Snooping, Dynamic ARP Inspection, IP Source Guard & IPv6 SAVI",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/dns-egress/audit": {
       "post": {
         "description": "Audits DoT/DoH encrypted upstream DNS, DNSSEC validation, direct port-53 bypass blocking, DNS sinkholing/RPZ, open WAN resolver exposure, and egress allow-list discipline across 7 firewall/router vendors.",
@@ -62712,6 +62879,109 @@
           }
         ],
         "summary": "Audit IoT, BMS & medical-device profiling, VLAN isolation & NAC quarantine (NIST SP 800-213)",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/ips-ids-signature-tuning/audit": {
+      "post": {
+        "description": "Evaluates IPS/IDS inline prevention posture against NIST SI-4 and CISA BOD 22-01.",
+        "operationId": "auditIpsIdsSignatureTuning",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "blanket_bypass_rules": {
+                      "description": "Count of overly broad ANY/ANY IPS bypass exceptions",
+                      "type": "integer"
+                    },
+                    "critical_cve_inline_block": {
+                      "description": "Critical/High signatures set to inline block/drop",
+                      "type": "boolean"
+                    },
+                    "engine": {
+                      "description": "IPS engine (PaloAlto/FortiGuard/Firepower/Suricata/Snort)",
+                      "type": "string"
+                    },
+                    "fail_open_unmonitored": {
+                      "description": "Bypass/fail-open active without SOC alerting",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified IPS/IDS gaps",
+                      "type": "array"
+                    },
+                    "score": {
+                      "description": "IPS/IDS prevention hygiene score (0-100)",
+                      "type": "integer"
+                    },
+                    "sensor_id": {
+                      "description": "IPS/IDS sensor or NGFW cluster identifier",
+                      "type": "string"
+                    },
+                    "signature_age_hours": {
+                      "description": "Hours since last threat signature DB update",
+                      "type": "number"
+                    },
+                    "status": {
+                      "description": "Compliance status (PASS/WARN/FAIL)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit NGFW IPS/IDS inline block mode, <=24h signature currency, bypass exceptions & fail-open alerts",
         "tags": [
           "Firewall"
         ]
@@ -69777,6 +70047,109 @@
         ]
       }
     },
+    "/api/v1/network/routing-protocol-auth-bfd/audit": {
+      "post": {
+        "description": "Evaluates L3 routing control-plane security against DISA STIG Router L3 and RFC 7454.",
+        "operationId": "auditRoutingProtocolAuthBfd",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "auth_strength": {
+                      "description": "Peering authentication (TCP-AO/HMAC-SHA256/MD5/none)",
+                      "type": "string"
+                    },
+                    "bfd_enabled": {
+                      "description": "Bidirectional Forwarding Detection (BFD) fast failover enabled",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified routing security gaps",
+                      "type": "array"
+                    },
+                    "gtsm_ttl_security": {
+                      "description": "BGP GTSM (RFC 5082) or passive-interface default enabled",
+                      "type": "boolean"
+                    },
+                    "max_prefix_limit": {
+                      "description": "Maximum-prefix circuit breaker configured",
+                      "type": "boolean"
+                    },
+                    "protocol": {
+                      "description": "Routing protocol (BGP/OSPF/IS-IS/EIGRP)",
+                      "type": "string"
+                    },
+                    "router_id": {
+                      "description": "Core or edge router identifier",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Routing control-plane security score (0-100)",
+                      "type": "integer"
+                    },
+                    "status": {
+                      "description": "Compliance status (PASS/WARN/FAIL)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit BGP/OSPF/IS-IS peering for TCP-AO/HMAC-SHA256 auth, GTSM TTL security, max-prefix & BFD",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/rule-decommission/audit": {
       "post": {
         "description": "Audits PAN-OS, FortiOS, Cisco ASA/FTD, Juniper SRX, and Check Point policy exports for zero-hit stale rules, unmanaged temporary bypasses, broad any/any permits, disabled/shadowed clutter, rule-owner metadata, and 6-month PCI-DSS 4.0 Req 1.2.7 review readiness.",
@@ -72049,6 +72422,105 @@
           }
         ],
         "summary": "Audit Istio/Linkerd/Cilium service meshes for strict mTLS, <=24h SPIFFE rotation & L7 default-deny",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/shadow-iot-unmanaged-asset/audit": {
+      "post": {
+        "description": "Evaluates asset visibility and shadow IoT containment against CISA BOD 23-01 and NIST CM-8.",
+        "operationId": "auditShadowIotUnmanagedAsset",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "auto_quarantine_enabled": {
+                      "description": "Unknown MAC/fingerprint devices auto-quarantined",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified unmanaged asset gaps",
+                      "type": "array"
+                    },
+                    "iot_isolated_dedicated_vlan": {
+                      "description": "IoT/BAS devices isolated in dedicated non-routable VLAN",
+                      "type": "boolean"
+                    },
+                    "rogue_nat_ap_detected": {
+                      "description": "Unauthorized NAT router or rogue Wi-Fi AP detected",
+                      "type": "boolean"
+                    },
+                    "score": {
+                      "description": "Asset visibility & shadow IoT containment score (0-100)",
+                      "type": "integer"
+                    },
+                    "status": {
+                      "description": "Compliance status (PASS/WARN/FAIL)",
+                      "type": "string"
+                    },
+                    "unmanaged_device_count": {
+                      "description": "Unclassified or shadow IoT/OT endpoints detected",
+                      "type": "integer"
+                    },
+                    "zone_id": {
+                      "description": "Network zone or site identifier",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit network zones for unmanaged endpoints, rogue NAT/APs, IoT VLAN isolation & auto-quarantine",
         "tags": [
           "Firewall"
         ]

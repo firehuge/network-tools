@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 8.2.0-beta.1 (2026-12-25)
+- **Firewall IPS/IDS, DHCP Snooping/DAI/SAVI, Core Routing Auth/BFD & Shadow IoT Discovery Suite (`v820-fw-ips-dai-routing-iot-suite`):** Added NGFW IPS/IDS Signature Currency, DHCP Snooping/DAI/IPv6 SAVI, Core Routing Protocol Auth/GTSM/Prefix-Limit/BFD, and Unmanaged Asset / Shadow IoT Discovery Auditors.
+
 ## 8.1.0-beta.1 (2026-12-25)
 - **80-Pillar Enterprise Server Posture Milestone (`v810-server-posture-80p-milestone` — 180 Combined Network + Server Posture Domains & Pillars):** Wired Pillars 76–80 into `GET /api/v1/compliance/enterprise-server-posture` (AI Eval Guardrails & Golden-Set, Server Catalog Provisioning & Access-Grant, SNMPv3 Trap Security & Drop-Rate, Change Freeze/CAB Model & Rollback-Incident, CIS Controls v8 IG1–IG3 Rollup & Mapping Coverage).
 - **DoD 8140 / NICE Cyber-Workforce Certification & Contract Key-Personnel Bench Auditor (`v790-workforce-8140-key-personnel-audit`):** Added `GET /api/v1/contracts/workforce-8140-key-personnel-audit` (JSON + `?format=md`), key-personnel bench coverage, and seeded demo data.

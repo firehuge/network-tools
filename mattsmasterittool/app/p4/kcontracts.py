@@ -538,6 +538,7 @@ def migrate():
         c.executescript(SOVEREIGN_CLOUD_ENCLAVE_SCHEMA)
         c.executescript(TECH_DEBT_SCHEMA)
         c.executescript(WORKFORCE_8140_SCHEMA)
+        c.executescript(ZERO_TRUST_SCHEMA)
         c.execute("CREATE TABLE IF NOT EXISTS fin_customer_contracts(id INTEGER PRIMARY KEY, org_id INTEGER, opp_id INTEGER, name TEXT, kind TEXT, start TEXT, end_date TEXT, value REAL, status TEXT DEFAULT 'Active', notes TEXT, created TEXT)")
         have = {r[1] for r in c.execute("PRAGMA table_info(fin_customer_contracts)").fetchall()}
         for col, decl in K_COLS:
@@ -16356,5 +16357,405 @@ def api_contracts_workforce_8140_key_personnel_audit(request: Request):
             render_workforce_8140_key_personnel_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-workforce-8140-key-personnel-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+ZERO_TRUST_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_zero_trust_governance_programs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    program_code TEXT UNIQUE NOT NULL,
+    program_name TEXT NOT NULL,
+    business_unit TEXT NOT NULL,
+    framework_profile TEXT NOT NULL,
+    contract_id INTEGER,
+    identity_stage TEXT NOT NULL DEFAULT 'initial',
+    devices_stage TEXT NOT NULL DEFAULT 'initial',
+    networks_stage TEXT NOT NULL DEFAULT 'initial',
+    apps_workloads_stage TEXT NOT NULL DEFAULT 'initial',
+    data_stage TEXT NOT NULL DEFAULT 'initial',
+    phishing_resistant_mfa_pct REAL NOT NULL DEFAULT 0.0,
+    edr_enrolled_pct REAL NOT NULL DEFAULT 0.0,
+    encrypted_east_west_pct REAL NOT NULL DEFAULT 0.0,
+    target_deadline_date TEXT,
+    funded_budget_usd REAL NOT NULL DEFAULT 0.0,
+    required_budget_usd REAL NOT NULL DEFAULT 0.0,
+    open_zt_poam_items INTEGER NOT NULL DEFAULT 0,
+    executive_sponsor_assigned INTEGER NOT NULL DEFAULT 1,
+    status TEXT NOT NULL DEFAULT 'active',
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+"""
+
+
+ZERO_TRUST_PROFILES = ("omb_m2209", "dod_zt_fy27", "cisa_ztmm_2_0", "enterprise_zt")
+
+
+ZERO_TRUST_STATUSES = ("active", "remediating", "at_risk", "certified")
+
+
+ZERO_TRUST_PILLARS = ("identity_stage", "devices_stage", "networks_stage", "apps_workloads_stage", "data_stage")
+
+
+ZERO_TRUST_STAGE_VALUES = {"traditional": 1, "initial": 2, "advanced": 3, "optimal": 4}
+
+
+ZERO_TRUST_MFA_MANDATE_PCT = 75.0
+
+
+ZERO_TRUST_MFA_TARGET_PCT = 95.0
+
+
+ZERO_TRUST_EDR_BASELINE_PCT = 90.0
+
+
+ZERO_TRUST_EAST_WEST_BASELINE_PCT = 80.0
+
+
+ZERO_TRUST_BUDGET_GAP_LIMIT_USD = 250000.0
+
+
+ZERO_TRUST_POAM_BACKLOG_LIMIT = 10
+
+
+ZERO_TRUST_ADVANCED_MATURITY = 3.0
+
+
+ZERO_TRUST_REFERENCES = [
+    {"citation": "OMB M-22-09 Moving the U.S. Government Toward Zero Trust Cybersecurity Principles", "title": "Office of Management and Budget Memorandum M-22-09 Zero Trust strategy", "relevance": "Phishing-resistant multi-factor authentication for staff and applications, encrypted internal traffic, and agency Zero Trust implementation plans with milestones"},
+    {"citation": "CISA Zero Trust Maturity Model (ZTMM) v2.0 Five-Pillar Framework", "title": "Cybersecurity and Infrastructure Security Agency Zero Trust Maturity Model version 2.0", "relevance": "Maturity stages Traditional, Initial, Advanced and Optimal across the Identity, Devices, Networks, Applications and Workloads, and Data pillars"},
+    {"citation": "DoD Zero Trust Strategy & FY2027 Target Level Implementation Plan", "title": "Department of Defense Zero Trust Strategy and Target Level Zero Trust capabilities", "relevance": "Target Level Zero Trust capabilities planned for fiscal year 2027, including identity, device, network, application and data controls with funded execution plans"},
+    {"citation": "NIST SP 800-207 Zero Trust Architecture", "title": "National Institute of Standards and Technology Special Publication 800-207 Zero Trust Architecture", "relevance": "Zero Trust tenets for continuous verification of identity, device posture and per-session access, with encryption of internal communications"},
+]
+
+
+ZERO_TRUST_REMEDIATION = {
+    "phishing_resistant_mfa_below_mandate": ("Deploy phishing-resistant multi-factor authentication (FIDO2, PIV or WebAuthn) to at least 75% of users to meet the OMB M-22-09 and EO 14028 mandate", "OMB M-22-09 Moving the U.S. Government Toward Zero Trust Cybersecurity Principles"),
+    "multiple_pillars_traditional": ("Move the Zero Trust pillars stuck at the Traditional stage to at least Initial maturity with a funded pillar roadmap", "CISA Zero Trust Maturity Model (ZTMM) v2.0 Five-Pillar Framework"),
+    "deadline_passed_below_advanced": ("Re-baseline the missed Zero Trust target milestone, escalate to the executive sponsor and fund the work needed to reach Advanced maturity", "DoD Zero Trust Strategy & FY2027 Target Level Implementation Plan"),
+    "phishing_resistant_mfa_below_target": ("Extend phishing-resistant multi-factor authentication to at least 95% of users to reach the enterprise target", "OMB M-22-09 Moving the U.S. Government Toward Zero Trust Cybersecurity Principles"),
+    "edr_enrollment_below_baseline": ("Enroll at least 90% of managed endpoints in active endpoint detection and response with continuous device posture checks", "NIST SP 800-207 Zero Trust Architecture"),
+    "east_west_encryption_below_baseline": ("Encrypt at least 80% of internal east-west service traffic, for example with mutual TLS, to limit lateral movement", "OMB M-22-09 Moving the U.S. Government Toward Zero Trust Cybersecurity Principles"),
+    "zt_budget_gap_unfunded": ("Secure funding or reprioritize the budget to close the Zero Trust modernization funding gap of 250,000 USD or more", "DoD Zero Trust Strategy & FY2027 Target Level Implementation Plan"),
+    "single_pillar_traditional": ("Raise the remaining Traditional-stage Zero Trust pillar to at least Initial maturity", "CISA Zero Trust Maturity Model (ZTMM) v2.0 Five-Pillar Framework"),
+    "executive_sponsor_missing": ("Assign a named CIO or CISO executive sponsor accountable for Zero Trust governance", "OMB M-22-09 Moving the U.S. Government Toward Zero Trust Cybersecurity Principles"),
+    "zt_poam_backlog_elevated": ("Reduce the open Zero Trust POA&M backlog below 10 items with owners and closure dates", "DoD Zero Trust Strategy & FY2027 Target Level Implementation Plan"),
+}
+
+
+ZERO_TRUST_ORDER = list(ZERO_TRUST_REMEDIATION)
+
+
+def ensure_zero_trust_governance_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(ZERO_TRUST_SCHEMA)
+    except Exception:
+        pass
+
+
+def _zero_trust_grade(score: float, crit: int, high: int) -> str:
+    if crit > 0 or score < 60.0:
+        return "FAIL"
+    if score < 85.0 or high > 0:
+        return "WARN"
+    return "PASS"
+
+
+def _zero_trust_float(v, default: float) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def _zero_trust_pct(v) -> float:
+    return round(min(100.0, max(0.0, _zero_trust_float(v, 0.0))), 2)
+
+
+def _zero_trust_stage(v) -> str:
+    s = str(v or "").strip().lower().replace("-", "_").replace(" ", "_")
+    return s if s in ZERO_TRUST_STAGE_VALUES else "traditional"
+
+
+def _zero_trust_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def build_zero_trust_m2209_governance_audit(framework_profile: str = "", status: str = "", at_risk_only=None, funding_gap_only=None, contract_id: int = 0) -> dict:
+    """Audit enterprise and federal Zero Trust Architecture governance and pillar maturity against OMB M-22-09, CISA ZTMM 2.0 and the DoD Zero Trust FY2027 target."""
+    ensure_zero_trust_governance_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    profile_filter = str(framework_profile or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if profile_filter not in ZERO_TRUST_PROFILES:
+        profile_filter = ""
+    status_filter = str(status or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if status_filter not in ZERO_TRUST_STATUSES:
+        status_filter = ""
+    risk_filter = _vt_bool_filter(at_risk_only) == 1
+    gap_filter = _vt_bool_filter(funding_gap_only) == 1
+    cid_filter = max(0, _ci_int(contract_id, 0))
+
+    rows = _safe_rows(
+        "SELECT id, program_code, program_name, business_unit, framework_profile, contract_id, identity_stage, devices_stage, "
+        "networks_stage, apps_workloads_stage, data_stage, phishing_resistant_mfa_pct, edr_enrolled_pct, encrypted_east_west_pct, "
+        "target_deadline_date, funded_budget_usd, required_budget_usd, open_zt_poam_items, executive_sponsor_assigned, status, notes, "
+        "created_at, updated_at FROM k_zero_trust_governance_programs ORDER BY program_code, id"
+    )
+    if cid_filter > 0:
+        rows = [r for r in rows if _ci_int(r.get("contract_id"), 0) == cid_filter]
+    if profile_filter:
+        rows = [r for r in rows if str(r.get("framework_profile") or "").strip().lower() == profile_filter]
+    if status_filter:
+        rows = [r for r in rows if str(r.get("status") or "").strip().lower() == status_filter]
+
+    findings: list[dict] = []
+    programs: list[dict] = []
+
+    for r in rows:
+        pid = int(r["id"])
+        raw_cid = r.get("contract_id")
+        cid = _ci_int(raw_cid, 0) if raw_cid is not None else 0
+        code = str(r.get("program_code") or "").strip()
+        name = str(r.get("program_name") or "").strip()
+        profile = str(r.get("framework_profile") or "").strip().lower()
+        st = str(r.get("status") or "").strip().lower()
+        stages = {p: _zero_trust_stage(r.get(p)) for p in ZERO_TRUST_PILLARS}
+        nums = [ZERO_TRUST_STAGE_VALUES[stages[p]] for p in ZERO_TRUST_PILLARS]
+        maturity = round(sum(nums) / 5.0, 2)
+        traditional = sum(1 for p in ZERO_TRUST_PILLARS if stages[p] == "traditional")
+        mfa = _zero_trust_pct(r.get("phishing_resistant_mfa_pct"))
+        edr = _zero_trust_pct(r.get("edr_enrolled_pct"))
+        east_west = _zero_trust_pct(r.get("encrypted_east_west_pct"))
+        deadline_raw = str(r.get("target_deadline_date") or "").strip()
+        deadline = _vt_date(deadline_raw)
+        days_to_deadline = (deadline - today).days if deadline is not None else None
+        funded = round(max(0.0, _zero_trust_float(r.get("funded_budget_usd"), 0.0)), 2)
+        required = round(max(0.0, _zero_trust_float(r.get("required_budget_usd"), 0.0)), 2)
+        gap = round(max(0.0, required - funded), 2)
+        poam = max(0, _ci_int(r.get("open_zt_poam_items"), 0))
+        sponsor = _bcp_flag(r.get("executive_sponsor_assigned"), 1)
+        label = f"{code} {name}".strip()
+        row_findings: list[dict] = []
+        overdue = days_to_deadline is not None and days_to_deadline < 0
+
+        def add(severity, fcode, detail):
+            f = {
+                "severity": severity, "code": fcode, "program_id": pid, "program_code": code, "program_name": name,
+                "framework_profile": profile, "status": st, "contract_id": cid or None, "detail": detail,
+                "clause": ZERO_TRUST_REMEDIATION[fcode][1],
+            }
+            findings.append(f)
+            row_findings.append(f)
+
+        if mfa < ZERO_TRUST_MFA_MANDATE_PCT:
+            add("CRITICAL", "phishing_resistant_mfa_below_mandate", f"{label}: phishing-resistant MFA (FIDO2/PIV/WebAuthn) adoption at {mfa}%, below the 75% OMB M-22-09 / EO 14028 mandate")
+        if traditional >= 2:
+            add("CRITICAL", "multiple_pillars_traditional", f"{label}: {traditional} CISA ZTMM 2.0 pillars are still at the Traditional maturity stage")
+        if overdue and maturity < ZERO_TRUST_ADVANCED_MATURITY:
+            add("CRITICAL", "deadline_passed_below_advanced", f"{label}: Zero Trust target deadline passed {abs(days_to_deadline)} day(s) ago with average pillar maturity {maturity}, below Advanced 3.0")
+
+        if ZERO_TRUST_MFA_MANDATE_PCT <= mfa < ZERO_TRUST_MFA_TARGET_PCT:
+            add("HIGH", "phishing_resistant_mfa_below_target", f"{label}: phishing-resistant MFA adoption at {mfa}%, below the 95% enterprise target")
+        if edr < ZERO_TRUST_EDR_BASELINE_PCT:
+            add("HIGH", "edr_enrollment_below_baseline", f"{label}: managed endpoint EDR enrollment at {edr}%, below the 90% visibility baseline")
+        if east_west < ZERO_TRUST_EAST_WEST_BASELINE_PCT:
+            add("HIGH", "east_west_encryption_below_baseline", f"{label}: east-west internal traffic encryption at {east_west}%, below 80%, leaving lateral movement exposure")
+        if gap >= ZERO_TRUST_BUDGET_GAP_LIMIT_USD:
+            add("HIGH", "zt_budget_gap_unfunded", f"{label}: unfunded Zero Trust modernization budget gap of {gap} USD, at or above 250,000 USD")
+
+        if traditional == 1:
+            add("MEDIUM", "single_pillar_traditional", f"{label}: one CISA ZTMM 2.0 pillar remains at the Traditional maturity stage")
+        if not sponsor:
+            add("MEDIUM", "executive_sponsor_missing", f"{label}: no named CIO/CISO executive sponsor assigned for Zero Trust governance")
+        if poam >= ZERO_TRUST_POAM_BACKLOG_LIMIT:
+            add("MEDIUM", "zt_poam_backlog_elevated", f"{label}: elevated Zero Trust POA&M backlog with {poam} open items, at or above 10")
+
+        crit = sum(1 for f in row_findings if f["severity"] == "CRITICAL")
+        high = sum(1 for f in row_findings if f["severity"] == "HIGH")
+        med = sum(1 for f in row_findings if f["severity"] == "MEDIUM")
+        score = round(max(0.0, 100.0 - 25.0 * crit - 12.0 * high - 5.0 * med), 1)
+        grade = _zero_trust_grade(score, crit, high)
+
+        programs.append({
+            "program_id": pid, "contract_id": cid or None, "program_code": code, "program_name": name,
+            "business_unit": str(r.get("business_unit") or "").strip(), "framework_profile": profile, "status": st,
+            "identity_stage": stages["identity_stage"], "devices_stage": stages["devices_stage"],
+            "networks_stage": stages["networks_stage"], "apps_workloads_stage": stages["apps_workloads_stage"],
+            "data_stage": stages["data_stage"],
+            "pillar_maturity_avg": maturity, "traditional_pillar_count": traditional,
+            "phishing_resistant_mfa_pct": mfa, "edr_enrolled_pct": edr, "encrypted_east_west_pct": east_west,
+            "target_deadline_date": deadline_raw or None, "days_to_deadline": days_to_deadline,
+            "deadline_overdue": bool(overdue),
+            "funded_budget_usd": funded, "required_budget_usd": required, "budget_gap_usd": gap,
+            "open_zt_poam_items": poam, "executive_sponsor_assigned": 1 if sponsor else 0,
+            "mfa_mandate_breach": bool(mfa < ZERO_TRUST_MFA_MANDATE_PCT),
+            "at_risk": bool(st == "at_risk" or grade == "FAIL"),
+            "notes": str(r.get("notes") or ""),
+            "created_at": str(r.get("created_at") or "") or None, "updated_at": str(r.get("updated_at") or "") or None,
+            "critical_findings": crit, "high_findings": high, "medium_findings": med,
+            "zt_readiness_score": score, "risk_grade": grade,
+            "has_findings": bool(row_findings), "finding_codes": [f["code"] for f in row_findings],
+        })
+
+    if risk_filter:
+        programs = [x for x in programs if x["at_risk"]]
+    if gap_filter:
+        programs = [x for x in programs if x["budget_gap_usd"] > 0]
+    keep = {x["program_id"] for x in programs}
+    findings = [f for f in findings if f["program_id"] in keep]
+
+    order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2}
+    findings.sort(key=lambda f: (order.get(f["severity"], 9), f["program_code"], f["program_id"]))
+    crit = sum(1 for f in findings if f["severity"] == "CRITICAL")
+    high = sum(1 for f in findings if f["severity"] == "HIGH")
+    med = sum(1 for f in findings if f["severity"] == "MEDIUM")
+    n = len(programs)
+    average = round(sum(x["zt_readiness_score"] for x in programs) / n, 1) if n else 100.0
+    overall = _zero_trust_grade(average, crit, high)
+
+    def avg(key):
+        return round(sum(x[key] for x in programs) / n, 2) if n else 0.0
+
+    remediation = []
+    for fcode in ZERO_TRUST_ORDER:
+        hits = [f for f in findings if f["code"] == fcode]
+        if hits:
+            action, clause = ZERO_TRUST_REMEDIATION[fcode]
+            remediation.append({
+                "priority": 0, "code": fcode, "severity": hits[0]["severity"], "affected_findings": len(hits),
+                "programs": sorted({h["program_code"] or h["program_name"] for h in hits}),
+                "action": action, "clause": clause,
+            })
+    remediation.sort(key=lambda x: order.get(x["severity"], 9))
+    for i, x in enumerate(remediation, 1):
+        x["priority"] = i
+
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "framework_profile": profile_filter or None,
+            "status": status_filter or None,
+            "at_risk_only": risk_filter,
+            "funding_gap_only": gap_filter,
+            "contract_id": cid_filter or None,
+        },
+        "summary": {
+            "total_programs": n,
+            "pass_count": sum(1 for x in programs if x["risk_grade"] == "PASS"),
+            "warn_count": sum(1 for x in programs if x["risk_grade"] == "WARN"),
+            "fail_count": sum(1 for x in programs if x["risk_grade"] == "FAIL"),
+            "overall_grade": overall,
+            "average_score": average,
+            "average_pillar_maturity": avg("pillar_maturity_avg"),
+            "avg_phishing_resistant_mfa_pct": avg("phishing_resistant_mfa_pct"),
+            "avg_edr_enrolled_pct": avg("edr_enrolled_pct"),
+            "avg_encrypted_east_west_pct": avg("encrypted_east_west_pct"),
+            "total_funded_budget_usd": round(sum(x["funded_budget_usd"] for x in programs), 2),
+            "total_required_budget_usd": round(sum(x["required_budget_usd"] for x in programs), 2),
+            "total_budget_gap_usd": round(sum(x["budget_gap_usd"] for x in programs), 2),
+            "total_open_zt_poam_items": sum(x["open_zt_poam_items"] for x in programs),
+            "mfa_breach_count": sum(1 for x in programs if x["mfa_mandate_breach"]),
+            "overdue_deadline_count": sum(1 for x in programs if x["deadline_overdue"]),
+            "critical_findings": crit,
+            "high_findings": high,
+            "medium_findings": med,
+        },
+        "programs": programs,
+        "findings": findings,
+        "prioritized_remediation": remediation,
+        "calculation_notes": [
+            "pillar stage numeric mapping: traditional=1, initial=2, advanced=3, optimal=4; unknown or missing stages count as traditional (1)",
+            "pillar_maturity_avg = (identity + devices + networks + apps_workloads + data) / 5, rounded to 2 decimals; traditional_pillar_count = pillars at the traditional stage",
+            "budget_gap_usd = max(0, required_budget_usd - funded_budget_usd); negative budget values are treated as 0",
+            "days_to_deadline = target_deadline_date - local date.today(), or null when target_deadline_date is missing or invalid; negative means the deadline has passed",
+            "phishing_resistant_mfa_pct, edr_enrolled_pct and encrypted_east_west_pct are clamped to the range 0 to 100",
+            "at_risk_only keeps programs with status at_risk or grade FAIL; funding_gap_only keeps programs with budget_gap_usd above 0",
+            "zt_readiness_score = max(0, 100 - 25 * critical - 12 * high - 5 * medium); FAIL if any critical or score < 60, WARN if score < 85 or any high, else PASS",
+            "overall_grade applies the same grade rule to average_score and the findings across the filtered programs",
+        ],
+        "standards_references": [dict(x) for x in ZERO_TRUST_REFERENCES],
+    }
+
+
+def render_zero_trust_m2209_governance_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    lines = [
+        "# Executive Zero Trust Architecture (OMB M-22-09 / CISA ZTMM 2.0 / DoD Zero Trust FY27) Governance & Pillar Maturity Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Overall grade: **{s['overall_grade']}** (average score {s['average_score']})",
+        f"- Programs audited: {s['total_programs']} (PASS {s['pass_count']}, WARN {s['warn_count']}, FAIL {s['fail_count']})",
+        f"- Findings: Critical {s['critical_findings']}, High {s['high_findings']}, Medium {s['medium_findings']}",
+        f"- Average pillar maturity: {s['average_pillar_maturity']} (1 Traditional to 4 Optimal)",
+        f"- Average phishing-resistant MFA adoption: {s['avg_phishing_resistant_mfa_pct']}%; average EDR enrollment: {s['avg_edr_enrolled_pct']}%; average east-west encryption: {s['avg_encrypted_east_west_pct']}%",
+        f"- Funded budget: {s['total_funded_budget_usd']} USD; required budget: {s['total_required_budget_usd']} USD; budget gap: {s['total_budget_gap_usd']} USD",
+        f"- Open Zero Trust POA&M items: {s['total_open_zt_poam_items']}",
+        f"- Programs below the 75% phishing-resistant MFA mandate: {s['mfa_breach_count']}; programs past the target deadline: {s['overdue_deadline_count']}",
+        "",
+        "## Programs",
+        "",
+    ]
+    if rep["programs"]:
+        lines.append("| Program | Name | Business Unit | Profile | Status | Identity | Devices | Networks | Apps/Workloads | Data | Maturity | MFA % | EDR % | East-West % | Deadline | Days to Deadline | Budget Gap (USD) | POA&M | Sponsor | Score | Grade |")
+        lines.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+        for x in rep["programs"]:
+            days = x["days_to_deadline"] if x["days_to_deadline"] is not None else "n/a"
+            lines.append(
+                f"| {_zero_trust_md(x['program_code'])} | {_zero_trust_md(x['program_name'])} | {_zero_trust_md(x['business_unit'])} | {x['framework_profile']} | {x['status']} | "
+                f"{x['identity_stage']} | {x['devices_stage']} | {x['networks_stage']} | {x['apps_workloads_stage']} | {x['data_stage']} | "
+                f"{x['pillar_maturity_avg']} | {x['phishing_resistant_mfa_pct']} | {x['edr_enrolled_pct']} | {x['encrypted_east_west_pct']} | "
+                f"{x['target_deadline_date'] or 'n/a'} | {days} | {x['budget_gap_usd']} | {x['open_zt_poam_items']} | "
+                f"{'yes' if x['executive_sponsor_assigned'] else 'missing'} | {x['zt_readiness_score']} | {x['risk_grade']} |"
+            )
+    else:
+        lines.append("No programs matched the selected filters.")
+    lines.extend(["", "## Findings", ""])
+    if rep["findings"]:
+        lines.append("| Severity | Code | Program | Profile | Detail | Reference |")
+        lines.append("|---|---|---|---|---|---|")
+        for f in rep["findings"]:
+            lines.append(f"| {f['severity']} | {f['code']} | {_zero_trust_md(f['program_code'])} | {f['framework_profile']} | {_zero_trust_md(f['detail'])} | {f['clause']} |")
+    else:
+        lines.append("No findings. Programs meet the audited phishing-resistant MFA, pillar maturity, deadline, EDR enrollment, east-west encryption, funding, executive sponsorship and POA&M checks.")
+    lines.extend(["", "## Prioritized Remediation", ""])
+    if rep["prioritized_remediation"]:
+        for x in rep["prioritized_remediation"]:
+            lines.append(f"- [ ] {x['priority']}. **[{x['severity']}] {x['code']}** ({x['affected_findings']} finding(s), {x['clause']}): {x['action']}")
+    else:
+        lines.append("No remediation required.")
+    lines.extend(["", "## Standards References", ""])
+    for x in rep["standards_references"]:
+        lines.append(f"- **{x['citation']}** \u2014 {x['title']}: {x['relevance']}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/zero-trust-m2209-governance-audit")
+def api_contracts_zero_trust_m2209_governance_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    raw_cid = p.get("contract_id")
+    try:
+        cid = int(raw_cid) if raw_cid not in (None, "") else 0
+    except (TypeError, ValueError):
+        cid = 0
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_zero_trust_m2209_governance_audit(
+        framework_profile=p.get("framework_profile") or "", status=p.get("status") or "",
+        at_risk_only=p.get("at_risk_only"), funding_gap_only=p.get("funding_gap_only"), contract_id=cid,
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_zero_trust_m2209_governance_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-zero-trust-m2209-governance-audit.md"'},
         )
     return JSONResponse(rep)
