@@ -608,6 +608,8 @@ def migrate():
 
         c.executescript(ITGC_CHANGE_CAB_SYSTEMS_SCHEMA)
 
+        c.executescript(SSDF_SLSA_RELEASE_PIPELINES_SCHEMA)
+
 
 # ---------------- access ----------------
 def _gate(u):
@@ -34079,5 +34081,301 @@ def api_contracts_itgc_change_cab_sod_audit(request: Request):
             render_itgc_change_cab_sod_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-itgc-change-cab-sod-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+
+
+# ---------------- v16.90 software supply-chain SBOM / SLSA v1.0 provenance / dependency pinning / OMB M-22-18 SSDF release pipeline ----------------
+
+SSDF_SLSA_RELEASE_PIPELINES_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_ssdf_slsa_release_pipelines (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER,
+    pipeline_code TEXT NOT NULL,
+    pipeline_name TEXT NOT NULL,
+    release_tier TEXT NOT NULL DEFAULT 'internal_platform',
+    sbom_cyclonedx_spdx_archived INTEGER NOT NULL DEFAULT 0,
+    slsa_level INTEGER NOT NULL DEFAULT 0,
+    artifact_signing_enforced INTEGER NOT NULL DEFAULT 0,
+    deps_hash_pinned INTEGER NOT NULL DEFAULT 0,
+    open_crit_high_sca_cves INTEGER NOT NULL DEFAULT 0,
+    ssdf_attestation_date TEXT,
+    ci_secrets_sast_blocking INTEGER NOT NULL DEFAULT 0,
+    release_owner TEXT,
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (org_id, pipeline_code)
+);
+"""
+
+
+SSDF_SLSA_RELEASE_TIERS = ("federal_omb_m2218", "defense_mission", "commercial_saas", "embedded_firmware", "internal_platform")
+
+
+SSDF_SLSA_STATUSES = ("pass", "warn", "fail")
+
+
+SSDF_SLSA_ATTESTATION_MAX_DAYS = 365
+SSDF_SLSA_MIN_LEVEL = 2
+
+
+SSDF_SLSA_CROSSWALK_IDS = [
+    "EO-14028-Sec4-SupplyChain",
+    "OMB-M-22-18-SSDF",
+    "NIST-SP-800-218-SSDF",
+    "SLSA-v1-0-Provenance",
+    "NTIA-CycloneDX-SPDX-SBOM",
+    "CISA-Secure-by-Design",
+]
+
+
+def ensure_ssdf_slsa_release_pipelines_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(SSDF_SLSA_RELEASE_PIPELINES_SCHEMA)
+    except Exception:
+        pass
+
+
+def _ssdf_slsa_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def build_ssdf_slsa_sbom_provenance_audit(release_tier: str = "", status: str = "", sbom_cyclonedx_spdx_archived=None,
+                                          artifact_signing_enforced=None, has_open_sca_cves=None, q: str = "") -> dict:
+    """Audit enterprise, defense, GovCon and SaaS release pipelines for CycloneDX or SPDX SBOM archival, SLSA v1.0 build provenance level, cryptographic release signing and deployment signature verification, hash-pinned third-party dependencies, unpatched critical or high SCA or CISA KEV CVEs in shipped releases, OMB M-22-18 / NIST SP 800-218 SSDF self-attestation freshness, and pre-merge CI secrets-scanning and SAST gates in blocking mode."""
+    ensure_ssdf_slsa_release_pipelines_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    tier_filter = str(release_tier or "").strip().lower().replace("-", "_")
+    if tier_filter not in SSDF_SLSA_RELEASE_TIERS:
+        tier_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in SSDF_SLSA_STATUSES:
+        status_filter = ""
+    sbom_filter = _vt_bool_filter(sbom_cyclonedx_spdx_archived)
+    signing_filter = _vt_bool_filter(artifact_signing_enforced)
+    sca_filter = _vt_bool_filter(has_open_sca_cves)
+    q_filter = str(q or "").strip().lower()
+
+    rows = _safe_rows(
+        "SELECT id, org_id, pipeline_code, pipeline_name, release_tier, sbom_cyclonedx_spdx_archived, "
+        "slsa_level, artifact_signing_enforced, deps_hash_pinned, open_crit_high_sca_cves, "
+        "ssdf_attestation_date, ci_secrets_sast_blocking, release_owner, notes, created_at "
+        "FROM k_ssdf_slsa_release_pipelines ORDER BY pipeline_code, id"
+    )
+
+    pipelines: list[dict] = []
+    for r in rows:
+        code = str(r.get("pipeline_code") or "").strip()
+        name = str(r.get("pipeline_name") or "").strip()
+        tier = str(r.get("release_tier") or "").strip().lower()
+        label = f"{code} {name}".strip()
+        found: list[dict] = []
+
+        def add(severity, fcode, crosswalk, penalty, detail):
+            found.append({"severity": severity, "code": fcode, "crosswalk_id": crosswalk, "penalty": penalty, "detail": detail})
+
+        cves = max(0, _ci_int(r.get("open_crit_high_sca_cves"), 0))
+        slsa = max(0, min(3, _ci_int(r.get("slsa_level"), 0)))
+        sbom = 1 if _bcp_flag(r.get("sbom_cyclonedx_spdx_archived"), 0) else 0
+        signing = 1 if _bcp_flag(r.get("artifact_signing_enforced"), 0) else 0
+        pinned = 1 if _bcp_flag(r.get("deps_hash_pinned"), 0) else 0
+        ci_gate = 1 if _bcp_flag(r.get("ci_secrets_sast_blocking"), 0) else 0
+
+        if cves > 0:
+            add("critical", "ssdf_open_crit_high_sca_cves", "CISA-Secure-by-Design", 35,
+                f"{label}: unpatched critical/high SCA or CISA KEV CVEs in shipped release ({cves} CVE(s))")
+        if signing == 0:
+            add("critical", "ssdf_artifact_signing_disabled", "SLSA-v1-0-Provenance", 30,
+                f"{label}: cryptographic release signing and deployment signature verification disabled")
+        if slsa == 0:
+            add("critical", "ssdf_slsa_level_0_no_provenance", "SLSA-v1-0-Provenance", 25,
+                f"{label}: SLSA v1.0 build provenance level 0 (no tamper-evident build attestation)")
+        elif slsa == 1:
+            add("high", "ssdf_slsa_below_level_2", "SLSA-v1-0-Provenance", 15,
+                f"{label}: SLSA v1.0 build provenance below Level 2 hosted-signed threshold (level 1)")
+        if sbom == 0:
+            add("high", "ssdf_sbom_missing_from_archive", "NTIA-CycloneDX-SPDX-SBOM", 20,
+                f"{label}: CycloneDX/SPDX SBOM missing from release archive")
+        if pinned == 0:
+            add("high", "ssdf_deps_not_hash_pinned", "NIST-SP-800-218-SSDF", 15,
+                f"{label}: third-party dependencies not hash-pinned via lockfile/vetted mirror")
+
+        att_raw = str(r.get("ssdf_attestation_date") or "").strip()
+        att_d = _vt_date(att_raw)
+        days_att = (today - att_d).days if att_d is not None else None
+        att_overdue = days_att is None or days_att > SSDF_SLSA_ATTESTATION_MAX_DAYS
+        if days_att is None:
+            add("high", "ssdf_attestation_overdue_365d", "OMB-M-22-18-SSDF", 15,
+                f"{label}: OMB M-22-18 / NIST SP 800-218 SSDF self-attestation overdue > 365 days (attestation date missing)")
+        elif days_att > SSDF_SLSA_ATTESTATION_MAX_DAYS:
+            add("high", "ssdf_attestation_overdue_365d", "OMB-M-22-18-SSDF", 15,
+                f"{label}: OMB M-22-18 / NIST SP 800-218 SSDF self-attestation overdue > 365 days (last signed {days_att} days ago)")
+
+        if ci_gate == 0:
+            add("medium", "ssdf_ci_secrets_sast_not_blocking", "EO-14028-Sec4-SupplyChain", 10,
+                f"{label}: CI pre-merge secrets-scanning and SAST gate not in blocking mode")
+
+        score = max(0, 100 - sum(f["penalty"] for f in found))
+        crit = sum(1 for f in found if f["severity"] == "critical")
+        high = sum(1 for f in found if f["severity"] == "high")
+        med = sum(1 for f in found if f["severity"] == "medium")
+        if crit > 0 or score < 60:
+            computed = "fail"
+        elif (60 <= score < 85) or high > 0 or med > 0:
+            computed = "warn"
+        else:
+            computed = "pass"
+
+        pipelines.append({
+            "pipeline_id": int(r["id"]), "org_id": r.get("org_id"),
+            "pipeline_code": code, "pipeline_name": name,
+            "release_tier": tier,
+            "sbom_cyclonedx_spdx_archived": sbom,
+            "slsa_level": slsa,
+            "slsa_below_level_2": bool(slsa < SSDF_SLSA_MIN_LEVEL),
+            "artifact_signing_enforced": signing,
+            "deps_hash_pinned": pinned,
+            "open_crit_high_sca_cves": cves,
+            "has_open_sca_cves": bool(cves > 0),
+            "ssdf_attestation_date": att_raw or None,
+            "days_since_ssdf_attestation": days_att,
+            "ssdf_attestation_overdue": bool(att_overdue),
+            "ci_secrets_sast_blocking": ci_gate,
+            "release_owner": str(r.get("release_owner") or "").strip(),
+            "notes": str(r.get("notes") or ""),
+            "created_at": str(r.get("created_at") or "") or None,
+            "critical_findings": crit, "high_findings": high, "medium_findings": med,
+            "score": score, "status": computed,
+            "findings": found,
+        })
+
+    if tier_filter:
+        pipelines = [x for x in pipelines if x["release_tier"] == tier_filter]
+    if status_filter:
+        pipelines = [x for x in pipelines if x["status"] == status_filter]
+    if sbom_filter is not None:
+        pipelines = [x for x in pipelines if x["sbom_cyclonedx_spdx_archived"] == sbom_filter]
+    if signing_filter is not None:
+        pipelines = [x for x in pipelines if x["artifact_signing_enforced"] == signing_filter]
+    if sca_filter is not None:
+        pipelines = [x for x in pipelines if int(x["has_open_sca_cves"]) == sca_filter]
+    if q_filter:
+        pipelines = [x for x in pipelines if any(
+            q_filter in str(x.get(k) or "").lower()
+            for k in ("pipeline_code", "pipeline_name", "release_owner"))]
+
+    n = len(pipelines)
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "release_tier": tier_filter or None,
+            "status": status_filter or None,
+            "sbom_cyclonedx_spdx_archived": None if sbom_filter is None else bool(sbom_filter),
+            "artifact_signing_enforced": None if signing_filter is None else bool(signing_filter),
+            "has_open_sca_cves": None if sca_filter is None else bool(sca_filter),
+            "q": q_filter or None,
+        },
+        "summary": {
+            "total_pipelines": n,
+            "pass_count": sum(1 for x in pipelines if x["status"] == "pass"),
+            "warn_count": sum(1 for x in pipelines if x["status"] == "warn"),
+            "fail_count": sum(1 for x in pipelines if x["status"] == "fail"),
+            "open_sca_pipelines_count": sum(1 for x in pipelines if x["has_open_sca_cves"]),
+            "total_open_crit_high_sca_cves": sum(x["open_crit_high_sca_cves"] for x in pipelines),
+            "signing_gap_count": sum(1 for x in pipelines if x["artifact_signing_enforced"] == 0),
+            "slsa_below_l2_count": sum(1 for x in pipelines if x["slsa_below_level_2"]),
+            "sbom_gap_count": sum(1 for x in pipelines if x["sbom_cyclonedx_spdx_archived"] == 0),
+            "deps_pin_gap_count": sum(1 for x in pipelines if x["deps_hash_pinned"] == 0),
+            "attestation_overdue_count": sum(1 for x in pipelines if x["ssdf_attestation_overdue"]),
+            "ci_gate_gap_count": sum(1 for x in pipelines if x["ci_secrets_sast_blocking"] == 0),
+            "avg_ssdf_score": round(sum(x["score"] for x in pipelines) / n, 1) if n else 100.0,
+        },
+        "pipelines": pipelines,
+        "crosswalk_ids": list(SSDF_SLSA_CROSSWALK_IDS),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "days_since_ssdf_attestation is the number of days since the OMB M-22-18 / NIST SP 800-218 SSDF self-attestation was signed, or null when the date is missing",
+            "score starts at 100 and subtracts the penalty of each finding, floored at 0",
+            "status is fail when any critical finding exists or score is below 60, warn when score is 60 to 84 or any high or medium finding exists, else pass",
+            "unpatched critical/high SCA or CISA KEV CVEs in a shipped release, disabled cryptographic release signing and deployment signature verification, and SLSA v1.0 build provenance level 0 are critical",
+            "SLSA v1.0 build provenance level 1, a CycloneDX/SPDX SBOM missing from the release archive, third-party dependencies not hash-pinned and an SSDF self-attestation missing or more than 365 days old are high",
+            "a CI pre-merge secrets-scanning and SAST gate not in blocking mode is medium",
+            "crosswalk identifiers only; no licensed standard text is stored",
+        ],
+    }
+
+
+def render_ssdf_slsa_sbom_provenance_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _ssdf_slsa_md
+    lines = [
+        "# Software Supply-Chain SBOM, SLSA v1.0 Provenance, Dependency-Pinning & OMB M-22-18 / NIST SP 800-218 SSDF Release-Pipeline Audit (EO 14028 / OMB M-22-18 / NIST SP 800-218 SSDF / SLSA v1.0 / CISA Secure-by-Design)",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Release pipelines audited: {s['total_pipelines']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Average SSDF score: {s['avg_ssdf_score']} / 100",
+        f"- Pipelines with unpatched critical/high SCA or CISA KEV CVEs: {s['open_sca_pipelines_count']} ({s['total_open_crit_high_sca_cves']} CVEs)",
+        f"- Pipelines with cryptographic release signing disabled: {s['signing_gap_count']}",
+        f"- Pipelines with SLSA v1.0 build provenance below Level 2: {s['slsa_below_l2_count']}",
+        f"- Pipelines missing a CycloneDX/SPDX SBOM in the release archive: {s['sbom_gap_count']}",
+        f"- Pipelines with third-party dependencies not hash-pinned: {s['deps_pin_gap_count']}",
+        f"- Pipelines with SSDF self-attestation overdue > 365 days: {s['attestation_overdue_count']}",
+        f"- Pipelines with CI pre-merge secrets-scanning and SAST gate not blocking: {s['ci_gate_gap_count']}",
+        "",
+        "## Pipelines",
+        "",
+        "| Pipeline | Name | Release tier | Score | Status | SBOM | SLSA level | Signing | Hash-pinned deps | Open crit/high SCA CVEs | Days since SSDF attestation | CI gate blocking | Release owner |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+
+    def dv(v):
+        return md(v) if v is not None else "-"
+
+    for x in rep["pipelines"]:
+        lines.append(
+            f"| {md(x['pipeline_code'])} | {md(x['pipeline_name'])} | {md(x['release_tier'])} | {x['score']} | {x['status']} | "
+            f"{x['sbom_cyclonedx_spdx_archived']} | {x['slsa_level']} | {x['artifact_signing_enforced']} | {x['deps_hash_pinned']} | "
+            f"{x['open_crit_high_sca_cves']} | {dv(x['days_since_ssdf_attestation'])} | "
+            f"{x['ci_secrets_sast_blocking']} | {md(x['release_owner'])} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["pipelines"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['pipeline_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings. Release pipelines meet the audited SBOM, SLSA v1.0 provenance, signing, dependency-pinning, SCA, SSDF attestation and CI gate checks.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/ssdf-slsa-sbom-provenance-audit")
+def api_contracts_ssdf_slsa_sbom_provenance_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_ssdf_slsa_sbom_provenance_audit(
+        release_tier=p.get("release_tier") or "", status=p.get("status") or "",
+        sbom_cyclonedx_spdx_archived=p.get("sbom_cyclonedx_spdx_archived"),
+        artifact_signing_enforced=p.get("artifact_signing_enforced"),
+        has_open_sca_cves=p.get("has_open_sca_cves"), q=p.get("q") or "",
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_ssdf_slsa_sbom_provenance_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-ssdf-slsa-sbom-provenance-audit.md"'},
         )
     return JSONResponse(rep)

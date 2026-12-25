@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 17.4.0-beta.1 (2026-12-25) — NIST SSDF/SLSA/SBOM Provenance & Enterprise ICS/IEC 62443/SD-WAN/DCI Suite
+
+### Highlights
+- **NIST SSDF / SLSA / SBOM Software Supply-Chain Provenance Auditor (`v1690-ssdf-slsa-sbom-provenance-audit`):**
+  - Added enterprise SSDF (SP 800-218), SLSA build provenance, and CycloneDX/SPDX SBOM auditing with seeded demo data.
+- **Enterprise ICS/OT IEC 62443, SD-WAN & DCI Encryption Suite (`v1720-fw-ics-iec62443-sdwan-dci-suite`):**
+  - Added four firewall/network posture auditors covering ICS/OT Purdue/IEC 62443 segmentation, SD-WAN overlay crypto & control-plane posture, and Data Center Interconnect (DCI) encryption.
+
 ## 17.3.0-beta.1 (2026-12-25) — 460 Combined Posture Domains & Pillars (360 Server + 100 Network) & SOX ITGC Change/CAB/SoD Auditor
 
 ### Highlights

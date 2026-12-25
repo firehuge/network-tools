@@ -59269,6 +59269,74 @@
         ]
       }
     },
+    "/api/v1/contracts/ssdf-slsa-sbom-provenance-audit": {
+      "get": {
+        "description": "Audits k_ssdf_slsa_release_pipelines of enterprise, defense, GovCon and SaaS release pipelines for CycloneDX or SPDX SBOM generation and archival per release, SLSA v1.0 build provenance level (compliant at Level 2 or higher), cryptographic signing of release binaries and containers with Ed25519 or Sigstore and signature verification before deploy, hash-pinned third-party dependencies via lockfiles and a vetted mirror, unpatched critical or high SCA or CISA KEV CVEs in shipped releases, OMB M-22-18 / NIST SP 800-218 SSDF self-attestation signed within 365 days, and pre-merge CI secrets-scanning and SAST gates set to blocking mode; stores only framework and crosswalk identifiers, with no licensed text; flags unpatched critical or high SCA or CISA KEV CVEs in a shipped release, disabled cryptographic release signing and deployment signature verification, and SLSA v1.0 build provenance level 0 as critical, flags SLSA v1.0 build provenance level 1, a CycloneDX/SPDX SBOM missing from the release archive, third-party dependencies not hash-pinned and an SSDF self-attestation missing or more than 365 days old as high, and flags a CI pre-merge secrets-scanning and SAST gate not in blocking mode as medium; returns per-pipeline SSDF score (starts at 100 minus finding penalties, floor 0), pass/warn/fail status, findings, days since SSDF attestation, summary rollups and crosswalk identifiers (?release_tier=federal_omb_m2218|defense_mission|commercial_saas|embedded_firmware|internal_platform&status=pass|warn|fail&sbom_cyclonedx_spdx_archived=true|false&artifact_signing_enforced=true|false&has_open_sca_cves=true|false&q=&format=md).",
+        "operationId": "getSsdfSlsaSbomProvenanceAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Software Supply-Chain SBOM, SLSA v1.0 Provenance, Dependency-Pinning & OMB M-22-18 / NIST SP 800-218 SSDF Release-Pipeline auditor (EO 14028 / OMB M-22-18 / NIST SP 800-218 SSDF / SLSA v1.0 / CISA Secure-by-Design) (JSON or Markdown)",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/subcontractor-audit": {
       "get": {
         "description": "Audits active subcontractors in k_subs for valid 12-char SAM.gov UEI, mandatory FAR 52.204-21/25 & DFARS 252.204-7012/7021 flowdowns, and SBA FAR 52.219-9 small-business subcontracting goals (?contract_id=&format=markdown).",
@@ -89700,6 +89768,112 @@
         ]
       }
     },
+    "/api/v1/network/dci-stretched-l2-splitbrain-fw-sec/audit": {
+      "post": {
+        "operationId": "auditDciStretchedL2SplitBrainFwSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "audited_at": {
+                      "description": "UTC audit timestamp",
+                      "type": "string"
+                    },
+                    "critical_findings": {
+                      "description": "Count of critical severity gaps",
+                      "type": "integer"
+                    },
+                    "failed_checks": {
+                      "description": "Count of failing security controls",
+                      "type": "integer"
+                    },
+                    "grade": {
+                      "description": "Letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "high_findings": {
+                      "description": "Count of high severity gaps",
+                      "type": "integer"
+                    },
+                    "mgmt_ip": {
+                      "description": "Management IP address (RFC 5737 safe)",
+                      "type": "string"
+                    },
+                    "passed_checks": {
+                      "description": "Count of passing security controls",
+                      "type": "integer"
+                    },
+                    "risk_level": {
+                      "description": "Aggregated risk level",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Overall posture score (0-100)",
+                      "type": "integer"
+                    },
+                    "target": {
+                      "description": "Audited device or fabric identifier",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Multi-Site Data-Center Interconnect (DCI) Stretched-L2 Failure-Domain, Split-Brain & Active-Active FW Auditor",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/ddi-dhcp-ipam-failover-rogue-lease/audit": {
       "post": {
         "description": "Evaluates enterprise DDI infrastructure resilience and anti-spoofing posture against NIST SP 800-53 CP-10/CM-8.",
@@ -97414,6 +97588,112 @@
         ]
       }
     },
+    "/api/v1/network/ics-modbus-dnp3-opcua-dpi-fw-sec/audit": {
+      "post": {
+        "operationId": "auditIcsModbusDnp3OpcuaDpiFwSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "audited_at": {
+                      "description": "UTC audit timestamp",
+                      "type": "string"
+                    },
+                    "critical_findings": {
+                      "description": "Count of critical severity gaps",
+                      "type": "integer"
+                    },
+                    "failed_checks": {
+                      "description": "Count of failing security controls",
+                      "type": "integer"
+                    },
+                    "grade": {
+                      "description": "Letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "high_findings": {
+                      "description": "Count of high severity gaps",
+                      "type": "integer"
+                    },
+                    "mgmt_ip": {
+                      "description": "Management IP address (RFC 5737 safe)",
+                      "type": "string"
+                    },
+                    "passed_checks": {
+                      "description": "Count of passing security controls",
+                      "type": "integer"
+                    },
+                    "risk_level": {
+                      "description": "Aggregated risk level",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Overall posture score (0-100)",
+                      "type": "integer"
+                    },
+                    "target": {
+                      "description": "Audited device or fabric identifier",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ICS/SCADA Industrial Protocol Deep-Packet Firewall (Modbus/TCP, DNP3-SA, OPC-UA & IEC 60870-5-104) Auditor",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/idp-sso-radius-proxy-perimeter/audit": {
       "post": {
         "description": "Evaluates identity federation proxy network security against CISA Identity Guidance and OMB M-22-09.",
@@ -97516,6 +97796,112 @@
           }
         ],
         "summary": "Audit IdP/SSO/RADIUS proxy edges for DMZ WAF rate limits, legacy auth block, RadSec TLS & cert expiry",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/iec62443-purdue-sis-conduit-sec/audit": {
+      "post": {
+        "operationId": "auditIec62443PurdueSisConduitSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "audited_at": {
+                      "description": "UTC audit timestamp",
+                      "type": "string"
+                    },
+                    "critical_findings": {
+                      "description": "Count of critical severity gaps",
+                      "type": "integer"
+                    },
+                    "failed_checks": {
+                      "description": "Count of failing security controls",
+                      "type": "integer"
+                    },
+                    "grade": {
+                      "description": "Letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "high_findings": {
+                      "description": "Count of high severity gaps",
+                      "type": "integer"
+                    },
+                    "mgmt_ip": {
+                      "description": "Management IP address (RFC 5737 safe)",
+                      "type": "string"
+                    },
+                    "passed_checks": {
+                      "description": "Count of passing security controls",
+                      "type": "integer"
+                    },
+                    "risk_level": {
+                      "description": "Aggregated risk level",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Overall posture score (0-100)",
+                      "type": "integer"
+                    },
+                    "target": {
+                      "description": "Audited device or fabric identifier",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "IEC 62443 Zone/Conduit Segmentation & Safety Instrumented System (SIS / Triconex) Air-Gap Auditor",
         "tags": [
           "Firewall"
         ]
@@ -122774,6 +123160,112 @@
           }
         ],
         "summary": "Audit branch SD-WAN DIA local breakout for mandatory SASE/SWG IPsec steering, dual-PoP <10s failover, zero inbound WAN port-forwards & mTLS controller auth",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/sdwan-branch-ztp-5g-leo-fw-sec/audit": {
+      "post": {
+        "operationId": "auditSdwanBranchZtp5gLeoFwSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "audited_at": {
+                      "description": "UTC audit timestamp",
+                      "type": "string"
+                    },
+                    "critical_findings": {
+                      "description": "Count of critical severity gaps",
+                      "type": "integer"
+                    },
+                    "failed_checks": {
+                      "description": "Count of failing security controls",
+                      "type": "integer"
+                    },
+                    "grade": {
+                      "description": "Letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "high_findings": {
+                      "description": "Count of high severity gaps",
+                      "type": "integer"
+                    },
+                    "mgmt_ip": {
+                      "description": "Management IP address (RFC 5737 safe)",
+                      "type": "string"
+                    },
+                    "passed_checks": {
+                      "description": "Count of passing security controls",
+                      "type": "integer"
+                    },
+                    "risk_level": {
+                      "description": "Aggregated risk level",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Overall posture score (0-100)",
+                      "type": "integer"
+                    },
+                    "target": {
+                      "description": "Audited device or fabric identifier",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Branch SD-WAN Zero-Touch Provisioning (ZTP), Dual-Underlay (MPLS/DIA/5G/LEO) & Local-Breakout FW Auditor",
         "tags": [
           "Firewall"
         ]
