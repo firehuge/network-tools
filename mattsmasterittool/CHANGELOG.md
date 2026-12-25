@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 22.4.0-beta.1 (2026-12-25)
+
+### Highlights
+- **Enterprise Server Posture 825P / 925 Combined Milestone (`v2230-server-posture-825p-k-enterprise`):**
+  - Added 25 new `k_*` Enterprise posture audit pillars (`801`–`825`), advancing MMIT to **925 combined posture domains & pillars (`825 Server + 100 Network`)** with full OpenAPI v1 coverage.
+- **Enterprise Firewall Suite `FWV114A`–`FWV114D` (`v2240-fw-bgprov6811-icmptrace-ebgpmultihop-multipathrelax-suite`):**
+  - Added BGP Prefix-Origin Validation ROV (RFC 6811 / RFC 8481 / RFC 8097) Invalid-Drop Policy Guard (`FWV114A`), ICMPv4/ICMPv6 Time-Exceeded (RFC 1812 / RFC 4443) & Traceroute Topology-Hiding Guard (`FWV114B`), Multi-Hop eBGP Loopback-Binding & Connected-Check Spoof Guard (`FWV114C`), and BGP `as-path multipath-relax` Multi-ISP ECMP Asymmetric-Return Guard (`FWV114D`).
+
 ## 22.3.0-beta.1 (2026-12-25)
 
 ### Highlights

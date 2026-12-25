@@ -3220,6 +3220,31 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("server_k_evm", "Server Earned Value Management Variance Audit", "Financial & GovCon", "/api/v1/compliance/server-k-evm-audit", lambda: audit_server_k_evm()),
         ("server_k_export_foci_controls", "Server Export Control (ITAR/EAR) & FOCI Audit", "Export & Trade Compliance", "/api/v1/compliance/server-k-export-foci-controls-audit", lambda: audit_server_k_export_foci_controls()),
         ("server_k_fda_21cfr11_gxp_systems", "Server FDA 21 CFR Part 11 GxP Systems Audit", "Life Sciences & GxP", "/api/v1/compliance/server-k-fda-21cfr11-gxp-systems-audit", lambda: audit_server_k_fda_21cfr11_gxp_systems()),
+        ("server_k_fedramp_conmon_packages", "Server FedRAMP ConMon Package & POA&M Audit", "FedRAMP & Federal", "/api/v1/compliance/server-k-fedramp-conmon-packages-audit", lambda: audit_server_k_fedramp_conmon_packages()),
+        ("server_k_fedreg_rules", "Server Federal Register Rule Tracking Audit", "Regulatory & Legal", "/api/v1/compliance/server-k-fedreg-rules-audit", lambda: audit_server_k_fedreg_rules()),
+        ("server_k_ferpa_coppa_edtech_dsas", "Server FERPA/COPPA EdTech DSA & Encryption Audit", "Privacy & Education", "/api/v1/compliance/server-k-ferpa-coppa-edtech-dsas-audit", lambda: audit_server_k_ferpa_coppa_edtech_dsas()),
+        ("server_k_finops_cloud_budgets", "Server FinOps Cloud Budget & Tagging Audit", "FinOps & Cloud Cost", "/api/v1/compliance/server-k-finops-cloud-budgets-audit", lambda: audit_server_k_finops_cloud_budgets()),
+        ("server_k_finops_focus_cloud_accounts", "Server FinOps FOCUS v1.1 Cloud Account Audit", "FinOps & Cloud Cost", "/api/v1/compliance/server-k-finops-focus-cloud-accounts-audit", lambda: audit_server_k_finops_focus_cloud_accounts()),
+        ("server_k_gdpr_cpra_privacy_programs", "Server GDPR/CPRA Privacy Program & DSAR Audit", "Privacy & Data Protection", "/api/v1/compliance/server-k-gdpr-cpra-privacy-programs-audit", lambda: audit_server_k_gdpr_cpra_privacy_programs()),
+        ("server_k_genai_llm_deployments", "Server GenAI LLM Guardrails & Shadow Endpoint Audit", "AI Governance", "/api/v1/compliance/server-k-genai-llm-deployments-audit", lambda: audit_server_k_genai_llm_deployments()),
+        ("server_k_gfp_property", "Server Government-Furnished Property (GFP) Custody Audit", "Asset & Property Custody", "/api/v1/compliance/server-k-gfp-property-audit", lambda: audit_server_k_gfp_property()),
+        ("server_k_glba_nydfs500_programs", "Server GLBA & NYDFS 23 NYCRR 500 Program Audit", "Financial Services Security", "/api/v1/compliance/server-k-glba-nydfs500-programs-audit", lambda: audit_server_k_glba_nydfs500_programs()),
+        ("server_k_gsa_prc_pricing_schedules", "Server GSA MAS Price Reductions & IFF Remittance Audit", "Financial & GovCon", "/api/v1/compliance/server-k-gsa-prc-pricing-schedules-audit", lambda: audit_server_k_gsa_prc_pricing_schedules()),
+        ("server_k_hipaa_baa_ephi_systems", "Server HIPAA BAA & ePHI Workload Encryption Audit", "Healthcare & HIPAA", "/api/v1/compliance/server-k-hipaa-baa-ephi-systems-audit", lambda: audit_server_k_hipaa_baa_ephi_systems()),
+        ("server_k_hipaa_ephi_systems", "Server HIPAA ePHI FIPS Encryption & 6-Yr Immutable Audit", "Healthcare & HIPAA", "/api/v1/compliance/server-k-hipaa-ephi-systems-audit", lambda: audit_server_k_hipaa_ephi_systems()),
+        ("server_k_iam_jml_access_reviews", "Server IAM Joiner-Mover-Leaver & SoD Access Review Audit", "Identity & Access", "/api/v1/compliance/server-k-iam-jml-access-reviews-audit", lambda: audit_server_k_iam_jml_access_reviews()),
+        ("server_k_insider_threat_program_units", "Server Insider Threat Unit UAM/UEBA & DLP Controls Audit", "Insider Threat & DLP", "/api/v1/compliance/server-k-insider-threat-program-units-audit", lambda: audit_server_k_insider_threat_program_units()),
+        ("server_k_insider_threat_programs", "Server Insider Threat Program PAM & SEAD-3 Audit", "Insider Threat & DLP", "/api/v1/compliance/server-k-insider-threat-programs-audit", lambda: audit_server_k_insider_threat_programs()),
+        ("server_k_iot_edge_device_fleets", "Server IoT & Edge Device Fleet Firmware/VLAN Isolation Audit", "IoT & Edge Security", "/api/v1/compliance/server-k-iot-edge-device-fleets-audit", lambda: audit_server_k_iot_edge_device_fleets()),
+        ("server_k_ip_data_rights", "Server Technical Data & IP Rights Marking Audit", "Regulatory & Legal", "/api/v1/compliance/server-k-ip-data-rights-audit", lambda: audit_server_k_ip_data_rights()),
+        ("server_k_iso22301_bcms_services", "Server ISO 22301 BCMS RTO/RPO & Immutable Backup Audit", "Resilience & DR", "/api/v1/compliance/server-k-iso22301-bcms-services-audit", lambda: audit_server_k_iso22301_bcms_services()),
+        ("server_k_iso27001_isms_scopes", "Server ISO 27001 ISMS Scope & Nonconformity Audit", "ISO & Security Governance", "/api/v1/compliance/server-k-iso27001-isms-scopes-audit", lambda: audit_server_k_iso27001_isms_scopes()),
+        ("server_k_iso27001_soc2_isms_programs", "Server ISO 27001 & SOC 2 Combined ISMS Program Audit", "ISO & Security Governance", "/api/v1/compliance/server-k-iso27001-soc2-isms-programs-audit", lambda: audit_server_k_iso27001_soc2_isms_programs()),
+        ("server_k_itar_ear_export_programs", "Server ITAR/EAR Export Program & US-Person Enclave Audit", "Export & Trade Compliance", "/api/v1/compliance/server-k-itar-ear-export-programs-audit", lambda: audit_server_k_itar_ear_export_programs()),
+        ("server_k_itgc_change_cab_systems", "Server ITGC Change Management CAB & SoD Audit", "Change & Release Integrity", "/api/v1/compliance/server-k-itgc-change-cab-systems-audit", lambda: audit_server_k_itgc_change_cab_systems()),
+        ("server_k_k8s_nsa_cisa_clusters", "Server Kubernetes NSA/CISA Hardening & Admission Audit", "Container & K8s Security", "/api/v1/compliance/server-k-k8s-nsa-cisa-clusters-audit", lambda: audit_server_k_k8s_nsa_cisa_clusters()),
+        ("server_k_labor_clearance_roster", "Server Cleared Labor & SCA Wage Determination Audit", "Personnel & Clearance", "/api/v1/compliance/server-k-labor-clearance-roster-audit", lambda: audit_server_k_labor_clearance_roster()),
+        ("server_k_legal_hold_matters", "Server Legal Hold WORM Immutability & Spoliation Audit", "Regulatory & Legal", "/api/v1/compliance/server-k-legal-hold-matters-audit", lambda: audit_server_k_legal_hold_matters()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -30356,4 +30381,532 @@ async def api_server_k_fda_21cfr11_gxp_systems_audit(request: Request, format: s
     data = audit_server_k_fda_21cfr11_gxp_systems()
     if format == "md":
         return PlainTextResponse(_render_core_ops_md("Server FDA 21 CFR Part 11 GxP Systems Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+# ── 825-Pillar / 925-Combined Enterprise k_* Wave (Pillars 801-825) ──────────
+
+def audit_server_k_fedramp_conmon_packages() -> dict:
+    """Pillar 801: Server FedRAMP ConMon Package & POA&M Audit (`k_fedramp_conmon_packages`)."""
+    rows = _q580("SELECT id, package_code, overdue_high_poam_30d, unapproved_significant_changes, oscal_ssp_current FROM k_fedramp_conmon_packages")
+    findings = []
+    for r in rows:
+        if int(r.get('overdue_high_poam_30d') or 0) > 0 or int(r.get('unapproved_significant_changes') or 0) > 0 or r.get('oscal_ssp_current') == 0:
+            rid = r.get("package_code") or r.get("id")
+            findings.append({"severity": "high", "code": "FEDRAMP_CONMON_POAM_GAP", "resource": f"server_k_fedramp_conmon_packages:{rid}",
+                             "detail": f"Server FedRAMP ConMon Package & POA&M Audit flagged record {rid}."})
+    return _mk_p747("server_k_fedramp_conmon_packages", "records_evaluated", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-k-fedramp-conmon-packages-audit")
+async def api_server_k_fedramp_conmon_packages_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_k_fedramp_conmon_packages()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server FedRAMP ConMon Package & POA&M Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_k_fedreg_rules() -> dict:
+    """Pillar 802: Server Federal Register Rule Tracking Audit (`k_fedreg_rules`)."""
+    rows = _q580("SELECT document_number, title, publication_date FROM k_fedreg_rules")
+    findings = []
+    for r in rows:
+        if not (r.get('publication_date') or '').strip() or not (r.get('title') or '').strip():
+            rid = r.get("document_number") or r.get("id")
+            findings.append({"severity": "high", "code": "FEDREG_RULE_INCOMPLETE", "resource": f"server_k_fedreg_rules:{rid}",
+                             "detail": f"Server Federal Register Rule Tracking Audit flagged record {rid}."})
+    return _mk_p747("server_k_fedreg_rules", "records_evaluated", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-k-fedreg-rules-audit")
+async def api_server_k_fedreg_rules_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_k_fedreg_rules()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Federal Register Rule Tracking Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_k_ferpa_coppa_edtech_dsas() -> dict:
+    """Pillar 803: Server FERPA/COPPA EdTech DSA & Encryption Audit (`k_ferpa_coppa_edtech_dsas`)."""
+    rows = _q580("SELECT id, dsa_code, dsa_signed, unapproved_subprocessors_count, encryption_at_rest_transit FROM k_ferpa_coppa_edtech_dsas")
+    findings = []
+    for r in rows:
+        if not r.get('dsa_signed') or int(r.get('unapproved_subprocessors_count') or 0) > 0 or not r.get('encryption_at_rest_transit'):
+            rid = r.get("dsa_code") or r.get("id")
+            findings.append({"severity": "high", "code": "FERPA_COPPA_DSA_GAP", "resource": f"server_k_ferpa_coppa_edtech_dsas:{rid}",
+                             "detail": f"Server FERPA/COPPA EdTech DSA & Encryption Audit flagged record {rid}."})
+    return _mk_p747("server_k_ferpa_coppa_edtech_dsas", "records_evaluated", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-k-ferpa-coppa-edtech-dsas-audit")
+async def api_server_k_ferpa_coppa_edtech_dsas_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_k_ferpa_coppa_edtech_dsas()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server FERPA/COPPA EdTech DSA & Encryption Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_k_finops_cloud_budgets() -> dict:
+    """Pillar 804: Server FinOps Cloud Budget & Tagging Audit (`k_finops_cloud_budgets`)."""
+    rows = _q580("SELECT id, account_code, monthly_budget_usd, actual_spend_usd, untagged_spend_pct, focus_schema_compliant FROM k_finops_cloud_budgets")
+    findings = []
+    for r in rows:
+        if (float(r.get('monthly_budget_usd') or 0) > 0 and float(r.get('actual_spend_usd') or 0) > float(r.get('monthly_budget_usd') or 0)) or float(r.get('untagged_spend_pct') or 0) > 10 or r.get('focus_schema_compliant') == 0:
+            rid = r.get("account_code") or r.get("id")
+            findings.append({"severity": "high", "code": "FINOPS_BUDGET_OR_TAG_GAP", "resource": f"server_k_finops_cloud_budgets:{rid}",
+                             "detail": f"Server FinOps Cloud Budget & Tagging Audit flagged record {rid}."})
+    return _mk_p747("server_k_finops_cloud_budgets", "records_evaluated", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-k-finops-cloud-budgets-audit")
+async def api_server_k_finops_cloud_budgets_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_k_finops_cloud_budgets()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server FinOps Cloud Budget & Tagging Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_k_finops_focus_cloud_accounts() -> dict:
+    """Pillar 805: Server FinOps FOCUS v1.1 Cloud Account Audit (`k_finops_focus_cloud_accounts`)."""
+    rows = _q580("SELECT id, account_code, focus_v11_normalized, tag_compliance_pct, open_unreconciled_anomalies FROM k_finops_focus_cloud_accounts")
+    findings = []
+    for r in rows:
+        if not r.get('focus_v11_normalized') or float(r.get('tag_compliance_pct') or 0) < 90 or int(r.get('open_unreconciled_anomalies') or 0) > 0:
+            rid = r.get("account_code") or r.get("id")
+            findings.append({"severity": "high", "code": "FINOPS_FOCUS_ANOMALY_GAP", "resource": f"server_k_finops_focus_cloud_accounts:{rid}",
+                             "detail": f"Server FinOps FOCUS v1.1 Cloud Account Audit flagged record {rid}."})
+    return _mk_p747("server_k_finops_focus_cloud_accounts", "records_evaluated", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-k-finops-focus-cloud-accounts-audit")
+async def api_server_k_finops_focus_cloud_accounts_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_k_finops_focus_cloud_accounts()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server FinOps FOCUS v1.1 Cloud Account Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_k_gdpr_cpra_privacy_programs() -> dict:
+    """Pillar 806: Server GDPR/CPRA Privacy Program & DSAR Audit (`k_gdpr_cpra_privacy_programs`)."""
+    rows = _q580("SELECT id, program_code, dpo_appointed, overdue_dsar_count, subprocessor_dpa_gaps FROM k_gdpr_cpra_privacy_programs")
+    findings = []
+    for r in rows:
+        if not r.get('dpo_appointed') or int(r.get('overdue_dsar_count') or 0) > 0 or int(r.get('subprocessor_dpa_gaps') or 0) > 0:
+            rid = r.get("program_code") or r.get("id")
+            findings.append({"severity": "high", "code": "GDPR_CPRA_PRIVACY_GAP", "resource": f"server_k_gdpr_cpra_privacy_programs:{rid}",
+                             "detail": f"Server GDPR/CPRA Privacy Program & DSAR Audit flagged record {rid}."})
+    return _mk_p747("server_k_gdpr_cpra_privacy_programs", "records_evaluated", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-k-gdpr-cpra-privacy-programs-audit")
+async def api_server_k_gdpr_cpra_privacy_programs_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_k_gdpr_cpra_privacy_programs()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server GDPR/CPRA Privacy Program & DSAR Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_k_genai_llm_deployments() -> dict:
+    """Pillar 807: Server GenAI LLM Guardrails & Shadow Endpoint Audit (`k_genai_llm_deployments`)."""
+    rows = _q580("SELECT id, deployment_code, zero_data_retention_enforced, dlp_egress_redaction_enabled, rag_acl_enforced, unapproved_shadow_endpoints FROM k_genai_llm_deployments")
+    findings = []
+    for r in rows:
+        if not r.get('zero_data_retention_enforced') or not r.get('dlp_egress_redaction_enabled') or not r.get('rag_acl_enforced') or int(r.get('unapproved_shadow_endpoints') or 0) > 0:
+            rid = r.get("deployment_code") or r.get("id")
+            findings.append({"severity": "high", "code": "GENAI_LLM_GUARDRAIL_GAP", "resource": f"server_k_genai_llm_deployments:{rid}",
+                             "detail": f"Server GenAI LLM Guardrails & Shadow Endpoint Audit flagged record {rid}."})
+    return _mk_p747("server_k_genai_llm_deployments", "records_evaluated", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-k-genai-llm-deployments-audit")
+async def api_server_k_genai_llm_deployments_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_k_genai_llm_deployments()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server GenAI LLM Guardrails & Shadow Endpoint Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_k_gfp_property() -> dict:
+    """Pillar 808: Server Government-Furnished Property (GFP) Custody Audit (`k_gfp_property`)."""
+    rows = _q580("SELECT id, property_tag, custodian, ltdd_status FROM k_gfp_property")
+    findings = []
+    for r in rows:
+        if not (r.get('custodian') or '').strip() or (r.get('ltdd_status') or '').strip().lower() in ('lost','damaged','destroyed','open'):
+            rid = r.get("property_tag") or r.get("id")
+            findings.append({"severity": "high", "code": "GFP_PROPERTY_CUSTODY_GAP", "resource": f"server_k_gfp_property:{rid}",
+                             "detail": f"Server Government-Furnished Property (GFP) Custody Audit flagged record {rid}."})
+    return _mk_p747("server_k_gfp_property", "records_evaluated", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-k-gfp-property-audit")
+async def api_server_k_gfp_property_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_k_gfp_property()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Government-Furnished Property (GFP) Custody Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_k_glba_nydfs500_programs() -> dict:
+    """Pillar 809: Server GLBA & NYDFS 23 NYCRR 500 Program Audit (`k_glba_nydfs500_programs`)."""
+    rows = _q580("SELECT id, program_code, mfa_enforced_pct, npi_encrypted_at_rest_transit, edr_siem_active, open_audit_gaps FROM k_glba_nydfs500_programs")
+    findings = []
+    for r in rows:
+        if float(r.get('mfa_enforced_pct') or 0) < 100 or not r.get('npi_encrypted_at_rest_transit') or not r.get('edr_siem_active') or int(r.get('open_audit_gaps') or 0) > 0:
+            rid = r.get("program_code") or r.get("id")
+            findings.append({"severity": "high", "code": "GLBA_NYDFS500_CONTROL_GAP", "resource": f"server_k_glba_nydfs500_programs:{rid}",
+                             "detail": f"Server GLBA & NYDFS 23 NYCRR 500 Program Audit flagged record {rid}."})
+    return _mk_p747("server_k_glba_nydfs500_programs", "records_evaluated", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-k-glba-nydfs500-programs-audit")
+async def api_server_k_glba_nydfs500_programs_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_k_glba_nydfs500_programs()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server GLBA & NYDFS 23 NYCRR 500 Program Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_k_gsa_prc_pricing_schedules() -> dict:
+    """Pillar 810: Server GSA MAS Price Reductions & IFF Remittance Audit (`k_gsa_prc_pricing_schedules`)."""
+    rows = _q580("SELECT id, schedule_code, iff_days_past_due, gsa_advantage_catalog_synced FROM k_gsa_prc_pricing_schedules")
+    findings = []
+    for r in rows:
+        if int(r.get('iff_days_past_due') or 0) > 0 or not r.get('gsa_advantage_catalog_synced'):
+            rid = r.get("schedule_code") or r.get("id")
+            findings.append({"severity": "high", "code": "GSA_PRC_OR_IFF_GAP", "resource": f"server_k_gsa_prc_pricing_schedules:{rid}",
+                             "detail": f"Server GSA MAS Price Reductions & IFF Remittance Audit flagged record {rid}."})
+    return _mk_p747("server_k_gsa_prc_pricing_schedules", "records_evaluated", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-k-gsa-prc-pricing-schedules-audit")
+async def api_server_k_gsa_prc_pricing_schedules_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_k_gsa_prc_pricing_schedules()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server GSA MAS Price Reductions & IFF Remittance Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_k_hipaa_baa_ephi_systems() -> dict:
+    """Pillar 811: Server HIPAA BAA & ePHI Workload Encryption Audit (`k_hipaa_baa_ephi_systems`)."""
+    rows = _q580("SELECT id, workload_code, baa_required, baa_executed, ephi_encrypted_at_rest, ephi_encrypted_in_transit, overdue_ocr_breach_notices FROM k_hipaa_baa_ephi_systems")
+    findings = []
+    for r in rows:
+        if (r.get('baa_required') and not r.get('baa_executed')) or not r.get('ephi_encrypted_at_rest') or not r.get('ephi_encrypted_in_transit') or int(r.get('overdue_ocr_breach_notices') or 0) > 0:
+            rid = r.get("workload_code") or r.get("id")
+            findings.append({"severity": "high", "code": "HIPAA_BAA_EPHI_GAP", "resource": f"server_k_hipaa_baa_ephi_systems:{rid}",
+                             "detail": f"Server HIPAA BAA & ePHI Workload Encryption Audit flagged record {rid}."})
+    return _mk_p747("server_k_hipaa_baa_ephi_systems", "records_evaluated", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-k-hipaa-baa-ephi-systems-audit")
+async def api_server_k_hipaa_baa_ephi_systems_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_k_hipaa_baa_ephi_systems()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server HIPAA BAA & ePHI Workload Encryption Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_k_hipaa_ephi_systems() -> dict:
+    """Pillar 812: Server HIPAA ePHI FIPS Encryption & 6-Yr Immutable Audit (`k_hipaa_ephi_systems`)."""
+    rows = _q580("SELECT id, system_code, ephi_encryption_at_rest_fips, ephi_tls_in_transit_enforced, audit_logs_immutable_6yr, open_ocr_risk_findings FROM k_hipaa_ephi_systems")
+    findings = []
+    for r in rows:
+        if not r.get('ephi_encryption_at_rest_fips') or not r.get('ephi_tls_in_transit_enforced') or not r.get('audit_logs_immutable_6yr') or int(r.get('open_ocr_risk_findings') or 0) > 0:
+            rid = r.get("system_code") or r.get("id")
+            findings.append({"severity": "high", "code": "HIPAA_EPHI_SYSTEM_GAP", "resource": f"server_k_hipaa_ephi_systems:{rid}",
+                             "detail": f"Server HIPAA ePHI FIPS Encryption & 6-Yr Immutable Audit flagged record {rid}."})
+    return _mk_p747("server_k_hipaa_ephi_systems", "records_evaluated", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-k-hipaa-ephi-systems-audit")
+async def api_server_k_hipaa_ephi_systems_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_k_hipaa_ephi_systems()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server HIPAA ePHI FIPS Encryption & 6-Yr Immutable Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_k_iam_jml_access_reviews() -> dict:
+    """Pillar 813: Server IAM Joiner-Mover-Leaver & SoD Access Review Audit (`k_iam_jml_access_reviews`)."""
+    rows = _q580("SELECT id, system_code, orphaned_active_accounts, sod_toxic_conflicts_open, breakglass_accounts_vaulted FROM k_iam_jml_access_reviews")
+    findings = []
+    for r in rows:
+        if int(r.get('orphaned_active_accounts') or 0) > 0 or int(r.get('sod_toxic_conflicts_open') or 0) > 0 or not r.get('breakglass_accounts_vaulted'):
+            rid = r.get("system_code") or r.get("id")
+            findings.append({"severity": "high", "code": "IAM_JML_ORPHAN_SOD_GAP", "resource": f"server_k_iam_jml_access_reviews:{rid}",
+                             "detail": f"Server IAM Joiner-Mover-Leaver & SoD Access Review Audit flagged record {rid}."})
+    return _mk_p747("server_k_iam_jml_access_reviews", "records_evaluated", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-k-iam-jml-access-reviews-audit")
+async def api_server_k_iam_jml_access_reviews_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_k_iam_jml_access_reviews()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server IAM Joiner-Mover-Leaver & SoD Access Review Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_k_insider_threat_program_units() -> dict:
+    """Pillar 814: Server Insider Threat Unit UAM/UEBA & DLP Controls Audit (`k_insider_threat_program_units`)."""
+    rows = _q580("SELECT id, unit_code, uam_ueba_active, dlp_usb_egress_blocked, open_exfil_alerts FROM k_insider_threat_program_units")
+    findings = []
+    for r in rows:
+        if not r.get('uam_ueba_active') or not r.get('dlp_usb_egress_blocked') or int(r.get('open_exfil_alerts') or 0) > 0:
+            rid = r.get("unit_code") or r.get("id")
+            findings.append({"severity": "high", "code": "INSIDER_THREAT_UNIT_GAP", "resource": f"server_k_insider_threat_program_units:{rid}",
+                             "detail": f"Server Insider Threat Unit UAM/UEBA & DLP Controls Audit flagged record {rid}."})
+    return _mk_p747("server_k_insider_threat_program_units", "records_evaluated", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-k-insider-threat-program-units-audit")
+async def api_server_k_insider_threat_program_units_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_k_insider_threat_program_units()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Insider Threat Unit UAM/UEBA & DLP Controls Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_k_insider_threat_programs() -> dict:
+    """Pillar 815: Server Insider Threat Program PAM & SEAD-3 Audit (`k_insider_threat_programs`)."""
+    rows = _q580("SELECT id, program_code, breakglass_unreviewed_count, sead3_overdue_reports, offboarding_revocation_sla_breaches FROM k_insider_threat_programs")
+    findings = []
+    for r in rows:
+        if int(r.get('breakglass_unreviewed_count') or 0) > 0 or int(r.get('sead3_overdue_reports') or 0) > 0 or int(r.get('offboarding_revocation_sla_breaches') or 0) > 0:
+            rid = r.get("program_code") or r.get("id")
+            findings.append({"severity": "high", "code": "INSIDER_THREAT_PROGRAM_GAP", "resource": f"server_k_insider_threat_programs:{rid}",
+                             "detail": f"Server Insider Threat Program PAM & SEAD-3 Audit flagged record {rid}."})
+    return _mk_p747("server_k_insider_threat_programs", "records_evaluated", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-k-insider-threat-programs-audit")
+async def api_server_k_insider_threat_programs_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_k_insider_threat_programs()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Insider Threat Program PAM & SEAD-3 Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_k_iot_edge_device_fleets() -> dict:
+    """Pillar 816: Server IoT & Edge Device Fleet Firmware/VLAN Isolation Audit (`k_iot_edge_device_fleets`)."""
+    rows = _q580("SELECT id, fleet_code, default_creds_remaining, eol_unpatched_devices, egress_internet_blocked FROM k_iot_edge_device_fleets")
+    findings = []
+    for r in rows:
+        if int(r.get('default_creds_remaining') or 0) > 0 or int(r.get('eol_unpatched_devices') or 0) > 0 or not r.get('egress_internet_blocked'):
+            rid = r.get("fleet_code") or r.get("id")
+            findings.append({"severity": "high", "code": "IOT_EDGE_FLEET_GAP", "resource": f"server_k_iot_edge_device_fleets:{rid}",
+                             "detail": f"Server IoT & Edge Device Fleet Firmware/VLAN Isolation Audit flagged record {rid}."})
+    return _mk_p747("server_k_iot_edge_device_fleets", "records_evaluated", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-k-iot-edge-device-fleets-audit")
+async def api_server_k_iot_edge_device_fleets_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_k_iot_edge_device_fleets()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server IoT & Edge Device Fleet Firmware/VLAN Isolation Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_k_ip_data_rights() -> dict:
+    """Pillar 817: Server Technical Data & IP Rights Marking Audit (`k_ip_data_rights`)."""
+    rows = _q580("SELECT id, asset_name, marking_legend_verified, copyleft_oss_conflict FROM k_ip_data_rights")
+    findings = []
+    for r in rows:
+        if not r.get('marking_legend_verified') or int(r.get('copyleft_oss_conflict') or 0) > 0:
+            rid = r.get("asset_name") or r.get("id")
+            findings.append({"severity": "high", "code": "IP_DATA_RIGHTS_GAP", "resource": f"server_k_ip_data_rights:{rid}",
+                             "detail": f"Server Technical Data & IP Rights Marking Audit flagged record {rid}."})
+    return _mk_p747("server_k_ip_data_rights", "records_evaluated", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-k-ip-data-rights-audit")
+async def api_server_k_ip_data_rights_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_k_ip_data_rights()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Technical Data & IP Rights Marking Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_k_iso22301_bcms_services() -> dict:
+    """Pillar 818: Server ISO 22301 BCMS RTO/RPO & Immutable Backup Audit (`k_iso22301_bcms_services`)."""
+    rows = _q580("SELECT id, service_code, target_rto_hours, actual_rto_hours, immutable_backup_verified, open_capa_count FROM k_iso22301_bcms_services")
+    findings = []
+    for r in rows:
+        if not r.get('immutable_backup_verified') or float(r.get('actual_rto_hours') or 0) > float(r.get('target_rto_hours') or 999999) or int(r.get('open_capa_count') or 0) > 0:
+            rid = r.get("service_code") or r.get("id")
+            findings.append({"severity": "high", "code": "ISO22301_BCMS_GAP", "resource": f"server_k_iso22301_bcms_services:{rid}",
+                             "detail": f"Server ISO 22301 BCMS RTO/RPO & Immutable Backup Audit flagged record {rid}."})
+    return _mk_p747("server_k_iso22301_bcms_services", "records_evaluated", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-k-iso22301-bcms-services-audit")
+async def api_server_k_iso22301_bcms_services_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_k_iso22301_bcms_services()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server ISO 22301 BCMS RTO/RPO & Immutable Backup Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_k_iso27001_isms_scopes() -> dict:
+    """Pillar 819: Server ISO 27001 ISMS Scope & Nonconformity Audit (`k_iso27001_isms_scopes`)."""
+    rows = _q580("SELECT id, scope_code, soa_signed_current, open_major_nonconformities, overdue_minor_capas FROM k_iso27001_isms_scopes")
+    findings = []
+    for r in rows:
+        if not r.get('soa_signed_current') or int(r.get('open_major_nonconformities') or 0) > 0 or int(r.get('overdue_minor_capas') or 0) > 0:
+            rid = r.get("scope_code") or r.get("id")
+            findings.append({"severity": "high", "code": "ISO27001_ISMS_GAP", "resource": f"server_k_iso27001_isms_scopes:{rid}",
+                             "detail": f"Server ISO 27001 ISMS Scope & Nonconformity Audit flagged record {rid}."})
+    return _mk_p747("server_k_iso27001_isms_scopes", "records_evaluated", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-k-iso27001-isms-scopes-audit")
+async def api_server_k_iso27001_isms_scopes_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_k_iso27001_isms_scopes()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server ISO 27001 ISMS Scope & Nonconformity Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_k_iso27001_soc2_isms_programs() -> dict:
+    """Pillar 820: Server ISO 27001 & SOC 2 Combined ISMS Program Audit (`k_iso27001_soc2_isms_programs`)."""
+    rows = _q580("SELECT id, program_code, open_major_ncrs, overdue_ncrs FROM k_iso27001_soc2_isms_programs")
+    findings = []
+    for r in rows:
+        if int(r.get('open_major_ncrs') or 0) > 0 or int(r.get('overdue_ncrs') or 0) > 0:
+            rid = r.get("program_code") or r.get("id")
+            findings.append({"severity": "high", "code": "ISO27001_SOC2_NCR_GAP", "resource": f"server_k_iso27001_soc2_isms_programs:{rid}",
+                             "detail": f"Server ISO 27001 & SOC 2 Combined ISMS Program Audit flagged record {rid}."})
+    return _mk_p747("server_k_iso27001_soc2_isms_programs", "records_evaluated", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-k-iso27001-soc2-isms-programs-audit")
+async def api_server_k_iso27001_soc2_isms_programs_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_k_iso27001_soc2_isms_programs()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server ISO 27001 & SOC 2 Combined ISMS Program Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_k_itar_ear_export_programs() -> dict:
+    """Pillar 821: Server ITAR/EAR Export Program & US-Person Enclave Audit (`k_itar_ear_export_programs`)."""
+    rows = _q580("SELECT id, program_code, us_person_enclave_enforced, foreign_national_deemed_export_unauth, open_vsd_count FROM k_itar_ear_export_programs")
+    findings = []
+    for r in rows:
+        if not r.get('us_person_enclave_enforced') or int(r.get('foreign_national_deemed_export_unauth') or 0) > 0 or int(r.get('open_vsd_count') or 0) > 0:
+            rid = r.get("program_code") or r.get("id")
+            findings.append({"severity": "high", "code": "ITAR_EAR_EXPORT_GAP", "resource": f"server_k_itar_ear_export_programs:{rid}",
+                             "detail": f"Server ITAR/EAR Export Program & US-Person Enclave Audit flagged record {rid}."})
+    return _mk_p747("server_k_itar_ear_export_programs", "records_evaluated", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-k-itar-ear-export-programs-audit")
+async def api_server_k_itar_ear_export_programs_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_k_itar_ear_export_programs()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server ITAR/EAR Export Program & US-Person Enclave Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_k_itgc_change_cab_systems() -> dict:
+    """Pillar 822: Server ITGC Change Management CAB & SoD Audit (`k_itgc_change_cab_systems`)."""
+    rows = _q580("SELECT id, system_code, dev_prod_sod_enforced, unapproved_prod_changes, signed_release_provenance FROM k_itgc_change_cab_systems")
+    findings = []
+    for r in rows:
+        if not r.get('dev_prod_sod_enforced') or int(r.get('unapproved_prod_changes') or 0) > 0 or not r.get('signed_release_provenance'):
+            rid = r.get("system_code") or r.get("id")
+            findings.append({"severity": "high", "code": "ITGC_CHANGE_CAB_GAP", "resource": f"server_k_itgc_change_cab_systems:{rid}",
+                             "detail": f"Server ITGC Change Management CAB & SoD Audit flagged record {rid}."})
+    return _mk_p747("server_k_itgc_change_cab_systems", "records_evaluated", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-k-itgc-change-cab-systems-audit")
+async def api_server_k_itgc_change_cab_systems_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_k_itgc_change_cab_systems()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server ITGC Change Management CAB & SoD Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_k_k8s_nsa_cisa_clusters() -> dict:
+    """Pillar 823: Server Kubernetes NSA/CISA Hardening & Admission Audit (`k_k8s_nsa_cisa_clusters`)."""
+    rows = _q580("SELECT id, cluster_code, cosign_admission_blocking, privileged_pods_count, etcd_kms_encrypted, open_crit_high_image_cves FROM k_k8s_nsa_cisa_clusters")
+    findings = []
+    for r in rows:
+        if not r.get('cosign_admission_blocking') or int(r.get('privileged_pods_count') or 0) > 0 or not r.get('etcd_kms_encrypted') or int(r.get('open_crit_high_image_cves') or 0) > 0:
+            rid = r.get("cluster_code") or r.get("id")
+            findings.append({"severity": "high", "code": "K8S_NSA_CISA_HARDENING_GAP", "resource": f"server_k_k8s_nsa_cisa_clusters:{rid}",
+                             "detail": f"Server Kubernetes NSA/CISA Hardening & Admission Audit flagged record {rid}."})
+    return _mk_p747("server_k_k8s_nsa_cisa_clusters", "records_evaluated", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-k-k8s-nsa-cisa-clusters-audit")
+async def api_server_k_k8s_nsa_cisa_clusters_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_k_k8s_nsa_cisa_clusters()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Kubernetes NSA/CISA Hardening & Admission Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_k_labor_clearance_roster() -> dict:
+    """Pillar 824: Server Cleared Labor & SCA Wage Determination Audit (`k_labor_clearance_roster`)."""
+    rows = _q580("SELECT id, lcat_name, sca_applicable, wd_min_hourly_rate, actual_hourly_rate FROM k_labor_clearance_roster")
+    findings = []
+    for r in rows:
+        if r.get('sca_applicable') and float(r.get('actual_hourly_rate') or 0) < float(r.get('wd_min_hourly_rate') or 0):
+            rid = r.get("lcat_name") or r.get("id")
+            findings.append({"severity": "high", "code": "LABOR_CLEARANCE_OR_SCA_GAP", "resource": f"server_k_labor_clearance_roster:{rid}",
+                             "detail": f"Server Cleared Labor & SCA Wage Determination Audit flagged record {rid}."})
+    return _mk_p747("server_k_labor_clearance_roster", "records_evaluated", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-k-labor-clearance-roster-audit")
+async def api_server_k_labor_clearance_roster_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_k_labor_clearance_roster()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Cleared Labor & SCA Wage Determination Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_k_legal_hold_matters() -> dict:
+    """Pillar 825: Server Legal Hold WORM Immutability & Spoliation Audit (`k_legal_hold_matters`)."""
+    rows = _q580("SELECT id, matter_code, auto_delete_suspended, worm_immutable_lock_enabled, spoliation_alerts_open FROM k_legal_hold_matters")
+    findings = []
+    for r in rows:
+        if not r.get('auto_delete_suspended') or not r.get('worm_immutable_lock_enabled') or int(r.get('spoliation_alerts_open') or 0) > 0:
+            rid = r.get("matter_code") or r.get("id")
+            findings.append({"severity": "high", "code": "LEGAL_HOLD_SPOLIATION_GAP", "resource": f"server_k_legal_hold_matters:{rid}",
+                             "detail": f"Server Legal Hold WORM Immutability & Spoliation Audit flagged record {rid}."})
+    return _mk_p747("server_k_legal_hold_matters", "records_evaluated", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-k-legal-hold-matters-audit")
+async def api_server_k_legal_hold_matters_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_k_legal_hold_matters()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Legal Hold WORM Immutability & Spoliation Audit", data), media_type="text/markdown")
     return JSONResponse(data)

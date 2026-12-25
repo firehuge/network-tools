@@ -688,6 +688,31 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/compliance/server-k-evm-audit` | `compliance:read` | Server Earned Value Management Variance Audit on k_evm. |
 | `GET /api/v1/compliance/server-k-export-foci-controls-audit` | `compliance:read` | Server Export Control (ITAR/EAR) & FOCI Audit on k_export_foci_controls. |
 | `GET /api/v1/compliance/server-k-fda-21cfr11-gxp-systems-audit` | `compliance:read` | Server FDA 21 CFR Part 11 GxP Systems Audit on k_fda_21cfr11_gxp_systems. |
+| `GET /api/v1/compliance/server-k-fedramp-conmon-packages-audit` | `compliance:read` | Server FedRAMP ConMon Package & POA&M Audit on k_fedramp_conmon_packages. |
+| `GET /api/v1/compliance/server-k-fedreg-rules-audit` | `compliance:read` | Server Federal Register Rule Tracking Audit on k_fedreg_rules. |
+| `GET /api/v1/compliance/server-k-ferpa-coppa-edtech-dsas-audit` | `compliance:read` | Server FERPA/COPPA EdTech DSA & Encryption Audit on k_ferpa_coppa_edtech_dsas. |
+| `GET /api/v1/compliance/server-k-finops-cloud-budgets-audit` | `compliance:read` | Server FinOps Cloud Budget & Tagging Audit on k_finops_cloud_budgets. |
+| `GET /api/v1/compliance/server-k-finops-focus-cloud-accounts-audit` | `compliance:read` | Server FinOps FOCUS v1.1 Cloud Account Audit on k_finops_focus_cloud_accounts. |
+| `GET /api/v1/compliance/server-k-gdpr-cpra-privacy-programs-audit` | `compliance:read` | Server GDPR/CPRA Privacy Program & DSAR Audit on k_gdpr_cpra_privacy_programs. |
+| `GET /api/v1/compliance/server-k-genai-llm-deployments-audit` | `compliance:read` | Server GenAI LLM Guardrails & Shadow Endpoint Audit on k_genai_llm_deployments. |
+| `GET /api/v1/compliance/server-k-gfp-property-audit` | `compliance:read` | Server Government-Furnished Property (GFP) Custody Audit on k_gfp_property. |
+| `GET /api/v1/compliance/server-k-glba-nydfs500-programs-audit` | `compliance:read` | Server GLBA & NYDFS 23 NYCRR 500 Program Audit on k_glba_nydfs500_programs. |
+| `GET /api/v1/compliance/server-k-gsa-prc-pricing-schedules-audit` | `compliance:read` | Server GSA MAS Price Reductions & IFF Remittance Audit on k_gsa_prc_pricing_schedules. |
+| `GET /api/v1/compliance/server-k-hipaa-baa-ephi-systems-audit` | `compliance:read` | Server HIPAA BAA & ePHI Workload Encryption Audit on k_hipaa_baa_ephi_systems. |
+| `GET /api/v1/compliance/server-k-hipaa-ephi-systems-audit` | `compliance:read` | Server HIPAA ePHI FIPS Encryption & 6-Yr Immutable Audit on k_hipaa_ephi_systems. |
+| `GET /api/v1/compliance/server-k-iam-jml-access-reviews-audit` | `compliance:read` | Server IAM Joiner-Mover-Leaver & SoD Access Review Audit on k_iam_jml_access_reviews. |
+| `GET /api/v1/compliance/server-k-insider-threat-program-units-audit` | `compliance:read` | Server Insider Threat Unit UAM/UEBA & DLP Controls Audit on k_insider_threat_program_units. |
+| `GET /api/v1/compliance/server-k-insider-threat-programs-audit` | `compliance:read` | Server Insider Threat Program PAM & SEAD-3 Audit on k_insider_threat_programs. |
+| `GET /api/v1/compliance/server-k-iot-edge-device-fleets-audit` | `compliance:read` | Server IoT & Edge Device Fleet Firmware/VLAN Isolation Audit on k_iot_edge_device_fleets. |
+| `GET /api/v1/compliance/server-k-ip-data-rights-audit` | `compliance:read` | Server Technical Data & IP Rights Marking Audit on k_ip_data_rights. |
+| `GET /api/v1/compliance/server-k-iso22301-bcms-services-audit` | `compliance:read` | Server ISO 22301 BCMS RTO/RPO & Immutable Backup Audit on k_iso22301_bcms_services. |
+| `GET /api/v1/compliance/server-k-iso27001-isms-scopes-audit` | `compliance:read` | Server ISO 27001 ISMS Scope & Nonconformity Audit on k_iso27001_isms_scopes. |
+| `GET /api/v1/compliance/server-k-iso27001-soc2-isms-programs-audit` | `compliance:read` | Server ISO 27001 & SOC 2 Combined ISMS Program Audit on k_iso27001_soc2_isms_programs. |
+| `GET /api/v1/compliance/server-k-itar-ear-export-programs-audit` | `compliance:read` | Server ITAR/EAR Export Program & US-Person Enclave Audit on k_itar_ear_export_programs. |
+| `GET /api/v1/compliance/server-k-itgc-change-cab-systems-audit` | `compliance:read` | Server ITGC Change Management CAB & SoD Audit on k_itgc_change_cab_systems. |
+| `GET /api/v1/compliance/server-k-k8s-nsa-cisa-clusters-audit` | `compliance:read` | Server Kubernetes NSA/CISA Hardening & Admission Audit on k_k8s_nsa_cisa_clusters. |
+| `GET /api/v1/compliance/server-k-labor-clearance-roster-audit` | `compliance:read` | Server Cleared Labor & SCA Wage Determination Audit on k_labor_clearance_roster. |
+| `GET /api/v1/compliance/server-k-legal-hold-matters-audit` | `compliance:read` | Server Legal Hold WORM Immutability & Spoliation Audit on k_legal_hold_matters. |
 | `GET /api/v1/compliance/server-lcat-requirements-audit` | `compliance:read` | Audit GovCon LCAT requirements for blank names, negative years, orphans, and corrupt certs JSON. |
 | `GET /api/v1/compliance/server-legal-ack-version-and-ip-audit` | `compliance:read` | Audit user legal and AUP acknowledgements for policy version and source IP |
 | `GET /api/v1/compliance/server-lib-items-audit` | `compliance:read` | Audit proposal library items for blank titles, invalid versions, missing approvers, and corrupt tags. |
@@ -1237,6 +1262,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/bgp-ls-rfc9552-topology-export-sec/audit` | `compliance:read` | Enterprise BGP-LS (RFC 9552) Link-State Topology-Export Authentication & Internal-Graph Leakage Guard |
 | `POST /api/v1/network/bgp-lu-rfc8277-interas-optionc-label-sec/audit` | `compliance:read` | Enterprise BGP Labeled-Unicast (RFC 8277) Inter-AS Option-C Label-Spoofing & ASBR Boundary Guard |
 | `POST /api/v1/network/bgp-med-rfc4451-deterministic-sec/audit` | `compliance:read` | Enterprise BGP MED (RFC 4451) Deterministic-Comparison, Oscillation-Prevention & Inbound-Reset Guard |
+| `POST /api/v1/network/bgp-multipath-relax-ecmp-sec/audit` | `compliance:read` | Audit BGP as-path multipath-relax multi-ISP ECMP asymmetric-return & policy-parity guard |
 | `POST /api/v1/network/bgp-mvpn-rfc6514-pmsi-tenant-leak-sec/audit` | `compliance:read` | Enterprise Next-Gen BGP MVPN (RFC 6513/6514) PMSI Tunnel, Route-Type 1-7 & Multicast-VRF Leak Guard |
 | `POST /api/v1/network/bgp-next-hop-self-third-party-sec/audit` | `compliance:read` | Audit BGP Next-Hop-Self, third-party next-hop validation & recursive-lookup hijack guard |
 | `POST /api/v1/network/bgp-orf-rfc5291-route-refresh-sec/audit` | `compliance:read` | Enterprise BGP Outbound Route Filtering (ORF, RFC 5291) & Enhanced Route-Refresh (RFC 7313) Churn-DoS Guard |
@@ -1247,6 +1273,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/bgp-route-flap-dampening-rfc7196-sec/audit` | `compliance:read` | Audit BGP Route-Flap Dampening RFC 2439/7196 penalty thresholds & MRAI oscillation guard |
 | `POST /api/v1/network/bgp-route-leak-rpki-guard/audit` | `compliance:read` | Audit eBGP peer inventories for RPKI ROV, IRR prefix filters, max-prefix limits & MANRS compliance |
 | `POST /api/v1/network/bgp-routing/audit` | `compliance:read` | Audit multi-vendor BGP & routing security against RFC 7454, NIST SP 800-189 & MANRS |
+| `POST /api/v1/network/bgp-rov-rfc6811-rfc8481-sec/audit` | `compliance:read` | Audit BGP Prefix-Origin Validation (ROV, RFC 6811 / RFC 8481) Invalid-drop & NotFound policy guard |
 | `POST /api/v1/network/bgp-rpki-manrs/audit` | `compliance:read` | Audit BGP RPKI Route Origin Validation (ROV) & MANRS Peering Security (RFC 6811 / NIST SP 800-189) |
 | `POST /api/v1/network/bgp-rpki-rov-aspa-rfc9234-sec/audit` | `compliance:read` | BGP Routing Security (RPKI ROV Drop-Invalid, ASPA, BGP Roles RFC 9234 & IRR Max-Prefix) Auditor |
 | `POST /api/v1/network/bgp-rpki-rov-aspa-route-leak-sec/audit` | `compliance:read` | Audit internet-edge BGP peering routers for active RPKI ROV Invalid-drop, IRR/max-prefix filters, RFC 9234 OTC route-leak prevention & GTSM/TCP-AO eBGP authentication |
@@ -1362,6 +1389,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/dpu-smartnic-bluefield-pensando-sec/audit` | `compliance:read` | Audit SmartNIC / DPU (NVIDIA BlueField / AMD Pensando / Intel IPU) hardware-offloaded firewall isolation, ZT DPU mode, signed DOCA/P4 firmware & SR-IOV ACS |
 | `POST /api/v1/network/dr-gslb-anycast-bgp-failover/audit` | `compliance:read` | Audit DR site pairs for sub-60s GSLB health probes, RPKI BGP readiness, firewall policy sync & 90-day failover drills |
 | `POST /api/v1/network/dwdm-400gzr-otdr-fibertap-sec/audit` | `compliance:read` | Audit DWDM / 400G-ZR+ coherent optical spans for FIPS 140-3 Layer-1 AES-256-GCM encryption, OTDR fiber-tap loss detection, ephemeral key rotation & OOB OSC |
+| `POST /api/v1/network/ebgp-multihop-loopback-sec/audit` | `compliance:read` | Audit Multi-Hop eBGP (ebgp-multihop) loopback-binding & disable-connected-check spoof guard |
 | `POST /api/v1/network/ebpf-cilium-runtime/audit` | `compliance:read` | Audit Cloud-Native eBPF / Cilium Host-Firewall & Tetragon runtime network security against NIST SP 800-190 |
 | `POST /api/v1/network/ebpf-runtime-container-network-guard/audit` | `compliance:read` | Audit Kubernetes/container clusters for eBPF L7 identity policies, kernel reverse-shell blocks, denied hostNetwork & FQDN egress |
 | `POST /api/v1/network/ebpf-xdp-nftables-kernel-fw-sec/audit` | `compliance:read` | Enterprise Linux Host eBPF / XDP Line-Rate DDoS Drop & nftables Kernel Firewall Auditor |
@@ -1428,6 +1456,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/icap-dlp-web-proxy-inspection/audit` | `compliance:read` | Audit SWG/ICAP DLP egress proxies for TLS upload scanning, personal cloud blocks, archive flags & fail-closed CUI zones |
 | `POST /api/v1/network/icap-tls-wccp-dlp-proxy-sec/audit` | `compliance:read` | Enterprise Web-Proxy ICAP-over-TLS (RFC 3507) DLP/AV Inspection & WCCPv2 Redirect Hardening Auditor |
 | `POST /api/v1/network/iccp-tase2-iec104-scada-fw-sec/audit` | `compliance:read` | Enterprise Utility ICCP / TASE.2 & IEC 60870-5-104 Inter-Control-Center SCADA Firewall Auditor |
+| `POST /api/v1/network/icmp-rfc1812-traceroute-hiding-sec/audit` | `compliance:read` | Audit ICMPv4/ICMPv6 Time-Exceeded (RFC 1812 / RFC 4443) & traceroute topology-hiding guard |
 | `POST /api/v1/network/icmpv6-pmtud-rfc8201-ptb-sec/audit` | `compliance:read` | Enterprise ICMPv6 Path-MTU Discovery (PMTUD, RFC 8201) Packet-Too-Big (PTB) Spoofing & Blackhole Guard |
 | `POST /api/v1/network/icmpv6-renumbering-rfc2894-niq-sec/audit` | `compliance:read` | Audit ICMPv6 Router-Renumbering RFC 2894 & Node-Information Query RFC 4620 perimeter block guard |
 | `POST /api/v1/network/ics-modbus-dnp3-opcua-dpi-fw-sec/audit` | `compliance:read` | ICS/SCADA Industrial Protocol Deep-Packet Firewall (Modbus/TCP, DNP3-SA, OPC-UA & IEC 60870-5-104) Auditor |
