@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 7.3.0-beta.1 (2026-12-25)
+- **70-Pillar Enterprise Server Posture Milestone (170 Combined Posture Domains & Pillars: 100 Network + 70 Server):** Expanded `/api/v1/compliance/enterprise-server-posture` with Pillars 67–70: Agency Custom Benchmark & Checklist Compliance (`agency-checklist-audit`), CMDB Discovery Reconciliation & Sync Integrity (`cmdb-sync-integrity-audit`), ChatOps & ITSM Alert Delivery Reliability (`chatops-itsm-delivery-audit`), and Third-Party Vendor Risk & Attestation Freshness (`vendor-risk-attestation-audit`).
+
 ## 7.2.0-beta.1 (2026-12-25)
 - **Multi-Site IPsec/WireGuard VPN Mesh & HA Failover Resilience Auditor (`fw_vpn_mesh_ha_failover_auditor.py`):** Added `POST /api/v1/network/vpn-mesh-ha-failover/audit` (JSON + `?format=md`) flagging SPOF tunnels, legacy IKEv1/weak PFS, missing DPD/BFD, >90d stale failover drills, and down tunnels.
 - **Firewall Rulebase & NAT Policy Optimization Engine (`fw_nat_policy_optimization_engine.py`):** Added `POST /api/v1/network/nat-policy-optimization/analyze` (JSON + `?format=md`) identifying zero-hit/stale >90d rules, expired temporary exceptions, shadowed duplicates, undocumented CAB-less rules, and a prioritized Safe Decommission Queue.

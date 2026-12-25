@@ -10914,6 +10914,83 @@
         ]
       }
     },
+    "/api/v1/compliance/agency-checklist-audit": {
+      "get": {
+        "operationId": "auditAgencyChecklistCompliance",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit State & Federal Agency Custom Compliance Checklists for Open Critical/High Controls & Import SHA-256 Integrity",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/agent-script-guard-audit": {
       "get": {
         "operationId": "auditAgentScriptGuard",
@@ -14121,6 +14198,83 @@
         ]
       }
     },
+    "/api/v1/compliance/chatops-itsm-delivery-audit": {
+      "get": {
+        "operationId": "auditChatopsItsmDelivery",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit NIST IR-6 / SOC 2 ChatOps & ITSM Incident Escalation Target Signing, Routing Coverage & Delivery Failures",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/checklists/import": {
       "post": {
         "description": "Import-only checklist ingestion (zero bundled licensed text). Accepts JSON payload or multipart/form-data file upload up to 5 MiB and 5,000 items, rejects XXE/DOCTYPE XML, and returns created metadata with SHA-256 provenance. Requires Idempotency-Key.",
@@ -15289,6 +15443,83 @@
           }
         ],
         "summary": "List deterministic multi-cloud posture findings across AWS, Azure, and GCP inventory",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/cmdb-sync-integrity-audit": {
+      "get": {
+        "operationId": "auditCmdbSyncIntegrity",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit CIS Control 1 / ITIL CMDB Reconciliation Run Reliability, Weekly Freshness & Per-Asset Sync Errors",
         "tags": [
           "Compliance"
         ]
@@ -28089,6 +28320,83 @@
           }
         ],
         "summary": "Create a third-party vendor risk profile with optional initial attestation",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/vendor-risk-attestation-audit": {
+      "get": {
+        "operationId": "auditVendorRiskAttestation",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit NIST SP 800-161 / SOC 2 CC9.2 Third-Party Vendor SOC 2 / ISO / FedRAMP Attestation Expiration & Review Cadence",
         "tags": [
           "Compliance"
         ]
@@ -54282,6 +54590,97 @@
         ]
       }
     },
+    "/api/v1/network/bgp-route-leak-rpki-guard/audit": {
+      "post": {
+        "description": "Evaluates eBGP sessions against RFC 7454, RFC 9234, and MANRS routing security baselines.",
+        "operationId": "auditBgpRouteLeakRpkiGuard",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "manrs_compliant": {
+                      "description": "True when manrs_score >= 85 and zero missing RPKI/prefix-filter criticals",
+                      "type": "boolean"
+                    },
+                    "manrs_score": {
+                      "description": "MANRS / RFC 7454 BGP routing security score (0-100)",
+                      "type": "integer"
+                    },
+                    "missing_prefix_limits": {
+                      "description": "Peers lacking max-prefix protection",
+                      "type": "integer"
+                    },
+                    "missing_rpki_rov": {
+                      "description": "Peers without RPKI ROV invalid-drop enforcement",
+                      "type": "integer"
+                    },
+                    "peers_evaluated": {
+                      "description": "Total eBGP peers audited",
+                      "type": "integer"
+                    },
+                    "unauthenticated_peers": {
+                      "description": "Peers lacking TCP-AO or MD5 session auth",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit eBGP peer inventories for RPKI ROV, IRR prefix filters, max-prefix limits & MANRS compliance",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/bgp-routing/audit": {
       "post": {
         "description": "Audits BGP TCP-AO/MD5 peer authentication, RPKI Route Origin Validation, prefix-list/route-map leak guards, maximum-prefix limits, GTSM TTL security, and BFD across 7 router/firewall vendors.",
@@ -69172,6 +69571,97 @@
         ]
       }
     },
+    "/api/v1/network/vendor-migration-readiness/assess": {
+      "post": {
+        "description": "Evaluates migrating firewall policies across PAN-OS, FortiOS, FTD, BIG-IP, IOS-XE, pfSense, Junos, and VyOS with effort estimation and phased cutover guidance.",
+        "operationId": "assessFirewallVendorMigration",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "complexity_tier": {
+                      "description": "Migration complexity tier (low/medium/high/complex)",
+                      "type": "string"
+                    },
+                    "estimated_hours": {
+                      "description": "Estimated engineering hours for translation & cutover",
+                      "type": "integer"
+                    },
+                    "manual_review_items": {
+                      "description": "Count of vendor-specific constructs requiring manual translation",
+                      "type": "integer"
+                    },
+                    "readiness_score": {
+                      "description": "Automated migration readiness score (0-100)",
+                      "type": "integer"
+                    },
+                    "source_vendor": {
+                      "description": "Source firewall platform",
+                      "type": "string"
+                    },
+                    "target_vendor": {
+                      "description": "Target firewall platform",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Assess multi-vendor firewall migration readiness, translation complexity & cutover effort",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/voip-sip-sbc/audit": {
       "post": {
         "description": "Audits Cisco CUBE, Oracle/Acme Packet, AudioCodes, Ribbon SBC, PAN-OS, and FortiGate VoIP configs for SIP-TLS/SRTP encryption, disabled perimeter SIP-ALG, Voice VLAN/DSCP QoS segmentation, toll-fraud & SIP flood rate-limiting, B2BUA topology hiding, and CDR/SIEM logging.",
@@ -70369,6 +70859,93 @@
           }
         ],
         "summary": "Audit WireGuard & Overlay Mesh VPN Security (NIST SP 800-77r1 / CISA ZTMM)",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/zero-trust-segmentation-maturity/assess": {
+      "post": {
+        "description": "Scores all 5 CISA Zero Trust Maturity Model 2.0 Network sub-pillars into Traditional/Initial/Advanced/Optimal stages with next-tier promotion actions.",
+        "operationId": "assessZeroTrustNetworkMaturity",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "domains_mapped": {
+                      "description": "Total network posture domains mapped into ZTMM 2.0",
+                      "type": "integer"
+                    },
+                    "optimal_pillars": {
+                      "description": "Sub-pillars at Optimal stage (>= 90)",
+                      "type": "integer"
+                    },
+                    "overall_score": {
+                      "description": "CISA ZTMM 2.0 Network Pillar composite score (0-100)",
+                      "type": "integer"
+                    },
+                    "overall_stage": {
+                      "description": "CISA ZTMM 2.0 maturity stage (Traditional/Initial/Advanced/Optimal)",
+                      "type": "string"
+                    },
+                    "traditional_pillars": {
+                      "description": "Sub-pillars still at Traditional stage (< 55)",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Map 100-domain network posture onto CISA ZTMM 2.0 Network Pillar maturity stages",
         "tags": [
           "Firewall"
         ]

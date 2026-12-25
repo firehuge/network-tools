@@ -1278,3 +1278,105 @@ async def api_pagerduty_inbound_webhook(request: Request, tid: int):
         who="pagerduty-webhook",
     )
     return JSONResponse({"ok": True, "status": "received", "http_status": 200, "message": f"Processed {ev_type}", "updated": updated})
+
+
+# ── Enterprise ChatOps & ITSM Alert Delivery Reliability Auditor (v7.0.0) ──
+
+def audit_chatops_itsm_delivery() -> dict:
+    """Audit NIST IR-6 / ITIL ChatOps & ITSM incident alert target authentication,
+    enabled routing coverage, and outbound delivery failures."""
+    from datetime import datetime, timezone
+    from .. import db as _db
+
+    now = datetime.now(timezone.utc)
+    try:
+        targets = [dict(r) for r in _db.q(
+            "SELECT id, provider, name, enabled, secret_enc, webhook_secret_enc FROM chatops_targets ORDER BY id ASC"
+        )]
+    except Exception:
+        targets = []
+    try:
+        deliveries = [dict(r) for r in _db.q(
+            "SELECT id, target_id, provider, event_type, status, http_status, attempts FROM chatops_deliveries ORDER BY id DESC LIMIT 100"
+        )]
+    except Exception:
+        deliveries = []
+
+    findings = []
+    enabled_cnt = sum(1 for t in targets if int(t.get("enabled") or 0) == 1)
+    if targets and enabled_cnt == 0:
+        findings.append({
+            "check_id": "CHATOPS-NO-ENABLED-TARGET",
+            "severity": "medium",
+            "control": "NIST IR-6 / SOC 2 CC7.4",
+            "target": "chatops_targets",
+            "detail": f"{len(targets)} ChatOps/ITSM target(s) configured but zero are enabled for live incident routing.",
+            "remediation": "Enable at least one verified Slack/Teams/PagerDuty/Jira incident escalation target.",
+        })
+
+    for t in targets:
+        if int(t.get("enabled") or 0) == 1:
+            if not (t.get("secret_enc") or "").strip() and not (t.get("webhook_secret_enc") or "").strip():
+                findings.append({
+                    "check_id": "CHATOPS-UNSIGNED-TARGET",
+                    "severity": "medium",
+                    "control": "NIST SC-8 / IA-3",
+                    "target": f"chatops_target:{t.get('id')}",
+                    "detail": f"Enabled ChatOps/ITSM target '{t.get('name')}' ({t.get('provider')}) has no encrypted API or webhook secret.",
+                    "remediation": "Configure HMAC webhook signing or API token authentication for this escalation target.",
+                })
+
+    failed_dels = [
+        d for d in deliveries
+        if (d.get("status") or "").strip().lower() in ("failed", "error", "dead_letter")
+        or int(d.get("http_status") or 0) >= 400
+    ]
+    if failed_dels:
+        findings.append({
+            "check_id": "CHATOPS-DELIVERY-FAILURE",
+            "severity": "high",
+            "control": "NIST IR-6 / ITIL Incident Management",
+            "target": "chatops_deliveries",
+            "detail": f"{len(failed_dels)} recent ChatOps/ITSM alert delivery record(s) failed or returned HTTP >= 400.",
+            "remediation": "Check webhook endpoint reachability, rotate expired tokens, and replay dead-letter incident alerts.",
+        })
+
+    sev_w = {"critical": 25, "high": 15, "medium": 8, "low": 3}
+    score = max(0, 100 - sum(sev_w.get(f["severity"], 5) for f in findings))
+    return {
+        "audited_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "frameworks": ["NIST SP 800-53 IR-6/SC-8", "SOC 2 CC7.4", "ITIL 4 Incident Management", "ISO 27001 A.5.24"],
+        "summary": {
+            "targets_total": len(targets),
+            "targets_enabled": enabled_cnt,
+            "deliveries_checked": len(deliveries),
+            "failed_deliveries": len(failed_dels),
+            "findings_total": len(findings),
+            "critical": sum(1 for f in findings if f["severity"] == "critical"),
+            "high": sum(1 for f in findings if f["severity"] == "high"),
+            "medium": sum(1 for f in findings if f["severity"] == "medium"),
+            "score": score,
+            "status": "pass" if score >= 85 and not any(f["severity"] == "critical" for f in findings) else ("warn" if score >= 60 else "fail"),
+        },
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/chatops-itsm-delivery-audit")
+def api_v1_chatops_itsm_delivery_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    from . import apiq as _apiq
+    from fastapi.responses import PlainTextResponse
+    tok = _ten.api_auth(request, "compliance:read")
+    res = audit_chatops_itsm_delivery()
+    _apiq.log_read(tok, "chatops-itsm-delivery-audit", len(res["findings"]))
+    if (format or "").lower() == "md":
+        lines = [
+            "# ChatOps & ITSM Alert Delivery Reliability Audit",
+            f"- Score: **{res['summary']['score']}/100** ({res['summary']['status']})",
+            f"- Targets: {res['summary']['targets_enabled']}/{res['summary']['targets_total']} enabled | Failed deliveries: {res['summary']['failed_deliveries']}",
+        ]
+        for f in res["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] `{f['check_id']}` ({f['target']}): {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return res

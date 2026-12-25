@@ -2388,7 +2388,7 @@ def _extract_pillar_metrics(raw: dict) -> tuple[int, list[dict]]:
 
 
 def audit_enterprise_server_posture(top_n: int = 15) -> dict:
-    """Unified 66-Pillar Enterprise Server & Compliance Executive Posture Scorecard
+    """Unified 70-Pillar Enterprise Server & Compliance Executive Posture Scorecard
     aggregating Fleet Drift, PKI/TLS, Containers 800-190, Zero Trust Identity,
     Change Control, Incident/Vuln SLA, Vendor SCRM, Audit-Log Retention,
     Cryptographic Posture, DR RTO/RPO, OS Hardening Baseline, and Access Review/Policy/CAPA."""
@@ -2400,6 +2400,10 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
     from . import evidence_auto as _evauto
     from . import exposure as _exp
     from . import cert_radar as _crad
+    from . import agency_checklists as _agchk
+    from . import cmdbsync as _cmdb
+    from . import chatops_itsm as _chatops
+    from . import vendor_risk as _vrisk
 
     limit_n = max(5, min(int(top_n or 15), 50))
     now_dt = datetime.now(timezone.utc)
@@ -2471,6 +2475,10 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("evidence_vault_custody", "Evidence Vault Chain-of-Custody & Class-C Captures", "NIST AU-9 / CA-7 / SOC 2", "/api/v1/compliance/evidence-vault-custody-audit", lambda: _evauto.audit_evidence_vault_custody()),
         ("host_port_exposure", "Host Listening Port & Attack Surface Exposure", "CIS Control 4 / NIST CM-7 / STIG", "/api/v1/compliance/host-port-exposure-audit", lambda: _exp.audit_host_port_exposure()),
         ("cert_ct_radar_hygiene", "Certificate Transparency Radar & Renewal Milestones", "NIST SC-17 / CA/B Forum / CIS 3.10", "/api/v1/compliance/cert-ct-radar-audit", lambda: _crad.audit_cert_ct_radar_hygiene()),
+        ("agency_checklist_compliance", "Agency Custom Benchmark & Checklist Compliance", "NIST CA-2 / CM-2 / Agency Mandates", "/api/v1/compliance/agency-checklist-audit", lambda: _agchk.audit_agency_checklist_compliance()),
+        ("cmdb_sync_integrity", "CMDB Discovery Reconciliation & Sync Integrity", "CIS 1.1 / NIST CM-8 / ITIL SACM", "/api/v1/compliance/cmdb-sync-integrity-audit", lambda: _cmdb.audit_cmdb_sync_integrity()),
+        ("chatops_itsm_delivery", "ChatOps & ITSM Incident Alert Delivery Reliability", "NIST IR-6 / SOC 2 CC7.4 / ITIL", "/api/v1/compliance/chatops-itsm-delivery-audit", lambda: _chatops.audit_chatops_itsm_delivery()),
+        ("vendor_risk_attestation", "Third-Party Vendor Risk & Attestation Freshness", "NIST 800-161 SR-3/SR-6 / SOC 2 CC9.2", "/api/v1/compliance/vendor-risk-attestation-audit", lambda: _vrisk.audit_vendor_risk_attestation()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -2551,7 +2559,7 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
 def _enterprise_server_posture_markdown(report: dict) -> str:
     s = report["summary"]
     lines = [
-        "# 66-Pillar Enterprise Server & Compliance Executive Posture Scorecard",
+        "# 70-Pillar Enterprise Server & Compliance Executive Posture Scorecard",
         "",
         f"- **Audited At:** {report['audited_at']}",
         f"- **Overall Enterprise Score:** {s['overall_score']}/100 (Grade {s['overall_grade']})",

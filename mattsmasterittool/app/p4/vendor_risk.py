@@ -1624,3 +1624,133 @@ def api_create_vendor_risk(
 
 
 migrate()
+
+
+# ── Enterprise Third-Party Vendor Risk & Attestation Freshness Auditor (v7.0.0) ──
+
+def audit_vendor_risk_attestation() -> dict:
+    """Audit NIST SP 800-161 / SOC 2 CC9.2 third-party vendor SOC 2 / ISO / FedRAMP
+    attestation expiration, critical-vendor coverage, digest integrity, and review cadence."""
+    from datetime import datetime, timezone
+    from .. import db as _db
+
+    now = datetime.now(timezone.utc)
+    today = now.strftime("%Y-%m-%d")
+    try:
+        vendors = [dict(r) for r in _db.q(
+            "SELECT id, vendor_name, criticality, review_cadence_days, last_reviewed_at, status "
+            "FROM vendor_risk_profiles ORDER BY id ASC"
+        )]
+    except Exception:
+        vendors = []
+    try:
+        attests = [dict(r) for r in _db.q(
+            "SELECT id, vendor_id, attestation_type, expires_date, sha256 FROM vendor_attestations ORDER BY id ASC"
+        )]
+    except Exception:
+        attests = []
+
+    findings = []
+    attests_by_vid = {}
+    for a in attests:
+        vid = a.get("vendor_id")
+        attests_by_vid.setdefault(vid, []).append(a)
+        exp = (a.get("expires_date") or "").strip()[:10]
+        sha = (a.get("sha256") or "").strip()
+        if exp and exp < today:
+            findings.append({
+                "check_id": "VRISK-ATTESTATION-EXPIRED",
+                "severity": "high",
+                "control": "SOC 2 CC9.2 / NIST SP 800-161 SR-6",
+                "target": f"vendor_attestation:{a.get('id')}",
+                "detail": f"Vendor #{vid} {a.get('attestation_type')} attestation expired on {exp}.",
+                "remediation": "Request updated SOC 2 Type II / ISO 27001 / FedRAMP bridge letter or renewed report.",
+            })
+        if not sha:
+            findings.append({
+                "check_id": "VRISK-UNHASHED-ATTESTATION",
+                "severity": "medium",
+                "control": "NIST AU-9 / SOC 2 CC9.2",
+                "target": f"vendor_attestation:{a.get('id')}",
+                "detail": f"Vendor #{vid} {a.get('attestation_type')} attestation lacks a recorded SHA-256 report digest.",
+                "remediation": "Store the vendor report PDF in the Evidence Vault with computed SHA-256 hash.",
+            })
+
+    for v in vendors:
+        if (v.get("status") or "active").strip().lower() != "active":
+            continue
+        vid = v.get("id")
+        vname = (v.get("vendor_name") or f"vendor-{vid}").strip()
+        crit = (v.get("criticality") or "medium").strip().lower()
+        cadence = int(v.get("review_cadence_days") or 365)
+        last_rev = (v.get("last_reviewed_at") or "").strip()
+
+        if crit in ("critical", "high") and not attests_by_vid.get(vid):
+            findings.append({
+                "check_id": "VRISK-CRITICAL-NO-ATTEST",
+                "severity": "critical",
+                "control": "NIST SP 800-161 SR-3 / SOC 2 CC9.2",
+                "target": f"vendor:{vname}",
+                "detail": f"{crit.title()}-criticality vendor '{vname}' has zero recorded third-party security attestations.",
+                "remediation": "Collect and verify SOC 2 Type II, ISO 27001, or FedRAMP authorization before renewal.",
+            })
+
+        overdue = False
+        if not last_rev:
+            overdue = True
+        else:
+            try:
+                dt = datetime.fromisoformat(last_rev.replace("Z", "+00:00"))
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=timezone.utc)
+                if (now - dt).days > cadence:
+                    overdue = True
+            except Exception:
+                overdue = True
+        if overdue:
+            findings.append({
+                "check_id": "VRISK-REVIEW-OVERDUE",
+                "severity": "high",
+                "control": "SOC 2 CC9.2 / NIST SR-6 / ISO 27001 A.5.22",
+                "target": f"vendor:{vname}",
+                "detail": f"Active vendor '{vname}' periodic risk review is missing or exceeds {cadence}-day cadence.",
+                "remediation": "Complete annual third-party risk reassessment and record reviewer sign-off.",
+            })
+
+    sev_w = {"critical": 25, "high": 15, "medium": 8, "low": 3}
+    score = max(0, 100 - sum(sev_w.get(f["severity"], 5) for f in findings))
+    return {
+        "audited_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "frameworks": ["NIST SP 800-161 SR-3/SR-6", "SOC 2 CC9.2", "ISO 27001 A.5.22", "FedRAMP SA-9"],
+        "summary": {
+            "vendors_total": len(vendors),
+            "attestations_total": len(attests),
+            "findings_total": len(findings),
+            "critical": sum(1 for f in findings if f["severity"] == "critical"),
+            "high": sum(1 for f in findings if f["severity"] == "high"),
+            "medium": sum(1 for f in findings if f["severity"] == "medium"),
+            "score": score,
+            "status": "pass" if score >= 85 and not any(f["severity"] == "critical" for f in findings) else ("warn" if score >= 60 else "fail"),
+        },
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/vendor-risk-attestation-audit")
+def api_v1_vendor_risk_attestation_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    from . import apiq as _apiq
+    from fastapi.responses import PlainTextResponse
+    tok = _ten.api_auth(request, "compliance:read")
+    res = audit_vendor_risk_attestation()
+    _apiq.log_read(tok, "vendor-risk-attestation-audit", len(res["findings"]))
+    if (format or "").lower() == "md":
+        lines = [
+            "# Third-Party Vendor Risk & Attestation Freshness Audit",
+            f"- Score: **{res['summary']['score']}/100** ({res['summary']['status']})",
+            f"- Vendors: {res['summary']['vendors_total']} | Attestations: {res['summary']['attestations_total']}",
+        ]
+        for f in res["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] `{f['check_id']}` ({f['target']}): {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return res

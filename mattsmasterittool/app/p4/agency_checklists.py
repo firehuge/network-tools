@@ -1084,3 +1084,100 @@ def api_get_imported(request: Request, cid: int):
     ]
     apiq.log_read(tok, f"agency_checklists: view id={cid}", len(items))
     return JSONResponse(out)
+
+
+# ── Enterprise Agency Checklist & Custom Benchmark Compliance Auditor (v7.0.0) ──
+
+def audit_agency_checklist_compliance() -> dict:
+    """Audit State/Federal agency custom compliance checklists for open critical/high findings
+    and imported checklist SHA-256 provenance."""
+    from datetime import datetime, timezone
+    from .. import db as _db
+
+    now = datetime.now(timezone.utc)
+    try:
+        lists = [dict(r) for r in _db.q(
+            "SELECT id, name, agency_label, version, sha256, item_count FROM agency_checklists ORDER BY id ASC"
+        )]
+    except Exception:
+        lists = []
+    try:
+        items = [dict(r) for r in _db.q(
+            "SELECT id, checklist_id, control_id, title, severity, status FROM agency_checklist_items ORDER BY id ASC"
+        )]
+    except Exception:
+        items = []
+
+    findings = []
+    for cl in lists:
+        cid = cl.get("id")
+        if not (cl.get("sha256") or "").strip():
+            findings.append({
+                "check_id": "AGCHK-UNHASHED-IMPORT",
+                "severity": "medium",
+                "control": "NIST CM-2 / AU-9",
+                "target": f"checklist:{cid}",
+                "detail": f"Agency checklist '{cl.get('name')}' (#{cid}) has no recorded SHA-256 source file digest.",
+                "remediation": "Re-import checklist from verified source with SHA-256 integrity hashing enabled.",
+            })
+
+    for it in items:
+        sev = (it.get("severity") or "").strip().lower()
+        st = (it.get("status") or "").strip().lower()
+        ctrl = (it.get("control_id") or f"item-{it.get('id')}").strip()
+        if sev in ("critical", "cat1") and st in ("open", "fail", "failed", "not_reviewed"):
+            findings.append({
+                "check_id": "AGCHK-CRITICAL-OPEN",
+                "severity": "critical",
+                "control": "NIST CA-2 / Agency Mandate",
+                "target": f"checklist_item:{ctrl}",
+                "detail": f"Critical agency checklist control {ctrl} ('{it.get('title')}') is in status '{st}'.",
+                "remediation": "Remediate critical agency control failure and record verified evidence before ATO review.",
+            })
+        elif sev in ("high", "cat2") and st in ("open", "fail", "failed"):
+            findings.append({
+                "check_id": "AGCHK-HIGH-OPEN",
+                "severity": "high",
+                "control": "NIST CA-2 / Agency Mandate",
+                "target": f"checklist_item:{ctrl}",
+                "detail": f"High-severity agency checklist control {ctrl} ('{it.get('title')}') is failing ({st}).",
+                "remediation": "Assign remediation owner or document approved POA&M milestone with compensating controls.",
+            })
+
+    sev_w = {"critical": 25, "high": 15, "medium": 8, "low": 3}
+    score = max(0, 100 - sum(sev_w.get(f["severity"], 5) for f in findings))
+    return {
+        "audited_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "frameworks": ["NIST SP 800-53 CA-2/CM-2", "State/Federal Agency Mandates", "FedRAMP", "ISO 27001 A.5.36"],
+        "summary": {
+            "checklists_total": len(lists),
+            "checklist_items": len(items),
+            "findings_total": len(findings),
+            "critical": sum(1 for f in findings if f["severity"] == "critical"),
+            "high": sum(1 for f in findings if f["severity"] == "high"),
+            "medium": sum(1 for f in findings if f["severity"] == "medium"),
+            "score": score,
+            "status": "pass" if score >= 85 and not any(f["severity"] == "critical" for f in findings) else ("warn" if score >= 60 else "fail"),
+        },
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/agency-checklist-audit")
+def api_v1_agency_checklist_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    from . import apiq as _apiq
+    from fastapi.responses import PlainTextResponse
+    tok = _ten.api_auth(request, "compliance:read")
+    res = audit_agency_checklist_compliance()
+    _apiq.log_read(tok, "agency-checklist-audit", len(res["findings"]))
+    if (format or "").lower() == "md":
+        lines = [
+            "# Agency Checklist & Custom Benchmark Compliance Audit",
+            f"- Score: **{res['summary']['score']}/100** ({res['summary']['status']})",
+            f"- Checklists: {res['summary']['checklists_total']} | Items: {res['summary']['checklist_items']}",
+        ]
+        for f in res["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] `{f['check_id']}` ({f['target']}): {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return res

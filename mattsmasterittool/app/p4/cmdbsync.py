@@ -505,3 +505,110 @@ async def save_schedule(request: Request, u=Depends(user)):
 
 
 JINJA = {"cmdb_facts": facts}
+
+
+# ── Enterprise CMDB Reconciliation & Sync Integrity Auditor (v7.0.0) ──
+
+def audit_cmdb_sync_integrity() -> dict:
+    """Audit CIS Control 1 / ITIL CMDB sync run reliability, freshness, and asset reconciliation errors."""
+    from datetime import datetime, timezone
+    from .. import db as _db
+
+    now = datetime.now(timezone.utc)
+    try:
+        runs = [dict(r) for r in _db.q(
+            "SELECT id, started, finished, status, sources, assets, errors FROM cmdb_sync_runs ORDER BY id DESC"
+        )]
+    except Exception:
+        runs = []
+    try:
+        res_err = [dict(r) for r in _db.q(
+            "SELECT id, run_id, asset_id, asset_name, source, status, message FROM cmdb_sync_results "
+            "WHERE LOWER(COALESCE(status, '')) IN ('error', 'failed') ORDER BY id DESC LIMIT 50"
+        )]
+    except Exception:
+        res_err = []
+
+    findings = []
+    latest_dt = None
+    for r in runs:
+        rid = r.get("id")
+        st = (r.get("status") or "").strip().lower()
+        errs = int(r.get("errors") or 0)
+        fin = (r.get("finished") or r.get("started") or "").strip()
+        if fin:
+            try:
+                dt = datetime.fromisoformat(fin.replace("Z", "+00:00"))
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=timezone.utc)
+                if latest_dt is None or dt > latest_dt:
+                    latest_dt = dt
+            except Exception:
+                pass
+        if st in ("failed", "error") or errs > 0:
+            findings.append({
+                "check_id": "CMDB-SYNC-FAILED-RUN",
+                "severity": "high",
+                "control": "CIS Control 1.1 / NIST CM-8 / ITIL SACM",
+                "target": f"cmdb_run:{rid}",
+                "detail": f"CMDB sync run #{rid} (sources={r.get('sources') or 'default'}) ended with status='{st}' and {errs} error(s).",
+                "remediation": "Inspect failed connector credentials and asset mapping errors, then re-run CMDB reconciliation.",
+            })
+
+    if latest_dt is not None and (now - latest_dt).days > 7:
+        findings.append({
+            "check_id": "CMDB-SYNC-STALE",
+            "severity": "medium",
+            "control": "CIS Control 1.1 / NIST CM-8",
+            "target": "cmdb_sync_runs",
+            "detail": f"Most recent CMDB reconciliation run is {(now - latest_dt).days} days old (> 7-day freshness SLA).",
+            "remediation": "Schedule automated daily or weekly CMDB discovery syncs.",
+        })
+
+    if res_err:
+        findings.append({
+            "check_id": "CMDB-SYNC-ASSET-ERRORS",
+            "severity": "medium",
+            "control": "NIST CM-8 / ISO 27001 A.5.9",
+            "target": "cmdb_sync_results",
+            "detail": f"{len(res_err)} asset-level CMDB sync result(s) recorded error/failed status.",
+            "remediation": "Resolve per-asset reconciliation failures so inventory attributes stay authoritative.",
+        })
+
+    sev_w = {"critical": 25, "high": 15, "medium": 8, "low": 3}
+    score = max(0, 100 - sum(sev_w.get(f["severity"], 5) for f in findings))
+    return {
+        "audited_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "frameworks": ["CIS Controls v8.1 1.1", "NIST SP 800-53 CM-8", "ITIL 4 SACM", "ISO 27001 A.5.9"],
+        "summary": {
+            "sync_runs": len(runs),
+            "asset_sync_errors": len(res_err),
+            "findings_total": len(findings),
+            "critical": sum(1 for f in findings if f["severity"] == "critical"),
+            "high": sum(1 for f in findings if f["severity"] == "high"),
+            "medium": sum(1 for f in findings if f["severity"] == "medium"),
+            "score": score,
+            "status": "pass" if score >= 85 and not any(f["severity"] == "critical" for f in findings) else ("warn" if score >= 60 else "fail"),
+        },
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/cmdb-sync-integrity-audit")
+def api_v1_cmdb_sync_integrity_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    from . import apiq as _apiq
+    from fastapi.responses import PlainTextResponse
+    tok = _ten.api_auth(request, "compliance:read")
+    res = audit_cmdb_sync_integrity()
+    _apiq.log_read(tok, "cmdb-sync-integrity-audit", len(res["findings"]))
+    if (format or "").lower() == "md":
+        lines = [
+            "# CMDB Reconciliation & Sync Integrity Audit",
+            f"- Score: **{res['summary']['score']}/100** ({res['summary']['status']})",
+            f"- Sync runs: {res['summary']['sync_runs']} | Asset errors: {res['summary']['asset_sync_errors']}",
+        ]
+        for f in res["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] `{f['check_id']}` ({f['target']}): {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return res
