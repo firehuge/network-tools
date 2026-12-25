@@ -23279,6 +23279,92 @@
         ]
       }
     },
+    "/api/v1/compliance/siem-syslog-forwarding-audit": {
+      "get": {
+        "operationId": "auditSiemSyslogForwarding",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "max_lag_rows",
+            "required": false,
+            "schema": {
+              "default": 500,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit SIEM Syslog Forwarding TLS Transport, Delivery Health & Off-Box Audit Log Backlog Lag (NIST AU-4/AU-5/AU-9(2), SC-8, OMB M-21-31)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/ssp-workbench": {
       "get": {
         "description": "Returns organization-scoped System Security Plan (SSP) control implementation narratives with version history metadata, inheritance details, live Evidence Vault and POA&M counts, system profile, and summary KPIs. Pass format=oscal to include an offline OSCAL 1.2.3 system-security-plan preview with SHA-256 stamp.",
@@ -27569,6 +27655,74 @@
         "summary": "Get one container workload",
         "tags": [
           "Containers"
+        ]
+      }
+    },
+    "/api/v1/contracts/ai-governance-rmf-audit": {
+      "get": {
+        "description": "Audits k_ai_governance_systems for CUI or PII processed without zero data retention, unapproved shadow-AI deployments, missing AI impact assessments on safety-impacting, rights-impacting and high-impact systems, missing human-in-the-loop oversight, overdue adversarial red-team testing (older than 180 days), failed bias or drift evaluations, missing model cards / AI-BOM and contract AI use cases not registered in the OMB AI inventory; retired systems are skipped; returns score, grade, risk level, annual spend and AI impact assessment completion percentage (?contract_id=&risk_tier=SAFETY_IMPACTING|RIGHTS_IMPACTING|HIGH_IMPACT|LIMITED|MINIMAL&approval_status=APPROVED|CONDITIONAL|SHADOW_UNAPPROVED|RETIRED&format=md).",
+        "operationId": "getAiGovernanceRmfAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Enterprise & GovCon AI governance, NIST AI RMF 1.0, OMB M-24-10 impact assessment, ISO/IEC 42001, CUI zero-data-retention, red-team & shadow-AI compliance auditor (JSON or Markdown)",
+        "tags": [
+          "Contracts"
         ]
       }
     },
@@ -57773,6 +57927,101 @@
         ]
       }
     },
+    "/api/v1/network/post-quantum-tls-vpn/audit": {
+      "post": {
+        "description": "Audits Palo Alto, FortiGate, Cisco IOS-XE/FTD, and NGINX/Envoy edges for hybrid ML-KEM-768/1024 TLS 1.3 key exchange, IKEv2 PPK (RFC 8784), AES-256-GCM + SHA-384/512 floor, PFS HNDL defense, CBOM crypto-agility, and SIEM logging.",
+        "operationId": "auditPostQuantumTlsVpn",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "checks": {
+                      "description": "Per-control ML-KEM, IKEv2 PPK, AES-256 & PFS check outcomes",
+                      "type": "array"
+                    },
+                    "cnsa_20_ready": {
+                      "description": "Whether network edge meets NSA CNSA 2.0 / OMB M-23-02 PQC baseline",
+                      "type": "boolean"
+                    },
+                    "generated_at": {
+                      "description": "UTC ISO timestamp of evaluation",
+                      "type": "string"
+                    },
+                    "pqc_cnsa_grade": {
+                      "description": "PQC CNSA 2.0 readiness letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "pqc_cnsa_score": {
+                      "description": "NSA CNSA 2.0 / NIST FIPS 203 PQC network readiness score (0-100)",
+                      "type": "integer"
+                    },
+                    "recommendations": {
+                      "description": "Prioritized PQC & CNSA 2.0 migration actions",
+                      "type": "array"
+                    },
+                    "vendor": {
+                      "description": "Detected or specified firewall / ADC / VPN platform",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Post-Quantum Cryptography (PQC) Hybrid TLS 1.3, IKEv2 PPK & CNSA 2.0 Readiness (FIPS 203)",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/remediation-plan": {
       "post": {
         "description": "Turns N-07 firewall rule-hygiene or netcfg_secdiff drift findings into change-request-ready remediation, verification, and atomic rollback plans across all 8 network platforms (F5 BIG-IP, FortiGate, Cisco IOS-XE, Juniper Junos, MikroTik RouterOS, Palo Alto PAN-OS, pfSense, and VyOS).",
@@ -60262,6 +60511,101 @@
         ]
       }
     },
+    "/api/v1/network/ssl-vpn-edge/audit": {
+      "post": {
+        "description": "Audits Palo Alto GlobalProtect, FortiGate SSL-VPN, Cisco AnyConnect, Ivanti, and F5 APM remote-access gateways for phishing-resistant MFA, TLS 1.2/1.3 AEAD ciphers, full-tunnel least-privilege ACLs, HIP/EDR posture, OOB management isolation, and SIEM lockout logging.",
+        "operationId": "auditSslVpnEdge",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "checks": {
+                      "description": "Per-control MFA, TLS, HIP posture & management-isolation check outcomes",
+                      "type": "array"
+                    },
+                    "cisa_ed_2401_ready": {
+                      "description": "Whether SSL-VPN edge meets CISA ED 24-01 & NIST SP 800-113 baseline",
+                      "type": "boolean"
+                    },
+                    "generated_at": {
+                      "description": "UTC ISO timestamp of evaluation",
+                      "type": "string"
+                    },
+                    "recommendations": {
+                      "description": "Prioritized SSL-VPN edge-appliance hardening actions",
+                      "type": "array"
+                    },
+                    "ssl_vpn_grade": {
+                      "description": "SSL-VPN edge security letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "ssl_vpn_score": {
+                      "description": "CISA ED 24-01 / NIST SP 800-113 SSL-VPN security score (0-100)",
+                      "type": "integer"
+                    },
+                    "vendor": {
+                      "description": "Detected or specified SSL-VPN / remote-access gateway platform",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit SSL-VPN & Remote-Access Edge Appliance Hardening (CISA ED 24-01 / NIST SP 800-113)",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/swg-egress-proxy/audit": {
       "post": {
         "description": "Audits Zscaler ZIA, PAN-OS/Prisma Access, Netskope, Cisco Umbrella/WSA, FortiProxy, and Squid for default-deny egress, high-risk URL category blocking, TLS forward-proxy inspection, inline sandbox/DLP/CASB controls, SAML/Kerberos attribution & SIEM logging, and QUIC/DoH bypass prevention.",
@@ -61277,6 +61621,101 @@
           }
         ],
         "summary": "Audit enterprise Wi-Fi & WPA3-Enterprise WLAN security against NIST SP 800-153 & PCI-DSS 4.0",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/zero-trust-segmentation-policy/audit": {
+      "post": {
+        "description": "Audits OPA/Rego, Cilium, Palo Alto User-ID/App-ID, and GitOps network policies for explicit default-deny, identity-aware L7 rules, continuous risk verification/quarantine, Policy-as-Code GitOps CI, short-lived SPIFFE/mTLS, and SIEM/SOAR telemetry.",
+        "operationId": "auditZeroTrustSegmentationPolicy",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "checks": {
+                      "description": "Per-control default-deny, identity-aware & GitOps check outcomes",
+                      "type": "array"
+                    },
+                    "generated_at": {
+                      "description": "UTC ISO timestamp of evaluation",
+                      "type": "string"
+                    },
+                    "nist_800_207_ready": {
+                      "description": "Whether Zero-Trust policy meets NIST SP 800-207 & DoD ZTRA baseline",
+                      "type": "boolean"
+                    },
+                    "recommendations": {
+                      "description": "Prioritized Zero-Trust policy hardening actions",
+                      "type": "array"
+                    },
+                    "vendor": {
+                      "description": "Detected or specified Zero-Trust policy engine / platform",
+                      "type": "string"
+                    },
+                    "zt_policy_grade": {
+                      "description": "Zero-Trust policy letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "zt_policy_score": {
+                      "description": "NIST SP 800-207 / DoD ZTRA Zero-Trust policy score (0-100)",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Zero-Trust Policy-as-Code, Identity-Aware Micro-Perimeter & Continuous Verification (NIST SP 800-207)",
         "tags": [
           "Firewall"
         ]

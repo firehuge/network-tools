@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 3.7.0-beta.1 (2026-12-25)
+- Added **NIST AI RMF 1.0 / OMB M-24-10 / ISO 42001 & Shadow-AI Governance Auditor** (`GET /api/v1/contracts/ai-governance-rmf-audit` JSON + MD).
+- Added **SIEM / Syslog Forwarding Auditor** and hit the **30-Pillar Unified Enterprise Server Posture Index** milestone.
+- Added **Post-Quantum TLS/VPN Readiness Auditor** (`fw_post_quantum_tls_vpn.py`), **Zero-Trust Segmentation Policy Auditor** (`fw_zero_trust_segmentation_policy.py`), and **SSL-VPN Edge Hardening Auditor** (`POST /api/v1/network/ssl-vpn-edge/audit` & `.md`, CISA ED 24-01 / NIST SP 800-113).
+- Upgraded **Unified Enterprise Network & Firewall Security Posture Index** to **48 domains** (folding `sase_casb_dlp` & `ssl_vpn_edge`).
+
 ## 3.6.0-beta.1 (2026-12-25)
 - Added FinOps FOCUS 1.0 Cloud-Cost Allocation, Tagging Hygiene, RI/SP Commitment Utilization, Idle-Waste Savings & GovCon CLIN Chargeback Auditor (`GET /api/v1/contracts/finops-cloud-cost-audit`, `k_finops_cloud_budgets`).
 - Added SASE, SSE, CASB & Inline Cloud-DLP Security Auditor (`POST /api/v1/network/sase-casb-dlp/audit` & `.md`, NIST SC-7 / CISA ZTMM) and upgraded Unified Enterprise Network & Firewall Security Posture Index to **46 domains**.

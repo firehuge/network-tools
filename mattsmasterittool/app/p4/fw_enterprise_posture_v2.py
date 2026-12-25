@@ -1,4 +1,4 @@
-"""Unified 46-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Posture Index.
+"""Unified 48-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Posture Index.
 
 Aggregates all 40 MMIT multi-vendor network and firewall security auditors into a single
 boardroom-ready executive posture index (supporting either a unified config export,
@@ -76,6 +76,8 @@ from . import (
     fw_snmp_telemetry_security,
     fw_bgp_rpki_manrs,
     fw_packet_broker_tap,
+    fw_sase_casb_dlp,
+    fw_ssl_vpn_edge,
     fw_iot_nac_profiling,
     fw_oob_bastion_console,
     fw_san_storage_network,
@@ -158,6 +160,8 @@ _DOMAIN_REGISTRY: list[tuple[str, str, Callable[[str, str], dict[str, Any]], str
     ("snmp_telemetry_security", "SNMPv3 authPriv & gNMI/NETCONF Streaming Telemetry (DISA STIG)", lambda t, v: fw_snmp_telemetry_security.audit_snmp_telemetry_security(t, vendor=v), "telemetry_sec_score", "stig_snmp_ready"),
     ("bgp_rpki_manrs", "BGP RPKI Route Origin Validation & MANRS Peering (RFC 6811)", lambda t, v: fw_bgp_rpki_manrs.audit_bgp_rpki_manrs(t, vendor=v), "rpki_manrs_score", "manrs_ready"),
     ("packet_broker_tap", "Network Packet Broker (NPB), Passive TAP/SPAN & Visibility (SI-4)", lambda t, v: fw_packet_broker_tap.audit_packet_broker_tap(t, vendor=v), "visibility_score", "tic3_visibility_ready"),
+    ("sase_casb_dlp", "SASE, SSE, CASB & Inline Cloud-DLP Edge Security (CISA ZTMM)", lambda t, v: fw_sase_casb_dlp.audit_sase_casb_dlp(t, vendor=v), "sase_dlp_score", "ztmm_sse_ready"),
+    ("ssl_vpn_edge", "SSL-VPN & Remote-Access Edge Appliance Hardening (CISA ED 24-01)", lambda t, v: fw_ssl_vpn_edge.audit_ssl_vpn_edge(t, vendor=v), "ssl_vpn_score", "cisa_ed_2401_ready"),
 ]
 
 _DOMAIN_MAP = {row[0]: row for row in _DOMAIN_REGISTRY}
@@ -238,7 +242,7 @@ def build_enterprise_network_posture(
 
 def render_enterprise_network_posture_markdown(res: dict[str, Any]) -> str:
     lines = [
-        "# Unified 46-Domain Enterprise Network & Firewall Security Posture Index",
+        "# Unified 48-Domain Enterprise Network & Firewall Security Posture Index",
         "",
         f"- **Overall Posture Score:** **{res['overall_score']} / 100 ({res['overall_grade']})** across `{res['domains_evaluated']}` domains",
         f"- **Enterprise Ready:** `{'YES' if res['enterprise_ready'] else 'NO'}` | **Passing Domains:** `{res['ready_domains']}` | **At-Risk (<80):** `{res['at_risk_domains']}`",
@@ -290,7 +294,7 @@ async def ui_network_enterprise_posture_md(request: Request, u=Depends(user)):
         str(form.get("config_text") or ""),
         vendor=str(form.get("vendor") or ""),
     )
-    audit(u, f"Exported 46-Domain Enterprise Network Posture Index ({res['overall_score']}/100, {res['domains_evaluated']} domains)")
+    audit(u, f"Exported 48-Domain Enterprise Network Posture Index ({res['overall_score']}/100, {res['domains_evaluated']} domains)")
     return Response(
         render_enterprise_network_posture_markdown(res),
         media_type="text/markdown; charset=utf-8",

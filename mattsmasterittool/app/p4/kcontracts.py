@@ -482,9 +482,36 @@ CREATE TABLE IF NOT EXISTS k_cyber_incident_reports (
 """
 
 
+AI_GOVERNANCE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_ai_governance_systems (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    system_code TEXT NOT NULL,
+    system_name TEXT NOT NULL,
+    model_provider TEXT NOT NULL,
+    risk_tier TEXT NOT NULL,
+    approval_status TEXT NOT NULL DEFAULT 'APPROVED',
+    processes_cui_or_pii INTEGER NOT NULL DEFAULT 0,
+    zero_data_retention_enforced INTEGER NOT NULL DEFAULT 1,
+    ai_impact_assessment_done INTEGER NOT NULL DEFAULT 1,
+    human_oversight_enabled INTEGER NOT NULL DEFAULT 1,
+    bias_drift_eval_passed INTEGER NOT NULL DEFAULT 1,
+    last_red_team_date TEXT,
+    model_card_published INTEGER NOT NULL DEFAULT 1,
+    omb_inventory_registered INTEGER NOT NULL DEFAULT 1,
+    annual_spend_usd REAL NOT NULL DEFAULT 0.0,
+    notes TEXT,
+    created_at TEXT,
+    UNIQUE (org_id, system_code)
+);
+"""
+
+
 def migrate():
     with conn() as c:
         c.executescript(SCHEMA)
+        c.executescript(AI_GOVERNANCE_SCHEMA)
         c.executescript(CYBER_INCIDENT_SLA_SCHEMA)
         c.executescript(DCAA_TIMEKEEPING_SCHEMA)
         c.executescript(VENDOR_TPRM_SCHEMA)
@@ -10731,3 +10758,368 @@ def api_contracts_finops_cloud_cost_audit(request: Request):
             headers={"Content-Disposition": 'attachment; filename="mmit-finops-cloud-cost-audit.md"'},
         )
     return JSONResponse(rep)
+
+AI_GOV_RISK_TIERS = ("SAFETY_IMPACTING", "RIGHTS_IMPACTING", "HIGH_IMPACT", "LIMITED", "MINIMAL")
+
+
+AI_GOV_APPROVAL_STATUSES = ("APPROVED", "CONDITIONAL", "SHADOW_UNAPPROVED", "RETIRED")
+
+
+AI_GOV_HIGH_RISK_TIERS = ("SAFETY_IMPACTING", "RIGHTS_IMPACTING", "HIGH_IMPACT")
+
+
+AI_GOV_RIGHTS_SAFETY_TIERS = ("SAFETY_IMPACTING", "RIGHTS_IMPACTING")
+
+
+AI_GOV_RED_TEAM_MAX_AGE_DAYS = 180
+
+
+AI_GOV_REFERENCES = [
+    {"citation": "NIST AI RMF 1.0 (NIST AI 100-1)", "title": "Artificial Intelligence Risk Management Framework", "relevance": "Govern, map, measure and manage AI risks across the AI life cycle, including bias, drift, adversarial testing and human oversight"},
+    {"citation": "OMB Memorandum M-24-10", "title": "Advancing Governance, Innovation, and Risk Management for Agency Use of Artificial Intelligence", "relevance": "Complete AI impact assessments and minimum risk-management practices for safety-impacting and rights-impacting AI, and register AI use cases in the agency AI use-case inventory"},
+    {"citation": "ISO/IEC 42001", "title": "Artificial Intelligence Management System", "relevance": "Establish, maintain and continually improve an AI management system with documented AI system information, risk treatment and supplier controls"},
+    {"citation": "DoD Responsible AI Implementation Pathway", "title": "Department of Defense Responsible Artificial Intelligence Strategy and Implementation Pathway", "relevance": "Operationalize responsible, equitable, traceable, reliable and governable AI with red-teaming, human judgment and AI bill-of-materials provenance"},
+]
+
+
+AI_GOV_REMEDIATION = {
+    "cui_pii_training_exposure_critical": ("Enforce zero data retention (or move to a self-hosted or authorized enclave model) for every AI system that processes CUI or PII", "OMB Memorandum M-24-10"),
+    "shadow_ai_unapproved_deployment": ("Block or formally review the unsanctioned shadow-AI deployment, then approve, condition or retire it through the AI governance board", "ISO/IEC 42001"),
+    "omb_m24_10_ai_impact_assessment_missing": ("Complete and approve the AI impact assessment for the safety-impacting, rights-impacting or high-impact AI use case", "OMB Memorandum M-24-10"),
+    "human_oversight_override_missing": ("Enable human-in-the-loop review with override and fallback for the safety-impacting or rights-impacting AI system", "NIST AI RMF 1.0 (NIST AI 100-1)"),
+    "red_team_adversarial_test_overdue": ("Schedule and complete adversarial red-team testing at least every 180 days for the high-risk AI system", "DoD Responsible AI Implementation Pathway"),
+    "bias_drift_evaluation_failed": ("Remediate the failed bias or drift evaluation, retrain or constrain the model and re-run the evaluation before continued use", "NIST AI RMF 1.0 (NIST AI 100-1)"),
+    "model_card_aibom_missing": ("Publish the model card and AI bill of materials (AI-BOM) documenting provenance, intended use and limitations", "ISO/IEC 42001"),
+    "omb_ai_inventory_unregistered": ("Register the contract AI use case in the agency AI use-case inventory required by OMB M-24-10", "OMB Memorandum M-24-10"),
+}
+
+
+AI_GOV_ORDER = list(AI_GOV_REMEDIATION)
+
+
+def ensure_ai_governance_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(AI_GOVERNANCE_SCHEMA)
+    except Exception:
+        pass
+
+
+def _ag_risk_level(crit: int, high: int, med: int) -> str:
+    if crit > 0:
+        return "Critical \u2014 AI Governance Gap"
+    if high > 0 or med > 0:
+        return "Elevated"
+    return "Low"
+
+
+def build_ai_governance_rmf_audit(contract_id: int = 0, risk_tier: str = "", approval_status: str = "") -> dict:
+    """Audit enterprise and GovCon AI systems against NIST AI RMF 1.0, OMB M-24-10 impact assessments and AI inventory, ISO/IEC 42001, CUI/PII zero data retention, human oversight, red-team cadence, bias/drift evaluation, model cards and shadow-AI approval."""
+    ensure_ai_governance_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    cid_filter = max(0, _ci_int(contract_id, 0))
+    tier_filter = str(risk_tier or "").strip().upper()
+    if tier_filter not in AI_GOV_RISK_TIERS:
+        tier_filter = ""
+    status_filter = str(approval_status or "").strip().upper()
+    if status_filter not in AI_GOV_APPROVAL_STATUSES:
+        status_filter = ""
+
+    rows = _safe_rows(
+        "SELECT id, org_id, contract_id, system_code, system_name, model_provider, risk_tier, approval_status, processes_cui_or_pii, "
+        "zero_data_retention_enforced, ai_impact_assessment_done, human_oversight_enabled, bias_drift_eval_passed, last_red_team_date, "
+        "model_card_published, omb_inventory_registered, annual_spend_usd, notes "
+        "FROM k_ai_governance_systems ORDER BY system_code, id"
+    )
+    contracts = _safe_rows("SELECT id, name, contract_no, status FROM fin_customer_contracts")
+    cmap = {int(r["id"]): r for r in contracts}
+    if cid_filter > 0:
+        rows = [r for r in rows if _ci_int(r.get("contract_id"), 0) == cid_filter]
+    if tier_filter:
+        rows = [r for r in rows if str(r.get("risk_tier") or "").strip().upper() == tier_filter]
+    if status_filter:
+        rows = [r for r in rows if str(r.get("approval_status") or "APPROVED").strip().upper() == status_filter]
+
+    def cinfo(cid):
+        if not cid:
+            return {"contract_no": "", "contract_name": "Enterprise-wide (no contract)"}
+        c = cmap.get(cid) or {}
+        return {"contract_no": str(c.get("contract_no") or ""), "contract_name": str(c.get("name") or f"Contract #{cid}")}
+
+    findings: list[dict] = []
+    systems: list[dict] = []
+    by_tier: dict[str, dict] = {}
+    by_contract: dict[int, dict] = {}
+    active_n = high_risk_n = shadow_n = cui_n = retired_n = 0
+    aia_active_n = aia_done_n = 0
+    spend_total = 0.0
+
+    for r in rows:
+        sid = int(r["id"])
+        raw_cid = r.get("contract_id")
+        cid = _ci_int(raw_cid, 0) if raw_cid not in (None, "") else 0
+        code = str(r.get("system_code") or "").strip()
+        name = str(r.get("system_name") or "").strip() or code or f"AI system #{sid}"
+        provider = str(r.get("model_provider") or "").strip().upper()
+        tier = str(r.get("risk_tier") or "").strip().upper()
+        status = str(r.get("approval_status") or "APPROVED").strip().upper()
+        cui = _ci_int(r.get("processes_cui_or_pii"), 0) == 1
+        zdr = _ci_int(r.get("zero_data_retention_enforced"), 1) == 1
+        aia = _ci_int(r.get("ai_impact_assessment_done"), 1) == 1
+        hitl = _ci_int(r.get("human_oversight_enabled"), 1) == 1
+        bias = _ci_int(r.get("bias_drift_eval_passed"), 1) == 1
+        rt_raw = str(r.get("last_red_team_date") or "").strip()
+        rt = _vt_date(rt_raw)
+        rt_age = (today - rt).days if rt is not None else None
+        card = _ci_int(r.get("model_card_published"), 1) == 1
+        inv = _ci_int(r.get("omb_inventory_registered"), 1) == 1
+        spend = max(0.0, _safe_float(r.get("annual_spend_usd"), 0.0))
+        retired = status == "RETIRED"
+        info = cinfo(cid)
+        label = f"{code} {name}".strip()
+        row_findings: list[dict] = []
+
+        def add(severity, fcode, detail):
+            f = {
+                "severity": severity, "code": fcode, "system_id": sid, "system_code": code, "system_name": name,
+                "model_provider": provider, "risk_tier": tier, "approval_status": status,
+                "contract_id": cid or None, "detail": detail,
+                "clause": AI_GOV_REMEDIATION[fcode][1], "annual_spend_usd": round(spend, 2),
+            }
+            f.update(info)
+            findings.append(f)
+            row_findings.append(f)
+
+        if not retired:
+            if cui and not zdr:
+                add("CRITICAL", "cui_pii_training_exposure_critical",
+                    f"{label}: processes CUI or PII without zero data retention enforced (exposed to external model retention or training)")
+            if status == "SHADOW_UNAPPROVED":
+                add("CRITICAL", "shadow_ai_unapproved_deployment", f"{label}: shadow-AI deployment is not approved by the AI governance board")
+            if tier in AI_GOV_HIGH_RISK_TIERS and not aia:
+                add("CRITICAL", "omb_m24_10_ai_impact_assessment_missing",
+                    f"{label}: {tier} AI system has no completed AI impact assessment")
+            if tier in AI_GOV_RIGHTS_SAFETY_TIERS and not hitl:
+                add("HIGH", "human_oversight_override_missing",
+                    f"{label}: {tier} AI system has no human-in-the-loop oversight, override or fallback")
+            if tier in AI_GOV_HIGH_RISK_TIERS and (rt is None or rt_age > AI_GOV_RED_TEAM_MAX_AGE_DAYS):
+                why = "no valid red-team test date on record" if rt is None else f"last red-team test was {rt_age} days ago (limit 180 days)"
+                add("HIGH", "red_team_adversarial_test_overdue", f"{label}: {why}")
+            if not bias:
+                add("HIGH", "bias_drift_evaluation_failed", f"{label}: bias or model drift evaluation did not pass")
+            if not card:
+                add("MEDIUM", "model_card_aibom_missing", f"{label}: model card / AI bill of materials (AI-BOM) is not published")
+            if cid and not inv:
+                add("MEDIUM", "omb_ai_inventory_unregistered", f"{label}: contract AI use case is not registered in the OMB M-24-10 AI use-case inventory")
+
+        if retired:
+            retired_n += 1
+        else:
+            active_n += 1
+            aia_active_n += 1
+            if aia:
+                aia_done_n += 1
+            if tier in AI_GOV_HIGH_RISK_TIERS:
+                high_risk_n += 1
+            if status == "SHADOW_UNAPPROVED":
+                shadow_n += 1
+            if cui:
+                cui_n += 1
+        spend_total += spend
+
+        bt = by_tier.setdefault(tier or "UNKNOWN", {
+            "risk_tier": tier or "UNKNOWN", "systems": 0, "active_systems": 0, "shadow_ai_systems": 0, "cui_pii_systems": 0,
+            "systems_with_findings": 0, "annual_spend_usd": 0.0, "critical": 0, "high": 0, "medium": 0, "low": 0,
+        })
+        bc = by_contract.setdefault(cid, {
+            "contract_id": cid or None, **info, "systems": 0, "active_systems": 0, "shadow_ai_systems": 0, "cui_pii_systems": 0,
+            "systems_with_findings": 0, "annual_spend_usd": 0.0, "critical": 0, "high": 0, "medium": 0, "low": 0,
+        })
+        for grp in (bt, bc):
+            grp["systems"] += 1
+            grp["active_systems"] += 0 if retired else 1
+            grp["shadow_ai_systems"] += 1 if (not retired and status == "SHADOW_UNAPPROVED") else 0
+            grp["cui_pii_systems"] += 1 if (not retired and cui) else 0
+            grp["systems_with_findings"] += 1 if row_findings else 0
+            grp["annual_spend_usd"] += spend
+            for f in row_findings:
+                k = f["severity"].lower()
+                if k in grp:
+                    grp[k] += 1
+
+        systems.append({
+            "system_id": sid, "org_id": _ci_int(r.get("org_id"), 0), "contract_id": cid or None, **info,
+            "system_code": code, "system_name": name, "model_provider": provider, "risk_tier": tier, "approval_status": status,
+            "processes_cui_or_pii": 1 if cui else 0, "zero_data_retention_enforced": 1 if zdr else 0,
+            "ai_impact_assessment_done": 1 if aia else 0, "human_oversight_enabled": 1 if hitl else 0,
+            "bias_drift_eval_passed": 1 if bias else 0, "last_red_team_date": rt_raw or None, "red_team_age_days": rt_age,
+            "model_card_published": 1 if card else 0, "omb_inventory_registered": 1 if inv else 0,
+            "annual_spend_usd": round(spend, 2), "notes": str(r.get("notes") or ""),
+            "retired": retired, "has_findings": bool(row_findings),
+            "finding_codes": [f["code"] for f in row_findings],
+        })
+
+    order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3}
+    findings.sort(key=lambda f: (order.get(f["severity"], 9), f["system_code"], f["system_id"]))
+    crit = sum(1 for f in findings if f["severity"] == "CRITICAL")
+    high = sum(1 for f in findings if f["severity"] == "HIGH")
+    med = sum(1 for f in findings if f["severity"] == "MEDIUM")
+    low = sum(1 for f in findings if f["severity"] == "LOW")
+    score = round(max(0.0, min(100.0, 100.0 - 20.0 * crit - 10.0 * high - 4.0 * med - 1.0 * low)), 1)
+    grade = _letter_grade(score)
+    aia_pct = round(100.0 * aia_done_n / aia_active_n, 1) if aia_active_n else 100.0
+
+    remediation = []
+    for fcode in AI_GOV_ORDER:
+        hits = [f for f in findings if f["code"] == fcode]
+        if hits:
+            action, clause = AI_GOV_REMEDIATION[fcode]
+            remediation.append({
+                "priority": 0, "code": fcode, "severity": hits[0]["severity"], "affected_findings": len(hits),
+                "systems": sorted({h["system_code"] or h["system_name"] for h in hits}),
+                "annual_spend_usd": round(sum(h["annual_spend_usd"] for h in hits), 2),
+                "action": action, "clause": clause,
+            })
+    remediation.sort(key=lambda x: order.get(x["severity"], 9))
+    for i, x in enumerate(remediation, 1):
+        x["priority"] = i
+
+    def finish(groups, key):
+        out = []
+        for g in sorted(groups.values(), key=key):
+            g["annual_spend_usd"] = round(g["annual_spend_usd"], 2)
+            g["score"] = round(max(0.0, min(100.0, 100.0 - 20.0 * g["critical"] - 10.0 * g["high"] - 4.0 * g["medium"] - 1.0 * g["low"])), 1)
+            g["grade"] = _letter_grade(g["score"])
+            out.append(g)
+        return out
+
+    tier_rank = {t: i for i, t in enumerate(AI_GOV_RISK_TIERS)}
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "contract_id_filter": cid_filter or None,
+        "risk_tier_filter": tier_filter or None,
+        "approval_status_filter": status_filter or None,
+        "summary": {
+            "total_systems": len(rows),
+            "active_systems": active_n,
+            "retired_systems": retired_n,
+            "high_risk_systems": high_risk_n,
+            "shadow_ai_count": shadow_n,
+            "cui_pii_systems": cui_n,
+            "total_annual_spend_usd": round(spend_total, 2),
+            "aia_compliant_pct": aia_pct,
+            "critical_findings": crit,
+            "high_findings": high,
+            "medium_findings": med,
+            "low_findings": low,
+            "score": score,
+            "grade": grade,
+            "risk_level": _ag_risk_level(crit, high, med),
+        },
+        "by_risk_tier": finish(by_tier, lambda g: (tier_rank.get(g["risk_tier"], 9), g["risk_tier"])),
+        "by_contract": finish(by_contract, lambda g: (g["contract_id"] is None, g["contract_no"] or "", g["contract_name"])),
+        "systems": systems,
+        "findings": findings[:300],
+        "remediation_plan": remediation,
+        "references": AI_GOV_REFERENCES,
+    }
+
+
+def _ag_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def render_ai_governance_rmf_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    lines = [
+        "# Executive AI Governance, NIST AI RMF & OMB M-24-10 Compliance Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        f"**Grade {s['grade']} ({s['score']}/100) \u2014 Risk level: {s['risk_level']}**",
+        "",
+        "## Summary",
+        "",
+        "| Metric | Value |",
+        "| --- | --- |",
+        f"| Total AI systems | {s['total_systems']} |",
+        f"| Active AI systems | {s['active_systems']} |",
+        f"| Retired AI systems | {s['retired_systems']} |",
+        f"| High-risk active AI systems | {s['high_risk_systems']} |",
+        f"| Shadow-AI (unapproved) systems | {s['shadow_ai_count']} |",
+        f"| Active systems processing CUI or PII | {s['cui_pii_systems']} |",
+        f"| Total annual spend (USD) | {s['total_annual_spend_usd']:,.2f} |",
+        f"| Active systems with AI impact assessment (%) | {s['aia_compliant_pct']} |",
+        f"| Critical / High / Medium / Low findings | {s['critical_findings']} / {s['high_findings']} / {s['medium_findings']} / {s['low_findings']} |",
+        f"| Score | {s['score']} ({s['grade']}) |",
+        f"| Risk level | {s['risk_level']} |",
+        "",
+        "## By Risk Tier",
+        "",
+        "| Risk tier | Systems | Active | Shadow AI | Systems with findings | Annual spend (USD) | Critical | High | Medium | Score | Grade |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for g in rep["by_risk_tier"]:
+        lines.append(f"| {g['risk_tier']} | {g['systems']} | {g['active_systems']} | {g['shadow_ai_systems']} | {g['systems_with_findings']} | {g['annual_spend_usd']:,.2f} | {g['critical']} | {g['high']} | {g['medium']} | {g['score']} | {g['grade']} |")
+    if not rep["by_risk_tier"]:
+        lines.append("| \u2014 | 0 | 0 | 0 | 0 | 0.00 | 0 | 0 | 0 | 100.0 | A |")
+    lines.extend(["", "## By Contract", "",
+                  "| Contract | Systems | Active | Systems with findings | Annual spend (USD) | Critical | High | Medium | Score | Grade |",
+                  "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"])
+    for g in rep["by_contract"]:
+        lines.append(f"| {_ag_md(g['contract_no'] or g['contract_name'])} | {g['systems']} | {g['active_systems']} | {g['systems_with_findings']} | {g['annual_spend_usd']:,.2f} | {g['critical']} | {g['high']} | {g['medium']} | {g['score']} | {g['grade']} |")
+    if not rep["by_contract"]:
+        lines.append("| \u2014 | 0 | 0 | 0 | 0.00 | 0 | 0 | 0 | 100.0 | A |")
+    lines.extend(["", "## AI Systems", "",
+                  "| System | Name | Provider | Risk tier | Approval | Contract | CUI/PII | Zero retention | AIA | HITL | Bias/drift | Last red team | Model card | OMB inventory | Annual spend (USD) |",
+                  "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"])
+    for x in rep["systems"]:
+        lines.append(
+            f"| {_ag_md(x['system_code'])} | {_ag_md(x['system_name'])} | {x['model_provider']} | {x['risk_tier']} | {x['approval_status']} | "
+            f"{_ag_md(x['contract_no'] or x['contract_name'])} | {x['processes_cui_or_pii']} | {x['zero_data_retention_enforced']} | "
+            f"{x['ai_impact_assessment_done']} | {x['human_oversight_enabled']} | {x['bias_drift_eval_passed']} | {x['last_red_team_date'] or '\u2014'} | "
+            f"{x['model_card_published']} | {x['omb_inventory_registered']} | {x['annual_spend_usd']:,.2f} |"
+        )
+    if not rep["systems"]:
+        lines.append("| \u2014 | No AI systems recorded | | | | | | | | | | | | | 0.00 |")
+    lines.extend(["", "## Findings", ""])
+    if rep["findings"]:
+        lines.extend(["| Severity | Code | System | Contract | Detail | Reference |", "| --- | --- | --- | --- | --- | --- |"])
+        for f in rep["findings"]:
+            lines.append(f"| {f['severity']} | {f['code']} | {_ag_md(f['system_code'])} | {_ag_md(f['contract_no'] or f['contract_name'])} | {_ag_md(f['detail'])} | {f['clause']} |")
+    else:
+        lines.append("No findings. AI systems meet the audited NIST AI RMF, OMB M-24-10, ISO/IEC 42001, zero data retention, human oversight, red-team, bias/drift, model card and shadow-AI checks.")
+    lines.extend(["", "## Remediation Checklist", ""])
+    if rep["remediation_plan"]:
+        for x in rep["remediation_plan"]:
+            lines.append(f"- [ ] {x['priority']}. **[{x['severity']}] {x['code']}** ({x['affected_findings']} finding(s), {x['clause']}): {x['action']}")
+    else:
+        lines.append("No remediation required.")
+    lines.extend(["", "## References", ""])
+    for x in rep["references"]:
+        lines.append(f"- **{x['citation']}** \u2014 {x['title']}: {x['relevance']}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/ai-governance-rmf-audit")
+def api_contracts_ai_governance_rmf_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    raw_cid = p.get("contract_id")
+    try:
+        cid = int(raw_cid) if raw_cid not in (None, "") else 0
+    except (TypeError, ValueError):
+        cid = 0
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_ai_governance_rmf_audit(contract_id=cid, risk_tier=p.get("risk_tier") or "", approval_status=p.get("approval_status") or "")
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_ai_governance_rmf_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-ai-governance-rmf-audit.md"'},
+        )
+    return JSONResponse(rep)
+

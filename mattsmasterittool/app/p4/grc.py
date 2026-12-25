@@ -2388,12 +2388,12 @@ def _extract_pillar_metrics(raw: dict) -> tuple[int, list[dict]]:
 
 
 def audit_enterprise_server_posture(top_n: int = 15) -> dict:
-    """Unified 28-Pillar Enterprise Server & Compliance Executive Posture Scorecard
+    """Unified 30-Pillar Enterprise Server & Compliance Executive Posture Scorecard
     aggregating Fleet Drift, PKI/TLS, Containers 800-190, Zero Trust Identity,
     Change Control, Incident/Vuln SLA, Vendor SCRM, Audit-Log Retention,
     Cryptographic Posture, DR RTO/RPO, OS Hardening Baseline, and Access Review/Policy/CAPA."""
     from . import sbom as _sbom
-    from . import tenancy as _tenancy, backup_verify as _bv, mfa as _mfa, ir_runbooks as _ir
+    from . import tenancy as _tenancy, backup_verify as _bv, mfa as _mfa, ir_runbooks as _ir, pwpolicy as _pw
 
     limit_n = max(5, min(int(top_n or 15), 50))
     now_dt = datetime.now(timezone.utc)
@@ -2427,6 +2427,8 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("backup_restore_resilience", "Backup Resilience, TLS & Restore Verification", "CP-9 / CP-10 / AU-9", "/api/v1/compliance/backup-restore-resilience-audit", lambda: _bv.audit_backup_restore_resilience()),
         ("mfa_passkey_session", "MFA, FIDO2 Passkeys & Session Assurance", "IA-2(1) / AC-12 / AAL3", "/api/v1/compliance/mfa-passkey-session-audit", lambda: _mfa.audit_mfa_passkey_session_assurance()),
         ("ir_runbook_readiness", "IR Runbooks, Tabletop Drills & DFARS 72h", "IR-3 / IR-4 / IR-8", "/api/v1/compliance/ir-runbook-readiness-audit", lambda: _ir.audit_ir_runbook_readiness()),
+        ("password_policy_hygiene", "Password Policy, Blocklist & Break-Glass", "IA-5(1) / 800-63B-4", "/api/v1/compliance/password-policy-hygiene-audit", lambda: _pw.audit_password_policy_hygiene()),
+        ("siem_syslog_forwarding", "SIEM Syslog TLS Forwarding & Audit Lag", "AU-4 / AU-9(2) / M-21-31", "/api/v1/compliance/siem-syslog-forwarding-audit", lambda: audit_siem_syslog_forwarding()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -2507,7 +2509,7 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
 def _enterprise_server_posture_markdown(report: dict) -> str:
     s = report["summary"]
     lines = [
-        "# 28-Pillar Enterprise Server & Compliance Executive Posture Scorecard",
+        "# 30-Pillar Enterprise Server & Compliance Executive Posture Scorecard",
         "",
         f"- **Audited At:** {report['audited_at']}",
         f"- **Overall Enterprise Score:** {s['overall_score']}/100 (Grade {s['overall_grade']})",
@@ -4142,4 +4144,177 @@ def api_vuln_scan_hostkey_audit(
     report = audit_vuln_scan_hostkey(epss_threshold=epss_threshold)
     if str(format or "").lower() in ("md", "markdown"):
         return PlainTextResponse(_vuln_scan_hostkey_markdown(report), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(report)
+
+
+def audit_siem_syslog_forwarding(
+    max_lag_rows: int = 500,
+) -> dict:
+    """NIST SP 800-53 AU-4/AU-5/AU-6/AU-9(2), SC-8 & OMB M-21-31 SIEM Syslog Forwarding, TLS Transport & Audit Backlog Auditor."""
+    from . import auditfwd as _afwd
+
+    now_iso = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    max_lag_rows = max(1, min(int(max_lag_rows or 500), 1000000))
+
+    try:
+        cfg = _afwd.config()
+    except Exception:
+        cfg = {"enabled": False, "host": "", "port": 514, "proto": "tcp", "format": "rfc5424", "last_id": 0, "status": ""}
+
+    enabled = bool(cfg.get("enabled"))
+    host = str(cfg.get("host") or "").strip()
+    proto = str(cfg.get("proto") or "tcp").strip().lower()
+    fmt = str(cfg.get("format") or "rfc5424").strip().lower()
+    last_id = int(cfg.get("last_id") or 0)
+    status_str = str(cfg.get("status") or "").strip()
+
+    try:
+        r_max = q("SELECT COALESCE(MAX(id), 0) AS m FROM audit", one=True)
+        max_audit_id = int((r_max or {}).get("m") or 0)
+    except Exception:
+        max_audit_id = 0
+
+    lag_rows = max(0, max_audit_id - last_id) if enabled else 0
+
+    findings: list[dict] = []
+    penalty = 0
+
+    def _add(severity: str, control: str, code: str, resource: str, detail: str, remediation: str):
+        nonlocal penalty
+        weights = {"critical": 15, "high": 10, "medium": 5, "low": 2}
+        penalty += weights.get(severity, 2)
+        findings.append(
+            {
+                "severity": severity,
+                "control": control,
+                "code": code,
+                "resource": resource,
+                "detail": detail,
+                "remediation": remediation,
+            }
+        )
+
+    if enabled:
+        if not host:
+            _add(
+                "high",
+                "NIST AU-9(2) / M-21-31",
+                "SIEM_FWD_MISSING_COLLECTOR_HOST",
+                "audit_fwd:host",
+                "SIEM audit forwarding is enabled but no collector host is configured.",
+                "Configure a dedicated SIEM collector hostname/IP and verify TLS connectivity.",
+            )
+        if proto in ("udp", "tcp"):
+            _add(
+                "high",
+                "NIST SC-8 / AU-9(2)",
+                "SIEM_FWD_PLAINTEXT_TRANSPORT",
+                f"audit_fwd:{proto}://{host or 'collector'}:{cfg.get('port', 514)}",
+                f"SIEM audit forwarding uses unencrypted '{proto.upper()}' transport instead of TLS.",
+                "Switch audit forwarding protocol to 'tls' (port 6514) with collector certificate verification.",
+            )
+        st_l = status_str.lower()
+        if any(tok in st_l for tok in ("err", "fail", "refused", "timeout", "unreachable", "denied")):
+            _add(
+                "critical",
+                "NIST AU-5 / M-21-31",
+                "SIEM_FWD_DELIVERY_ERROR",
+                f"audit_fwd:{host or 'collector'}",
+                f"SIEM audit forwarder reported a delivery failure: '{status_str}'.",
+                "Inspect collector reachability, firewall egress, and TLS trust chain to resume delivery.",
+            )
+        if lag_rows > max_lag_rows:
+            _add(
+                "high",
+                "NIST AU-4 / AU-6",
+                "SIEM_FWD_BACKLOG_LAG",
+                f"audit_fwd:cursor-{last_id}",
+                f"SIEM forwarder lags {lag_rows} audit rows behind latest audit id {max_audit_id} (max {max_lag_rows}).",
+                "Investigate collector throughput or forwarder worker health to clear unshipped audit backlog.",
+            )
+    elif host:
+        _add(
+            "medium",
+            "NIST AU-9(2) / M-21-31",
+            "SIEM_FWD_CONFIGURED_BUT_DISABLED",
+            f"audit_fwd:{host}",
+            f"SIEM collector '{host}' is configured but audit forwarding is currently disabled.",
+            "Re-enable audit forwarding so tamper-evident audit trails ship off-box continuously.",
+        )
+
+    score = max(0, min(100, 100 - penalty))
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    sev_counts = {
+        s: sum(1 for f in findings if f["severity"] == s)
+        for s in ("critical", "high", "medium", "low")
+    }
+
+    return {
+        "audited_at": now_iso,
+        "frameworks": [
+            "NIST SP 800-53 AU-4 / AU-5 / AU-6 / AU-9(2) / SC-8",
+            "OMB M-21-31 (Federal Event Logging Maturity)",
+            "SOC 2 CC7.2 & ISO 27001 A.8.15",
+        ],
+        "thresholds": {
+            "max_lag_rows": max_lag_rows,
+        },
+        "summary": {
+            "score": score,
+            "grade": grade,
+            "forwarding_enabled": enabled,
+            "collector_host_set": bool(host),
+            "transport_proto": proto,
+            "wire_format": fmt,
+            "last_forwarded_id": last_id,
+            "max_audit_id": max_audit_id,
+            "lag_rows": lag_rows,
+            "findings_total": len(findings),
+            "severity_counts": sev_counts,
+        },
+        "findings": findings,
+    }
+
+
+def _siem_syslog_forwarding_markdown(report: dict) -> str:
+    s = report["summary"]
+    lines = [
+        "# SIEM Syslog Forwarding, TLS Transport & Audit Backlog Audit",
+        "",
+        f"- **Audited At:** {report['audited_at']}",
+        f"- **Score:** {s['score']}/100 (Grade {s['grade']})",
+        f"- **Forwarder:** enabled={s['forwarding_enabled']}, proto={s['transport_proto']}, format={s['wire_format']}, lag_rows={s['lag_rows']} (cursor {s['last_forwarded_id']}/{s['max_audit_id']})",
+        f"- **Findings:** {s['findings_total']} total (critical: {s['severity_counts']['critical']}, high: {s['severity_counts']['high']}, medium: {s['severity_counts']['medium']}, low: {s['severity_counts']['low']})",
+        "",
+        "## Findings",
+        "",
+        "| Severity | Control | Code | Resource | Detail |",
+        "|---|---|---|---|---|",
+    ]
+    for f in report["findings"]:
+        lines.append(f"| {f['severity']} | {f['control']} | {f['code']} | {f['resource']} | {f['detail']} |")
+    if not report["findings"]:
+        lines.append("| clean | AU-9(2) / M-21-31 | CLEAN | audit_fwd | Zero SIEM syslog forwarding, TLS transport, or audit backlog findings |")
+    return chr(10).join(lines) + chr(10)
+
+
+@router.get("/api/v1/compliance/siem-syslog-forwarding-audit")
+def api_siem_syslog_forwarding_audit(
+    request: Request,
+    max_lag_rows: int = 500,
+    format: str = "json",
+):
+    from fastapi.responses import PlainTextResponse
+    from . import apiq
+
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        u = user(request)
+        require(u, "Admin", "ISSO", "Auditor", "Server", "Network")
+
+    report = audit_siem_syslog_forwarding(max_lag_rows=max_lag_rows)
+    if str(format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_siem_syslog_forwarding_markdown(report), media_type="text/markdown; charset=utf-8")
     return JSONResponse(report)
