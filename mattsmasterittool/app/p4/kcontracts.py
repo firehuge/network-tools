@@ -600,6 +600,7 @@ def migrate():
 
         c.executescript(IAM_JML_ACCESS_REVIEW_SCHEMA)
         c.executescript(PHYSICAL_FACILITY_PE_SCHEMA)
+        c.executescript(INSIDER_THREAT_PROGRAM_UNITS_SCHEMA)
 
 
 # ---------------- access ----------------
@@ -32872,5 +32873,306 @@ def api_contracts_physical_facility_scif_pe_audit(request: Request):
             render_physical_facility_scif_pe_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-physical-facility-scif-pe-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+# ---------------- v16.50 insider threat program, privileged UEBA, DLP egress & dual-person integrity ----------------
+
+INSIDER_THREAT_PROGRAM_UNITS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_insider_threat_program_units (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER,
+    unit_code TEXT NOT NULL,
+    unit_name TEXT NOT NULL,
+    program_tier TEXT NOT NULL DEFAULT 'enterprise_core',
+    itso_designated INTEGER NOT NULL DEFAULT 0,
+    uam_ueba_active INTEGER NOT NULL DEFAULT 0,
+    dlp_usb_egress_blocked INTEGER NOT NULL DEFAULT 0,
+    hr_preterm_soc_alerting INTEGER NOT NULL DEFAULT 0,
+    dual_person_integrity INTEGER NOT NULL DEFAULT 0,
+    open_exfil_alerts INTEGER NOT NULL DEFAULT 0,
+    annual_training_pct REAL NOT NULL DEFAULT 0.0,
+    last_tabletop_date TEXT,
+    program_lead TEXT,
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (org_id, unit_code)
+);
+"""
+
+
+ITP_PROGRAM_TIERS = ("cleared_defense", "regulated_finance", "enterprise_core", "r_and_d_ip", "commercial_ops")
+
+
+ITP_STATUSES = ("pass", "warn", "fail")
+
+
+ITP_CROSSWALK_IDS = [
+    "NIST-SP-800-53-PM-12",
+    "NISPOM-32-CFR-117-12",
+    "CISA-Insider-Threat-Guide",
+    "ISO-27001-A6-People",
+    "CMMC-L2-AU-AT-MP",
+]
+
+
+ITP_TRAINING_MIN_PCT = 95.0
+ITP_TABLETOP_MAX_DAYS = 365
+
+
+def ensure_insider_threat_program_units_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(INSIDER_THREAT_PROGRAM_UNITS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _itp_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def _itp_float(v, default: float = 0.0) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def build_insider_threat_dlp_ueba_audit(program_tier: str = "", status: str = "", uam_ueba_active=None,
+                                        dlp_usb_egress_blocked=None, has_open_exfil_alerts=None, q: str = "") -> dict:
+    """Audit insider threat program units for Insider Threat Senior Official designation, User Activity Monitoring / UEBA telemetry on privileged and cleared endpoints, endpoint and cloud DLP blocking of removable USB storage and personal cloud egress, HR-to-SOC high-risk departure alerting, dual-person integrity on root CA, HSM, secrets vault and critical production changes, unresolved high-severity data exfiltration alerts, annual insider-threat training completion and the annual cross-functional insider-threat tabletop exercise."""
+    ensure_insider_threat_program_units_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    tier_filter = str(program_tier or "").strip().lower()
+    if tier_filter not in ITP_PROGRAM_TIERS:
+        tier_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in ITP_STATUSES:
+        status_filter = ""
+    uam_filter = _vt_bool_filter(uam_ueba_active)
+    dlp_filter = _vt_bool_filter(dlp_usb_egress_blocked)
+    exfil_filter = _vt_bool_filter(has_open_exfil_alerts)
+    q_filter = str(q or "").strip().lower()
+
+    rows = _safe_rows(
+        "SELECT id, org_id, unit_code, unit_name, program_tier, itso_designated, uam_ueba_active, "
+        "dlp_usb_egress_blocked, hr_preterm_soc_alerting, dual_person_integrity, open_exfil_alerts, "
+        "annual_training_pct, last_tabletop_date, program_lead, notes, created_at "
+        "FROM k_insider_threat_program_units ORDER BY unit_code, id"
+    )
+
+    units: list[dict] = []
+    for r in rows:
+        code = str(r.get("unit_code") or "").strip()
+        name = str(r.get("unit_name") or "").strip()
+        tier = str(r.get("program_tier") or "").strip().lower()
+        label = f"{code} {name}".strip()
+        found: list[dict] = []
+
+        def add(severity, fcode, crosswalk, penalty, detail):
+            found.append({"severity": severity, "code": fcode, "crosswalk_id": crosswalk, "penalty": penalty, "detail": detail})
+
+        exfil_n = max(0, _ci_int(r.get("open_exfil_alerts"), 0))
+        uam_ok = 1 if _bcp_flag(r.get("uam_ueba_active"), 0) else 0
+        dlp_ok = 1 if _bcp_flag(r.get("dlp_usb_egress_blocked"), 0) else 0
+        itso_ok = 1 if _bcp_flag(r.get("itso_designated"), 0) else 0
+        dpi_ok = 1 if _bcp_flag(r.get("dual_person_integrity"), 0) else 0
+        hr_ok = 1 if _bcp_flag(r.get("hr_preterm_soc_alerting"), 0) else 0
+        train_pct = round(max(0.0, min(100.0, _itp_float(r.get("annual_training_pct"), 0.0))), 2)
+
+        if exfil_n > 0:
+            add("critical", "itp_open_exfil_alerts", "NIST-SP-800-53-PM-12", 35,
+                f"{label}: unresolved high-severity data exfiltration or anomalous bulk-download alerts ({exfil_n} alert(s))")
+        if uam_ok == 0:
+            add("critical", "itp_uam_ueba_inactive", "CISA-Insider-Threat-Guide", 30,
+                f"{label}: User Activity Monitoring / UEBA telemetry inactive on privileged or cleared endpoints")
+        if dlp_ok == 0:
+            add("critical", "itp_dlp_usb_egress_not_blocked", "CMMC-L2-AU-AT-MP", 25,
+                f"{label}: endpoint/cloud DLP not blocking removable USB storage or personal cloud egress")
+        if itso_ok == 0:
+            add("high", "itp_itso_not_designated", "NISPOM-32-CFR-117-12", 20,
+                f"{label}: Insider Threat Senior Official / cross-functional working group not designated")
+        if dpi_ok == 0:
+            add("high", "itp_dual_person_integrity_missing", "NIST-SP-800-53-PM-12", 20,
+                f"{label}: dual-person integrity not enforced on root CA, HSM, vault, or critical production changes")
+        if hr_ok == 0:
+            add("high", "itp_hr_preterm_soc_alerting_missing", "ISO-27001-A6-People", 15,
+                f"{label}: HR-to-SOC high-risk departure alerting not integrated")
+        if train_pct < ITP_TRAINING_MIN_PCT:
+            add("high", "itp_annual_training_below_95_pct", "CMMC-L2-AU-AT-MP", 15,
+                f"{label}: annual insider-threat training completion below 95% threshold ({train_pct}%)")
+
+        tt_raw = str(r.get("last_tabletop_date") or "").strip()
+        tt_d = _vt_date(tt_raw)
+        days_tt = (today - tt_d).days if tt_d is not None else None
+        tt_overdue = days_tt is None or days_tt > ITP_TABLETOP_MAX_DAYS
+        if days_tt is None:
+            add("medium", "itp_tabletop_overdue_365d", "CISA-Insider-Threat-Guide", 10,
+                f"{label}: annual cross-functional insider-threat tabletop exercise overdue > 365 days (tabletop date missing)")
+        elif days_tt > ITP_TABLETOP_MAX_DAYS:
+            add("medium", "itp_tabletop_overdue_365d", "CISA-Insider-Threat-Guide", 10,
+                f"{label}: annual cross-functional insider-threat tabletop exercise overdue > 365 days (last held {days_tt} day(s) ago)")
+
+        score = max(0, 100 - sum(f["penalty"] for f in found))
+        crit = sum(1 for f in found if f["severity"] == "critical")
+        high = sum(1 for f in found if f["severity"] == "high")
+        med = sum(1 for f in found if f["severity"] == "medium")
+        if crit > 0 or score < 60:
+            computed = "fail"
+        elif (60 <= score < 85) or high > 0 or med > 0:
+            computed = "warn"
+        else:
+            computed = "pass"
+
+        units.append({
+            "unit_id": int(r["id"]), "org_id": r.get("org_id"),
+            "unit_code": code, "unit_name": name,
+            "program_tier": tier,
+            "itso_designated": itso_ok,
+            "uam_ueba_active": uam_ok,
+            "dlp_usb_egress_blocked": dlp_ok,
+            "hr_preterm_soc_alerting": hr_ok,
+            "dual_person_integrity": dpi_ok,
+            "open_exfil_alerts": exfil_n,
+            "has_open_exfil_alerts": bool(exfil_n > 0),
+            "annual_training_pct": train_pct,
+            "training_gap": bool(train_pct < ITP_TRAINING_MIN_PCT),
+            "last_tabletop_date": tt_raw or None,
+            "days_since_tabletop": days_tt,
+            "tabletop_overdue": bool(tt_overdue),
+            "program_lead": str(r.get("program_lead") or "").strip(),
+            "notes": str(r.get("notes") or ""),
+            "created_at": str(r.get("created_at") or "") or None,
+            "critical_findings": crit, "high_findings": high, "medium_findings": med,
+            "score": score, "status": computed,
+            "findings": found,
+        })
+
+    if tier_filter:
+        units = [x for x in units if x["program_tier"] == tier_filter]
+    if status_filter:
+        units = [x for x in units if x["status"] == status_filter]
+    if uam_filter is not None:
+        units = [x for x in units if x["uam_ueba_active"] == uam_filter]
+    if dlp_filter is not None:
+        units = [x for x in units if x["dlp_usb_egress_blocked"] == dlp_filter]
+    if exfil_filter is not None:
+        units = [x for x in units if int(x["has_open_exfil_alerts"]) == exfil_filter]
+    if q_filter:
+        units = [x for x in units if any(
+            q_filter in str(x.get(k) or "").lower()
+            for k in ("unit_code", "unit_name", "program_lead"))]
+
+    n = len(units)
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "program_tier": tier_filter or None,
+            "status": status_filter or None,
+            "uam_ueba_active": None if uam_filter is None else bool(uam_filter),
+            "dlp_usb_egress_blocked": None if dlp_filter is None else bool(dlp_filter),
+            "has_open_exfil_alerts": None if exfil_filter is None else bool(exfil_filter),
+            "q": q_filter or None,
+        },
+        "summary": {
+            "total_units": n,
+            "pass_count": sum(1 for x in units if x["status"] == "pass"),
+            "warn_count": sum(1 for x in units if x["status"] == "warn"),
+            "fail_count": sum(1 for x in units if x["status"] == "fail"),
+            "exfil_alert_units_count": sum(1 for x in units if x["has_open_exfil_alerts"]),
+            "total_open_exfil_alerts": sum(x["open_exfil_alerts"] for x in units),
+            "uam_gap_count": sum(1 for x in units if x["uam_ueba_active"] == 0),
+            "dlp_gap_count": sum(1 for x in units if x["dlp_usb_egress_blocked"] == 0),
+            "itso_gap_count": sum(1 for x in units if x["itso_designated"] == 0),
+            "dual_person_gap_count": sum(1 for x in units if x["dual_person_integrity"] == 0),
+            "hr_alert_gap_count": sum(1 for x in units if x["hr_preterm_soc_alerting"] == 0),
+            "training_gap_count": sum(1 for x in units if x["training_gap"]),
+            "tabletop_overdue_count": sum(1 for x in units if x["tabletop_overdue"]),
+            "avg_itp_score": round(sum(x["score"] for x in units) / n, 1) if n else 100.0,
+        },
+        "units": units,
+        "crosswalk_ids": list(ITP_CROSSWALK_IDS),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "days_since_tabletop is the number of days since the last cross-functional insider-threat tabletop exercise, or null when the date is missing",
+            "score starts at 100 and subtracts the penalty of each finding, floored at 0",
+            "status is fail when any critical finding exists or score is below 60, warn when score is 60 to 84 or any high or medium finding exists, else pass",
+            "unresolved high-severity data exfiltration or anomalous bulk-download alerts, inactive User Activity Monitoring / UEBA telemetry and endpoint/cloud DLP not blocking removable USB storage or personal cloud egress are critical",
+            "a missing Insider Threat Senior Official designation, missing dual-person integrity, missing HR-to-SOC high-risk departure alerting and annual insider-threat training completion below 95% are high",
+            "an annual cross-functional insider-threat tabletop exercise missing or more than 365 days old is medium",
+            "crosswalk identifiers only; no licensed standard text is stored",
+        ],
+    }
+
+
+def render_insider_threat_dlp_ueba_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _itp_md
+    lines = [
+        "# Insider Threat Program, Privileged UEBA, DLP Egress & Dual-Person Integrity Audit (NIST SP 800-53 PM-12 / NISPOM 32 CFR 117.12 / CISA Insider Threat Guide / ISO 27001 A.6)",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Units audited: {s['total_units']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Average insider threat program score: {s['avg_itp_score']} / 100",
+        f"- Units with unresolved high-severity data exfiltration alerts: {s['exfil_alert_units_count']} ({s['total_open_exfil_alerts']} alert(s) total)",
+        f"- Units with User Activity Monitoring / UEBA telemetry inactive: {s['uam_gap_count']}",
+        f"- Units with endpoint/cloud DLP not blocking removable USB storage or personal cloud egress: {s['dlp_gap_count']}",
+        f"- Units without a designated Insider Threat Senior Official: {s['itso_gap_count']}",
+        f"- Units without dual-person integrity on critical keys, vaults or production changes: {s['dual_person_gap_count']}",
+        f"- Units without HR-to-SOC high-risk departure alerting: {s['hr_alert_gap_count']}",
+        f"- Units with annual insider-threat training completion below 95%: {s['training_gap_count']}",
+        f"- Units with the annual insider-threat tabletop exercise missing or older than 365 days: {s['tabletop_overdue_count']}",
+        "",
+        "## Units",
+        "",
+        "| Unit | Name | Program tier | Score | Status | ITSO | UAM/UEBA | DLP USB egress blocked | HR-to-SOC alerting | Dual-person | Open exfil alerts | Training % | Last tabletop | Days since tabletop | Program lead |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in rep["units"]:
+        dv = lambda v: "-" if v is None else str(v)
+        lines.append(
+            f"| {md(x['unit_code'])} | {md(x['unit_name'])} | {md(x['program_tier'])} | {x['score']} | {x['status']} | "
+            f"{x['itso_designated']} | {x['uam_ueba_active']} | {x['dlp_usb_egress_blocked']} | {x['hr_preterm_soc_alerting']} | "
+            f"{x['dual_person_integrity']} | {x['open_exfil_alerts']} | {x['annual_training_pct']} | "
+            f"{dv(x['last_tabletop_date'])} | {dv(x['days_since_tabletop'])} | {md(x['program_lead'])} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["units"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['unit_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings. Units meet the audited insider threat program, UEBA, DLP egress, dual-person integrity, training and tabletop checks.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/insider-threat-dlp-ueba-audit")
+def api_contracts_insider_threat_dlp_ueba_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_insider_threat_dlp_ueba_audit(
+        program_tier=p.get("program_tier") or "", status=p.get("status") or "",
+        uam_ueba_active=p.get("uam_ueba_active"),
+        dlp_usb_egress_blocked=p.get("dlp_usb_egress_blocked"),
+        has_open_exfil_alerts=p.get("has_open_exfil_alerts"), q=p.get("q") or "",
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_insider_threat_dlp_ueba_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-insider-threat-dlp-ueba-audit.md"'},
         )
     return JSONResponse(rep)

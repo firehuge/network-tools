@@ -6,6 +6,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 17.0.0-beta.1 (2026-12-25) — Ed25519-Signed Milestone: 450 Combined Posture Domains & Pillars (350 Server + 100 Network), Cert Pack v14, Insider Threat/DLP & MACsec/NAC/BGP Flowspec
+
+### Highlights
+- **450 Combined Posture Domains & Pillars (350 Server + 100 Network — `v1680-server-posture-350p-milestone`):**
+  - Expanded Enterprise Server Posture through **350 Pillars (Pillars 341–350)**.
+- **Enterprise Certification Pack v14 & Buyer GTM Refresh (`v1640-cert-pack-v14-governance-rollup`):**
+  - Added `v14_enterprise_governance_rollups` spanning TPRM, ESG/CSRD, SAM License Defense, M&A Cyber Diligence, Legal-Hold WORM & IAM JML Access Review, plus refreshed Executive Overview, Competitive Battlecard, GovCon Capture-to-Delivery & Testing Matrix docs.
+- **Insider Threat Program, Privileged UEBA, DLP Egress & Dual-Person Integrity Auditor (`v1650-insider-threat-dlp-ueba-audit`):**
+  - Added enterprise & GovCon NISPOM/NIST 800-53 Insider Threat/DLP/UEBA auditing with 6 seeded demo units (`ITP-01`–`ITP-06`).
+- **4 Enterprise L2/Campus/DDoS Security Auditors (`v1680-fw-nac-8021x-macsec-mka-suite`, `FWV69A`–`FWV69D`):**
+  - **MACsec 802.1AE / MKA GCM-AES-XPN-256** line-rate link encryption auditor.
+  - **Campus NAC 802.1X / MAB Closed-Mode** port-security auditor.
+  - **L2 STP BPDU Guard / Root Guard / Loop Guard & UDLD** auditor.
+  - **Automated DDoS BGP Flowspec (RFC 8955/8956) & Scrubbing Failover** auditor.
+- **Ed25519-Signed GitHub Prerelease (`mmit-v17.0.0-beta.1`):**
+  - Signed release archives, CycloneDX SBOM, and `SHA256SUMS.sig` verified against the repository's public Ed25519 release key.
+
 ## 16.9.0-beta.1 (2026-12-25) — 440 Combined Posture Domains & Pillars (340 Server + 100 Network)
 
 ### Highlights

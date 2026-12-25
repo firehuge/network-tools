@@ -2756,6 +2756,204 @@ def v13_resilience_finops_ai_rollups():
     })
     return out
 
+
+V14_MILESTONE = "16.5.0-beta.1"
+
+V14_TABLES = (
+    "k_tprm_vendor_risk_assessments", "k_esg_csrd_it_facilities", "k_sam_license_entitlements",
+    "k_ma_cyber_diligence_targets", "k_legal_hold_matters", "k_iam_jml_access_reviews",
+)
+V14_ROLLUP_KEYS = (
+    "tprm_vendor_risk", "esg_csrd_it_carbon", "sam_license_defense",
+    "ma_cyber_diligence", "legal_hold_worm", "iam_jml_access_review",
+)
+V14_AUDITOR_ENDPOINTS = [
+    "GET /api/v1/contracts/tprm-sig-soc2-fourthparty-audit",
+    "GET /api/v1/contracts/esg-csrd-it-carbon-pue-audit",
+    "GET /api/v1/contracts/sam-license-audit-defense-audit",
+    "GET /api/v1/contracts/ma-it-cyber-due-diligence-audit",
+    "GET /api/v1/contracts/legal-hold-worm-retention-audit",
+    "GET /api/v1/contracts/iam-jml-access-review-audit",
+]
+V14_CROSSWALK_IDS = [
+    "Shared-Assessments-SIG-Lite-AICPA-SOC2-Type-II-Bridge",
+    "EU-CSRD-ESRS-E1-ISO-30134-2-PUE",
+    "ISO-IEC-19770-1-SAM-License-Audit-Defense",
+    "NIST-CSF-2.0-GV.SC-MA-TSA-IT-Separation",
+    "FRCP-Rule-37e-ESI-SEC-Rule-17a-4f-WORM",
+    "NIST-SP-800-53-AC-2-ISO-27001-A5.18",
+]
+V14_FRAMEWORKS = (
+    "TPRM SIG-Lite, SOC 2 Type II bridge letters & fourth-party concentration",
+    "ESG / EU CSRD (ESRS E1) / ISSB IFRS S2 IT carbon, PUE & R2v3 e-waste",
+    "SAM ISO/IEC 19770-1 mega-vendor license audit defense & true-up exposure",
+    "M&A / divestiture IT & cyber due-diligence data room readiness",
+    "Legal-hold preservation, spoliation risk & WORM retention",
+    "Workforce IAM joiner-mover-leaver, orphaned accounts & privileged recertification",
+)
+_V14_TPRM_ELEVATED_TIERS = ("tier1_critical", "tier2_high")
+_V14_SAM_CLUSTER_METRICS = ("per_core", "pvu_subcapacity")
+_V14_ESG_PUE_TARGET = 1.40
+_V14_ESG_ASSURANCE_MAX_DAYS = 365
+_V14_MA_VDR_MIN_PCT = 90
+_V14_IAM_RECERT_MAX_DAYS = 90
+_V14_IAM_LEAVER_TARGET_HOURS = 24
+
+
+def v14_enterprise_governance_rollups():
+    """Live 15.6.0-16.5.0 enterprise governance and assurance rollups: TPRM SIG-Lite / SOC 2 / fourth-party vendor risk, ESG / CSRD IT carbon and PUE, SAM mega-vendor license audit defense, M&A IT and cyber due diligence, legal-hold WORM retention and workforce IAM joiner-mover-leaver access reviews. Each query is a fixed SELECT; a register that is not provisioned yet counts as zero."""
+    today = dt.datetime.now(dt.timezone.utc).date()
+    tprm = _static_rows(
+        "SELECT org_id, vendor_code, criticality_tier, soc2_type2_expiry_date, bridge_letter_valid, "
+        "sig_lite_review_date, dpa_baa_executed, fourth_party_single_region_risk, open_critical_findings "
+        "FROM k_tprm_vendor_risk_assessments"
+    )
+    esg = _static_rows(
+        "SELECT org_id, facility_code, annual_pue, scope3_it_supply_tracked, ewaste_r2v3_certified, "
+        "limited_assurance_date FROM k_esg_csrd_it_facilities"
+    )
+    sam = _static_rows(
+        "SELECT org_id, entitlement_code, metric_type, entitled_units, deployed_units, unit_list_price_usd, "
+        "virtualization_pinning_enforced, audit_clause_notice_active, trueup_renewal_date "
+        "FROM k_sam_license_entitlements WHERE metric_type IS NOT NULL AND TRIM(metric_type) <> ''"
+    )
+    ma = _static_rows(
+        "SELECT org_id, deal_code, ad_forest_trust_isolated, day1_soc_telemetry_ready, "
+        "undisclosed_breach_indicators, data_room_evidence_pct FROM k_ma_cyber_diligence_targets"
+    )
+    lh = _static_rows(
+        "SELECT org_id, matter_code, custodian_count, acknowledged_custodians, auto_delete_suspended, "
+        "worm_immutable_lock_enabled, spoliation_alerts_open FROM k_legal_hold_matters"
+    )
+    iam = _static_rows(
+        "SELECT org_id, system_code, leaver_deprovision_sla_hours, orphaned_active_accounts, "
+        "sod_toxic_conflicts_open, last_priv_recert_date, breakglass_accounts_vaulted "
+        "FROM k_iam_jml_access_reviews"
+    )
+
+    def tp_soc2_overdue(r):
+        d = _date(r.get("soc2_type2_expiry_date"))
+        return (d is None or d < today) and _flag(r.get("bridge_letter_valid"), 0) == 0
+
+    def tp_fourth(r):
+        return _flag(r.get("fourth_party_single_region_risk"), 0) == 1
+
+    def tp_risk(r):
+        return (_f(r.get("open_critical_findings")) > 0 or tp_soc2_overdue(r) or tp_fourth(r)
+                or (_s(r.get("criticality_tier")) in _V14_TPRM_ELEVATED_TIERS
+                    and _flag(r.get("dpa_baa_executed"), 0) == 0))
+
+    def es_pue(r):
+        return _f(r.get("annual_pue")) > _V14_ESG_PUE_TARGET
+
+    def es_scope(r):
+        d = _date(r.get("limited_assurance_date"))
+        return (_flag(r.get("scope3_it_supply_tracked"), 0) == 0 or d is None
+                or (today - d).days > _V14_ESG_ASSURANCE_MAX_DAYS)
+
+    def es_ewaste(r):
+        return _flag(r.get("ewaste_r2v3_certified"), 0) == 0
+
+    def sa_exposure(r):
+        over = max(0.0, _f(r.get("deployed_units")) - _f(r.get("entitled_units")))
+        return over * max(0.0, _f(r.get("unit_list_price_usd")))
+
+    def sa_noncompliant(r):
+        renewal = _date(r.get("trueup_renewal_date"))
+        metric = _s(r.get("metric_type"))
+        return (_f(r.get("deployed_units")) > _f(r.get("entitled_units"))
+                or _flag(r.get("audit_clause_notice_active"), 0) == 1
+                or renewal is None or renewal < today
+                or (metric in _V14_SAM_CLUSTER_METRICS
+                    and _flag(r.get("virtualization_pinning_enforced"), 0) == 0))
+
+    def ma_critical(r):
+        return _f(r.get("undisclosed_breach_indicators")) > 0 or _flag(r.get("ad_forest_trust_isolated"), 0) == 0
+
+    def ma_vdr(r):
+        return _f(r.get("data_room_evidence_pct")) < _V14_MA_VDR_MIN_PCT
+
+    def lh_active(r):
+        return _flag(r.get("auto_delete_suspended"), 0) == 1
+
+    def lh_spoliation(r):
+        return _f(r.get("spoliation_alerts_open")) > 0 or _flag(r.get("auto_delete_suspended"), 0) == 0
+
+    def lh_worm(r):
+        return _flag(r.get("worm_immutable_lock_enabled"), 0) == 0
+
+    def ia_stale(r):
+        d = _date(r.get("last_priv_recert_date"))
+        return d is None or (today - d).days > _V14_IAM_RECERT_MAX_DAYS
+
+    def ia_breakglass(r):
+        return _flag(r.get("breakglass_accounts_vaulted"), 0) == 0
+
+    def n(rows, fn):
+        return sum(1 for r in rows if fn(r))
+
+    entries = [
+        {"record_count": len(tprm), "critical_high_risk_count": n(tprm, tp_risk),
+         "overdue_soc2_count": n(tprm, tp_soc2_overdue),
+         "fourth_party_concentration_count": n(tprm, tp_fourth),
+         "open_critical_findings_total": int(sum(max(0.0, _f(r.get("open_critical_findings"))) for r in tprm))},
+        {"record_count": len(esg), "high_pue_count": n(esg, es_pue),
+         "unverified_scope123_count": n(esg, es_scope), "ewaste_r2v3_gap_count": n(esg, es_ewaste)},
+        {"record_count": len(sam), "trueup_exposure_usd": round(sum(sa_exposure(r) for r in sam), 2),
+         "noncompliant_entitlement_count": n(sam, sa_noncompliant),
+         "active_audit_notice_count": n(sam, lambda r: _flag(r.get("audit_clause_notice_active"), 0) == 1)},
+        {"record_count": len(ma), "unresolved_critical_cyber_count": n(ma, ma_critical),
+         "data_room_readiness_gap_count": n(ma, ma_vdr),
+         "day1_soc_telemetry_gap_count": n(ma, lambda r: _flag(r.get("day1_soc_telemetry_ready"), 0) == 0)},
+        {"record_count": len(lh), "active_legal_hold_count": n(lh, lh_active),
+         "spoliation_risk_count": n(lh, lh_spoliation), "worm_immutability_gap_count": n(lh, lh_worm)},
+        {"record_count": len(iam),
+         "orphaned_leaver_accounts": int(sum(max(0.0, _f(r.get("orphaned_active_accounts"))) for r in iam)),
+         "stores_with_orphaned_accounts": n(iam, lambda r: _f(r.get("orphaned_active_accounts")) > 0),
+         "stale_privileged_recert_count": n(iam, ia_stale),
+         "breakglass_not_vaulted_count": n(iam, ia_breakglass)},
+    ]
+    gap_keys = (
+        ("critical_high_risk_count",), ("high_pue_count", "unverified_scope123_count", "ewaste_r2v3_gap_count"),
+        ("noncompliant_entitlement_count",), ("unresolved_critical_cyber_count", "data_room_readiness_gap_count"),
+        ("spoliation_risk_count", "worm_immutability_gap_count"),
+        ("stores_with_orphaned_accounts", "stale_privileged_recert_count", "breakglass_not_vaulted_count"),
+    )
+    present = [_table_present(t) for t in V14_TABLES]
+    out = {}
+    for i, key in enumerate(V14_ROLLUP_KEYS):
+        e = dict(entries[i])
+        e["gaps"] = sum(e[k] for k in gap_keys[i])
+        e.update({"total": e["record_count"], "domain": V14_FRAMEWORKS[i], "framework": V14_FRAMEWORKS[i],
+                  "table": V14_TABLES[i], "endpoint": V14_AUDITOR_ENDPOINTS[i],
+                  "crosswalk_id": V14_CROSSWALK_IDS[i], "table_present": present[i]})
+        out[key] = e
+    net = _network_posture_domains()
+    srv = _server_posture_pillars()
+    total = sum(e["record_count"] for e in entries)
+    out.update({
+        "v14_milestone": V14_MILESTONE,
+        "cert_pack_version": "v14",
+        "domains_audited": len(V14_ROLLUP_KEYS),
+        "auditors_total": len(V14_ROLLUP_KEYS),
+        "tables_present_count": sum(1 for p in present if p),
+        "total_records": total,
+        "total_v14_tracked_records": total,
+        "domains_with_data": sum(1 for e in entries if e["record_count"] > 0),
+        "gaps_total": sum(out[k]["gaps"] for k in V14_ROLLUP_KEYS),
+        "critical_high_risk_count": entries[0]["critical_high_risk_count"],
+        "trueup_exposure_usd": entries[2]["trueup_exposure_usd"],
+        "orphaned_leaver_accounts": entries[5]["orphaned_leaver_accounts"],
+        "v14_auditor_endpoints": list(V14_AUDITOR_ENDPOINTS),
+        "v14_crosswalk_ids": list(V14_CROSSWALK_IDS),
+        "network_posture_domains": net,
+        "server_posture_pillars": srv,
+        "combined_posture_domains_and_pillars": net + srv,
+        "posture_scale_label": f"{net + srv} Combined Posture Domains & Pillars ({srv} Server + {net} Network)",
+        "milestone_posture_target": "420+ Combined Posture Domains & Pillars (320+ Server + 100 Network)",
+    })
+    return out
+
 def build_enterprise_certification_pack(org_label=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -2782,6 +2980,7 @@ def build_enterprise_certification_pack(org_label=None):
     v11 = v11_defense_supply_privacy_rollups()
     v12 = v12_critical_infra_finance_zt_rollups()
     v13 = v13_resilience_finops_ai_rollups()
+    v14 = v14_enterprise_governance_rollups()
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -2831,6 +3030,7 @@ def build_enterprise_certification_pack(org_label=None):
         "v11_milestone": V11_MILESTONE,
         "v12_milestone": V12_MILESTONE,
         "v13_milestone": V13_MILESTONE,
+        "v14_milestone": V14_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -2863,6 +3063,8 @@ def build_enterprise_certification_pack(org_label=None):
         "v12_auditors_populated": v12["v12_auditors_populated"],
         "v13_resilience_finops_ai_rollups": v13,
         "total_v13_tracked_records": v13["total_v13_tracked_records"],
+        "v14_enterprise_governance_rollups": v14,
+        "total_v14_tracked_records": v14["total_v14_tracked_records"],
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",
@@ -2937,6 +3139,7 @@ def render_certification_pack_markdown(rep):
         f"**Certification Pack v11 Milestone:** {rep.get('v11_milestone', V11_MILESTONE)} (Ed25519-Signed Milestone 14.0.0-beta.1, 340+ Combined Posture Domains & Pillars)",
         f"**Certification Pack v12 Milestone:** {rep.get('v12_milestone', V12_MILESTONE)} (Ed25519-Signed Milestone 15.0.0-beta.1, 365+ Combined Posture Domains & Pillars)",
         f"**Certification Pack v13 Milestone:** {rep.get('v13_milestone', V13_MILESTONE)} (Ed25519-Signed Milestone 15.5.0-beta.1, 400 Combined Posture Domains & Pillars: 300 Server + 100 Network)",
+        f"**Certification Pack v14 Milestone:** {rep.get('v14_milestone', V14_MILESTONE)} (Ed25519-Signed Milestone 16.5.0-beta.1, 420+ Combined Posture Domains & Pillars: 320+ Server + 100 Network)",
         "",
         f"Pillars: {s['pillars_total']} | Certified ready: {s['certified_ready']} | Remediation required: {s['remediation_required']} | "
         f"Critical blockers: {s['critical_blocker']} | Evidence records: {s['evidence_total']}",
@@ -3277,6 +3480,49 @@ def render_certification_pack_markdown(rep):
                   f"| Combined posture domains & pillars (live, v13) | {v13.get('combined_posture_domains_and_pillars', 0)} |",
                   "",
                   "**v13 crosswalks:** " + ", ".join(v13.get("v13_crosswalk_ids") or [])]
+    v14 = rep.get("v14_enterprise_governance_rollups") or {}
+    if v14:
+        def _v14_note(key):
+            e = v14.get(key) or {}
+            return "live" if e.get("table_present") else "not yet provisioned"
+        tp = v14.get("tprm_vendor_risk") or {}
+        eg = v14.get("esg_csrd_it_carbon") or {}
+        sm = v14.get("sam_license_defense") or {}
+        mc = v14.get("ma_cyber_diligence") or {}
+        lw = v14.get("legal_hold_worm") or {}
+        jm = v14.get("iam_jml_access_review") or {}
+        lines += ["", f"## Enterprise Governance & Assurance Rollups (v14 — {rep.get('v14_milestone', V14_MILESTONE)})", "",
+                  f"Target milestone: **{v14.get('milestone_posture_target', '420+ Combined Posture Domains & Pillars (320+ Server + 100 Network)')}**. "
+                  f"Live posture scale: **{v14.get('posture_scale_label', '')}**.", "",
+                  "| Metric | Live Value |", "|---|---|",
+                  f"| TPRM SIG-Lite / SOC 2 / fourth-party vendors ({BT}k_tprm_vendor_risk_assessments{BT}, {_v14_note('tprm_vendor_risk')}) | {tp.get('record_count', 0)} |",
+                  f"| Vendors at critical or high risk | {tp.get('critical_high_risk_count', 0)} |",
+                  f"| Vendors with an overdue SOC 2 Type II attestation and no bridge letter | {tp.get('overdue_soc2_count', 0)} |",
+                  f"| Vendors with fourth-party single-region concentration | {tp.get('fourth_party_concentration_count', 0)} |",
+                  f"| ESG / CSRD IT facilities ({BT}k_esg_csrd_it_facilities{BT}, {_v14_note('esg_csrd_it_carbon')}) | {eg.get('record_count', 0)} |",
+                  f"| Facilities with PUE above the 1.40 target | {eg.get('high_pue_count', 0)} |",
+                  f"| Facilities with untracked Scope 3 or missing / overdue limited assurance | {eg.get('unverified_scope123_count', 0)} |",
+                  f"| Facilities without R2v3 e-waste certification | {eg.get('ewaste_r2v3_gap_count', 0)} |",
+                  f"| SAM license audit-defense entitlements ({BT}k_sam_license_entitlements{BT}, {_v14_note('sam_license_defense')}) | {sm.get('record_count', 0)} |",
+                  f"| Estimated license true-up exposure (USD) | {sm.get('trueup_exposure_usd', 0)} |",
+                  f"| Non-compliant license entitlements | {sm.get('noncompliant_entitlement_count', 0)} |",
+                  f"| M&A IT / cyber due-diligence targets ({BT}k_ma_cyber_diligence_targets{BT}, {_v14_note('ma_cyber_diligence')}) | {mc.get('record_count', 0)} |",
+                  f"| Targets with unresolved critical cyber findings | {mc.get('unresolved_critical_cyber_count', 0)} |",
+                  f"| Targets with a data-room readiness gap (below 90%) | {mc.get('data_room_readiness_gap_count', 0)} |",
+                  f"| Legal-hold matters ({BT}k_legal_hold_matters{BT}, {_v14_note('legal_hold_worm')}) | {lw.get('record_count', 0)} |",
+                  f"| Active legal holds (auto-delete suspended) | {lw.get('active_legal_hold_count', 0)} |",
+                  f"| Matters with spoliation risk | {lw.get('spoliation_risk_count', 0)} |",
+                  f"| Matters without a WORM immutability lock | {lw.get('worm_immutability_gap_count', 0)} |",
+                  f"| Workforce IAM identity stores ({BT}k_iam_jml_access_reviews{BT}, {_v14_note('iam_jml_access_review')}) | {jm.get('record_count', 0)} |",
+                  f"| Orphaned leaver accounts | {jm.get('orphaned_leaver_accounts', 0)} |",
+                  f"| Identity stores with stale privileged recertification (over 90 days or missing) | {jm.get('stale_privileged_recert_count', 0)} |",
+                  f"| Identity stores with break-glass accounts not vaulted | {jm.get('breakglass_not_vaulted_count', 0)} |",
+                  f"| Enterprise governance domains audited (v14) | {v14.get('domains_audited', 0)} |",
+                  f"| Enterprise governance domains with data (v14) | {v14.get('domains_with_data', 0)} |",
+                  f"| Total v14 tracked records | {v14.get('total_records', 0)} |",
+                  f"| Combined posture domains & pillars (live, v14) | {v14.get('combined_posture_domains_and_pillars', 0)} |",
+                  "",
+                  "**v14 crosswalks:** " + ", ".join(v14.get("v14_crosswalk_ids") or [])]
     lines += ["", "## Attestation Manifest", "", "| Evidence Endpoint | Domain | Frameworks |", "|---|---|---|"]
     for a in rep["attestation_manifest"]:
         lines.append(f"| {BT}{a['endpoint']}{BT} | {_md(a['domain'])} | {_md(', '.join(a['frameworks']))} |")

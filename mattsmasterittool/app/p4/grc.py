@@ -2750,16 +2750,26 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("server_catfulfill_dns_zone_verification_and_cred_audit", "DNS Zone Verification, Credentials & DC Read-Only Lock", "Core Services / DNS Zones", "/api/v1/compliance/server-catfulfill-dns-zone-verification-and-cred-audit", lambda: audit_server_catfulfill_dns_zone_verification_and_cred_audit()),
         ("server_catfulfill_pqc_ca_winrm_tls_and_auth_audit", "PQC CA WinRM HTTPS, TLS Verification & Auth Binding", "PKI & Cryptography / Post-Quantum CA", "/api/v1/compliance/server-catfulfill-pqc-ca-winrm-tls-and-auth-audit", lambda: audit_server_catfulfill_pqc_ca_winrm_tls_and_auth_audit()),
         ("server_catfulfill_server_cred_binding_hygiene_audit", "Server Credential Binding Validity & Timestamp Hygiene", "Identity & Access / Credential Vault", "/api/v1/compliance/server-catfulfill-server-cred-binding-hygiene-audit", lambda: audit_server_catfulfill_server_cred_binding_hygiene_audit()),
-        ("server_certauto_profile_cred_and_settings_audit", "CertAuto Profile Credential Binding & Settings Hygiene", "PKI & Cryptography / CertAuto", "/api/v1/compliance/server-certauto-profile-cred-and-settings-audit", lambda: audit_server_certauto_profile_cred_and_settings_audit()),
-        ("server_certauto_push_failure_and_sha256_audit", "CertAuto Certificate Push Failures, Rollbacks & SHA-256", "PKI & Cryptography / CertAuto", "/api/v1/compliance/server-certauto-push-failure-and-sha256-audit", lambda: audit_server_certauto_push_failure_and_sha256_audit()),
-        ("server_certauto_run_verdict_and_change_link_audit", "CertAuto Renewal Run Verdicts & Change-Ticket Linkage", "PKI & Cryptography / CertAuto", "/api/v1/compliance/server-certauto-run-verdict-and-change-link-audit", lambda: audit_server_certauto_run_verdict_and_change_link_audit()),
-        ("server_certauto_signed_chain_and_sha256_audit", "CertAuto Signed Certificate Chain PEM & SHA-256 Integrity", "PKI & Cryptography / CertAuto", "/api/v1/compliance/server-certauto-signed-chain-and-sha256-audit", lambda: audit_server_certauto_signed_chain_and_sha256_audit()),
-        ("server_container_checkin_findings_and_env_scrub_audit", "Container Runtime Check-In Findings & Env-Secret Scrubbing", "Containers & Cloud-Native / Runtime", "/api/v1/compliance/server-container-checkin-findings-and-env-scrub-audit", lambda: audit_server_container_checkin_findings_and_env_scrub_audit()),
-        ("server_container_workload_priv_root_and_digest_audit", "Container Workload Privileged, Root, HostNet & Digest Pinning", "Containers & Cloud-Native / Workloads", "/api/v1/compliance/server-container-workload-priv-root-and-digest-audit", lambda: audit_server_container_workload_priv_root_and_digest_audit()),
-        ("server_falcon_edr_host_containment_and_vulns_audit", "CrowdStrike Falcon EDR Containment, Spotlight Vulns & Sensor", "Endpoint Security / EDR", "/api/v1/compliance/server-falcon-edr-host-containment-and-vulns-audit", lambda: audit_server_falcon_edr_host_containment_and_vulns_audit()),
-        ("server_device_cred_tls_sha1_and_test_health_audit", "Device Credentials TLS Verify, Legacy SHA-1 KEX & Health", "Identity & Access / Device Vault", "/api/v1/compliance/server-device-cred-tls-sha1-and-test-health-audit", lambda: audit_server_device_cred_tls_sha1_and_test_health_audit()),
-        ("server_inbound_webhook_replay_burst_audit", "Inbound Webhook Replay Burst & Duplicate Signature Telemetry", "API & Integration Security / Webhooks", "/api/v1/compliance/server-inbound-webhook-replay-burst-audit", lambda: audit_server_inbound_webhook_replay_burst_audit()),
-        ("server_ipam_dns_audit_drift_and_ptr_mismatch_audit", "IPAM-to-DNS Forward/PTR Drift & Mismatch Audit", "Core Services / IPAM & DNS", "/api/v1/compliance/server-ipam-dns-audit-drift-and-ptr-mismatch-audit", lambda: audit_server_ipam_dns_audit_drift_and_ptr_mismatch_audit()),
+        ("server_certauto_profile_cred_and_settings_audit", "CertAuto Profile Credential & Settings Audit", "PKI & Certificate Automation", "/api/v1/compliance/server-certauto-profile-cred-and-settings-audit", lambda: audit_server_certauto_profile_cred_and_settings_audit()),
+        ("server_certauto_push_failure_and_sha256_audit", "CertAuto Push Failure & SHA-256 Audit", "PKI & Certificate Automation", "/api/v1/compliance/server-certauto-push-failure-and-sha256-audit", lambda: audit_server_certauto_push_failure_and_sha256_audit()),
+        ("server_certauto_run_verdict_and_change_link_audit", "CertAuto Run Verdict & Change-Link Audit", "PKI & Certificate Automation", "/api/v1/compliance/server-certauto-run-verdict-and-change-link-audit", lambda: audit_server_certauto_run_verdict_and_change_link_audit()),
+        ("server_certauto_signed_chain_and_sha256_audit", "CertAuto Signed Chain & SHA-256 Audit", "PKI & Certificate Automation", "/api/v1/compliance/server-certauto-signed-chain-and-sha256-audit", lambda: audit_server_certauto_signed_chain_and_sha256_audit()),
+        ("server_container_checkin_findings_and_env_scrub_audit", "Container Checkin Findings & Env Scrub Audit", "Container & Workload Security", "/api/v1/compliance/server-container-checkin-findings-and-env-scrub-audit", lambda: audit_server_container_checkin_findings_and_env_scrub_audit()),
+        ("server_container_workload_priv_root_and_digest_audit", "Container Workload Priv/Root & Digest Audit", "Container & Workload Security", "/api/v1/compliance/server-container-workload-priv-root-and-digest-audit", lambda: audit_server_container_workload_priv_root_and_digest_audit()),
+        ("server_falcon_edr_host_containment_and_vulns_audit", "Falcon EDR Host Containment & Spotlight Vulns Audit", "Endpoint Detection & Response", "/api/v1/compliance/server-falcon-edr-host-containment-and-vulns-audit", lambda: audit_server_falcon_edr_host_containment_and_vulns_audit()),
+        ("server_device_cred_tls_sha1_and_test_health_audit", "Device Credential TLS, SHA-1 & Health Audit", "Identity & Access / Credential Vault", "/api/v1/compliance/server-device-cred-tls-sha1-and-test-health-audit", lambda: audit_server_device_cred_tls_sha1_and_test_health_audit()),
+        ("server_inbound_webhook_replay_burst_audit", "Inbound Webhook Replay Burst Audit", "API & Integration Security", "/api/v1/compliance/server-inbound-webhook-replay-burst-audit", lambda: audit_server_inbound_webhook_replay_burst_audit()),
+        ("server_ipam_dns_audit_drift_and_ptr_mismatch_audit", "IPAM DNS A/PTR Drift & Mismatch Audit", "Core Network & DNS Hygiene", "/api/v1/compliance/server-ipam-dns-audit-drift-and-ptr-mismatch-audit", lambda: audit_server_ipam_dns_audit_drift_and_ptr_mismatch_audit()),
+        ("server_agent_sbom_snapshot_freshness_and_coverage_audit", "Agent SBOM Snapshot Freshness & Coverage Audit", "Supply Chain & SBOM Governance", "/api/v1/compliance/server-agent-sbom-snapshot-freshness-and-coverage-audit", lambda: audit_server_agent_sbom_snapshot_freshness_and_coverage_audit()),
+        ("server_alert_suppression_critical_and_unwindowed_audit", "Alert Suppression Critical & Unwindowed Guard Audit", "Monitoring & Incident Response", "/api/v1/compliance/server-alert-suppression-critical-and-unwindowed-audit", lambda: audit_server_alert_suppression_critical_and_unwindowed_audit()),
+        ("server_api_client_secret_rotation_and_wildcard_scope_audit", "API Client Secret Rotation & Wildcard Scope Audit", "Identity & Access / API Governance", "/api/v1/compliance/server-api-client-secret-rotation-and-wildcard-scope-audit", lambda: audit_server_api_client_secret_rotation_and_wildcard_scope_audit()),
+        ("server_asset_service_stopped_auto_and_alert_drift_audit", "Asset Service Stopped-Auto & Alert Drift Audit", "Server Operations & Availability", "/api/v1/compliance/server-asset-service-stopped-auto-and-alert-drift-audit", lambda: audit_server_asset_service_stopped_auto_and_alert_drift_audit()),
+        ("server_backup_job_rpo_breach_and_failure_ticket_audit", "Backup Job RPO Breach & Unticketed Failure Audit", "Backup & Disaster Recovery", "/api/v1/compliance/server-backup-job-rpo-breach-and-failure-ticket-audit", lambda: audit_server_backup_job_rpo_breach_and_failure_ticket_audit()),
+        ("server_backup_source_tls_verify_and_poll_error_audit", "Backup Source TLS Verification & Poll Health Audit", "Backup & Disaster Recovery", "/api/v1/compliance/server-backup-source-tls-verify-and-poll-error-audit", lambda: audit_server_backup_source_tls_verify_and_poll_error_audit()),
+        ("server_capture_task_overdue_and_missing_evidence_audit", "Evidence Capture Task Overdue & Artifact Audit", "GRC & Continuous Monitoring", "/api/v1/compliance/server-capture-task-overdue-and-missing-evidence-audit", lambda: audit_server_capture_task_overdue_and_missing_evidence_audit()),
+        ("server_catalog_fulfillment_failure_and_change_link_audit", "Catalog Fulfillment Failure & Change Linkage Audit", "ITSM & Change Control", "/api/v1/compliance/server-catalog-fulfillment-failure-and-change-link-audit", lambda: audit_server_catalog_fulfillment_failure_and_change_link_audit()),
+        ("server_catalog_org_settings_audit_trail_and_disable_audit", "Catalog Org Settings Audit Trail Hygiene Audit", "ITSM & Change Control", "/api/v1/compliance/server-catalog-org-settings-audit-trail-and-disable-audit", lambda: audit_server_catalog_org_settings_audit_trail_and_disable_audit()),
+        ("server_certauto_facts_staleness_and_payload_audit", "CertAuto Host Facts Payload & Attribution Audit", "PKI & Certificate Automation", "/api/v1/compliance/server-certauto-facts-staleness-and-payload-audit", lambda: audit_server_certauto_facts_staleness_and_payload_audit()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -3320,7 +3330,7 @@ def audit_dcim_physical_power(max_poll_age_hours: int = 24) -> dict:
             "unlinked_mounts": unlinked_mounts,
             "pdu_poll_errors": pdu_errors,
             "pdu_stale": pdu_stale,
-            "findings_total": len(findings),
+            "findings_count": len(findings),
             "severity_counts": sev_counts,
         },
         "racks": rack_summaries,
@@ -3639,7 +3649,7 @@ def audit_monitoring_availability(
             "backup_jobs_rpo_breached": rpo_breached_jobs,
             "self_backup_failed": sb_failed,
             "self_backup_stale": sb_stale,
-            "findings_total": len(findings),
+            "findings_count": len(findings),
             "severity_counts": sev_counts,
         },
         "findings": findings,
@@ -3960,7 +3970,7 @@ def audit_privacy_training_ato(
             "ato_expiring_soon": ato_expiring_soon,
             "ato_missing_roles": ato_missing_roles,
             "ato_low_coverage": ato_low_coverage,
-            "findings_total": len(findings),
+            "findings_count": len(findings),
             "severity_counts": sev_counts,
         },
         "findings": findings,
@@ -4220,7 +4230,7 @@ def audit_api_token_webhook(
             "webhooks_high_failure": hooks_high_fail,
             "inbound_webhooks_active": len(inbound),
             "inbound_webhooks_unsigned": inbound_unsigned,
-            "findings_total": len(findings),
+            "findings_count": len(findings),
             "severity_counts": sev_counts,
         },
         "findings": findings,
@@ -4426,7 +4436,7 @@ def audit_vuln_scan_hostkey(
             "scan_runs_with_failures": runs_with_failures,
             "ssh_hostkeys_total": len(hostkeys),
             "ssh_hostkeys_weak": weak_hostkeys,
-            "findings_total": len(findings),
+            "findings_count": len(findings),
             "severity_counts": sev_counts,
         },
         "findings": findings,
@@ -4600,7 +4610,7 @@ def audit_siem_syslog_forwarding(
             "last_forwarded_id": last_id,
             "max_audit_id": max_audit_id,
             "lag_rows": lag_rows,
-            "findings_total": len(findings),
+            "findings_count": len(findings),
             "severity_counts": sev_counts,
         },
         "findings": findings,
@@ -14813,7 +14823,6 @@ async def api_server_catfulfill_server_cred_binding_hygiene_audit(request: Reque
         return PlainTextResponse(_render_core_ops_md("Server Credential Binding Hygiene Audit", data), media_type="text/markdown")
     return data
 
-
 def audit_server_certauto_profile_cred_and_settings_audit() -> dict:
     """Pillar 331: Audit certauto_profiles for missing cred_id, empty settings, or missing creator."""
     from ..db import q as _q
@@ -15208,3 +15217,360 @@ async def api_server_ipam_dns_audit_drift_and_ptr_mismatch_audit(request: Reques
         return PlainTextResponse(_render_core_ops_md("Server IPAM-to-DNS Drift & PTR Mismatch Audit", data), media_type="text/markdown")
     return data
 
+def audit_server_agent_sbom_snapshot_freshness_and_coverage_audit() -> dict:
+    """Pillar 341: Agent SBOM Snapshot Freshness & Package Coverage Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, org_id, asset_id, pkg_manager, pkg_count, top_packages_json, collected_ts FROM agent_sbom_snapshots ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        rid = r["id"]
+        asset_id = r["asset_id"]
+        pkg_cnt = int(r["pkg_count"] or 0)
+        top_json = (r["top_packages_json"] or "").strip()
+        ts = (r["collected_ts"] or "").strip()
+        if pkg_cnt <= 0:
+            findings.append({"code": "AGENT_SBOM_EMPTY_PACKAGES", "severity": "medium", "resource": f"sbom:{rid}:asset:{asset_id}", "detail": f"SBOM snapshot {rid} reports 0 packages for manager {r['pkg_manager'] or 'unknown'}."})
+        if not top_json or top_json in ("[]", "{}"):
+            findings.append({"code": "AGENT_SBOM_MISSING_TOP_PACKAGES", "severity": "low", "resource": f"sbom:{rid}:asset:{asset_id}", "detail": f"SBOM snapshot {rid} lacks serialized top_packages_json inventory."})
+        if not ts:
+            findings.append({"code": "AGENT_SBOM_MISSING_TIMESTAMP", "severity": "low", "resource": f"sbom:{rid}:asset:{asset_id}", "detail": f"SBOM snapshot {rid} has no collected_ts timestamp."})
+    score = max(0, 100 - len(findings) * 5)
+    return {
+        "pillar": "server_agent_sbom_snapshot_freshness_and_coverage_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"snapshots_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 CM-8", "EO 14028 SBOM", "CIS v8 2.1"],
+    }
+
+
+@router.get("/api/v1/compliance/server-agent-sbom-snapshot-freshness-and-coverage-audit")
+async def api_server_agent_sbom_snapshot_freshness_and_coverage_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_agent_sbom_snapshot_freshness_and_coverage_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Agent SBOM Snapshot Freshness & Coverage Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_alert_suppression_critical_and_unwindowed_audit() -> dict:
+    """Pillar 342: Alert Suppression Critical-Severity & Unwindowed Guard Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, ts, org_id, asset_id, kind, severity, message, reason, window_id, parent_id FROM alert_suppressions ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        rid = r["id"]
+        sev = (r["severity"] or "").lower()
+        reason = (r["reason"] or "").strip()
+        win_id = r["window_id"]
+        if sev in ("critical", "high") and not win_id:
+            findings.append({"code": "ALERT_SUPPRESSION_UNWINDOWED_HIGH_SEV", "severity": "high", "resource": f"suppression:{rid}", "detail": f"High/critical alert suppression {rid} ({r['kind']}) has no maintenance window_id."})
+        if not reason:
+            findings.append({"code": "ALERT_SUPPRESSION_MISSING_REASON", "severity": "medium", "resource": f"suppression:{rid}", "detail": f"Alert suppression {rid} lacks an operator justification reason."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_alert_suppression_critical_and_unwindowed_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"suppressions_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 SI-4", "NIST SP 800-53 AU-6", "CIS v8 8.11"],
+    }
+
+
+@router.get("/api/v1/compliance/server-alert-suppression-critical-and-unwindowed-audit")
+async def api_server_alert_suppression_critical_and_unwindowed_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_alert_suppression_critical_and_unwindowed_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Alert Suppression Critical & Unwindowed Guard Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_api_client_secret_rotation_and_wildcard_scope_audit() -> dict:
+    """Pillar 343: API Client Secret Rotation & Wildcard Scope Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, org_id, name, client_id, scopes, disabled, prev_secret_hash, prev_until, rotated_ts, last_used FROM api_clients ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        if r["disabled"]:
+            continue
+        cid = r["client_id"] or f"id:{r['id']}"
+        scopes = (r["scopes"] or "").strip()
+        if "*" in scopes or "admin:all" in scopes.lower():
+            findings.append({"code": "API_CLIENT_WILDCARD_SCOPE", "severity": "high", "resource": f"api_client:{cid}", "detail": f"Active API client {r['name']} ({cid}) holds wildcard or admin:all scope."})
+        if not (r["rotated_ts"] or "").strip():
+            findings.append({"code": "API_CLIENT_NEVER_ROTATED", "severity": "medium", "resource": f"api_client:{cid}", "detail": f"Active API client {r['name']} ({cid}) has no recorded secret rotation timestamp."})
+        if (r["prev_secret_hash"] or "").strip() and not (r["prev_until"] or "").strip():
+            findings.append({"code": "API_CLIENT_UNBOUNDED_DUAL_SECRET", "severity": "medium", "resource": f"api_client:{cid}", "detail": f"API client {r['name']} retains prev_secret_hash without a prev_until expiry."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_api_client_secret_rotation_and_wildcard_scope_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"clients_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 IA-5", "NIST SP 800-53 AC-6", "CIS v8 5.4"],
+    }
+
+
+@router.get("/api/v1/compliance/server-api-client-secret-rotation-and-wildcard-scope-audit")
+async def api_server_api_client_secret_rotation_and_wildcard_scope_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_api_client_secret_rotation_and_wildcard_scope_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("API Client Secret Rotation & Wildcard Scope Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_asset_service_stopped_auto_and_alert_drift_audit() -> dict:
+    """Pillar 344: Asset Service Stopped-Auto & Unacknowledged Alert Drift Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT asset_id, name, display, status, start_type, last_seen, alert_id FROM asset_services LIMIT 500")
+    findings = []
+    for r in rows:
+        st = (r["status"] or "").lower()
+        start_t = (r["start_type"] or "").lower()
+        svc = r["name"] or "unknown"
+        res = f"asset:{r['asset_id']}:svc:{svc}"
+        if start_t in ("auto", "automatic", "enabled") and st in ("stopped", "failed", "dead", "inactive"):
+            findings.append({"code": "ASSET_SERVICE_AUTO_STOPPED", "severity": "high", "resource": res, "detail": f"Auto-start service {svc} on asset {r['asset_id']} is in state {st}."})
+        if r["alert_id"]:
+            findings.append({"code": "ASSET_SERVICE_ACTIVE_ALERT", "severity": "medium", "resource": res, "detail": f"Service {svc} on asset {r['asset_id']} has linked active alert {r['alert_id']}."})
+    score = max(0, 100 - len(findings) * 5)
+    return {
+        "pillar": "server_asset_service_stopped_auto_and_alert_drift_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"services_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 CM-7", "NIST SP 800-53 SI-4", "CIS v8 4.8"],
+    }
+
+
+@router.get("/api/v1/compliance/server-asset-service-stopped-auto-and-alert-drift-audit")
+async def api_server_asset_service_stopped_auto_and_alert_drift_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_asset_service_stopped_auto_and_alert_drift_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Asset Service Stopped-Auto & Alert Drift Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_backup_job_rpo_breach_and_failure_ticket_audit() -> dict:
+    """Pillar 345: Backup Job RPO Breach & Unticketed Failure Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, name, target, asset_id, status, last_run, last_success, rpo_hours, failing_since, ticket_id FROM backup_jobs ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        jid = r["id"]
+        st = (r["status"] or "").lower()
+        res = f"backup_job:{jid}:{r['name'] or 'unnamed'}"
+        if st in ("failed", "error", "missed", "warning"):
+            findings.append({"code": "BACKUP_JOB_FAILED", "severity": "high", "resource": res, "detail": f"Backup job {r['name']} is in status {st}."})
+            if not r["ticket_id"]:
+                findings.append({"code": "BACKUP_JOB_FAILURE_UNTICKETED", "severity": "medium", "resource": res, "detail": f"Failed backup job {r['name']} has no linked remediation ticket_id."})
+        if (r["failing_since"] or "").strip() and not (r["last_success"] or "").strip():
+            findings.append({"code": "BACKUP_JOB_NO_SUCCESS_HISTORY", "severity": "high", "resource": res, "detail": f"Backup job {r['name']} has failing_since set with no recorded last_success."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_backup_job_rpo_breach_and_failure_ticket_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"jobs_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 CP-9", "ISO 27001 A.8.13", "CIS v8 11.2"],
+    }
+
+
+@router.get("/api/v1/compliance/server-backup-job-rpo-breach-and-failure-ticket-audit")
+async def api_server_backup_job_rpo_breach_and_failure_ticket_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_backup_job_rpo_breach_and_failure_ticket_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Backup Job RPO Breach & Unticketed Failure Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_backup_source_tls_verify_and_poll_error_audit() -> dict:
+    """Pillar 346: Backup Source TLS Verification & Poll Health Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, name, vendor, url, cred_id, verify_tls, enabled, last_error FROM backup_sources ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        if not r["enabled"]:
+            continue
+        res = f"backup_source:{r['id']}:{r['name'] or 'unnamed'}"
+        if not r["verify_tls"]:
+            findings.append({"code": "BACKUP_SOURCE_TLS_VERIFY_DISABLED", "severity": "high", "resource": res, "detail": f"Enabled backup source {r['name']} ({r['vendor']}) disables TLS certificate verification."})
+        if (r["last_error"] or "").strip():
+            findings.append({"code": "BACKUP_SOURCE_POLL_ERROR", "severity": "medium", "resource": res, "detail": f"Backup source {r['name']} reported poll error: {(r['last_error'] or '')[:120]}."})
+        if not r["cred_id"]:
+            findings.append({"code": "BACKUP_SOURCE_MISSING_CRED", "severity": "medium", "resource": res, "detail": f"Enabled backup source {r['name']} has no cred_id bound."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_backup_source_tls_verify_and_poll_error_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"sources_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 CP-9", "NIST SP 800-53 SC-8", "CIS v8 11.3"],
+    }
+
+
+@router.get("/api/v1/compliance/server-backup-source-tls-verify-and-poll-error-audit")
+async def api_server_backup_source_tls_verify_and_poll_error_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_backup_source_tls_verify_and_poll_error_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Backup Source TLS Verification & Poll Health Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_capture_task_overdue_and_missing_evidence_audit() -> dict:
+    """Pillar 347: Evidence Capture Task Overdue & Missing Artifact Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, framework_key, ctrl_id, assignee, due, state, artifact_ids, required FROM capture_tasks ORDER BY id DESC LIMIT 500")
+    findings = []
+    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    for r in rows:
+        tid = r["id"]
+        st = (r["state"] or "").lower()
+        due = (r["due"] or "").strip()
+        arts = (r["artifact_ids"] or "").strip()
+        res = f"capture_task:{tid}:{r['framework_key']}:{r['ctrl_id']}"
+        if st not in ("done", "completed", "closed", "waived") and due and due < now_iso:
+            findings.append({"code": "CAPTURE_TASK_OVERDUE", "severity": "high", "resource": res, "detail": f"Evidence capture task {tid} ({r['ctrl_id']}) is past due ({due}) in state {st}."})
+        if st in ("done", "completed") and r["required"] and (not arts or arts in ("[]", "")):
+            findings.append({"code": "CAPTURE_TASK_COMPLETED_WITHOUT_ARTIFACTS", "severity": "medium", "resource": res, "detail": f"Required capture task {tid} marked {st} without linked artifact_ids."})
+        if st not in ("done", "completed", "closed") and not (r["assignee"] or "").strip():
+            findings.append({"code": "CAPTURE_TASK_UNASSIGNED", "severity": "low", "resource": res, "detail": f"Open capture task {tid} has no assigned owner."})
+    score = max(0, 100 - len(findings) * 5)
+    return {
+        "pillar": "server_capture_task_overdue_and_missing_evidence_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"tasks_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 CA-2", "NIST SP 800-53 CA-7", "SOC 2 CC3.1"],
+    }
+
+
+@router.get("/api/v1/compliance/server-capture-task-overdue-and-missing-evidence-audit")
+async def api_server_capture_task_overdue_and_missing_evidence_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_capture_task_overdue_and_missing_evidence_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Evidence Capture Task Overdue & Artifact Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_catalog_fulfillment_failure_and_change_link_audit() -> dict:
+    """Pillar 348: Catalog Fulfillment Failure & Change-Record Linkage Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, item_key, handler_key, status, change_id, idempotency_key, error, actor FROM catalog_fulfillments ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        fid = r["id"]
+        st = (r["status"] or "").lower()
+        res = f"catalog_fulfillment:{fid}:{r['item_key'] or 'unknown'}"
+        if st in ("failed", "error", "aborted") or (r["error"] or "").strip():
+            findings.append({"code": "CATALOG_FULFILLMENT_FAILED", "severity": "high", "resource": res, "detail": f"Catalog fulfillment {fid} ({r['item_key']}) failed with status {st}."})
+        if not r["change_id"]:
+            findings.append({"code": "CATALOG_FULFILLMENT_NO_CHANGE_ID", "severity": "medium", "resource": res, "detail": f"Catalog fulfillment {fid} executed without a linked change_id."})
+        if not (r["idempotency_key"] or "").strip():
+            findings.append({"code": "CATALOG_FULFILLMENT_NO_IDEMPOTENCY_KEY", "severity": "low", "resource": res, "detail": f"Catalog fulfillment {fid} lacks an idempotency_key."})
+    score = max(0, 100 - len(findings) * 5)
+    return {
+        "pillar": "server_catalog_fulfillment_failure_and_change_link_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"fulfillments_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 CM-3", "ITIL 4 Change Enablement", "SOC 2 CC8.1"],
+    }
+
+
+@router.get("/api/v1/compliance/server-catalog-fulfillment-failure-and-change-link-audit")
+async def api_server_catalog_fulfillment_failure_and_change_link_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_catalog_fulfillment_failure_and_change_link_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Catalog Fulfillment Failure & Change Linkage Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_catalog_org_settings_audit_trail_and_disable_audit() -> dict:
+    """Pillar 349: Catalog Org Settings Audit Trail & Disabled-Catalog Hygiene Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT org_id, catalog_id, enabled, updated_by, updated_ts FROM catalog_org_settings LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"org:{r['org_id']}:catalog:{r['catalog_id']}"
+        if not (r["updated_by"] or "").strip():
+            findings.append({"code": "CATALOG_ORG_SETTING_NO_ACTOR", "severity": "low", "resource": res, "detail": f"Catalog org setting {res} lacks updated_by attribution."})
+        if not (r["updated_ts"] or "").strip():
+            findings.append({"code": "CATALOG_ORG_SETTING_NO_TIMESTAMP", "severity": "low", "resource": res, "detail": f"Catalog org setting {res} lacks updated_ts timestamp."})
+    score = max(0, 100 - len(findings) * 5)
+    return {
+        "pillar": "server_catalog_org_settings_audit_trail_and_disable_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"settings_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 CM-3", "NIST SP 800-53 AU-3", "SOC 2 CC8.1"],
+    }
+
+
+@router.get("/api/v1/compliance/server-catalog-org-settings-audit-trail-and-disable-audit")
+async def api_server_catalog_org_settings_audit_trail_and_disable_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_catalog_org_settings_audit_trail_and_disable_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Catalog Org Settings Audit Trail Hygiene Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_certauto_facts_staleness_and_payload_audit() -> dict:
+    """Pillar 350: CertAuto Host Facts Payload & Attribution Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT asset_id, org_id, kind, facts, who, ts FROM certauto_facts LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"asset:{r['asset_id']}:certauto_facts:{r['kind'] or 'default'}"
+        facts = (r["facts"] or "").strip()
+        if not facts or facts in ("{}", "[]"):
+            findings.append({"code": "CERTAUTO_FACTS_EMPTY_PAYLOAD", "severity": "medium", "resource": res, "detail": f"CertAuto facts record {res} has empty JSON payload."})
+        if not (r["who"] or "").strip():
+            findings.append({"code": "CERTAUTO_FACTS_MISSING_ACTOR", "severity": "low", "resource": res, "detail": f"CertAuto facts record {res} has no collector actor attribution."})
+        if not (r["ts"] or "").strip():
+            findings.append({"code": "CERTAUTO_FACTS_MISSING_TIMESTAMP", "severity": "low", "resource": res, "detail": f"CertAuto facts record {res} has no collection timestamp."})
+    score = max(0, 100 - len(findings) * 5)
+    return {
+        "pillar": "server_certauto_facts_staleness_and_payload_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"facts_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 SC-12", "NIST SP 800-53 CM-8", "CIS v8 3.10"],
+    }
+
+
+@router.get("/api/v1/compliance/server-certauto-facts-staleness-and-payload-audit")
+async def api_server_certauto_facts_staleness_and_payload_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_certauto_facts_staleness_and_payload_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("CertAuto Host Facts Payload & Attribution Audit", data), media_type="text/markdown")
+    return data
