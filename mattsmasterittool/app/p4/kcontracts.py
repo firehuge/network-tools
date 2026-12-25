@@ -544,6 +544,7 @@ def migrate():
         c.executescript(NARA_FOIA_SCHEMA)
         c.executescript(CLOUD_EXIT_SCHEMA)
         c.executescript(SOX_ITGC_SCHEMA)
+        c.executescript(HIPAA_BAA_SCHEMA)
         c.execute("CREATE TABLE IF NOT EXISTS fin_customer_contracts(id INTEGER PRIMARY KEY, org_id INTEGER, opp_id INTEGER, name TEXT, kind TEXT, start TEXT, end_date TEXT, value REAL, status TEXT DEFAULT 'Active', notes TEXT, created TEXT)")
         have = {r[1] for r in c.execute("PRAGMA table_info(fin_customer_contracts)").fetchall()}
         for col, decl in K_COLS:
@@ -18687,5 +18688,402 @@ def api_contracts_sox_itgc_icfr_audit(request: Request):
             render_sox_itgc_icfr_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-sox-itgc-icfr-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+HIPAA_BAA_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_hipaa_baa_ephi_systems (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER,
+    contract_id INTEGER,
+    workload_code TEXT UNIQUE NOT NULL,
+    workload_name TEXT NOT NULL,
+    entity_role TEXT NOT NULL DEFAULT 'business_associate',
+    vendor_or_partner TEXT,
+    baa_required INTEGER NOT NULL DEFAULT 1,
+    baa_executed INTEGER NOT NULL DEFAULT 0,
+    baa_expiry_date TEXT,
+    ephi_encrypted_at_rest INTEGER NOT NULL DEFAULT 1,
+    ephi_encrypted_in_transit INTEGER NOT NULL DEFAULT 1,
+    minimum_necessary_rbac INTEGER NOT NULL DEFAULT 1,
+    audit_log_retention_days INTEGER NOT NULL DEFAULT 2190,
+    last_sra_date TEXT,
+    workforce_training_pct REAL NOT NULL DEFAULT 100.0,
+    overdue_ocr_breach_notices INTEGER NOT NULL DEFAULT 0,
+    open_ephi_incidents INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'pass',
+    remediation_note TEXT,
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+"""
+
+
+HIPAA_BAA_ENTITY_ROLES = ("health_plan", "healthcare_provider", "clearinghouse", "business_associate", "subcontractor_ba")
+
+
+HIPAA_BAA_STATUSES = ("pass", "warn", "fail")
+
+
+HIPAA_BAA_RETENTION_DAYS = 2190
+
+
+HIPAA_BAA_SRA_MAX_AGE_DAYS = 365
+
+
+HIPAA_BAA_TRAINING_MIN_PCT = 95.0
+
+
+HIPAA_BAA_EXPIRY_WARN_DAYS = 60
+
+
+HIPAA_BAA_REF_PRIVACY = "HIPAA Privacy Rule 45 CFR Part 164 Subpart E (minimum necessary standard, 45 CFR 164.502(b) and 164.514(d))"
+
+
+HIPAA_BAA_REF_SECURITY = "HIPAA Security Rule 45 CFR Part 164 Subpart C (risk analysis 164.308(a)(1), encryption 164.312(a)(2)(iv) and 164.312(e), documentation retention 164.316(b)(2)(i))"
+
+
+HIPAA_BAA_REF_BREACH = "HIPAA Breach Notification Rule 45 CFR Part 164 Subpart D (60-day notification to the HHS Secretary, 45 CFR 164.408)"
+
+
+HIPAA_BAA_REF_HITECH = "HITECH Act Sections 13401 and 13404 (Security Rule safeguards and breach notification duties applied to business associates and subcontractors)"
+
+
+HIPAA_BAA_REF_BAA = "HIPAA Business Associate Contracts 45 CFR 164.502(e) and 164.504(e) (written BAA or subcontractor agreement required before ePHI is created, received, maintained or transmitted)"
+
+
+HIPAA_BAA_REFERENCES = [
+    {"citation": HIPAA_BAA_REF_BAA, "title": "Business associate agreements", "relevance": "A regulated entity may disclose ePHI to a business associate, and a business associate to a subcontractor, only under a satisfactory written agreement"},
+    {"citation": HIPAA_BAA_REF_SECURITY, "title": "Security Rule administrative, physical and technical safeguards", "relevance": "Accurate and thorough risk analysis, addressable encryption of ePHI at rest and in transit, and retention of required documentation for six years"},
+    {"citation": HIPAA_BAA_REF_PRIVACY, "title": "Minimum necessary standard", "relevance": "Uses, disclosures and requests of ePHI are limited to the minimum necessary, supported by role-based access"},
+    {"citation": HIPAA_BAA_REF_BREACH, "title": "Breach notification timelines", "relevance": "Breaches of unsecured ePHI are reported to affected individuals and to the HHS Secretary without unreasonable delay and no later than 60 days after detection"},
+    {"citation": HIPAA_BAA_REF_HITECH, "title": "HITECH Act business associate liability", "relevance": "Business associates and their subcontractors are directly liable for Security Rule safeguards and breach notification"},
+]
+
+
+HIPAA_BAA_REMEDIATION = {
+    "baa_required_not_executed": ("Execute the required business associate agreement or subcontractor agreement before any further ePHI is shared", HIPAA_BAA_REF_BAA),
+    "ephi_not_encrypted_at_rest": ("Encrypt ePHI at rest with validated cryptography and document the key management controls", HIPAA_BAA_REF_SECURITY),
+    "ephi_not_encrypted_in_transit": ("Enforce TLS 1.2 or higher for every ePHI transmission path and disable plaintext protocols", HIPAA_BAA_REF_SECURITY),
+    "overdue_ocr_breach_notice": ("Issue the overdue breach notifications to affected individuals and the HHS Secretary and document the delay rationale", HIPAA_BAA_REF_BREACH),
+    "baa_expired": ("Renew the expired business associate agreement and confirm current safeguard and breach-reporting terms", HIPAA_BAA_REF_BAA),
+    "audit_log_retention_below_6yr": ("Extend audit log and HIPAA documentation retention to at least 2,190 days (six years)", HIPAA_BAA_REF_SECURITY),
+    "sra_missing_or_overdue": ("Perform and document the annual HIPAA Security Risk Analysis and record its completion date", HIPAA_BAA_REF_SECURITY),
+    "minimum_necessary_rbac_missing": ("Enforce minimum-necessary role-based access controls for every workforce role that handles ePHI", HIPAA_BAA_REF_PRIVACY),
+    "workforce_training_below_95pct": ("Complete HIPAA privacy and security training for the remaining workforce to reach at least 95%", HIPAA_BAA_REF_SECURITY),
+    "open_ephi_incidents": ("Investigate and close open ePHI security incidents and record the breach risk assessment outcome", HIPAA_BAA_REF_BREACH),
+    "baa_expiring_within_60d": ("Start renewal of the business associate agreement before it expires within 60 days", HIPAA_BAA_REF_BAA),
+}
+
+
+HIPAA_BAA_ORDER = list(HIPAA_BAA_REMEDIATION)
+
+
+def ensure_hipaa_baa_ephi_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(HIPAA_BAA_SCHEMA)
+    except Exception:
+        pass
+
+
+def _hipaa_baa_row_status(score: float, crit: int, high: int) -> str:
+    if crit > 0 or score < 60.0:
+        return "fail"
+    if score < 85.0 or high > 0:
+        return "warn"
+    return "pass"
+
+
+def _hipaa_baa_letter(score: float) -> str:
+    if score >= 90.0:
+        return "A"
+    if score >= 80.0:
+        return "B"
+    if score >= 70.0:
+        return "C"
+    if score >= 60.0:
+        return "D"
+    return "F"
+
+
+def _hipaa_baa_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def build_hipaa_hitech_baa_phi_audit(entity_role: str = "", status: str = "", missing_baa_only=None, breach_sla_risk_only=None, contract_id: int = 0) -> dict:
+    """Audit HIPAA / HITECH business associate agreements, ePHI safeguards, risk analysis currency and breach-notification SLA per ePHI workload."""
+    ensure_hipaa_baa_ephi_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    role_filter = str(entity_role or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if role_filter not in HIPAA_BAA_ENTITY_ROLES:
+        role_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in HIPAA_BAA_STATUSES:
+        status_filter = ""
+    missing_filter = _vt_bool_filter(missing_baa_only) == 1
+    breach_filter = _vt_bool_filter(breach_sla_risk_only) == 1
+    cid_filter = max(0, _ci_int(contract_id, 0))
+
+    rows = _safe_rows(
+        "SELECT id, org_id, contract_id, workload_code, workload_name, entity_role, vendor_or_partner, baa_required, baa_executed, "
+        "baa_expiry_date, ephi_encrypted_at_rest, ephi_encrypted_in_transit, minimum_necessary_rbac, audit_log_retention_days, "
+        "last_sra_date, workforce_training_pct, overdue_ocr_breach_notices, open_ephi_incidents, status, remediation_note, updated_at "
+        "FROM k_hipaa_baa_ephi_systems ORDER BY workload_code, id"
+    )
+    if cid_filter > 0:
+        rows = [r for r in rows if _ci_int(r.get("contract_id"), 0) == cid_filter]
+    if role_filter:
+        rows = [r for r in rows if str(r.get("entity_role") or "").strip().lower() == role_filter]
+
+    findings: list[dict] = []
+    workloads: list[dict] = []
+
+    for r in rows:
+        wid = int(r["id"])
+        raw_cid = r.get("contract_id")
+        cid = _ci_int(raw_cid, 0) if raw_cid is not None else 0
+        code = str(r.get("workload_code") or "").strip()
+        name = str(r.get("workload_name") or "").strip()
+        role = str(r.get("entity_role") or "").strip().lower()
+        required = _bcp_flag(r.get("baa_required"), 1)
+        executed = _bcp_flag(r.get("baa_executed"), 0)
+        at_rest = _bcp_flag(r.get("ephi_encrypted_at_rest"), 1)
+        in_transit = _bcp_flag(r.get("ephi_encrypted_in_transit"), 1)
+        rbac = _bcp_flag(r.get("minimum_necessary_rbac"), 1)
+        retention = max(0, _ci_int(r.get("audit_log_retention_days"), HIPAA_BAA_RETENTION_DAYS))
+        training = round(min(100.0, max(0.0, _cloud_exit_float(r.get("workforce_training_pct"), 0.0))), 2)
+        overdue_notices = max(0, _ci_int(r.get("overdue_ocr_breach_notices"), 0))
+        open_incidents = max(0, _ci_int(r.get("open_ephi_incidents"), 0))
+        expiry_raw = str(r.get("baa_expiry_date") or "").strip()
+        expiry = _vt_date(expiry_raw)
+        days_to_expiry = (expiry - today).days if expiry is not None else None
+        sra_raw = str(r.get("last_sra_date") or "").strip()
+        sra = _vt_date(sra_raw)
+        days_since_sra = max(0, (today - sra).days) if sra is not None else None
+        missing_baa = required and not executed
+        expired_baa = required and executed and expiry is not None and expiry < today
+        expiring_baa = required and executed and days_to_expiry is not None and 0 <= days_to_expiry <= HIPAA_BAA_EXPIRY_WARN_DAYS
+        sra_overdue = days_since_sra is None or days_since_sra > HIPAA_BAA_SRA_MAX_AGE_DAYS
+        label = f"{code} {name}".strip()
+        row_findings: list[dict] = []
+
+        def add(severity, fcode, detail):
+            f = {
+                "severity": severity, "code": fcode, "workload_id": wid, "workload_code": code, "workload_name": name,
+                "entity_role": role, "contract_id": cid or None, "detail": detail,
+                "clause": HIPAA_BAA_REMEDIATION[fcode][1],
+            }
+            findings.append(f)
+            row_findings.append(f)
+
+        if missing_baa:
+            add("CRITICAL", "baa_required_not_executed", f"{label}: a business associate agreement is required but has not been executed")
+        if not at_rest:
+            add("CRITICAL", "ephi_not_encrypted_at_rest", f"{label}: ePHI is not encrypted at rest")
+        if not in_transit:
+            add("CRITICAL", "ephi_not_encrypted_in_transit", f"{label}: ePHI is not encrypted in transit")
+        if overdue_notices > 0:
+            add("CRITICAL", "overdue_ocr_breach_notice", f"{label}: {overdue_notices} breach notice(s) are past the 60-day HHS OCR statutory notification SLA")
+
+        if expired_baa:
+            add("HIGH", "baa_expired", f"{label}: executed business associate agreement expired on {expiry.isoformat()}")
+        if retention < HIPAA_BAA_RETENTION_DAYS:
+            add("HIGH", "audit_log_retention_below_6yr", f"{label}: audit log retention of {retention} days is below the 2,190-day (six-year) statutory baseline")
+        if sra_overdue:
+            age = f"{days_since_sra} days old" if days_since_sra is not None else "missing or invalid"
+            add("HIGH", "sra_missing_or_overdue", f"{label}: annual HIPAA Security Risk Analysis is {age}; missing or older than 365 days")
+        if not rbac:
+            add("HIGH", "minimum_necessary_rbac_missing", f"{label}: minimum-necessary role-based access control is not enforced")
+
+        if training < HIPAA_BAA_TRAINING_MIN_PCT:
+            add("MEDIUM", "workforce_training_below_95pct", f"{label}: workforce HIPAA training completion of {training}% is below 95%")
+        if open_incidents > 0:
+            add("MEDIUM", "open_ephi_incidents", f"{label}: {open_incidents} open ePHI security incident(s)")
+        if expiring_baa:
+            add("MEDIUM", "baa_expiring_within_60d", f"{label}: business associate agreement expires in {days_to_expiry} day(s), within 60 days")
+
+        crit = sum(1 for f in row_findings if f["severity"] == "CRITICAL")
+        high = sum(1 for f in row_findings if f["severity"] == "HIGH")
+        med = sum(1 for f in row_findings if f["severity"] == "MEDIUM")
+        score = round(max(0.0, 100.0 - 25.0 * crit - 12.0 * high - 5.0 * med), 1)
+        st = _hipaa_baa_row_status(score, crit, high)
+
+        workloads.append({
+            "workload_id": wid, "org_id": r.get("org_id"), "contract_id": cid or None,
+            "workload_code": code, "workload_name": name, "entity_role": role,
+            "vendor_or_partner": str(r.get("vendor_or_partner") or ""),
+            "baa_required": 1 if required else 0, "baa_executed": 1 if executed else 0,
+            "baa_expiry_date": expiry_raw or None, "days_to_baa_expiry": days_to_expiry,
+            "baa_missing": bool(missing_baa), "baa_expired": bool(expired_baa),
+            "missing_or_expired_baa": bool(missing_baa or expired_baa),
+            "ephi_encrypted_at_rest": 1 if at_rest else 0, "ephi_encrypted_in_transit": 1 if in_transit else 0,
+            "unencrypted_ephi": bool((not at_rest) or (not in_transit)),
+            "minimum_necessary_rbac": 1 if rbac else 0,
+            "audit_log_retention_days": retention, "sub_6yr_retention": bool(retention < HIPAA_BAA_RETENTION_DAYS),
+            "last_sra_date": sra_raw or None, "days_since_sra": days_since_sra, "sra_overdue": bool(sra_overdue),
+            "workforce_training_pct": training,
+            "overdue_ocr_breach_notices": overdue_notices, "open_ephi_incidents": open_incidents,
+            "recorded_status": str(r.get("status") or "").strip().lower() or None,
+            "remediation_note": str(r.get("remediation_note") or ""),
+            "updated_at": str(r.get("updated_at") or "") or None,
+            "critical_findings": crit, "high_findings": high, "medium_findings": med,
+            "compliance_score": score, "status": st,
+            "has_findings": bool(row_findings), "finding_codes": [f["code"] for f in row_findings],
+        })
+
+    if status_filter:
+        workloads = [x for x in workloads if x["status"] == status_filter]
+    if missing_filter:
+        workloads = [x for x in workloads if x["missing_or_expired_baa"]]
+    if breach_filter:
+        workloads = [x for x in workloads if x["overdue_ocr_breach_notices"] > 0]
+    keep = {x["workload_id"] for x in workloads}
+    findings = [f for f in findings if f["workload_id"] in keep]
+    for f in findings:
+        f["status"] = next(x["status"] for x in workloads if x["workload_id"] == f["workload_id"])
+
+    order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2}
+    findings.sort(key=lambda f: (order.get(f["severity"], 9), f["workload_code"], f["workload_id"]))
+    crit = sum(1 for f in findings if f["severity"] == "CRITICAL")
+    high = sum(1 for f in findings if f["severity"] == "HIGH")
+    med = sum(1 for f in findings if f["severity"] == "MEDIUM")
+    n = len(workloads)
+    overall_score = round(sum(x["compliance_score"] for x in workloads) / n, 1) if n else 100.0
+    overall_grade = _hipaa_baa_letter(overall_score)
+    fail_count = sum(1 for x in workloads if x["status"] == "fail")
+    ready = n > 0 and crit == 0 and high == 0 and fail_count == 0
+
+    remediation = []
+    for fcode in HIPAA_BAA_ORDER:
+        hits = [f for f in findings if f["code"] == fcode]
+        if hits:
+            action, clause = HIPAA_BAA_REMEDIATION[fcode]
+            remediation.append({
+                "priority": 0, "code": fcode, "severity": hits[0]["severity"], "affected_findings": len(hits),
+                "workloads": sorted({h["workload_code"] or h["workload_name"] for h in hits}),
+                "action": action, "clause": clause,
+            })
+    remediation.sort(key=lambda x: order.get(x["severity"], 9))
+    for i, x in enumerate(remediation, 1):
+        x["priority"] = i
+
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "entity_role": role_filter or None,
+            "status": status_filter or None,
+            "missing_baa_only": missing_filter,
+            "breach_sla_risk_only": breach_filter,
+            "contract_id": cid_filter or None,
+        },
+        "summary": {
+            "total_workloads": n,
+            "pass_count": sum(1 for x in workloads if x["status"] == "pass"),
+            "warn_count": sum(1 for x in workloads if x["status"] == "warn"),
+            "fail_count": fail_count,
+            "missing_or_expired_baa_count": sum(1 for x in workloads if x["missing_or_expired_baa"]),
+            "unencrypted_ephi_count": sum(1 for x in workloads if x["unencrypted_ephi"]),
+            "overdue_sra_count": sum(1 for x in workloads if x["sra_overdue"]),
+            "sub_6yr_retention_count": sum(1 for x in workloads if x["sub_6yr_retention"]),
+            "overdue_ocr_breach_count": sum(1 for x in workloads if x["overdue_ocr_breach_notices"] > 0),
+            "overall_score": overall_score,
+            "overall_grade": overall_grade,
+            "hipaa_audit_ready": bool(ready),
+            "critical_findings": crit,
+            "high_findings": high,
+            "medium_findings": med,
+        },
+        "workloads": workloads,
+        "findings": findings,
+        "prioritized_remediation": remediation,
+        "calculation_notes": [
+            "Dates are evaluated against the local date.today(); baa_expiry_date and last_sra_date are ISO dates, and missing or invalid values are treated as absent",
+            "days_since_sra = local date.today() - last_sra_date, or null when missing or invalid; future dates are clamped to 0",
+            "missing_baa_only keeps workloads whose required BAA is not executed or whose executed BAA has expired; breach_sla_risk_only keeps workloads with overdue HHS OCR breach notices",
+            "workload status is computed from findings: fail if any critical or score < 60, warn if score < 85 or any high, else pass; the recorded status column is returned as recorded_status",
+            "compliance_score = max(0, 100 - 25 * critical - 12 * high - 5 * medium); overall_score is the average across the filtered workloads",
+            "overall_grade: A >= 90, B >= 80, C >= 70, D >= 60, else F",
+            "hipaa_audit_ready is true only when at least one workload is in scope and there are no critical or high findings and no failing workloads",
+        ],
+        "standards_references": [dict(x) for x in HIPAA_BAA_REFERENCES],
+    }
+
+
+def render_hipaa_hitech_baa_phi_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    lines = [
+        "# Executive HIPAA / HITECH Business Associate Agreement & ePHI Safeguards Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Overall grade: **{s['overall_grade']}** (overall score {s['overall_score']})",
+        f"- HIPAA audit ready: **{'yes' if s['hipaa_audit_ready'] else 'no'}**",
+        f"- ePHI workloads audited: {s['total_workloads']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Missing or expired BAAs: {s['missing_or_expired_baa_count']}",
+        f"- Unencrypted ePHI workloads: {s['unencrypted_ephi_count']}",
+        f"- Missing or overdue Security Risk Analyses: {s['overdue_sra_count']}",
+        f"- Audit log retention below six years: {s['sub_6yr_retention_count']}",
+        f"- Workloads with overdue HHS OCR breach notices: {s['overdue_ocr_breach_count']}",
+        f"- Findings: critical {s['critical_findings']}, high {s['high_findings']}, medium {s['medium_findings']}",
+        "",
+        "## ePHI Workloads",
+        "",
+    ]
+    if rep["workloads"]:
+        lines.append("| Code | Workload | Entity role | BAA required | BAA executed | BAA expiry | Retention days | Last SRA | Training % | Score | Status |")
+        lines.append("|---|---|---|---|---|---|---|---|---|---|---|")
+        for x in rep["workloads"]:
+            lines.append(
+                f"| {_hipaa_baa_md(x['workload_code'])} | {_hipaa_baa_md(x['workload_name'])} | {x['entity_role']} | {x['baa_required']} | {x['baa_executed']} | "
+                f"{x['baa_expiry_date'] or '-'} | {x['audit_log_retention_days']} | {x['last_sra_date'] or '-'} | {x['workforce_training_pct']} | "
+                f"{x['compliance_score']} | {x['status']} |"
+            )
+    else:
+        lines.append("No ePHI workloads match the selected filters.")
+    lines.extend(["", "## Findings", ""])
+    if rep["findings"]:
+        lines.append("| Severity | Code | Workload | Entity role | Detail | Clause |")
+        lines.append("|---|---|---|---|---|---|")
+        for f in rep["findings"]:
+            lines.append(f"| {f['severity']} | {f['code']} | {_hipaa_baa_md(f['workload_code'])} | {f['entity_role']} | {_hipaa_baa_md(f['detail'])} | {f['clause']} |")
+    else:
+        lines.append("No findings. ePHI workloads meet the audited BAA, encryption, retention, risk analysis, access control, training and breach notification checks.")
+    lines.extend(["", "## Prioritized Remediation", ""])
+    if rep["prioritized_remediation"]:
+        for x in rep["prioritized_remediation"]:
+            lines.append(f"- [ ] {x['priority']}. **[{x['severity']}] {x['code']}** ({x['affected_findings']} finding(s), {x['clause']}): {x['action']}")
+    else:
+        lines.append("No remediation required.")
+    lines.extend(["", "## Standards References", ""])
+    for x in rep["standards_references"]:
+        lines.append(f"- **{x['citation']}** \u2014 {x['title']}: {x['relevance']}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/hipaa-hitech-baa-phi-audit")
+def api_contracts_hipaa_hitech_baa_phi_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    raw_cid = p.get("contract_id")
+    try:
+        cid = int(raw_cid) if raw_cid not in (None, "") else 0
+    except (TypeError, ValueError):
+        cid = 0
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_hipaa_hitech_baa_phi_audit(
+        entity_role=p.get("entity_role") or "", status=p.get("status") or "",
+        missing_baa_only=p.get("missing_baa_only"), breach_sla_risk_only=p.get("breach_sla_risk_only"), contract_id=cid,
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_hipaa_hitech_baa_phi_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-hipaa-hitech-baa-phi-audit.md"'},
         )
     return JSONResponse(rep)

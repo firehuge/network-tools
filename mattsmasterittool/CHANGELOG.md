@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 11.2.0-beta.1 (2026-12-25)
+
+### Highlights
+- **Enterprise HIPAA / HITECH BAA & ePHI Safeguards Auditor (`v1090-hipaa-hitech-baa-phi-audit`):**
+  - Added HIPAA / HITECH Security Rule (45 CFR Part 164), BAA Subcontractor Governance, ePHI Safeguards (6-Year Audit Retention, Encryption, Annual SRA) & 60-Day HHS OCR Breach Notification SLA Auditor (`GET /api/v1/contracts/hipaa-hitech-baa-phi-audit` + `?format=md`), backed by `k_hipaa_baa_ephi_systems` and demo seed data.
+
 ## 11.1.0-beta.1 (2026-12-25)
 
 ### Highlights (8 New Enterprise Firewall & Network Auditors)

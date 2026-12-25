@@ -39435,6 +39435,74 @@
         ]
       }
     },
+    "/api/v1/contracts/hipaa-hitech-baa-phi-audit": {
+      "get": {
+        "description": "Audits k_hipaa_baa_ephi_systems against the HIPAA Privacy, Security and Breach Notification Rules (45 CFR Part 164) and the HITECH Act business associate provisions; flags a required business associate agreement that is not executed, ePHI not encrypted at rest or in transit, breach notices past the 60-day HHS OCR statutory notification SLA, an executed business associate agreement that has expired, audit log retention below the 2,190-day (six-year) baseline of 45 CFR 164.316(b)(2)(i), a missing or overdue (>365 days) annual HIPAA Security Risk Analysis, missing minimum-necessary role-based access control, workforce HIPAA training below 95%, open ePHI security incidents and a business associate agreement expiring within 60 days; returns per-workload compliance score and pass/warn/fail status, summary KPIs, overall score, overall letter grade A-F, HIPAA audit readiness and prioritized remediation (?entity_role=health_plan|healthcare_provider|clearinghouse|business_associate|subcontractor_ba&status=pass|warn|fail&missing_baa_only=1|true|0|false&breach_sla_risk_only=1|true|0|false&contract_id=&format=md).",
+        "operationId": "getHipaaHitechBaaPhiAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "HIPAA / HITECH Business Associate Agreement, ePHI Safeguards, Security Risk Analysis & Breach Notification SLA auditor (JSON or Markdown)",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/insider-threat-vetting-audit": {
       "get": {
         "description": "Audits k_insider_threat_programs against 32 CFR Part 117.12 NISPOM Insider Threat Program requirements, EO 13587 structural reforms for classified networks, SEAD 3 reporting requirements and SEAD 4 adjudicative guidelines under Trusted Workforce 2.0 Continuous Vetting, and NIST SP 800-53 PS-3, PS-4 and AC-6; flags terminated privileged access not revoked within the 4-hour offboarding SLA, missing Insider Threat Program Senior Official appointments, unreviewed privileged break-glass sessions, Continuous Vetting enrollment below the 85% critical floor, overdue SEAD 3 foreign travel, foreign contact or adverse-information reports, PAM session recording below 95%, high-severity DLP alert backlogs or DLP triage SLAs above 24 hours, Continuous Vetting enrollment below the 98% target, annual insider threat training below 95%, annual self-inspections overdue by more than 365 days and open high-severity DLP alerts; returns per-program Continuous Vetting enrollment, days since self-inspection, compliance score and PASS/WARN/FAIL grade, summary KPIs, overall grade and prioritized remediation (?program_tier=cleared_defense|critical_infra|enterprise_it|finance_erp|rd_engineering|cloud_ops&status=active|remediation|escalated|archived&sla_breach_only=1|true|0|false&vetting_gap_only=1|true|0|false&contract_id=&format=md).",
