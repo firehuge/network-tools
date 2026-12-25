@@ -1,4 +1,4 @@
-"""Unified 64-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Posture Index.
+"""Unified 66-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Posture Index.
 
 Aggregates all 62 MMIT multi-vendor network and firewall security auditors into a single
 boardroom-ready executive posture index (supporting either a unified config export,
@@ -65,6 +65,8 @@ from . import (
     fw_threat_intel_edl_feed_security,
     fw_cross_domain_data_diode_security,
     fw_encrypted_dns_doh_ech_control,
+    fw_network_hsm_kms_transport_security,
+    fw_ai_rdma_rocev2_fabric_security,
     fw_wifi_wpa3,
     fw_aaa_radius_tacacs,
     fw_adc_loadbalancer,
@@ -194,6 +196,8 @@ _DOMAIN_REGISTRY: list[tuple[str, str, Callable[[str, str], dict[str, Any]], str
     ("threat_intel_edl_feeds", "NGFW External Dynamic Lists (EDL) & Threat-Intel Feed Security (NIST SI-4 / CISA AIS)", lambda t, v: fw_threat_intel_edl_feed_security.audit_threat_intel_edl_feeds(t, vendor=v), "edl_security_score", "cisa_ais_edl_ready"),
     ("cross_domain_data_diode", "Cross-Domain Solution (CDS), Unidirectional Data Diode & Air-Gap Security (NSA RTB / NIST SC-7)", lambda t, v: fw_cross_domain_data_diode_security.audit_cross_domain_data_diode(t, vendor=v), "cds_diode_score", "nsa_rtb_ready"),
     ("encrypted_dns_doh_ech", "Encrypted DNS (DoH/DoT/DoQ) & TLS ECH Egress Visibility & Control (NSA/CISA / NIST SC-7)", lambda t, v: fw_encrypted_dns_doh_ech_control.audit_encrypted_dns_doh_ech(t, vendor=v), "encrypted_dns_score", "nsa_doh_ready"),
+    ("hsm_kms_transport", "Network-Attached HSM & KMS Transport Security (FIPS 140-3 L3 / NIST SP 800-57)", lambda t, v: fw_network_hsm_kms_transport_security.audit_hsm_kms_transport(t, vendor=v), "hsm_transport_score", "fips_hsm_ready"),
+    ("ai_rdma_rocev2_fabric", "AI / HPC Data-Center RDMA (RoCEv2) & InfiniBand Fabric Security (NIST SC-7/SC-8/SC-5)", lambda t, v: fw_ai_rdma_rocev2_fabric_security.audit_ai_rdma_rocev2_fabric(t, vendor=v), "rdma_fabric_score", "ai_fabric_ready"),
 ]
 
 _DOMAIN_MAP = {row[0]: row for row in _DOMAIN_REGISTRY}
@@ -206,7 +210,7 @@ def build_enterprise_network_posture(
     domains: list[str] | None = None,
     configs_by_domain: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    """Run up to 64 multi-vendor network/firewall security auditors and return a unified posture index."""
+    """Run up to 66 multi-vendor network/firewall security auditors and return a unified posture index."""
     base_text = (config_text or "").strip()
     by_dom = {str(k).strip().lower(): str(v or "").strip() for k, v in (configs_by_domain or {}).items() if str(v or "").strip()}
 
@@ -274,7 +278,7 @@ def build_enterprise_network_posture(
 
 def render_enterprise_network_posture_markdown(res: dict[str, Any]) -> str:
     lines = [
-        "# Unified 64-Domain Enterprise Network & Firewall Security Posture Index",
+        "# Unified 66-Domain Enterprise Network & Firewall Security Posture Index",
         "",
         f"- **Overall Posture Score:** **{res['overall_score']} / 100 ({res['overall_grade']})** across `{res['domains_evaluated']}` domains",
         f"- **Enterprise Ready:** `{'YES' if res['enterprise_ready'] else 'NO'}` | **Passing Domains:** `{res['ready_domains']}` | **At-Risk (<80):** `{res['at_risk_domains']}`",
@@ -326,7 +330,7 @@ async def ui_network_enterprise_posture_md(request: Request, u=Depends(user)):
         str(form.get("config_text") or ""),
         vendor=str(form.get("vendor") or ""),
     )
-    audit(u, f"Exported 64-Domain Enterprise Network Posture Index ({res['overall_score']}/100, {res['domains_evaluated']} domains)")
+    audit(u, f"Exported 66-Domain Enterprise Network Posture Index ({res['overall_score']}/100, {res['domains_evaluated']} domains)")
     return Response(
         render_enterprise_network_posture_markdown(res),
         media_type="text/markdown; charset=utf-8",

@@ -2388,12 +2388,12 @@ def _extract_pillar_metrics(raw: dict) -> tuple[int, list[dict]]:
 
 
 def audit_enterprise_server_posture(top_n: int = 15) -> dict:
-    """Unified 42-Pillar Enterprise Server & Compliance Executive Posture Scorecard
+    """Unified 44-Pillar Enterprise Server & Compliance Executive Posture Scorecard
     aggregating Fleet Drift, PKI/TLS, Containers 800-190, Zero Trust Identity,
     Change Control, Incident/Vuln SLA, Vendor SCRM, Audit-Log Retention,
     Cryptographic Posture, DR RTO/RPO, OS Hardening Baseline, and Access Review/Policy/CAPA."""
     from . import sbom as _sbom
-    from . import tenancy as _tenancy, backup_verify as _bv, mfa as _mfa, ir_runbooks as _ir, pwpolicy as _pw, atrest as _atrest, ntp as _ntp, agentupdate as _au, selfbackup as _sb, kev_priority as _kev, inbound_webhooks as _inwh, servicedep as _sdep, admgmt as _ad, sso as _sso, eol_radar as _eol, aiprov as _aiprov, pii_guard as _pii
+    from . import tenancy as _tenancy, backup_verify as _bv, mfa as _mfa, ir_runbooks as _ir, pwpolicy as _pw, atrest as _atrest, ntp as _ntp, agentupdate as _au, selfbackup as _sb, kev_priority as _kev, inbound_webhooks as _inwh, servicedep as _sdep, admgmt as _ad, sso as _sso, eol_radar as _eol, aiprov as _aiprov, pii_guard as _pii, exportctl as _ec, service_restarter as _sr
 
     limit_n = max(5, min(int(top_n or 15), 50))
     now_dt = datetime.now(timezone.utc)
@@ -2441,6 +2441,8 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("eol_lifecycle_risk", "End-of-Life & Unsupported System Lifecycle Risk", "SA-22 / CM-8 / SI-2", "/api/v1/compliance/eol-lifecycle-risk-audit", lambda: _eol.audit_eol_lifecycle_risk()),
         ("ai_egress_governance", "AI Egress, Model Provenance & Guardrail Governance", "AI RMF / ISO 42001 / OMB M-24-10", "/api/v1/compliance/ai-egress-governance-audit", lambda: _aiprov.audit_ai_egress_governance()),
         ("pii_dlp_guardrail", "PII Detection, Redaction & DLP Guardrail Hygiene", "PT-2 / SI-10 / GDPR Art. 32", "/api/v1/compliance/pii-dlp-guardrail-audit", lambda: _pii.audit_pii_dlp_guardrail()),
+        ("export_control_itar_ear", "ITAR / EAR Export Control & CSL Screening", "ITAR 22 CFR / EAR 15 CFR / AC-3", "/api/v1/compliance/export-control-itar-ear-audit", lambda: _ec.audit_export_control_itar_ear()),
+        ("service_restarter_sod", "Service Restarter Two-Person SoD & Critical Allowlist", "AC-5 / CM-3 / SOC 2 CC8.1", "/api/v1/compliance/service-restarter-sod-audit", lambda: _sr.audit_service_restarter_sod()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -2521,7 +2523,7 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
 def _enterprise_server_posture_markdown(report: dict) -> str:
     s = report["summary"]
     lines = [
-        "# 42-Pillar Enterprise Server & Compliance Executive Posture Scorecard",
+        "# 44-Pillar Enterprise Server & Compliance Executive Posture Scorecard",
         "",
         f"- **Audited At:** {report['audited_at']}",
         f"- **Overall Enterprise Score:** {s['overall_score']}/100 (Grade {s['overall_grade']})",

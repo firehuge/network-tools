@@ -193,3 +193,156 @@ def screen(u=Depends(user), kind: str = Form("partner"), name: str = Form(""), v
     if vid: ex("UPDATE vendors SET csl_hit=?, csl_checked_ts=? WHERE id=?", (1 if hits else 0, now(), vid))
     audit(u, f"Export control: screened {name.strip()[:60]}: {len(hits)} possible match(es)")
     return go("/export-control", f"{name.strip()[:60]}: " + (f"{len(hits)} possible match(es), review them" if hits else "no match on the imported list"))
+
+
+def audit_export_control_itar_ear() -> dict:
+    """ITAR (22 CFR), EAR (15 CFR), NIST SP 800-53 AC-3 & DFARS Export Control & Consolidated Screening List Auditor."""
+    from datetime import datetime, timezone
+
+    now_iso = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+    try:
+        items = q("SELECT id, kind, ref_label, regime, license_ref, tcp_ref FROM ec_items")
+    except Exception:
+        items = []
+    try:
+        open_reviews = q("SELECT id, item_id, username, reason FROM ec_reviews WHERE LOWER(COALESCE(status, '')) = 'open'")
+    except Exception:
+        open_reviews = []
+    try:
+        csl_hits = q("SELECT id, subject_kind, name, hit_count FROM csl_screenings WHERE COALESCE(hit_count, 0) > 0")
+    except Exception:
+        csl_hits = []
+
+    findings: list[dict] = []
+    penalty = 0
+
+    def _add(severity: str, control: str, code: str, resource: str, detail: str, remediation: str):
+        nonlocal penalty
+        weights = {"critical": 15, "high": 10, "medium": 5, "low": 2}
+        penalty += weights.get(severity, 2)
+        findings.append(
+            {
+                "severity": severity,
+                "control": control,
+                "code": code,
+                "resource": resource,
+                "detail": detail,
+                "remediation": remediation,
+            }
+        )
+
+    controlled_count = 0
+    for it in items:
+        iid = it.get("id")
+        label = str(it.get("ref_label") or f"item-{iid}")
+        regime = str(it.get("regime") or "Unknown").strip()
+        lic = str(it.get("license_ref") or "").strip()
+        tcp = str(it.get("tcp_ref") or "").strip()
+        if regime in CONTROLLED:
+            controlled_count += 1
+            if not lic and not tcp:
+                _add(
+                    "high",
+                    "ITAR 22 CFR / EAR 15 CFR / AC-3",
+                    "EC_CONTROLLED_MISSING_TCP_OR_LICENSE",
+                    f"ec_item:{iid}:{label}",
+                    f"{regime}-controlled item '{label}' has neither a Technology Control Plan (tcp_ref) nor a license reference.",
+                    "Record an approved TCP or export license reference with the Facility Security Officer (FSO).",
+                )
+        elif regime.lower() == "unknown":
+            _add(
+                "medium",
+                "NIST AC-3 / CM-8",
+                "EC_ITEM_UNCLASSIFIED_REGIME",
+                f"ec_item:{iid}:{label}",
+                f"Export-control item '{label}' remains in 'Unknown' jurisdiction/regime.",
+                "Complete FSO jurisdiction classification (ITAR, EAR, or None).",
+            )
+
+    if open_reviews:
+        _add(
+            "high",
+            "ITAR 22 CFR / AC-2",
+            "EC_OPEN_FSO_REVIEWS",
+            "ec_reviews",
+            f"{len(open_reviews)} unresolved Open FSO export-control access reviews pending disposition.",
+            "Resolve all pending FSO export-control access reviews before granting controlled-item access.",
+        )
+
+    for hit in csl_hits:
+        _add(
+            "critical",
+            "EAR 15 CFR / Consolidated Screening List",
+            "EC_CSL_SCREENING_HIT",
+            f"csl_screening:{hit.get('id')}:{hit.get('name')}",
+            f"CSL screening for {hit.get('subject_kind')} '{hit.get('name')}' returned {hit.get('hit_count')} restricted-party hit(s).",
+            "Halt transactions/transfers immediately and escalate to FSO and Legal for denied-party clearance.",
+        )
+
+    score = max(0, min(100, 100 - penalty))
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    sev_counts = {
+        s: sum(1 for f in findings if f["severity"] == s)
+        for s in ("critical", "high", "medium", "low")
+    }
+
+    return {
+        "audited_at": now_iso,
+        "frameworks": [
+            "ITAR 22 CFR & EAR 15 CFR Export Control",
+            "Consolidated Screening List (CSL) Restricted-Party Screening",
+            "NIST SP 800-53 AC-3 / DFARS 252.204-7012",
+        ],
+        "summary": {
+            "score": score,
+            "grade": grade,
+            "items_total": len(items),
+            "controlled_items": controlled_count,
+            "open_fso_reviews": len(open_reviews),
+            "csl_screening_hits": len(csl_hits),
+            "findings_total": len(findings),
+            "severity_counts": sev_counts,
+        },
+        "findings": findings,
+    }
+
+
+def _export_control_itar_ear_markdown(report: dict) -> str:
+    s = report["summary"]
+    lines = [
+        "# ITAR / EAR Export Control & Consolidated Screening List Audit",
+        "",
+        f"- **Audited At:** {report['audited_at']}",
+        f"- **Score:** {s['score']}/100 (Grade {s['grade']})",
+        f"- **Inventory:** items={s['items_total']}, controlled={s['controlled_items']}, open_reviews={s['open_fso_reviews']}, csl_hits={s['csl_screening_hits']}",
+        f"- **Findings:** {s['findings_total']} total (critical: {s['severity_counts']['critical']}, high: {s['severity_counts']['high']}, medium: {s['severity_counts']['medium']}, low: {s['severity_counts']['low']})",
+        "",
+        "## Findings",
+        "",
+        "| Severity | Control | Code | Resource | Detail |",
+        "|---|---|---|---|---|",
+    ]
+    for f in report["findings"]:
+        lines.append(f"| {f['severity']} | {f['control']} | {f['code']} | {f['resource']} | {f['detail']} |")
+    if not report["findings"]:
+        lines.append("| clean | ITAR / EAR | CLEAN | exportctl | Zero uncontrolled ITAR/EAR items, open FSO reviews, or CSL hits |")
+    return chr(10).join(lines) + chr(10)
+
+
+@router.get("/api/v1/compliance/export-control-itar-ear-audit")
+def api_export_control_itar_ear_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import apiq
+
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        u = user(request)
+        require(u, "Admin", "FSO", "ISSO", "Auditor", "PM")
+
+    report = audit_export_control_itar_ear()
+    if str(format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_export_control_itar_ear_markdown(report), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(report)

@@ -18385,6 +18385,83 @@
         ]
       }
     },
+    "/api/v1/compliance/export-control-itar-ear-audit": {
+      "get": {
+        "operationId": "auditExportControlItarEar",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit ITAR/EAR Controlled Item TCP/License Coverage, Unclassified Regimes, Open FSO Reviews & Consolidated Screening List Hits (22 CFR / 15 CFR)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/export/pdf": {
       "get": {
         "description": "Offline Executive Summary PDF built from the single compliance status rule. Optional org_id and asset_id narrow the scope (within the token's allowed customers). Personal details (prepared_by, exception/action-item owners) need pii:read.",
@@ -24265,6 +24342,83 @@
           }
         ],
         "summary": "Audit Service Dependency Single Points of Failure (SPOF), Circular Recovery Deadlocks & Unbacked Critical Nodes (NIST CP-2/CP-10, ISO 22301)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/service-restarter-sod-audit": {
+      "get": {
+        "operationId": "auditServiceRestarterSod",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Service Restarter Two-Person Separation-of-Duties, Critical-Service Allowlists & Change Ticket Coverage (NIST AC-5/CM-3, SOC 2 CC8.1)",
         "tags": [
           "Compliance"
         ]
@@ -51238,6 +51392,101 @@
         ]
       }
     },
+    "/api/v1/network/ai-rdma-rocev2-fabric/audit": {
+      "post": {
+        "description": "Audits NVIDIA Spectrum-X/BlueField, Arista AI Spine, and Cisco Nexus RoCEv2/InfiniBand fabrics for PFC watchdog/ECN, per-tenant VRF/P_Key isolation, PSP/IPsec/MACsec encryption, DPU zero-trust mode, and gNMI SIEM telemetry.",
+        "operationId": "auditAiRdmaRocev2Fabric",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "ai_fabric_ready": {
+                      "description": "Whether AI/HPC RDMA fabric meets NIST SC-7/SC-8/SC-5 baseline",
+                      "type": "boolean"
+                    },
+                    "checks": {
+                      "description": "Per-control PFC watchdog, P_Key/VRF isolation, PSP/MACsec, DPU & telemetry checks",
+                      "type": "array"
+                    },
+                    "generated_at": {
+                      "description": "UTC ISO timestamp of evaluation",
+                      "type": "string"
+                    },
+                    "rdma_fabric_grade": {
+                      "description": "AI RDMA fabric security letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "rdma_fabric_score": {
+                      "description": "NIST SC-7/SC-8/SC-5 AI RDMA & RoCEv2 fabric security score (0-100)",
+                      "type": "integer"
+                    },
+                    "recommendations": {
+                      "description": "Prioritized AI/HPC RDMA fabric hardening actions",
+                      "type": "array"
+                    },
+                    "vendor": {
+                      "description": "Detected or specified AI/HPC RDMA fabric platform",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit AI / HPC Data-Center RDMA (RoCEv2) & InfiniBand fabric security against NIST SC-7/SC-8/SC-5",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/anycast-gslb-resilience/audit": {
       "post": {
         "description": "Audits F5 BIG-IP DNS/GTM, Route 53, Cloudflare, and Anycast BGP edges for multi-POP health withdrawal, low failover TTLs (<=60s), encrypted iQuery/MEP sync & DNSSEC, DDoS scrubbing/FlowSpec, split-brain quorum, and SIEM failover logging.",
@@ -53283,6 +53532,101 @@
           }
         ],
         "summary": "Audit multi-vendor firewall HA/failover/VRRP/HSRP readiness against NIST SP 800-34 & CP-10",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/hsm-kms-transport/audit": {
+      "post": {
+        "description": "Audits Thales Luna, Entrust nShield, Utimaco, and CloudHSM/KMIP network configs for NTLS/KMIP mTLS 1.2+/1.3, crypto VRF isolation, FIPS Level 3 zeroization, HA sync, and signed SIEM audit logs.",
+        "operationId": "auditNetworkHsmKmsTransport",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "checks": {
+                      "description": "Per-control NTLS/mTLS, VRF isolation, FIPS L3, HA quorum & SIEM check outcomes",
+                      "type": "array"
+                    },
+                    "fips_hsm_ready": {
+                      "description": "Whether HSM/KMS network transport meets FIPS 140-3 & NIST SP 800-57 baseline",
+                      "type": "boolean"
+                    },
+                    "generated_at": {
+                      "description": "UTC ISO timestamp of evaluation",
+                      "type": "string"
+                    },
+                    "hsm_transport_grade": {
+                      "description": "Network HSM transport security letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "hsm_transport_score": {
+                      "description": "FIPS 140-3 / NIST SP 800-57 network HSM transport security score (0-100)",
+                      "type": "integer"
+                    },
+                    "recommendations": {
+                      "description": "Prioritized network HSM & KMS transport hardening actions",
+                      "type": "array"
+                    },
+                    "vendor": {
+                      "description": "Detected or specified network HSM / KMS platform",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Network-Attached HSM & KMS transport configs against FIPS 140-3 L3 & NIST SP 800-57",
         "tags": [
           "Firewall"
         ]

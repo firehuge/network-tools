@@ -545,3 +545,155 @@ def ui_approve_restart(job_id: int, decision_note: str = Form(""), u=Depends(use
 def ui_reject_restart(job_id: int, decision_note: str = Form(""), u=Depends(user)):
     reject_restart_job(u, job_id, note=decision_note)
     return go("/service-restarter", f"Restart job #{job_id} rejected")
+
+
+def audit_service_restarter_sod() -> dict:
+    """NIST SP 800-53 AC-5 / CM-3 / AU-12 & SOC 2 CC8.1 Service Restarter Separation-of-Duties & Critical-Service Hygiene Auditor."""
+    from datetime import datetime, timezone
+
+    now_iso = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+    try:
+        allowlist = q("SELECT id, asset_id, service_name, allow_critical FROM service_restart_allowlist")
+    except Exception:
+        allowlist = []
+    try:
+        jobs = q("SELECT id, asset_id, service_name, ticket_ref, status, requested_by, approved_by FROM service_restart_jobs ORDER BY id DESC LIMIT 200")
+    except Exception:
+        jobs = []
+
+    findings: list[dict] = []
+    penalty = 0
+
+    def _add(severity: str, control: str, code: str, resource: str, detail: str, remediation: str):
+        nonlocal penalty
+        weights = {"critical": 15, "high": 10, "medium": 5, "low": 2}
+        penalty += weights.get(severity, 2)
+        findings.append(
+            {
+                "severity": severity,
+                "control": control,
+                "code": code,
+                "resource": resource,
+                "detail": detail,
+                "remediation": remediation,
+            }
+        )
+
+    for al in allowlist:
+        svc = str(al.get("service_name") or "").strip().lower()
+        if int(al.get("allow_critical") or 0) or svc in DEFAULT_DENYLIST:
+            _add(
+                "high",
+                "NIST CM-3 / AC-6",
+                "SR_CRITICAL_SERVICE_ALLOWLISTED",
+                f"allowlist:{al.get('id')}:{al.get('service_name')}",
+                f"Protected/critical service '{al.get('service_name')}' (asset #{al.get('asset_id')}) is allowlisted for remote restarts.",
+                "Remove core OS/SSH/journald services from the remote restarter allowlist unless covered by a formal waiver.",
+            )
+
+    failed_jobs = 0
+    for j in jobs:
+        jid = j.get("id")
+        req_by = str(j.get("requested_by") or "").strip().lower()
+        app_by = str(j.get("approved_by") or "").strip().lower()
+        status = str(j.get("status") or "").strip().lower()
+        ticket = str(j.get("ticket_ref") or "").strip()
+
+        if req_by and app_by and req_by == app_by:
+            _add(
+                "critical",
+                "NIST AC-5 / SOC 2 CC8.1",
+                "SR_SOD_SELF_APPROVAL",
+                f"service_restart_job:{jid}",
+                f"Service restart job #{jid} ({j.get('service_name')}) was self-approved by '{req_by}', violating two-person SoD.",
+                "Enforce distinct requester and approver identities and investigate the self-approved restart.",
+            )
+        if status in ("approved", "dispatched", "completed", "succeeded") and not ticket:
+            _add(
+                "medium",
+                "NIST CM-3 / AU-12",
+                "SR_MISSING_CHANGE_TICKET",
+                f"service_restart_job:{jid}",
+                f"Executed/approved restart job #{jid} ({j.get('service_name')}) lacks a change-control ticket reference.",
+                "Require a valid change/incident ticket_ref on all approved service restarts.",
+            )
+        if status == "failed":
+            failed_jobs += 1
+
+    if failed_jobs:
+        _add(
+            "medium",
+            "NIST CP-10 / SI-4",
+            "SR_FAILED_RESTART_JOBS",
+            "service_restart_jobs",
+            f"{failed_jobs} service restart job(s) ended in 'failed' state.",
+            "Review failed restart job pre/post state logs and verify service health on affected hosts.",
+        )
+
+    score = max(0, min(100, 100 - penalty))
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    sev_counts = {
+        s: sum(1 for f in findings if f["severity"] == s)
+        for s in ("critical", "high", "medium", "low")
+    }
+
+    return {
+        "audited_at": now_iso,
+        "frameworks": [
+            "NIST SP 800-53 AC-5 / CM-3 / AU-12",
+            "SOC 2 CC8.1 Change Management & Two-Person SoD",
+            "CIS Controls v8 Controlled Administrative Execution",
+        ],
+        "summary": {
+            "score": score,
+            "grade": grade,
+            "allowlist_entries": len(allowlist),
+            "jobs_audited": len(jobs),
+            "failed_jobs": failed_jobs,
+            "findings_total": len(findings),
+            "severity_counts": sev_counts,
+        },
+        "findings": findings,
+    }
+
+
+def _service_restarter_sod_markdown(report: dict) -> str:
+    s = report["summary"]
+    lines = [
+        "# Service Restarter Separation-of-Duties & Critical-Service Hygiene Audit",
+        "",
+        f"- **Audited At:** {report['audited_at']}",
+        f"- **Score:** {s['score']}/100 (Grade {s['grade']})",
+        f"- **Scope:** allowlist={s['allowlist_entries']}, jobs={s['jobs_audited']}, failed={s['failed_jobs']}",
+        f"- **Findings:** {s['findings_total']} total (critical: {s['severity_counts']['critical']}, high: {s['severity_counts']['high']}, medium: {s['severity_counts']['medium']}, low: {s['severity_counts']['low']})",
+        "",
+        "## Findings",
+        "",
+        "| Severity | Control | Code | Resource | Detail |",
+        "|---|---|---|---|---|",
+    ]
+    for f in report["findings"]:
+        lines.append(f"| {f['severity']} | {f['control']} | {f['code']} | {f['resource']} | {f['detail']} |")
+    if not report["findings"]:
+        lines.append("| clean | AC-5 / CM-3 | CLEAN | service_restarter | Zero SoD self-approvals, denylisted critical services, or failed restart jobs |")
+    return chr(10).join(lines) + chr(10)
+
+
+@router.get("/api/v1/compliance/service-restarter-sod-audit")
+def api_service_restarter_sod_audit(request: Request, format: str = "json"):
+    from fastapi.responses import PlainTextResponse
+    from ..main import require
+    from . import apiq
+
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        u = user(request)
+        require(u, "Admin", "ISSO", "Auditor", "Server", "Network")
+
+    report = audit_service_restarter_sod()
+    if str(format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_service_restarter_sod_markdown(report), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(report)
