@@ -2766,3 +2766,231 @@ def api_os_hardening_baseline_cm6_audit(
     if str(format or "").lower() in ("md", "markdown"):
         return PlainTextResponse(_os_hardening_baseline_cm6_markdown(report), media_type="text/markdown; charset=utf-8")
     return JSONResponse(report)
+
+
+def audit_software_license_cmdb_cm8(
+    renewal_warning_days: int = 60,
+    max_sync_age_days: int = 14,
+    eol_warning_days: int = 90,
+) -> dict:
+    """Audit SAM software license true-up exposure, shelfware waste, prohibited software,
+    CMDB discovery sync freshness, and hardware/OS lifecycle EOL against
+    NIST SP 800-53 CM-8 / SA-22, ISO/IEC 19770-1, FinOps FOCUS, and CIS v8 #1/#2."""
+    ren_warn = max(7, min(int(renewal_warning_days or 60), 365))
+    sync_lim = max(1, min(int(max_sync_age_days or 14), 180))
+    eol_warn = max(14, min(int(eol_warning_days or 90), 365))
+    now_dt = datetime.now(timezone.utc)
+
+    findings = []
+    penalty = 0
+
+    def _add(code: str, severity: str, control: str, resource: str, detail: str, weight: int):
+        nonlocal penalty
+        penalty += weight
+        findings.append({
+            "code": code,
+            "severity": severity,
+            "control": control,
+            "resource": resource,
+            "detail": detail,
+        })
+
+    products_total = 0
+    prohibited_hits = 0
+    overdeployed_count = 0
+    shelfware_count = 0
+    expired_entitlements = 0
+    expiring_entitlements = 0
+    trueup_exposure_usd = 0.0
+    shelfware_waste_usd = 0.0
+    cmdb_sync_errors = 0
+    cmdb_sync_stale = 0
+    lifecycle_past_eol = 0
+    lifecycle_eol_soon = 0
+
+    from ..db import conn as _db_conn
+    with _db_conn() as c:
+        if _table_exists(c, "sam_products"):
+            prods = c.execute(
+                "SELECT id, name, publisher, prohibited FROM sam_products ORDER BY id"
+            ).fetchall()
+            products_total = len(prods)
+            has_ent = _table_exists(c, "sam_entitlements")
+            has_assign = _table_exists(c, "sam_assign")
+            has_users = _table_exists(c, "sam_users")
+            has_inv = _table_exists(c, "sam_inventory")
+
+            for p in prods:
+                pid = p["id"]
+                pname = str(p["name"] or f"product#{pid}")
+                ent_qty = 0
+                avg_cost = 0.0
+                if has_ent:
+                    erows = c.execute(
+                        "SELECT id, qty, unit_cost, end_date FROM sam_entitlements WHERE product_id=?",
+                        (pid,),
+                    ).fetchall()
+                    costs = []
+                    for e in erows:
+                        q = int(e["qty"] or 0)
+                        uc = float(e["unit_cost"] or 0.0)
+                        ent_qty += q
+                        if uc > 0:
+                            costs.append(uc)
+                        edt = _parse_iso_dt(e["end_date"])
+                        if edt is not None:
+                            dl = int((edt - now_dt).total_seconds() // 86400)
+                            if dl < 0:
+                                expired_entitlements += 1
+                                _add("LICENSE_ENTITLEMENT_EXPIRED", "high", "CM-8", f"{pname}:ent#{e['id']}", f"License entitlement expired {-dl}d ago", 10)
+                            elif dl <= ren_warn:
+                                expiring_entitlements += 1
+                                _add("LICENSE_ENTITLEMENT_EXPIRING_SOON", "medium", "CM-8", f"{pname}:ent#{e['id']}", f"License entitlement expires in {dl}d (window <= {ren_warn}d)", 5)
+                    avg_cost = (sum(costs) / len(costs)) if costs else 0.0
+
+                used = 0
+                if has_assign:
+                    used += int(c.execute("SELECT COUNT(*) FROM sam_assign WHERE product_id=?", (pid,)).fetchone()[0] or 0)
+                if has_users:
+                    used += int(c.execute("SELECT COUNT(*) FROM sam_users WHERE product_id=?", (pid,)).fetchone()[0] or 0)
+                if used == 0 and has_inv:
+                    used = int(c.execute("SELECT COUNT(DISTINCT host) FROM sam_inventory WHERE lower(software) LIKE ?", (f"%{pname.lower()}%",)).fetchone()[0] or 0)
+
+                if int(p["prohibited"] or 0) == 1 and used > 0:
+                    prohibited_hits += 1
+                    _add("PROHIBITED_SOFTWARE_INSTALLED", "critical", "CM-7", pname, f"Prohibited software detected across {used} user/host assignments", 18)
+
+                if ent_qty > 0 and used > ent_qty:
+                    delta = used - ent_qty
+                    est = round(delta * avg_cost, 2)
+                    trueup_exposure_usd += est
+                    overdeployed_count += 1
+                    _add("LICENSE_OVERDEPLOYED_TRUEUP_RISK", "high", "CM-8", pname, f"Over-deployed by {delta} seats ({used}/{ent_qty}, est. true-up ${est:,.2f})", 12)
+                elif ent_qty >= 4 and used < (ent_qty * 0.5):
+                    unused = ent_qty - used
+                    waste = round(unused * avg_cost, 2)
+                    shelfware_waste_usd += waste
+                    shelfware_count += 1
+                    _add("LICENSE_SHELFWARE_WASTE", "medium", "FinOps", pname, f"Low utilization ({used}/{ent_qty} seats; {unused} unused, est. waste ${waste:,.2f})", 6)
+
+        if _table_exists(c, "cmdb_sync_runs"):
+            latest = c.execute(
+                "SELECT id, started, finished, status, errors FROM cmdb_sync_runs ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+            if latest:
+                st = str(latest["status"] or "").lower()
+                errs = int(latest["errors"] or 0)
+                if st in ("failed", "error") or errs > 0:
+                    cmdb_sync_errors += 1
+                    _add("CMDB_SYNC_ERRORS", "high", "CM-8", f"cmdb_sync#{latest['id']}", f"Latest CMDB sync ended status={st or 'unknown'} with {errs} errors", 10)
+                sdt = _parse_iso_dt(latest["finished"] or latest["started"])
+                if sdt is not None:
+                    age_d = max(0, int((now_dt - sdt).total_seconds() // 86400))
+                    if age_d > sync_lim:
+                        cmdb_sync_stale += 1
+                        _add("CMDB_SYNC_STALE", "medium", "CM-8", f"cmdb_sync#{latest['id']}", f"Latest CMDB discovery sync was {age_d}d ago (limit {sync_lim}d)", 8)
+
+        if _table_exists(c, "asset_lifecycle"):
+            lrows = c.execute(
+                "SELECT asset_id, scope, field, date FROM asset_lifecycle ORDER BY asset_id, id"
+            ).fetchall()
+            for r in lrows:
+                fld = str(r["field"] or "").lower()
+                if not any(tok in fld for tok in ("eol", "eos", "end")):
+                    continue
+                ldt = _parse_iso_dt(r["date"])
+                if ldt is None:
+                    continue
+                dl = int((ldt - now_dt).total_seconds() // 86400)
+                res = f"asset#{r['asset_id']}:{r['scope']}.{r['field']}"
+                if dl < 0:
+                    lifecycle_past_eol += 1
+                    _add("ASSET_LIFECYCLE_PAST_EOL", "high", "SA-22", res, f"Asset lifecycle date passed {-dl}d ago ({r['date']})", 10)
+                elif dl <= eol_warn:
+                    lifecycle_eol_soon += 1
+                    _add("ASSET_LIFECYCLE_EOL_SOON", "medium", "SA-22", res, f"Asset approaching EOL in {dl}d ({r['date']})", 5)
+
+    score = max(0, min(100, 100 - penalty))
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+
+    return {
+        "audited_at": now_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "frameworks": [
+            "NIST SP 800-53 CM-8 (System Component Inventory)",
+            "NIST SP 800-53 SA-22 (Unsupported System Components)",
+            "ISO/IEC 19770-1 (Software Asset Management)",
+            "FinOps FOCUS / CIS Controls v8 #1 & #2",
+        ],
+        "summary": {
+            "score": score,
+            "grade": grade,
+            "total_findings": len(findings),
+            "products_total": products_total,
+            "prohibited_software_hits": prohibited_hits,
+            "overdeployed_products": overdeployed_count,
+            "shelfware_products": shelfware_count,
+            "expired_entitlements": expired_entitlements,
+            "expiring_entitlements": expiring_entitlements,
+            "trueup_exposure_usd": round(trueup_exposure_usd, 2),
+            "shelfware_waste_usd": round(shelfware_waste_usd, 2),
+            "cmdb_sync_errors": cmdb_sync_errors,
+            "cmdb_sync_stale": cmdb_sync_stale,
+            "lifecycle_past_eol": lifecycle_past_eol,
+            "lifecycle_eol_soon": lifecycle_eol_soon,
+        },
+        "thresholds": {
+            "renewal_warning_days": ren_warn,
+            "max_sync_age_days": sync_lim,
+            "eol_warning_days": eol_warn,
+        },
+        "findings": findings,
+    }
+
+
+def _software_license_cmdb_cm8_markdown(report: dict) -> str:
+    s = report["summary"]
+    lines = [
+        "# Software License (SAM), FinOps & CMDB Lifecycle Audit (NIST CM-8 / SA-22 / ISO 19770-1)",
+        "",
+        f"- **Audited At:** {report['audited_at']}",
+        f"- **Overall Score:** {s['score']}/100 (Grade {s['grade']})",
+        f"- **SAM Products Audited:** {s['products_total']} ({s['prohibited_software_hits']} prohibited, {s['overdeployed_products']} over-deployed, {s['shelfware_products']} shelfware)",
+        f"- **FinOps Exposure:** True-Up Risk ${s['trueup_exposure_usd']:,.2f} | Shelfware Waste ${s['shelfware_waste_usd']:,.2f}",
+        f"- **CMDB Sync Health:** {s['cmdb_sync_errors']} error runs / {s['cmdb_sync_stale']} stale",
+        f"- **Asset Lifecycle EOL:** {s['lifecycle_past_eol']} past EOL / {s['lifecycle_eol_soon']} approaching EOL",
+        "",
+        "| Severity | Control | Code | Resource | Detail |",
+        "|---|---|---|---|---|",
+    ]
+    for f in report["findings"]:
+        lines.append(f"| {f['severity']} | {f['control']} | {f['code']} | {f['resource']} | {f['detail']} |")
+    if not report["findings"]:
+        lines.append("| clean | CM-8/SA-22 | CLEAN | all | Software licenses, CMDB sync, and asset lifecycle verified |")
+    return chr(10).join(lines) + chr(10)
+
+
+@router.get("/api/v1/sbom/software-license-cmdb-audit")
+def api_software_license_cmdb_cm8_audit(
+    request: Request,
+    renewal_warning_days: int = 60,
+    max_sync_age_days: int = 14,
+    eol_warning_days: int = 90,
+    format: str = "json",
+):
+    from . import apiq
+
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        u = user(request)
+        require(u, *VIEW)
+
+    report = audit_software_license_cmdb_cm8(
+        renewal_warning_days=renewal_warning_days,
+        max_sync_age_days=max_sync_age_days,
+        eol_warning_days=eol_warning_days,
+    )
+    if str(format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_software_license_cmdb_cm8_markdown(report), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(report)

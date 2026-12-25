@@ -281,9 +281,36 @@ CREATE TABLE IF NOT EXISTS k_sb_subcontracting_plans (
 """
 
 
+LABOR_CLEARANCE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_labor_clearance_roster (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER NOT NULL,
+    lcat_name TEXT NOT NULL,
+    role_label TEXT DEFAULT '',
+    is_key_personnel INTEGER NOT NULL DEFAULT 0,
+    slot_status TEXT NOT NULL DEFAULT 'filled',
+    required_clearance TEXT NOT NULL DEFAULT 'none',
+    held_clearance TEXT NOT NULL DEFAULT 'none',
+    clearance_expiry_ts TEXT DEFAULT '',
+    sca_applicable INTEGER NOT NULL DEFAULT 0,
+    wd_number TEXT DEFAULT '',
+    wd_min_hourly_rate REAL NOT NULL DEFAULT 0.0,
+    actual_hourly_rate REAL NOT NULL DEFAULT 0.0,
+    wd_min_hw_fringe REAL NOT NULL DEFAULT 0.0,
+    actual_hw_fringe REAL NOT NULL DEFAULT 0.0,
+    annual_hours REAL NOT NULL DEFAULT 1920.0,
+    billable_hourly_rate REAL NOT NULL DEFAULT 0.0,
+    notes TEXT DEFAULT '',
+    created_ts TEXT DEFAULT (datetime('now'))
+);
+"""
+
+
 def migrate():
     with conn() as c:
         c.executescript(SCHEMA)
+        c.executescript(LABOR_CLEARANCE_SCHEMA)
         c.executescript(SB_PLAN_SCHEMA)
         c.executescript(GFP_SCHEMA)
         c.execute("CREATE TABLE IF NOT EXISTS fin_customer_contracts(id INTEGER PRIMARY KEY, org_id INTEGER, opp_id INTEGER, name TEXT, kind TEXT, start TEXT, end_date TEXT, value REAL, status TEXT DEFAULT 'Active', notes TEXT, created TEXT)")
@@ -6524,6 +6551,362 @@ def api_contracts_small_business_plan_audit(request: Request):
             render_sb_subcontracting_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-small-business-plan-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+CLEARANCE_TIERS = {
+    "none": 0.0,
+    "pending": 0.0,
+    "public_trust": 1.0,
+    "interim_secret": 1.5,
+    "secret": 2.0,
+    "top_secret": 3.0,
+    "ts_sci": 4.0,
+}
+
+
+LABOR_CLEARANCE_REFERENCES = [
+    {"citation": "FAR 52.222-41", "title": "Service Contract Labor Standards", "relevance": "Service employees must be paid at least the DOL wage determination minimum wage and fringe benefits"},
+    {"citation": "29 CFR Part 4", "title": "Labor Standards for Federal Service Contracts", "relevance": "DOL rules implementing the Service Contract Act, wage determinations, and H&W fringe benefit floors"},
+    {"citation": "NISPOM 32 CFR Part 117", "title": "National Industrial Security Program Operating Manual", "relevance": "Contractor facility (FCL) and personnel (PCL) clearance requirements for access to classified information"},
+    {"citation": "DCSA FCL/PCL", "title": "Defense Counterintelligence and Security Agency facility and personnel clearance", "relevance": "Clearance eligibility, interim clearances, periodic reinvestigation, and clearance pipeline status"},
+    {"citation": "Contract Clause H Key Personnel", "title": "Section H key personnel clause", "relevance": "Named key personnel must remain filled; substitutions require Contracting Officer approval and vacancies affect CPARS management ratings"},
+]
+
+
+_LC_REMEDIATION = {
+    "key_personnel_vacant": ("Fill the vacant key personnel position with a qualified, cleared candidate and notify the Contracting Officer with the proposed resume and start date.", "Contract Clause H Key Personnel"),
+    "key_personnel_unapproved_substitution": ("Submit the substitution request and resume to the Contracting Officer for written approval, or restore the approved key person.", "Contract Clause H Key Personnel"),
+    "clearance_level_mismatch": ("Remove the individual's access to classified work until the required clearance is granted, and submit or upgrade the personnel clearance request through the FSO.", "NISPOM 32 CFR Part 117"),
+    "clearance_expired": ("Suspend classified access, initiate reinvestigation or renewal with DCSA, and document the lapse for the FSO.", "DCSA FCL/PCL"),
+    "clearance_expiring_soon": ("Start the periodic reinvestigation or renewal package before the clearance expires and track it with the FSO.", "DCSA FCL/PCL"),
+    "clearance_pipeline_bottleneck": ("Expedite the pending clearance investigation (interim clearance where eligible), or assign an already-cleared alternate so billable work can start.", "DCSA FCL/PCL"),
+    "sca_base_wage_underpayment": ("Raise the base hourly wage to at least the DOL wage determination minimum and compute and pay back wages for the underpaid hours.", "FAR 52.222-41"),
+    "sca_hw_fringe_underpayment": ("Raise health and welfare fringe payments (or cash in lieu) to the wage determination fringe floor and pay the fringe shortfall retroactively.", "29 CFR Part 4"),
+}
+
+
+_LC_ORDER = list(_LC_REMEDIATION)
+
+
+def ensure_labor_clearance_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(LABOR_CLEARANCE_SCHEMA)
+    except Exception:
+        pass
+
+
+def _lc_tier(v) -> float:
+    return CLEARANCE_TIERS.get(str(v or "none").strip().lower(), 0.0)
+
+
+def _lc_date(v):
+    s = str(v or "").strip()
+    if not s:
+        return None
+    try:
+        return dt.date.fromisoformat(s[:10])
+    except ValueError:
+        return None
+
+
+def _lc_int(v, default=0) -> int:
+    try:
+        return int(v if v is not None else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def build_labor_clearance_audit(contract_id: int = 0, clearance_warn_days: int = 90) -> dict:
+    """Audit labor roster slots for key personnel vacancies/substitutions, NISPOM/DCSA clearance gaps, and SCA wage determination underpayment."""
+    ensure_labor_clearance_table()
+    now_s = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    today = dt.date.today()
+    warn = _lc_int(clearance_warn_days, 90)
+    if warn < 0:
+        warn = 0
+    cid_filter = _lc_int(contract_id, 0)
+
+    rows = _safe_rows(
+        "SELECT id, org_id, contract_id, lcat_name, role_label, is_key_personnel, slot_status, required_clearance, held_clearance, "
+        "clearance_expiry_ts, sca_applicable, wd_number, wd_min_hourly_rate, actual_hourly_rate, wd_min_hw_fringe, actual_hw_fringe, "
+        "annual_hours, billable_hourly_rate, notes FROM k_labor_clearance_roster ORDER BY contract_id, id"
+    )
+    contracts = _safe_rows("SELECT id, name, contract_no, status FROM fin_customer_contracts")
+    cmap = {int(c["id"]): c for c in contracts}
+    if cid_filter > 0:
+        rows = [r for r in rows if _lc_int(r.get("contract_id")) == cid_filter]
+
+    def cinfo(cid):
+        c = cmap.get(cid) or {}
+        return {
+            "contract_no": str(c.get("contract_no") or ""),
+            "contract_name": str(c.get("name") or (f"Contract #{cid}" if cid else "Unassigned")),
+        }
+
+    findings: list[dict] = []
+    roster = []
+    by_contract: dict[int, dict] = {}
+    dol_total = 0.0
+    blocked_total = 0.0
+    key_total = 0
+    key_filled = 0
+    clr_required = 0
+    clr_ready = 0
+    sca_slots = 0
+
+    for r in rows:
+        rid = int(r["id"])
+        cid = _lc_int(r.get("contract_id"))
+        ci = cinfo(cid)
+        lcat = str(r.get("lcat_name") or f"Slot #{rid}")
+        role = str(r.get("role_label") or "").strip()
+        label = f"{lcat} ({role})" if role else lcat
+        key = 1 if _lc_int(r.get("is_key_personnel")) == 1 else 0
+        status = str(r.get("slot_status") or "filled").strip().lower()
+        req = str(r.get("required_clearance") or "none").strip().lower()
+        held = str(r.get("held_clearance") or "none").strip().lower()
+        req_t = _lc_tier(req)
+        held_t = _lc_tier(held)
+        sca = 1 if _lc_int(r.get("sca_applicable")) == 1 else 0
+        hours = _safe_float(r.get("annual_hours"), 1920.0)
+        if hours <= 0:
+            hours = 1920.0
+        wd_rate = _safe_float(r.get("wd_min_hourly_rate"))
+        act_rate = _safe_float(r.get("actual_hourly_rate"))
+        wd_hw = _safe_float(r.get("wd_min_hw_fringe"))
+        act_hw = _safe_float(r.get("actual_hw_fringe"))
+        bill = _safe_float(r.get("billable_hourly_rate"))
+        exp_d = _lc_date(r.get("clearance_expiry_ts"))
+        days_to_exp = (exp_d - today).days if exp_d else None
+
+        bc = by_contract.setdefault(cid, {
+            "contract_id": cid or None, **ci, "slots": 0, "key_personnel_slots": 0, "key_personnel_filled": 0,
+            "sca_slots": 0, "dol_backpay_exposure_dollars": 0.0, "monthly_blocked_revenue_dollars": 0.0,
+            "critical": 0, "high": 0, "medium": 0,
+        })
+        bc["slots"] += 1
+        slot_findings = []
+
+        def add(severity, code, detail, clause, amount=0.0):
+            f = {
+                "severity": severity, "code": code, "roster_id": rid, "contract_id": cid or None,
+                "lcat_name": lcat, "role_label": role, "slot_status": status,
+                "detail": detail, "clause": clause, "exposure_dollars": round(amount, 2),
+            }
+            f.update(ci)
+            findings.append(f)
+            slot_findings.append(code)
+
+        if key:
+            key_total += 1
+            bc["key_personnel_slots"] += 1
+            if status == "filled":
+                key_filled += 1
+                bc["key_personnel_filled"] += 1
+            elif status == "vacant":
+                add("CRITICAL", "key_personnel_vacant", f"Key personnel position {label} is vacant", "Contract Clause H Key Personnel")
+            elif status == "unapproved_sub":
+                add("HIGH", "key_personnel_unapproved_substitution", f"Key personnel position {label} is filled by a substitute without Contracting Officer approval", "Contract Clause H Key Personnel")
+
+        if status in ("filled", "unapproved_sub") and held_t < req_t:
+            add("CRITICAL", "clearance_level_mismatch",
+                f"{label} holds {held} clearance but {req} is required", "NISPOM 32 CFR Part 117")
+
+        blocked = 0.0
+        if req_t > 0 and (status == "onboarding" or held == "pending"):
+            blocked = bill * (hours / 12.0)
+            blocked_total += blocked
+            bc["monthly_blocked_revenue_dollars"] += blocked
+            add("MEDIUM", "clearance_pipeline_bottleneck",
+                f"{label} is awaiting {req} clearance (status {status}, held {held}); about ${blocked:,.2f}/month of billable revenue is blocked",
+                "DCSA FCL/PCL", blocked)
+
+        expired = False
+        if req_t > 0 and days_to_exp is not None:
+            if days_to_exp < 0:
+                expired = True
+                add("CRITICAL", "clearance_expired", f"{label} {held} clearance expired {abs(days_to_exp)} day(s) ago ({exp_d.isoformat()})", "DCSA FCL/PCL")
+            elif days_to_exp <= warn:
+                add("HIGH", "clearance_expiring_soon", f"{label} {held} clearance expires in {days_to_exp} day(s) ({exp_d.isoformat()}), within the {warn}-day warning window", "DCSA FCL/PCL")
+
+        wage_exp = 0.0
+        hw_exp = 0.0
+        if sca:
+            sca_slots += 1
+            bc["sca_slots"] += 1
+            wd = str(r.get("wd_number") or "").strip() or "applicable WD"
+            if act_rate < wd_rate:
+                wage_exp = (wd_rate - act_rate) * hours
+                add("CRITICAL", "sca_base_wage_underpayment",
+                    f"{label} paid ${act_rate:,.2f}/hr vs {wd} minimum ${wd_rate:,.2f}/hr; annualized back-pay exposure ${wage_exp:,.2f}",
+                    "FAR 52.222-41", wage_exp)
+            if act_hw < wd_hw:
+                hw_exp = (wd_hw - act_hw) * hours
+                add("HIGH", "sca_hw_fringe_underpayment",
+                    f"{label} H&W fringe ${act_hw:,.2f}/hr vs {wd} minimum ${wd_hw:,.2f}/hr; annualized fringe back-pay exposure ${hw_exp:,.2f}",
+                    "29 CFR Part 4", hw_exp)
+        dol_total += wage_exp + hw_exp
+        bc["dol_backpay_exposure_dollars"] += wage_exp + hw_exp
+
+        ready = None
+        if req_t > 0:
+            clr_required += 1
+            ready = status == "filled" and held != "pending" and held_t >= req_t and not expired
+            if ready:
+                clr_ready += 1
+
+        roster.append({
+            "roster_id": rid, "contract_id": cid or None, **ci,
+            "lcat_name": lcat, "role_label": role,
+            "is_key_personnel": key, "slot_status": status,
+            "required_clearance": req, "held_clearance": held,
+            "required_tier": req_t, "held_tier": held_t,
+            "clearance_expiry": exp_d.isoformat() if exp_d else "",
+            "days_to_clearance_expiry": days_to_exp,
+            "clearance_ready": ready,
+            "sca_applicable": sca, "wd_number": str(r.get("wd_number") or ""),
+            "wd_min_hourly_rate": round(wd_rate, 2), "actual_hourly_rate": round(act_rate, 2),
+            "wd_min_hw_fringe": round(wd_hw, 2), "actual_hw_fringe": round(act_hw, 2),
+            "annual_hours": round(hours, 2), "billable_hourly_rate": round(bill, 2),
+            "dol_backpay_exposure_dollars": round(wage_exp + hw_exp, 2),
+            "monthly_blocked_revenue_dollars": round(blocked, 2),
+            "finding_codes": slot_findings,
+        })
+
+    order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2}
+    findings.sort(key=lambda f: (order.get(f["severity"], 9), f["contract_id"] or 0, f["roster_id"]))
+    crit = sum(1 for f in findings if f["severity"] == "CRITICAL")
+    high = sum(1 for f in findings if f["severity"] == "HIGH")
+    med = sum(1 for f in findings if f["severity"] == "MEDIUM")
+    for f in findings:
+        bc = by_contract.get(_lc_int(f["contract_id"]))
+        if bc is not None:
+            bc[f["severity"].lower()] += 1
+
+    score = round(max(0.0, min(100.0, 100.0 - 20.0 * crit - 10.0 * high - 4.0 * med)), 1)
+    grade = _letter_grade(score)
+    fill_rate = round(key_filled / key_total * 100.0, 1) if key_total else 100.0
+    ready_pct = round(clr_ready / clr_required * 100.0, 1) if clr_required else 100.0
+
+    remediation = []
+    for code in _LC_ORDER:
+        hits = [f for f in findings if f["code"] == code]
+        if hits:
+            action, clause = _LC_REMEDIATION[code]
+            remediation.append({
+                "priority": 0, "code": code, "severity": hits[0]["severity"],
+                "affected_findings": len(hits),
+                "contract_ids": sorted({h["contract_id"] for h in hits if h["contract_id"]}),
+                "exposure_dollars": round(sum(h["exposure_dollars"] for h in hits), 2),
+                "action": action, "clause": clause,
+            })
+    remediation.sort(key=lambda x: order.get(x["severity"], 9))
+    for i, x in enumerate(remediation, 1):
+        x["priority"] = i
+
+    contracts_out = []
+    for bc in sorted(by_contract.values(), key=lambda x: (x["contract_id"] or 0)):
+        bc["dol_backpay_exposure_dollars"] = round(bc["dol_backpay_exposure_dollars"], 2)
+        bc["monthly_blocked_revenue_dollars"] = round(bc["monthly_blocked_revenue_dollars"], 2)
+        bc["key_personnel_fill_rate_pct"] = round(bc["key_personnel_filled"] / bc["key_personnel_slots"] * 100.0, 1) if bc["key_personnel_slots"] else 100.0
+        contracts_out.append(bc)
+
+    return {
+        "generated_at": now_s,
+        "contract_id_filter": cid_filter or None,
+        "clearance_warn_days": warn,
+        "labor_compliance_score": score,
+        "grade": grade,
+        "dol_backpay_exposure_dollars": round(dol_total, 2),
+        "monthly_blocked_revenue_dollars": round(blocked_total, 2),
+        "key_personnel_fill_rate_pct": fill_rate,
+        "clearance_ready_pct": ready_pct,
+        "summary": {
+            "roster_slots": len(rows),
+            "contracts_with_roster": len([k for k in by_contract if k]),
+            "key_personnel_slots": key_total,
+            "key_personnel_filled": key_filled,
+            "key_personnel_fill_rate_pct": fill_rate,
+            "clearance_required_slots": clr_required,
+            "clearance_ready_slots": clr_ready,
+            "clearance_ready_pct": ready_pct,
+            "sca_slots": sca_slots,
+            "dol_backpay_exposure_dollars": round(dol_total, 2),
+            "monthly_blocked_revenue_dollars": round(blocked_total, 2),
+            "labor_compliance_score": score,
+            "grade": grade,
+            "findings_total": len(findings),
+            "critical_findings": crit,
+            "high_findings": high,
+            "medium_findings": med,
+        },
+        "by_contract": contracts_out,
+        "roster": roster,
+        "findings": findings[:300],
+        "remediation_plan": remediation,
+        "references": LABOR_CLEARANCE_REFERENCES,
+    }
+
+
+def render_labor_clearance_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    lines = [
+        f"# Labor, Clearance & Key Personnel Compliance Report — Grade {rep['grade']} ({rep['labor_compliance_score']}/100)",
+        f"- Generated: {rep['generated_at']}",
+        f"- Roster Slots: **{s['roster_slots']}** across **{s['contracts_with_roster']}** contract(s) | SCA slots: **{s['sca_slots']}**",
+        f"- Key Personnel Fill Rate: **{rep['key_personnel_fill_rate_pct']}%** ({s['key_personnel_filled']}/{s['key_personnel_slots']}) | Clearance Ready: **{rep['clearance_ready_pct']}%** ({s['clearance_ready_slots']}/{s['clearance_required_slots']})",
+        f"- DOL Back-Pay Exposure: **${rep['dol_backpay_exposure_dollars']:,.2f}** | Monthly Blocked Revenue: **${rep['monthly_blocked_revenue_dollars']:,.2f}**",
+        f"- Findings: **{s['critical_findings']}** critical | **{s['high_findings']}** high | **{s['medium_findings']}** medium | Clearance warning window: {rep['clearance_warn_days']} days",
+    ]
+    if rep["by_contract"]:
+        lines.extend(["", "## Contract Breakdown", "", "| Contract | Name | Slots | Key Fill % | DOL Back-Pay | Blocked Revenue / mo | Critical | High | Medium |", "|---|---|---|---|---|---|---|---|---|"])
+        for b in rep["by_contract"]:
+            lines.append(f"| {b['contract_no'] or b['contract_id'] or '-'} | {b['contract_name']} | {b['slots']} | {b['key_personnel_fill_rate_pct']}% | ${b['dol_backpay_exposure_dollars']:,.2f} | ${b['monthly_blocked_revenue_dollars']:,.2f} | {b['critical']} | {b['high']} | {b['medium']} |")
+    if rep["roster"]:
+        lines.extend(["", "## Labor Roster", "", "| LCAT | Contract | Key | Status | Required | Held | Expiry | SCA WD | Findings |", "|---|---|---|---|---|---|---|---|---|"])
+        for x in rep["roster"]:
+            lines.append(f"| {x['lcat_name']} | {x['contract_no'] or x['contract_id'] or '-'} | {'Yes' if x['is_key_personnel'] else 'No'} | {x['slot_status']} | {x['required_clearance']} | {x['held_clearance']} | {x['clearance_expiry'] or '-'} | {x['wd_number'] or '-'} | {', '.join(x['finding_codes']) or 'none'} |")
+    lines.extend(["", "## Findings"])
+    if rep["findings"]:
+        lines.extend(["", "| Severity | Code | Contract | LCAT | Detail | Clause |", "|---|---|---|---|---|---|"])
+        for f in rep["findings"]:
+            lines.append(f"| {f['severity']} | {f['code']} | {f['contract_name']} | {f['lcat_name']} | {f['detail']} | {f['clause']} |")
+    else:
+        lines.append("No findings. Labor roster slots meet the audited key personnel, clearance, and SCA checks.")
+    lines.extend(["", "## Remediation Checklist"])
+    if rep["remediation_plan"]:
+        for x in rep["remediation_plan"]:
+            lines.append(f"- [ ] {x['priority']}. **[{x['severity']}] {x['code']}** ({x['affected_findings']} finding(s), {x['clause']}): {x['action']}")
+    else:
+        lines.append("No remediation required.")
+    lines.extend(["", "## References"])
+    for x in rep["references"]:
+        lines.append(f"- **{x['citation']}** — {x['title']}: {x['relevance']}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/labor-clearance-audit")
+def api_contracts_labor_clearance_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    try:
+        cid = max(0, int(p.get("contract_id") or 0))
+    except Exception:
+        cid = 0
+    try:
+        warn = int(p.get("clearance_warn_days") if p.get("clearance_warn_days") not in (None, "") else 90)
+    except Exception:
+        warn = 90
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_labor_clearance_audit(contract_id=cid, clearance_warn_days=warn)
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_labor_clearance_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-labor-clearance-audit.md"'},
         )
     return JSONResponse(rep)
 

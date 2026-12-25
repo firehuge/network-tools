@@ -1,6 +1,6 @@
 # MMIT Executive Overview & Buyer Value Brief
 
-**Product:** Matt's Master IT Tool (MMIT) · **License:** Apache-2.0 (Open Source, Self-Hosted) · **Release Line:** `0.79.0-beta.1`
+**Product:** Matt's Master IT Tool (MMIT) · **License:** Apache-2.0 (Open Source, Self-Hosted) · **Release Line:** `1.0.0-beta.1`
 
 ---
 
@@ -80,3 +80,11 @@ Security teams don't have to take marketing claims on faith — every control is
 - **RFP Section L/M Compliance Matrix & GAO Protest Risk (`0.93`):** `GET /api/v1/proposals/compliance-matrix-audit` catches incomplete mandatory requirements, unassigned owners, and $0 BOE pricing lines prior to submission.
 - **DCAA Monthly Burn & FAR 52.232-22 Runway Forecaster (`0.94`):** `GET /api/v1/contracts/burn-runway-forecast` computes exact months of funding runway and 75%/60-day CO Limitation-of-Funds triggers.
 - **Unified Board Risk Register (`0.95`):** `GET /api/v1/exec/board-risk-register` aggregates CRITICAL/HIGH/MEDIUM risks across 6 GovCon & enterprise domains into a single board-ready JSON/Markdown action brief.
+
+### Release `0.96`–`1.0.0-beta.1` Go-Live Certification Milestones
+- **DFARS 252.245-7003 GFP/CAP Accountability, IUID & DCMA PMSA Auditor (`0.96`/`0.98`):** `GET /api/v1/contracts/gfp-property-audit` checks Government-furnished and contractor-acquired property records, custodians, annual inventory, IUID marking, and open loss/theft/damage/destruction cases.
+- **FAR 52.219-9 Small Business Subcontracting Plan & eSRS ISR/SSR Goals Auditor (`0.97`/`0.99`):** `GET /api/v1/contracts/small-business-plan-audit` compares SB/SDB/WOSB/HUBZone/SDVOSB actuals against plan goals, flags late eSRS reports, and estimates FAR 52.219-16 liquidated-damages exposure.
+- **SCA Wage Determination, DCSA Clearance & Key Personnel Auditor (GovCon labor lane):** reviews FAR 52.222-41 Service Contract Act wage conformance, facility/personnel clearance status, and key-personnel commitment and substitution controls.
+- **Network & Zero-Trust Edge Auditors (`0.95`–`0.99`):** Multi-Vendor SD-WAN, SASE & Cloud-Edge (`POST /api/v1/network/sdwan-edge/audit`), WAF, Reverse-Proxy & OWASP API Security (`POST /api/v1/network/waf-api/audit`, PCI-DSS 4.0 Req 6.4.2), ZTNA, GlobalProtect & Remote-Access VPN (`POST /api/v1/network/ztna-remote-access/audit`), and Multi-Cloud VPC, Security Group, NACL & NSG posture (`POST /api/v1/network/cloud-vpc-sg/audit`).
+- **Server & GRC Posture Auditors (`0.95`–`0.99`):** Cryptographic & Encryption-at-Rest / FIPS 140-3 posture (`GET /api/v1/sbom/crypto-posture-audit`), DR plans, exercises & RTO/RPO readiness (`GET /api/v1/compliance/dr-readiness-audit`), OS Hardening Baseline & attack surface (`GET /api/v1/sbom/os-hardening-baseline-audit`), and Access Review, Security Policy & CAPA governance (`GET /api/v1/compliance/access-review-policy-audit`).
+- **`1.0.0-beta.1` Enterprise & GovCon Go-Live Certification Pack:** `GET /api/v1/exec/enterprise-certification-pack` (scope `compliance:read`) rolls live instance data into 8 readiness pillars — GovCon Financial & DCAA, DCMA Business Systems & Property, SBA Small Business, Capture & Bid-Protest Governance, Cybersecurity/CMMC L2/NIST 800-53, Network & Zero-Trust Edge, Resilience/RTO/RPO/Incident SLA, and Enterprise TCO & Board Governance — with an overall certification score, A–F grade, tier (`Audit-Ready Enterprise` / `Conditional Go-Live` / `Remediation Required`), attestation manifest of evidence endpoints and frameworks, blockers, executive next actions, and a board-ready Markdown export with an executive sign-off block (`?format=md`, optional `?org_label=`).
