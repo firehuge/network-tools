@@ -647,6 +647,7 @@ def migrate():
         ensure_fedramp_conmon_poam_packages_table()
         c.executescript(PCI_V4_CDE_ENCLAVES_SCHEMA)
         ensure_hipaa_ephi_systems_table()
+        ensure_govcon_dcaa_indirect_rate_pools_table()
         ensure_govcon_shipley_proposal_gates_table()
         ensure_cscrm_dfars7012_ndaa889_vendors_table()
         ensure_finops_focus_v11_governance_table()
@@ -47703,3 +47704,256 @@ def api_contracts_govcon_shipley_color_team_ptw_oci_proposal_audit(request: Requ
     tok = apiq.authenticate(request, "compliance:read")
     org_id = tok.get("org_id") if isinstance(tok, dict) else None
     return JSONResponse(build_govcon_shipley_color_team_ptw_oci_proposal_audit(org_id=org_id))
+
+# ---------------- v22.30 enterprise GovCon DCAA incurred-cost submission (ICS / ICE), provisional billing rate, indirect-rate pool and wrap-rate variance auditor ----------------
+GOVCON_DCAA_INDIRECT_RATE_POOLS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_dcaa_indirect_rate_pools (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    pool_code TEXT NOT NULL,
+    pool_name TEXT NOT NULL,
+    fiscal_year INTEGER NOT NULL,
+    business_unit TEXT NOT NULL,
+    pool_type TEXT NOT NULL,
+    cas_tier TEXT NOT NULL,
+    provisional_rate_pct REAL NOT NULL DEFAULT 0.0,
+    actual_ytd_rate_pct REAL NOT NULL DEFAULT 0.0,
+    ceiling_wrap_rate REAL NOT NULL DEFAULT 0.0,
+    actual_wrap_rate REAL NOT NULL DEFAULT 0.0,
+    direct_cost_base_usd REAL NOT NULL DEFAULT 0.0,
+    unbilled_variance_usd REAL NOT NULL DEFAULT 0.0,
+    ics_due_date TEXT NOT NULL DEFAULT '',
+    ics_submitted INTEGER NOT NULL DEFAULT 0,
+    dcaa_adequacy_passed INTEGER NOT NULL DEFAULT 0,
+    provisional_rate_approved INTEGER NOT NULL DEFAULT 0,
+    unallowable_segregation_ok INTEGER NOT NULL DEFAULT 1,
+    floor_check_current INTEGER NOT NULL DEFAULT 1,
+    cost_reimbursable_contracts INTEGER NOT NULL DEFAULT 0,
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT DEFAULT (datetime('now'))
+);
+"""
+
+
+GOVCON_DCAA_POOL_TYPES = ("fringe", "overhead", "gna", "material_handling", "facilities")
+
+
+GOVCON_DCAA_CAS_TIERS = ("full_cas", "modified_cas", "non_cas")
+
+
+GOVCON_DCAA_RATE_VARIANCE_HIGH_PCT = 2.5
+
+
+GOVCON_DCAA_UNBILLED_VARIANCE_MATERIAL_USD = 250000.0
+
+
+GOVCON_DCAA_ICS_DUE_SOON_DAYS = 45
+
+
+GOVCON_DCAA_SEVERITY_ORDER = {"critical": 0, "high": 1, "medium": 2}
+
+
+GOVCON_DCAA_ICS_FRAMEWORKS = [
+    "FAR 52.216-7 Allowable Cost & Payment",
+    "FAR Part 31.205 Cost Principles",
+    "CAS 401/402/405 Cost Accounting Standards",
+    "DCAA Incurred Cost Electronic (ICE) Adequacy Checklist",
+]
+
+
+def ensure_govcon_dcaa_indirect_rate_pools_table() -> None:
+    """Create k_govcon_dcaa_indirect_rate_pools if missing."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_DCAA_INDIRECT_RATE_POOLS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _dcaa_ics_org_int(org_id):
+    if org_id is None or str(org_id).strip() == "":
+        return None
+    try:
+        return int(str(org_id).strip())
+    except (TypeError, ValueError):
+        return -1
+
+
+def _dcaa_ics_flag(v, default: int = 0) -> int:
+    return 1 if _ci_int(v, default) == 1 else 0
+
+
+def _dcaa_ics_float(v, default: float = 0.0) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def _dcaa_ics_iso_date(v):
+    """Parse a strict YYYY-MM-DD date string; return None when empty or invalid."""
+    s = str(v or "").strip()
+    if len(s) != 10 or s[4] != "-" or s[7] != "-":
+        return None
+    try:
+        d = dt.date.fromisoformat(s)
+    except ValueError:
+        return None
+    return d if d.isoformat() == s else None
+
+
+def build_govcon_dcaa_ics_indirect_rate_pool_wrap_audit(org_id=None) -> dict:
+    """Audit GovCon indirect-rate pools for FAR 52.216-7 incurred-cost submission deadlines, DCAA ICE adequacy, provisional billing rate approval, indirect-rate and wrap-rate variance, CAS 405 unallowable cost segregation and DCAA timekeeping floor checks."""
+    ensure_govcon_dcaa_indirect_rate_pools_table()
+    today = dt.date.today()
+    today_s = today.isoformat()
+    org_filter = _dcaa_ics_org_int(org_id)
+    if org_filter is None:
+        rows = []
+    else:
+        rows = _safe_rows(
+            "SELECT id, org_id, pool_code, pool_name, fiscal_year, business_unit, pool_type, cas_tier, "
+            "provisional_rate_pct, actual_ytd_rate_pct, ceiling_wrap_rate, actual_wrap_rate, "
+            "direct_cost_base_usd, unbilled_variance_usd, ics_due_date, ics_submitted, dcaa_adequacy_passed, "
+            "provisional_rate_approved, unallowable_segregation_ok, floor_check_current, "
+            "cost_reimbursable_contracts, notes, created_at "
+            "FROM k_govcon_dcaa_indirect_rate_pools WHERE org_id = ? ORDER BY pool_code, id",
+            (org_filter,),
+        )
+
+    pools: list[dict] = []
+    findings: list[dict] = []
+    for r in rows:
+        code = str(r.get("pool_code") or "").strip()
+        name = str(r.get("pool_name") or "").strip()
+        label = f"{code} {name}".strip()
+        provisional = _dcaa_ics_float(r.get("provisional_rate_pct"))
+        actual = _dcaa_ics_float(r.get("actual_ytd_rate_pct"))
+        ceiling_wrap = _dcaa_ics_float(r.get("ceiling_wrap_rate"))
+        actual_wrap = _dcaa_ics_float(r.get("actual_wrap_rate"))
+        base_usd = _dcaa_ics_float(r.get("direct_cost_base_usd"))
+        unbilled = _dcaa_ics_float(r.get("unbilled_variance_usd"))
+        due_raw = str(r.get("ics_due_date") or "").strip()
+        due_d = _dcaa_ics_iso_date(due_raw)
+        submitted = _dcaa_ics_flag(r.get("ics_submitted"), 0)
+        adequacy = _dcaa_ics_flag(r.get("dcaa_adequacy_passed"), 0)
+        approved = _dcaa_ics_flag(r.get("provisional_rate_approved"), 0)
+        segregation_ok = _dcaa_ics_flag(r.get("unallowable_segregation_ok"), 1)
+        floor_ok = _dcaa_ics_flag(r.get("floor_check_current"), 1)
+        cr_contracts = _ci_int(r.get("cost_reimbursable_contracts"), 0)
+        rate_variance_bps = round((actual - provisional) * 100, 1)
+        wrap_breach = ceiling_wrap > 0 and actual_wrap > ceiling_wrap
+
+        found: list[dict] = []
+
+        def add(rule_code, severity, message, remediation):
+            found.append({"code": rule_code, "severity": severity, "pool_code": code, "pool_name": name,
+                          "message": message, "remediation": remediation})
+
+        if submitted == 0 and due_d is not None and due_d.isoformat() < today_s:
+            add("ICS_FILING_OVERDUE", "critical",
+                f"{label}: incurred-cost submission was due {due_raw} and has not been submitted; the FAR 52.216-7 six-month statutory filing deadline is missed",
+                "Submit the incurred-cost proposal (ICE model) to the cognizant contracting officer and DCAA immediately and document the late filing.")
+        if segregation_ok == 0:
+            add("CAS405_UNALLOWABLE_SEGREGATION_FAILURE", "critical",
+                f"{label}: expressly unallowable costs are not segregated from allowable costs (FAR Part 31.205 / CAS 405)",
+                "Identify and segregate expressly unallowable costs in the accounting system and exclude them from the indirect-rate pool.")
+        if wrap_breach:
+            add("WRAP_RATE_CEILING_BREACH", "critical",
+                f"{label}: actual wrap rate {actual_wrap:.4f} exceeds the contract ceiling wrap rate {ceiling_wrap:.4f}",
+                "Stop billing above the ceiling wrap rate, credit any excess billed amounts and negotiate a ceiling adjustment with the contracting officer.")
+        if approved == 0 and cr_contracts > 0:
+            add("PROVISIONAL_BILLING_RATE_UNAPPROVED", "high",
+                f"{label}: billing {cr_contracts} cost-reimbursable contract(s) without DCAA/ACO approved provisional billing rates",
+                "Submit a provisional billing rate proposal and obtain ACO approval before billing cost-reimbursable contracts.")
+        if submitted == 1 and adequacy == 0:
+            add("DCAA_ADEQUACY_CHECKLIST_FAILED", "high",
+                f"{label}: submitted incurred-cost (ICE) package failed the DCAA adequacy checklist",
+                "Correct the ICE schedules flagged by the DCAA adequacy checklist and resubmit the incurred-cost proposal.")
+        if abs(actual - provisional) >= GOVCON_DCAA_RATE_VARIANCE_HIGH_PCT:
+            add("INDIRECT_RATE_VARIANCE_HIGH", "high",
+                f"{label}: actual year-to-date rate {actual:.2f}% differs from provisional rate {provisional:.2f}% by {rate_variance_bps} bps (250+ bps)",
+                "Request a provisional billing rate revision so billed rates approximate anticipated actual rates and reconcile over- and under-billings.")
+        if floor_ok == 0:
+            add("DCAA_TIMEKEEPING_FLOOR_CHECK_OVERDUE", "medium",
+                f"{label}: annual DCAA labor timekeeping floor check is overdue",
+                "Schedule and complete DCAA labor floor checks and retain the floor-check documentation.")
+        if abs(unbilled) >= GOVCON_DCAA_UNBILLED_VARIANCE_MATERIAL_USD:
+            add("UNBILLED_RATE_VARIANCE_MATERIAL", "medium",
+                f"{label}: unbilled indirect rate variance of {unbilled:,.2f} USD is material (250,000 USD or more)",
+                "Reconcile the unbilled indirect rate variance and prepare billing adjustments or refunds for the final indirect-rate settlement.")
+        if submitted == 0 and due_d is not None and 0 <= (due_d - today).days <= GOVCON_DCAA_ICS_DUE_SOON_DAYS:
+            add("ICS_FILING_DUE_SOON", "medium",
+                f"{label}: incurred-cost submission is due {due_raw}, within 45 days, and has not been submitted",
+                "Finalize the ICE schedules and submit the incurred-cost proposal before the FAR 52.216-7 deadline.")
+
+        findings.extend(found)
+        pools.append({
+            "id": int(r["id"]),
+            "org_id": _dcaa_ics_org_int(r.get("org_id")),
+            "pool_code": code,
+            "pool_name": name,
+            "fiscal_year": _ci_int(r.get("fiscal_year"), 0),
+            "business_unit": str(r.get("business_unit") or ""),
+            "pool_type": str(r.get("pool_type") or ""),
+            "cas_tier": str(r.get("cas_tier") or ""),
+            "provisional_rate_pct": provisional,
+            "actual_ytd_rate_pct": actual,
+            "ceiling_wrap_rate": ceiling_wrap,
+            "actual_wrap_rate": actual_wrap,
+            "direct_cost_base_usd": base_usd,
+            "unbilled_variance_usd": unbilled,
+            "ics_due_date": due_raw,
+            "ics_submitted": submitted,
+            "dcaa_adequacy_passed": adequacy,
+            "provisional_rate_approved": approved,
+            "unallowable_segregation_ok": segregation_ok,
+            "floor_check_current": floor_ok,
+            "cost_reimbursable_contracts": cr_contracts,
+            "notes": str(r.get("notes") or ""),
+            "created_at": r.get("created_at"),
+            "rate_variance_bps": rate_variance_bps,
+            "wrap_breach": bool(wrap_breach),
+            "finding_count": len(found),
+            "status": "at_risk" if found else "compliant",
+        })
+
+    findings.sort(key=lambda f: (GOVCON_DCAA_SEVERITY_ORDER.get(f["severity"], 9), f["pool_code"], f["code"]))
+    crit_n = sum(1 for f in findings if f["severity"] == "critical")
+    high_n = sum(1 for f in findings if f["severity"] == "high")
+    med_n = sum(1 for f in findings if f["severity"] == "medium")
+    compliant = sum(1 for p in pools if p["finding_count"] == 0)
+    n = len(pools)
+    summary = {
+        "total_pools": n,
+        "compliant_pools": compliant,
+        "noncompliant_pools": n - compliant,
+        "total_direct_cost_base_usd": round(sum(p["direct_cost_base_usd"] for p in pools), 2),
+        "total_unbilled_variance_usd": round(sum(p["unbilled_variance_usd"] for p in pools), 2),
+        "overdue_ics_filings": sum(1 for f in findings if f["code"] == "ICS_FILING_OVERDUE"),
+        "wrap_ceiling_breaches": sum(1 for p in pools if p["wrap_breach"]),
+        "cas405_segregation_failures": sum(1 for p in pools if p["unallowable_segregation_ok"] == 0),
+        "unapproved_provisional_pools": sum(
+            1 for p in pools if p["provisional_rate_approved"] == 0 and p["cost_reimbursable_contracts"] > 0),
+        "high_variance_pools": sum(
+            1 for p in pools if abs(p["actual_ytd_rate_pct"] - p["provisional_rate_pct"]) >= GOVCON_DCAA_RATE_VARIANCE_HIGH_PCT),
+        "avg_actual_wrap_rate": round(sum(p["actual_wrap_rate"] for p in pools) / n, 4) if n else 0.0,
+        "critical_findings": crit_n,
+        "high_findings": high_n,
+        "medium_findings": med_n,
+        "total_findings": len(findings),
+        "audit_readiness_score": max(0, 100 - 18 * crit_n - 10 * high_n - 5 * med_n),
+    }
+    return {
+        "summary": summary,
+        "pools": pools,
+        "findings": findings,
+        "frameworks": list(GOVCON_DCAA_ICS_FRAMEWORKS),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-dcaa-ics-indirect-rate-pool-wrap-audit")
+def api_contracts_govcon_dcaa_ics_indirect_rate_pool_wrap_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    return JSONResponse(build_govcon_dcaa_ics_indirect_rate_pool_wrap_audit(org_id=org_id))

@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 23.7.0-beta.1 (2026-12-25)
+
+### Highlights
+- **Enterprise Server Posture 1,125P / 1,225 Combined (`v2360-server-posture-1125p-deep-zero-trust-pki-edr`):**
+  - Added 25 Zero Trust, PAM, PKI, and EDR operational posture pillars (`1101`–`1125`), advancing MMIT to **1,225 combined posture domains & pillars (`1,125 Server + 100 Network`)**.
+- **Enterprise GovCon DCAA ICS / Indirect-Rate Pool & Wrap-Rate Variance Auditor (`v2230-govcon-dcaa-ics-indirect-rate-pool-wrap-audit`):**
+  - Added DCAA Incurred-Cost Submission (ICS/ICE), provisional billing rate, indirect-rate pool, and wrap-rate variance auditor (`k_govcon_dcaa_indirect_rate_pools`, demo-seeded `ICS-01`..`ICS-06`, JSON + Markdown).
+- **Enterprise Firewall Suite `FWV126A`–`FWV126D` (`v2360-fw-altsvc-proxyproto-dnsnsid-dhcpv6iapd-suite`):**
+  - Added HTTP `Alt-Svc` (`RFC 7838`) Origin-Poisoning Guard (`FWV126A`), HAProxy `PROXY` Protocol v2 Spoof Guard (`FWV126B`), DNS `NSID` (`RFC 5001`) & CHAOS `version.bind` Scrubbing Guard (`RFC 4892`, `FWV126C`), and DHCPv6 `IA_PD` Prefix-Delegation (`RFC 8415`) Route-Injection Guard (`FWV126D`).
+
 ## 23.6.0-beta.1 (2026-12-25)
 
 ### Highlights (1,200 Combined Posture Landmark)

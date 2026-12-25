@@ -59,8 +59,8 @@ def test_v2320_1025p_cmdb_itsm_endpoints_and_detection():
             from app.p4 import grc
 
             rollup = grc.audit_enterprise_server_posture()
-            assert rollup["summary"]["pillars_total"] == 1100
-            assert len(rollup["pillars"]) == 1100
+            assert rollup["summary"]["pillars_total"] == 1125
+            assert len(rollup["pillars"]) == 1125
 
             con = sqlite3.connect(db_path)
             con.execute(
