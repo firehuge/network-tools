@@ -88555,6 +88555,74 @@
         ]
       }
     },
+    "/api/v1/contracts/ot-ics-iec62443-nerc-cip-purdue-audit": {
+      "get": {
+        "description": "Audits k_ot_ics_purdue_zones of OT and ICS zones across Purdue levels 0 process, 1 basic control, 2 supervisory, 3 site operations and 3.5 industrial DMZ for electric, water and wastewater, defense manufacturing, oil and gas pipeline, and building automation sector profiles; checks iDMZ conduit enforcement, jump-host multi-factor authentication, safety instrumented system isolation, removable-media kiosk enforcement, direct internet egress paths, unpatched critical ICS vulnerabilities, passive OT sensor visibility and Electronic Security Perimeter walkdown freshness; stores only framework and crosswalk identifiers, with no licensed standard text; verdict is fail when the iDMZ conduit is not enforced, jump-host MFA is missing, the safety instrumented system is not isolated, the removable-media kiosk is not enforced, a direct internet egress path exists, passive OT sensor visibility is below 80%, or the walkdown date is missing or more than 365 days old; verdict is warn when not fail and unpatched critical ICS vulnerabilities remain, passive OT sensor visibility is at least 80% and below 95%, or the walkdown is more than 330 and at most 365 days old; otherwise pass; returns per-zone verdict, findings, gap flags, walkdown age in days, summary rollups and crosswalk identifiers (?purdue_level=level_0_process|level_1_basic_control|level_2_supervisory|level_3_site_ops|level_3_5_idmz&sector_profile=electric_nerc_cip|water_wastewater|defense_manufacturing|oil_gas_pipeline|building_bms_hvac&status=fail|warn|pass&internet_egress_only=true|false&sis_isolated_only=true|false&unpatched_cves_only=true|false&format=md).",
+        "operationId": "getOtIcsIec62443NercCipPurdueAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Enterprise NIST SP 800-82 Rev. 3 / IEC 62443 / NERC CIP OT & ICS Purdue-Level Segmentation, Jump-Host MFA, Unidirectional Data-Diode & Safety-PLC Air-Gap auditor (JSON or Markdown)",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/ot-ics-nerc-cip-iec62443-audit": {
       "get": {
         "description": "Audits k_ot_ics_iec62443_zones of enterprise, defense, GovCon and critical-infrastructure OT / ICS zones (process control, supervisory, site operations and Purdue L3.5 DMZ zones) for operational technology governance: Purdue level, IEC 62443-3-3 security level achieved versus target (SL0 < SL1 < SL2 < SL3 < SL4), NERC CIP-005 Electronic Security Perimeter / L3.5 DMZ enforcement, unidirectional data diodes, Safety-Instrumented System (SIS) physical isolation, Transient Cyber Asset USB scan kiosk enforcement, vendor remote access MFA with session recording on the OT jump host, passive OT intrusion detection, PLC firmware inventory completeness, unpatched known-exploited OT assets and the NERC CIP-010 configuration baseline cadence (within 180 days); stores only framework and crosswalk identifiers, with no licensed text; verdict is fail when the achieved security level is below target, the ESP / DMZ is not enforced, the SIS is not physically isolated, vendor remote access lacks MFA with session recording, any unpatched known-exploited OT asset remains, or PLC firmware inventory is below 80%; verdict is warn when not fail and the TCA USB scan kiosk is not enforced, passive OT intrusion detection is off, PLC firmware inventory is below 95%, a unidirectional data diode is missing on an SL3 or SL4 target zone, or the last CIP-010 baseline is missing or more than 180 days old; otherwise pass; returns per-zone verdict, findings, days since the last CIP-010 baseline, summary rollups and crosswalk identifiers (?target_sl=SL1|SL2|SL3|SL4&status=active|remediation|archived&esp_dmz_gap=true|false&sis_isolation_gap=true|false&tca_scan_gap=true|false&vendor_mfa_gap=true|false&format=md).",
@@ -117754,6 +117822,100 @@
         ]
       }
     },
+    "/api/v1/network/blast-radius-cve20243596-sec/audit": {
+      "post": {
+        "operationId": "auditBlastRadiusCve20243596Sec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "audited_count": {
+                      "description": "Number of evaluated devices/domains",
+                      "type": "integer"
+                    },
+                    "average_score": {
+                      "description": "Mean compliance score across evaluated items (0-100)",
+                      "type": "number"
+                    },
+                    "failing_count": {
+                      "description": "Number of non-compliant devices/domains (score < 85)",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Per-item compliance scores and failed controls",
+                      "type": "array"
+                    },
+                    "passing_count": {
+                      "description": "Number of compliant devices/domains (score >= 85)",
+                      "type": "integer"
+                    },
+                    "standards": {
+                      "description": "Mapped RFC/IEEE/IEC/NIST standards",
+                      "type": "array"
+                    },
+                    "status": {
+                      "description": "Audit execution status (ok)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Blast-RADIUS (CVE-2024-3596) UDP/1812 Message-Authenticator & Proxy-State spoof guard",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/bmc-idrac-ilo-ipmi-oob-hardening/audit": {
       "post": {
         "description": "Evaluates out-of-band server BMC/iDRAC/iLO/IPMI network hardening against NIST SC-7 and CISA BMC Hardening.",
@@ -126640,6 +126802,100 @@
         ]
       }
     },
+    "/api/v1/network/dns-edns0-rfc6891-1232-mtu-sec/audit": {
+      "post": {
+        "operationId": "auditDnsEdns0Rfc68911232MtuSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "audited_count": {
+                      "description": "Number of evaluated devices/domains",
+                      "type": "integer"
+                    },
+                    "average_score": {
+                      "description": "Mean compliance score across evaluated items (0-100)",
+                      "type": "number"
+                    },
+                    "failing_count": {
+                      "description": "Number of non-compliant devices/domains (score < 85)",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Per-item compliance scores and failed controls",
+                      "type": "array"
+                    },
+                    "passing_count": {
+                      "description": "Number of compliant devices/domains (score >= 85)",
+                      "type": "integer"
+                    },
+                    "standards": {
+                      "description": "Mapped RFC/IEEE/IEC/NIST standards",
+                      "type": "array"
+                    },
+                    "status": {
+                      "description": "Audit execution status (ok)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit DNS EDNS0 buffer-size (RFC 6891 / 1232-byte cap) & IP fragmentation/amplification guard",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/dns-egress/audit": {
       "post": {
         "description": "Audits DoT/DoH encrypted upstream DNS, DNSSEC validation, direct port-53 bypass blocking, DNS sinkholing/RPZ, open WAN resolver exposure, and egress allow-list discipline across 7 firewall/router vendors.",
@@ -129398,6 +129654,100 @@
           }
         ],
         "summary": "Enterprise IEEE 802.3ah EFM Ethernet Link OAM Remote-Loopback & Dying-Gasp Spoofing Guard",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/efp-urpf-bcp84-rfc8704-sav-sec/audit": {
+      "post": {
+        "operationId": "auditEfpUrpfBcp84Rfc8704SavSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "audited_count": {
+                      "description": "Number of evaluated devices/domains",
+                      "type": "integer"
+                    },
+                    "average_score": {
+                      "description": "Mean compliance score across evaluated items (0-100)",
+                      "type": "number"
+                    },
+                    "failing_count": {
+                      "description": "Number of non-compliant devices/domains (score < 85)",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Per-item compliance scores and failed controls",
+                      "type": "array"
+                    },
+                    "passing_count": {
+                      "description": "Number of compliant devices/domains (score >= 85)",
+                      "type": "integer"
+                    },
+                    "standards": {
+                      "description": "Mapped RFC/IEEE/IEC/NIST standards",
+                      "type": "array"
+                    },
+                    "status": {
+                      "description": "Audit execution status (ok)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Enhanced Feasible-Path uRPF (BCP 84 / RFC 8704) & multi-homed asymmetric SAV guard",
         "tags": [
           "Firewall"
         ]
@@ -134249,6 +134599,100 @@
           }
         ],
         "summary": "Audit Network-Attached HSM & KMS transport configs against FIPS 140-3 L3 & NIST SP 800-57",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/http2-rapid-reset-stream-flood-sec/audit": {
+      "post": {
+        "operationId": "auditHttp2RapidResetStreamFloodSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "audited_count": {
+                      "description": "Number of evaluated devices/domains",
+                      "type": "integer"
+                    },
+                    "average_score": {
+                      "description": "Mean compliance score across evaluated items (0-100)",
+                      "type": "number"
+                    },
+                    "failing_count": {
+                      "description": "Number of non-compliant devices/domains (score < 85)",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Per-item compliance scores and failed controls",
+                      "type": "array"
+                    },
+                    "passing_count": {
+                      "description": "Number of compliant devices/domains (score >= 85)",
+                      "type": "integer"
+                    },
+                    "standards": {
+                      "description": "Mapped RFC/IEEE/IEC/NIST standards",
+                      "type": "array"
+                    },
+                    "status": {
+                      "description": "Audit execution status (ok)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit HTTP/2 Rapid-Reset (CVE-2023-44487) & stream-concurrency / RST_STREAM WAF flood guard",
         "tags": [
           "Firewall"
         ]

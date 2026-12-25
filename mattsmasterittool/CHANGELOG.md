@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 21.9.0-beta.1 (2026-12-25) — NIST SP 800-82r3 / IEC 62443 / NERC CIP OT/ICS Purdue Audit & FWV109A–D
+
+### Highlights
+- **NIST SP 800-82 Rev. 3 / IEC 62443 / NERC CIP OT & ICS Purdue-Level Segmentation, Jump-Host MFA & Safety-PLC Air-Gap Auditor (`v2100-ot-ics-iec62443-nerc-cip-purdue-audit`):**
+  - Added OT/ICS Purdue-level segmentation, jump-host MFA, and safety-PLC air-gap auditor (`compliance:read`, JSON + Markdown, 7 filters) with demo-seeded OT/ICS zones.
+- **Enterprise Firewall Suite `FWV109A`–`FWV109D` (`v2190-fw-http2reset-edns1232-efpurpf-blastradius-suite`):**
+  - Added HTTP/2 Rapid-Reset (CVE-2023-44487) & Stream-Concurrency WAF Flood Guard (`FWV109A`), DNS EDNS0 1232-Byte Flag Day Cap (RFC 6891) & Fragmentation Guard (`FWV109B`), Enhanced Feasible-Path uRPF (BCP 84 / RFC 8704) Multi-Homed SAV Guard (`FWV109C`), and Blast-RADIUS (CVE-2024-3596) UDP/1812 Message-Authenticator & Proxy-State Guard (`FWV109D`).
+
 ## 21.8.0-beta.1 (2026-12-25) — GDPR / CCPA-CPRA Privacy DSAR/ROPA/DPIA/SCC Audit & FWV108A–D
 
 ### Highlights

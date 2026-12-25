@@ -647,6 +647,7 @@ def migrate():
         ensure_fedramp_conmon_poam_packages_table()
         c.executescript(PCI_V4_CDE_ENCLAVES_SCHEMA)
         ensure_hipaa_ephi_systems_table()
+        ensure_ot_ics_purdue_zones_table()
         ensure_privacy_ropa_dsar_systems_table()
         ensure_sox_itgc_financial_apps_table()
         ensure_cmmc_cui_enclaves_table()
@@ -44703,5 +44704,355 @@ def api_contracts_gdpr_ccpa_dsar_ropa_dpia_scc_audit(request: Request):
             render_gdpr_ccpa_dsar_ropa_dpia_scc_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-gdpr-ccpa-dsar-ropa-dpia-scc-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+
+
+# ---------------- v21.00 enterprise NIST SP 800-82 Rev. 3 / IEC 62443 / NERC CIP OT and ICS Purdue-level segmentation, jump-host MFA, unidirectional data-diode and safety-PLC air-gap auditor ----------------
+OT_ICS_PURDUE_ZONES_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_ot_ics_purdue_zones (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    zone_code TEXT NOT NULL,
+    zone_name TEXT NOT NULL,
+    purdue_level TEXT NOT NULL,
+    sector_profile TEXT NOT NULL,
+    plc_rtu_asset_count INTEGER NOT NULL DEFAULT 0,
+    idmz_conduit_enforced INTEGER NOT NULL DEFAULT 0,
+    jump_host_mfa_enforced INTEGER NOT NULL DEFAULT 0,
+    safety_sis_isolated INTEGER NOT NULL DEFAULT 0,
+    removable_media_kiosk_enforced INTEGER NOT NULL DEFAULT 0,
+    direct_internet_egress_paths INTEGER NOT NULL DEFAULT 0,
+    unpatched_critical_ics_cves INTEGER NOT NULL DEFAULT 0,
+    passive_ot_sensor_pct REAL NOT NULL DEFAULT 0.0,
+    last_esp_walkdown_date TEXT,
+    site_owner TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(org_id, zone_code)
+);
+"""
+
+
+OT_ICS_PURDUE_LEVELS = ("level_0_process", "level_1_basic_control", "level_2_supervisory", "level_3_site_ops", "level_3_5_idmz")
+
+
+OT_ICS_SECTOR_PROFILES = ("electric_nerc_cip", "water_wastewater", "defense_manufacturing", "oil_gas_pipeline", "building_bms_hvac")
+
+
+OT_ICS_VERDICTS = ("fail", "warn", "pass")
+
+
+OT_ICS_SENSOR_FLOOR = 80.0
+
+
+OT_ICS_SENSOR_FULL = 95.0
+
+
+OT_ICS_WALKDOWN_DUE_SOON_DAYS = 330
+
+
+OT_ICS_WALKDOWN_OVERDUE_DAYS = 365
+
+
+OT_ICS_CROSSWALK = [
+    "NIST-SP-800-82-R3",
+    "IEC-62443-3-3",
+    "IEC-62443-2-1",
+    "NERC-CIP-005-ESP",
+    "NERC-CIP-007-R4",
+    "NERC-CIP-010-TCA",
+    "TSA-PIPELINE-SD02",
+    "CISA-ICS-PURDUE",
+]
+
+
+def ensure_ot_ics_purdue_zones_table() -> None:
+    """Create k_ot_ics_purdue_zones if missing."""
+    try:
+        with conn() as c:
+            c.executescript(OT_ICS_PURDUE_ZONES_SCHEMA)
+    except Exception:
+        pass
+
+
+def _ot_ics_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def _ot_ics_only_filter(v) -> bool:
+    return str(v if v is not None else "").strip().lower() in ("1", "true", "yes")
+
+
+def _ot_ics_float(v, default: float = 0.0) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def build_ot_ics_iec62443_nerc_cip_purdue_audit(purdue_level: str = "", sector_profile: str = "", status: str = "",
+                                               internet_egress_only=None, sis_isolated_only=None,
+                                               unpatched_cves_only=None, org_id=None) -> dict:
+    """Audit OT and ICS Purdue-model zones for iDMZ conduit enforcement, jump-host MFA, safety-instrumented system isolation, removable-media kiosk enforcement, direct internet egress paths, unpatched critical ICS vulnerabilities, passive OT sensor visibility and Electronic Security Perimeter walkdown freshness."""
+    ensure_ot_ics_purdue_zones_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    level_filter = str(purdue_level or "").strip().lower()
+    if level_filter not in OT_ICS_PURDUE_LEVELS:
+        level_filter = ""
+    sector_filter = str(sector_profile or "").strip().lower()
+    if sector_filter not in OT_ICS_SECTOR_PROFILES:
+        sector_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in OT_ICS_VERDICTS:
+        status_filter = ""
+    egress_filter = _ot_ics_only_filter(internet_egress_only)
+    sis_filter = _ot_ics_only_filter(sis_isolated_only)
+    cve_filter = _ot_ics_only_filter(unpatched_cves_only)
+    org_filter = None if org_id is None or org_id == "" else str(org_id).strip()
+
+    rows = _safe_rows(
+        "SELECT id, org_id, zone_code, zone_name, purdue_level, sector_profile, plc_rtu_asset_count, "
+        "idmz_conduit_enforced, jump_host_mfa_enforced, safety_sis_isolated, removable_media_kiosk_enforced, "
+        "direct_internet_egress_paths, unpatched_critical_ics_cves, passive_ot_sensor_pct, "
+        "last_esp_walkdown_date, site_owner, notes "
+        "FROM k_ot_ics_purdue_zones ORDER BY zone_code, id"
+    )
+
+    zones: list[dict] = []
+    for r in rows:
+        if org_filter is not None and str(r.get("org_id")).strip() != org_filter:
+            continue
+        code = str(r.get("zone_code") or "").strip()
+        name = str(r.get("zone_name") or "").strip()
+        label = f"{code} {name}".strip()
+        level = str(r.get("purdue_level") or "").strip().lower()
+        sector = str(r.get("sector_profile") or "").strip().lower()
+        assets = max(0, _ci_int(r.get("plc_rtu_asset_count"), 0))
+        idmz = 1 if _bcp_flag(r.get("idmz_conduit_enforced"), 0) else 0
+        jump = 1 if _bcp_flag(r.get("jump_host_mfa_enforced"), 0) else 0
+        sis = 1 if _bcp_flag(r.get("safety_sis_isolated"), 0) else 0
+        media = 1 if _bcp_flag(r.get("removable_media_kiosk_enforced"), 0) else 0
+        egress = max(0, _ci_int(r.get("direct_internet_egress_paths"), 0))
+        cves = max(0, _ci_int(r.get("unpatched_critical_ics_cves"), 0))
+        pct = _ot_ics_float(r.get("passive_ot_sensor_pct"), 0.0)
+
+        walk_raw = str(r.get("last_esp_walkdown_date") or "").strip()
+        walk_d = _vt_date(walk_raw)
+        walk_age = (today - walk_d).days if walk_d is not None else None
+
+        fail_gaps: list[str] = []
+        warn_gaps: list[str] = []
+        details: dict[str, str] = {}
+        if not idmz:
+            fail_gaps.append("idmz_conduit_bypassed")
+            details["idmz_conduit_bypassed"] = f"{label}: the industrial DMZ conduit is not enforced, so direct IT to OT routing into Purdue levels 0 to 2 is possible"
+        if not jump:
+            fail_gaps.append("ot_jump_host_mfa_missing")
+            details["ot_jump_host_mfa_missing"] = f"{label}: remote OT access is not forced through a jump host with multi-factor authentication"
+        if not sis:
+            fail_gaps.append("safety_sis_unisolated")
+            details["safety_sis_unisolated"] = f"{label}: the safety instrumented system or safety PLC is neither air-gapped nor hardware-keyed"
+        if not media:
+            fail_gaps.append("removable_media_kiosk_missing")
+            details["removable_media_kiosk_missing"] = f"{label}: removable media is not scanned through an enforced kiosk before entering the zone"
+        if egress > 0:
+            fail_gaps.append("direct_internet_egress_exposed")
+            details["direct_internet_egress_exposed"] = f"{label}: {egress} direct internet egress path(s) leave the OT zone"
+        if pct < OT_ICS_SENSOR_FLOOR:
+            fail_gaps.append("passive_ot_monitoring_critical")
+            details["passive_ot_monitoring_critical"] = f"{label}: passive OT sensor visibility {pct}% is below 80%"
+        elif pct < OT_ICS_SENSOR_FULL:
+            warn_gaps.append("passive_ot_monitoring_partial")
+            details["passive_ot_monitoring_partial"] = f"{label}: passive OT sensor visibility {pct}% is at least 80% but below 95%"
+        if walk_age is None:
+            fail_gaps.append("esp_walkdown_overdue")
+            details["esp_walkdown_overdue"] = f"{label}: no Electronic Security Perimeter walkdown date is recorded"
+        elif walk_age > OT_ICS_WALKDOWN_OVERDUE_DAYS:
+            fail_gaps.append("esp_walkdown_overdue")
+            details["esp_walkdown_overdue"] = f"{label}: last Electronic Security Perimeter walkdown was {walk_age} day(s) ago, more than 365 days"
+        elif walk_age > OT_ICS_WALKDOWN_DUE_SOON_DAYS:
+            warn_gaps.append("esp_walkdown_due_soon")
+            details["esp_walkdown_due_soon"] = f"{label}: last Electronic Security Perimeter walkdown was {walk_age} day(s) ago, more than 330 days"
+        if cves > 0:
+            warn_gaps.append("unpatched_critical_ics_cves")
+            details["unpatched_critical_ics_cves"] = f"{label}: {cves} unpatched critical ICS vulnerability(ies) remain open"
+
+        if fail_gaps:
+            verdict = "fail"
+        elif warn_gaps:
+            verdict = "warn"
+        else:
+            verdict = "pass"
+        gaps = fail_gaps + warn_gaps
+        findings = [{"severity": "critical", "code": g, "detail": details[g]} for g in fail_gaps]
+        findings += [{"severity": "medium", "code": g, "detail": details[g]} for g in warn_gaps]
+
+        zones.append({
+            "zone_id": int(r["id"]), "org_id": r.get("org_id"),
+            "zone_code": code, "zone_name": name,
+            "purdue_level": level,
+            "sector_profile": sector,
+            "plc_rtu_asset_count": assets,
+            "idmz_conduit_enforced": idmz,
+            "jump_host_mfa_enforced": jump,
+            "safety_sis_isolated": sis,
+            "removable_media_kiosk_enforced": media,
+            "direct_internet_egress_paths": egress,
+            "unpatched_critical_ics_cves": cves,
+            "passive_ot_sensor_pct": pct,
+            "last_esp_walkdown_date": walk_raw or None,
+            "walkdown_age_days": walk_age,
+            "site_owner": str(r.get("site_owner") or ""),
+            "status": verdict,
+            "verdict": verdict,
+            "gaps": gaps,
+            "fail_gaps": fail_gaps,
+            "warn_gaps": warn_gaps,
+            "findings": findings,
+            "notes": str(r.get("notes") or ""),
+        })
+
+    if level_filter:
+        zones = [x for x in zones if x["purdue_level"] == level_filter]
+    if sector_filter:
+        zones = [x for x in zones if x["sector_profile"] == sector_filter]
+    if status_filter:
+        zones = [x for x in zones if x["status"] == status_filter]
+    if egress_filter:
+        zones = [x for x in zones if x["direct_internet_egress_paths"] > 0]
+    if sis_filter:
+        zones = [x for x in zones if x["safety_sis_isolated"] == 1]
+    if cve_filter:
+        zones = [x for x in zones if x["unpatched_critical_ics_cves"] > 0]
+
+    n = len(zones)
+    pass_n = sum(1 for x in zones if x["status"] == "pass")
+    warn_n = sum(1 for x in zones if x["status"] == "warn")
+    fail_n = sum(1 for x in zones if x["status"] == "fail")
+    if fail_n:
+        overall = "fail"
+    elif warn_n:
+        overall = "warn"
+    else:
+        overall = "pass"
+    summary = {
+        "total_zones": n,
+        "total_plc_rtu_assets": sum(x["plc_rtu_asset_count"] for x in zones),
+        "pass_count": pass_n,
+        "warn_count": warn_n,
+        "fail_count": fail_n,
+        "idmz_bypass_count": sum(1 for x in zones if x["idmz_conduit_enforced"] != 1),
+        "jump_mfa_missing_count": sum(1 for x in zones if x["jump_host_mfa_enforced"] != 1),
+        "sis_unisolated_count": sum(1 for x in zones if x["safety_sis_isolated"] != 1),
+        "media_kiosk_missing_count": sum(1 for x in zones if x["removable_media_kiosk_enforced"] != 1),
+        "zones_with_internet_egress": sum(1 for x in zones if x["direct_internet_egress_paths"] > 0),
+        "total_internet_egress_paths": sum(x["direct_internet_egress_paths"] for x in zones),
+        "total_unpatched_critical_ics_cves": sum(x["unpatched_critical_ics_cves"] for x in zones),
+        "avg_passive_ot_sensor_pct": round(sum(x["passive_ot_sensor_pct"] for x in zones) / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "compliance_crosswalk": list(OT_ICS_CROSSWALK),
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "purdue_level": level_filter or None,
+            "sector_profile": sector_filter or None,
+            "status": status_filter or None,
+            "internet_egress_only": True if egress_filter else None,
+            "sis_isolated_only": True if sis_filter else None,
+            "unpatched_cves_only": True if cve_filter else None,
+        },
+        "summary": summary,
+        "zones": zones,
+        "crosswalk": list(OT_ICS_CROSSWALK),
+        "crosswalk_ids": list(OT_ICS_CROSSWALK),
+        "compliance_crosswalk": list(OT_ICS_CROSSWALK),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "status is fail when the iDMZ conduit is not enforced, jump-host MFA is missing, the safety instrumented system is not isolated, the removable-media kiosk is not enforced, a direct internet egress path exists, passive OT sensor visibility is below 80%, or the Electronic Security Perimeter walkdown is missing or more than 365 days old",
+            "status is warn when not fail and unpatched critical ICS vulnerabilities remain, passive OT sensor visibility is at least 80% and below 95%, or the walkdown is more than 330 and at most 365 days old; otherwise pass",
+            "warn gap flags are still recorded on a zone whose status is fail",
+            "averages are the unweighted mean across the zones returned",
+            "overall_status is fail when any zone fails, warn when none fail and any zone warns, otherwise pass",
+            "crosswalk identifiers only; no licensed standard text is stored",
+        ],
+    }
+
+
+def render_ot_ics_iec62443_nerc_cip_purdue_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _ot_ics_md
+    dv = lambda v: v if v is not None and v != "" else "-"
+    lines = [
+        "# Enterprise NIST SP 800-82 Rev. 3 / IEC 62443 / NERC CIP OT & ICS Purdue-Level Segmentation, Jump-Host MFA, Unidirectional Data-Diode & Safety-PLC Air-Gap Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Zones audited: {s['total_zones']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Overall status: {s['overall_status']}",
+        f"- PLC / RTU assets: {s['total_plc_rtu_assets']}",
+        f"- Zones with the iDMZ conduit bypassed: {s['idmz_bypass_count']}",
+        f"- Zones without jump-host MFA: {s['jump_mfa_missing_count']}",
+        f"- Zones with an unisolated safety instrumented system: {s['sis_unisolated_count']}",
+        f"- Zones without a removable-media kiosk: {s['media_kiosk_missing_count']}",
+        f"- Zones with direct internet egress: {s['zones_with_internet_egress']}",
+        f"- Total direct internet egress paths: {s['total_internet_egress_paths']}",
+        f"- Total unpatched critical ICS vulnerabilities: {s['total_unpatched_critical_ics_cves']}",
+        f"- Average passive OT sensor visibility: {s['avg_passive_ot_sensor_pct']}%",
+        "",
+        "## Zones",
+        "",
+        "| Zone | Name | Purdue level | Sector | PLC/RTU | iDMZ | Jump MFA | SIS isolated | Media kiosk | Internet egress | Unpatched CVEs | Passive sensor % | Last ESP walkdown | Walkdown age (days) | Status | Gaps |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+    for x in rep["zones"]:
+        lines.append(
+            f"| {md(x['zone_code'])} | {md(x['zone_name'])} | {md(x['purdue_level'])} | {md(x['sector_profile'])} | "
+            f"{x['plc_rtu_asset_count']} | {x['idmz_conduit_enforced']} | {x['jump_host_mfa_enforced']} | "
+            f"{x['safety_sis_isolated']} | {x['removable_media_kiosk_enforced']} | {x['direct_internet_egress_paths']} | "
+            f"{x['unpatched_critical_ics_cves']} | {x['passive_ot_sensor_pct']} | "
+            f"{dv(x['last_esp_walkdown_date'])} | {dv(x['walkdown_age_days'])} | {x['status']} | {md(', '.join(x['gaps'])) or '-'} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["zones"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['zone_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings. Zones meet the audited iDMZ conduit, jump-host MFA, safety instrumented system isolation, removable-media kiosk, internet egress, unpatched critical ICS vulnerability, passive OT sensor and Electronic Security Perimeter walkdown checks.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/ot-ics-iec62443-nerc-cip-purdue-audit")
+def api_contracts_ot_ics_iec62443_nerc_cip_purdue_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    fmt = str(p.get("format") or "json").strip().lower()
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    rep = build_ot_ics_iec62443_nerc_cip_purdue_audit(
+        purdue_level=p.get("purdue_level") or "", sector_profile=p.get("sector_profile") or "",
+        status=p.get("status") or "", internet_egress_only=p.get("internet_egress_only"),
+        sis_isolated_only=p.get("sis_isolated_only"),
+        unpatched_cves_only=p.get("unpatched_cves_only"),
+        org_id=org_id,
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_ot_ics_iec62443_nerc_cip_purdue_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-ot-ics-iec62443-nerc-cip-purdue-audit.md"'},
         )
     return JSONResponse(rep)

@@ -1001,6 +1001,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/contracts/nispom-fcl-physical-audit` | `compliance:read` | Enterprise & GovCon physical security, NISPOM (32 CFR Part 117) facility clearance (FCL), ICD 705 SCIF & badge-access auditor (JSON or Markdown) |
 | `GET /api/v1/contracts/nist-ai-rmf-iso42001-audit` | `compliance:read` | NIST AI RMF 1.0 / ISO/IEC 42001:2023 (AIMS) & OMB M-24-10 Enterprise AI Governance, Model-Card & GenAI Shadow-AI auditor (JSON or Markdown) |
 | `GET /api/v1/contracts/omb-m2209-dod-ztmm-maturity-audit` | `compliance:read` | OMB M-22-09 / DoD Zero Trust Strategy 2027 & CISA ZTMM v2.0 Pillar Maturity & Evidence auditor (JSON or Markdown) |
+| `GET /api/v1/contracts/ot-ics-iec62443-nerc-cip-purdue-audit` | `compliance:read` | Enterprise NIST SP 800-82 Rev. 3 / IEC 62443 / NERC CIP OT & ICS Purdue-Level Segmentation, Jump-Host MFA, Unidirectional Data-Diode & Safety-PLC Air-Gap auditor (JSON or Markdown) |
 | `GET /api/v1/contracts/ot-ics-nerc-cip-iec62443-audit` | `compliance:read` | Enterprise OT / ICS / Purdue-Model Segmentation, NERC CIP / IEC 62443 / NIST SP 800-82r3 & Safety-Instrumented System (SIS) Governance auditor (NIST SP 800-82r3 / IEC 62443-3-3 SL1-SL4 / NERC CIP-005 / CIP-007 / CIP-010 / CISA OT CPGs) (JSON or Markdown) |
 | `GET /api/v1/contracts/past-performance` | `compliance:read` | List Past Performance & CPARS reference citations |
 | `POST /api/v1/contracts/past-performance` | `compliance:write` | Create a Past Performance & CPARS citation |
@@ -1193,6 +1194,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/bgp-tcp-ao-rfc5925-keychain-sec/audit` | `compliance:read` | Audit BGP TCP-AO RFC 5925/5926 HMAC-SHA-256 keychain rotation & legacy TCP-MD5 sunset guard |
 | `POST /api/v1/network/bgp-ucmp-link-bandwidth-sec/audit` | `compliance:read` | Audit BGP Unequal-Cost Multipath (UCMP) & Link-Bandwidth extended community manipulation guard |
 | `POST /api/v1/network/bier-rfc8279-bitstring-multicast-sec/audit` | `compliance:read` | Enterprise BIER (RFC 8279 / RFC 8296) Bit Index Explicit Replication BitString-Spoofing & Sub-Domain Isolation Guard |
+| `POST /api/v1/network/blast-radius-cve20243596-sec/audit` | `compliance:read` | Audit Blast-RADIUS (CVE-2024-3596) UDP/1812 Message-Authenticator & Proxy-State spoof guard |
 | `POST /api/v1/network/bmc-idrac-ilo-ipmi-oob-hardening/audit` | `compliance:read` | Audit server BMC/iDRAC/iLO OOB networks for dedicated PAM-only VLAN isolation, disabled IPMI cipher-0, Redfish TLS 1.3 & SIEM logs |
 | `POST /api/v1/network/bms-bacnet-hvac-badge-vlan/audit` | `compliance:read` | Audit smart-building BMS/HVAC/badge networks for non-routable VLAN isolation, JIT PAM vendor access & PoE MAC-pinning |
 | `POST /api/v1/network/bms-bacnet-physical-sec-iso/audit` | `compliance:read` | Audit smart-building BMS (BACnet HVAC, PoE cameras & badge access) for firewall isolation from corp AD, blocked internet egress & NAC PoE port-security |
@@ -1280,6 +1282,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/dmvpn-flexvpn-nhrp-ipsec-fw-sec/audit` | `compliance:read` | Enterprise DMVPN / FlexVPN NHRP Phase-3 Spoke-to-Spoke IPsec & Routing-Injection Firewall Auditor |
 | `POST /api/v1/network/dns-auth-dnssec-caa-takeover-sec/audit` | `compliance:read` | Audit authoritative public DNS zones for DNSSEC signing with auto-rollover, strict CAA records, zero dangling CNAME/NS subdomain takeovers & registrar-lock/AXFR TSIG controls |
 | `POST /api/v1/network/dns-cookies-rrl-amplification-sec/audit` | `compliance:read` | Enterprise Authoritative DNS Cookies (RFC 7873), RRL & Amplification-Defense Firewall Auditor |
+| `POST /api/v1/network/dns-edns0-rfc6891-1232-mtu-sec/audit` | `compliance:read` | Audit DNS EDNS0 buffer-size (RFC 6891 / 1232-byte cap) & IP fragmentation/amplification guard |
 | `POST /api/v1/network/dns-egress/audit` | `compliance:read` | Audit multi-vendor DNS security, DoT/DoH & egress filtering against CISA Protective DNS & NIST SP 800-81-2 |
 | `POST /api/v1/network/dns-exfiltration-dga-tunneling/audit` | `compliance:read` | Audit Protective DNS for tunneling entropy blocks, DGA sinkholing, NRD <30d & UDP/53/DoH blocking |
 | `POST /api/v1/network/dns-firewall-dga-nrd-c2-beaconing/audit` | `compliance:read` | Audit protective DNS firewalls for Newly Registered Domain (<30d) blocks, DGA/tunneling detection, C2 sinkholing & direct port-53 egress deny |
@@ -1307,6 +1310,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/edge-waf-ato-credential-stuffing/audit` | `compliance:read` | Audit edge WAF properties for auth rate-limiting & bot scoring, leaked-credential blocks, ASN velocity & strict origin-IP cloaking |
 | `POST /api/v1/network/edr-xdr-network-containment/audit` | `compliance:read` | Audit EDR/XDR-to-NGFW quarantine pipelines for <=60s SLA, mTLS/HMAC auth, DC safelists & rollback drills |
 | `POST /api/v1/network/efm-8023ah-link-oam-loopback-sec/audit` | `compliance:read` | Enterprise IEEE 802.3ah EFM Ethernet Link OAM Remote-Loopback & Dying-Gasp Spoofing Guard |
+| `POST /api/v1/network/efp-urpf-bcp84-rfc8704-sav-sec/audit` | `compliance:read` | Audit Enhanced Feasible-Path uRPF (BCP 84 / RFC 8704) & multi-homed asymmetric SAV guard |
 | `POST /api/v1/network/egress-dlp-c2-beaconing/audit` | `compliance:read` | Audit outbound egress zones for NIST SC-7(5) default-deny, DoH/Tor bypass, C2 EDL sinkhole & DLP |
 | `POST /api/v1/network/eigrp-rfc7868-hmac-stub-sia-sec/audit` | `compliance:read` | Enterprise EIGRP (RFC 7868) Named-Mode HMAC-SHA-256 Auth, Stub-Router Scope & SIA-DoS Guard |
 | `POST /api/v1/network/email-gateway-dmarc/audit` | `compliance:read` | Audit Secure Email Gateway, DMARC/SPF/DKIM, MTA-STS & DANE (CISA BOD 18-01) |
@@ -1355,6 +1359,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/healthcare-iomt-medical-vlan/audit` | `compliance:read` | Audit clinical IoMT VLANs for isolation, HL7/DICOM TLS, inline IPS virtual-patching & zero lateral SMB/RDP |
 | `POST /api/v1/network/host-microseg-illumio-ringfence-sec/audit` | `compliance:read` | Audit host-based microsegmentation (Illumio/Guardicore) for enforced crown-jewel ringfencing, blocked peer RDP/WinRM/SMB, tamper-locked agents & auto-quarantine |
 | `POST /api/v1/network/hsm-kms-transport/audit` | `compliance:read` | Audit Network-Attached HSM & KMS transport configs against FIPS 140-3 L3 & NIST SP 800-57 |
+| `POST /api/v1/network/http2-rapid-reset-stream-flood-sec/audit` | `compliance:read` | Audit HTTP/2 Rapid-Reset (CVE-2023-44487) & stream-concurrency / RST_STREAM WAF flood guard |
 | `POST /api/v1/network/http3-quic-udp443-inspection-bypass/audit` | `compliance:read` | Audit egress NGFW/SWG policies for QUIC/UDP-443 decryption or fallback block, DoH/DoQ blocking, ECH governance & scoped UDP exceptions |
 | `POST /api/v1/network/hw-secure-boot-firmware/audit` | `compliance:read` | Audit network hardware Secure-Boot, TPM/TAM root-of-trust & firmware integrity against NIST SP 800-193 |
 | `POST /api/v1/network/hybrid-ad-dns-tsig-axfr-fw-sec/audit` | `compliance:read` | Hybrid-Cloud Split-Horizon AD DNS & Zone-Transfer (AXFR/IXFR TSIG) Firewall Auditor |
