@@ -24,6 +24,7 @@ V5_MILESTONE = "5.0.0-beta.1"
 V6_MILESTONE = "6.5.0-beta.1"
 V7_MILESTONE = "8.0.0-beta.1"
 V8_MILESTONE = "9.5.0-beta.1"
+V9_MILESTONE = "12.0.0-beta.1"
 CERT_PACK_VERSION = "v6"
 DEFAULT_ORG_LABEL = "MMIT Enterprise"
 BT = chr(96)
@@ -1956,6 +1957,141 @@ def v8_milestone_metrics(today=None):
         "attestation_endpoints": len(ATTESTATION_MANIFEST),
     }
 
+
+V9_TABLES = (
+    "k_sox_itgc_systems", "k_hipaa_baa_ephi_systems", "k_pci_dss_v4_environments",
+    "k_fedramp_conmon_packages", "k_cmmc_sprs_enclaves", "k_iso27001_soc2_isms_programs",
+)
+V9_REGULATED_ENDPOINTS = (
+    "GET /api/v1/contracts/sox-itgc-icfr-audit",
+    "GET /api/v1/contracts/hipaa-hitech-baa-phi-audit",
+    "GET /api/v1/contracts/pci-dss-v4-merchant-aoc-audit",
+    "GET /api/v1/contracts/fedramp-conmon-3pao-audit",
+    "GET /api/v1/contracts/cmmc-sprs-cui-enclave-audit",
+    "GET /api/v1/contracts/iso27001-soc2-isms-audit",
+)
+V9_ROLLUP_KEYS = (
+    "sox_404_itgc", "hipaa_hitech_baa", "pci_dss_v4", "fedramp_conmon", "cmmc_sprs_cui", "iso27001_soc2_isms",
+)
+
+
+def v9_regulated_enterprise_rollups():
+    """Live 11.0.0-12.0.0 regulated-enterprise rollups: SOX 404 ITGC, HIPAA / HITECH BAA, PCI-DSS v4.0.1, FedRAMP ConMon, CMMC SPRS and ISO 27001 / SOC 2 ISMS."""
+    sox = _static_rows(
+        "SELECT external_auditor_scope, sod_conflict_count, unapproved_prod_changes, terminated_access_breaches, "
+        "open_significant_deficiencies, material_weakness_flag, status FROM k_sox_itgc_systems"
+    )
+    hipaa = _static_rows(
+        "SELECT baa_required, baa_executed, ephi_encrypted_at_rest, ephi_encrypted_in_transit, "
+        "overdue_ocr_breach_notices, open_ephi_incidents, status FROM k_hipaa_baa_ephi_systems"
+    )
+    pci = _static_rows(
+        "SELECT aoc_expiry_date, asv_scan_passed, cde_segmented_verified, mfa_all_cde_access, "
+        "open_qsa_remediation_items, status FROM k_pci_dss_v4_environments"
+    )
+    fedramp = _static_rows(
+        "SELECT overdue_high_poam_30d, overdue_moderate_poam_90d, overdue_low_poam_180d, "
+        "unapproved_significant_changes, expired_deviation_requests, oscal_ssp_current, status FROM k_fedramp_conmon_packages"
+    )
+    cmmc = _static_rows(
+        "SELECT sprs_score, conditional_poam_open, disallowed_poam_controls, fips_140_crypto_validated, "
+        "esp_fedramp_mod_equiv, status FROM k_cmmc_sprs_enclaves"
+    )
+    iso = _static_rows(
+        "SELECT soc2_opinion, open_major_ncrs, open_minor_ncrs, overdue_ncrs, soa_version "
+        "FROM k_iso27001_soc2_isms_programs"
+    )
+
+    sox_mw = sum(1 for r in sox if _flag(r.get("material_weakness_flag")) == 1)
+    sox_sod = sum(1 for r in sox if _f(r.get("sod_conflict_count")) > 0)
+    sox_sd = sum(1 for r in sox if _f(r.get("open_significant_deficiencies")) > 0)
+    sox_gaps = sum(1 for r in sox if _flag(r.get("material_weakness_flag")) == 1 or _f(r.get("sod_conflict_count")) > 0
+                   or _f(r.get("open_significant_deficiencies")) > 0 or _f(r.get("unapproved_prod_changes")) > 0
+                   or _f(r.get("terminated_access_breaches")) > 0)
+
+    hip_baa = sum(1 for r in hipaa if _flag(r.get("baa_required"), 1) == 1 and _flag(r.get("baa_executed")) == 0)
+    hip_enc = sum(1 for r in hipaa if _flag(r.get("ephi_encrypted_at_rest"), 1) == 0
+                  or _flag(r.get("ephi_encrypted_in_transit"), 1) == 0)
+    hip_ocr = sum(1 for r in hipaa if _f(r.get("overdue_ocr_breach_notices")) > 0)
+    hip_gaps = sum(1 for r in hipaa if (_flag(r.get("baa_required"), 1) == 1 and _flag(r.get("baa_executed")) == 0)
+                   or _flag(r.get("ephi_encrypted_at_rest"), 1) == 0 or _flag(r.get("ephi_encrypted_in_transit"), 1) == 0
+                   or _f(r.get("overdue_ocr_breach_notices")) > 0 or _f(r.get("open_ephi_incidents")) > 0)
+
+    pci_asv = sum(1 for r in pci if _flag(r.get("asv_scan_passed"), 1) == 0)
+    pci_qsa = sum(1 for r in pci if _f(r.get("open_qsa_remediation_items")) > 0)
+    pci_mfa = sum(1 for r in pci if _flag(r.get("mfa_all_cde_access"), 1) == 0)
+    pci_gaps = sum(1 for r in pci if _flag(r.get("asv_scan_passed"), 1) == 0 or _f(r.get("open_qsa_remediation_items")) > 0
+                   or _flag(r.get("mfa_all_cde_access"), 1) == 0 or _flag(r.get("cde_segmented_verified"), 1) == 0)
+
+    fr_poam = sum(1 for r in fedramp if _f(r.get("overdue_high_poam_30d")) > 0 or _f(r.get("overdue_moderate_poam_90d")) > 0
+                  or _f(r.get("overdue_low_poam_180d")) > 0)
+    fr_oscal = sum(1 for r in fedramp if _flag(r.get("oscal_ssp_current"), 1) == 0)
+    fr_scr = sum(1 for r in fedramp if _f(r.get("unapproved_significant_changes")) > 0)
+    fr_gaps = sum(1 for r in fedramp if _f(r.get("overdue_high_poam_30d")) > 0 or _f(r.get("overdue_moderate_poam_90d")) > 0
+                  or _f(r.get("overdue_low_poam_180d")) > 0 or _flag(r.get("oscal_ssp_current"), 1) == 0
+                  or _f(r.get("unapproved_significant_changes")) > 0 or _f(r.get("expired_deviation_requests")) > 0)
+
+    cm_low = sum(1 for r in cmmc if _f(r.get("sprs_score")) < 110)
+    cm_poam = sum(1 for r in cmmc if _flag(r.get("conditional_poam_open")) == 1)
+    cm_fips = sum(1 for r in cmmc if _flag(r.get("fips_140_crypto_validated"), 1) == 0)
+    cm_gaps = sum(1 for r in cmmc if _f(r.get("sprs_score")) < 110 or _flag(r.get("conditional_poam_open")) == 1
+                  or _flag(r.get("fips_140_crypto_validated"), 1) == 0 or _f(r.get("disallowed_poam_controls")) > 0
+                  or _flag(r.get("esp_fedramp_mod_equiv"), 1) == 0)
+
+    iso_major = sum(1 for r in iso if _f(r.get("open_major_ncrs")) > 0)
+    iso_over = sum(1 for r in iso if _f(r.get("overdue_ncrs")) > 0)
+    iso_qual = sum(1 for r in iso if str(r.get("soc2_opinion") or "").strip().lower() in ("qualified", "adverse", "disclaimer"))
+    iso_gaps = sum(1 for r in iso if _f(r.get("open_major_ncrs")) > 0 or _f(r.get("overdue_ncrs")) > 0
+                   or str(r.get("soc2_opinion") or "").strip().lower() in ("qualified", "adverse", "disclaimer"))
+
+    present = [_table_present(t) for t in V9_TABLES]
+    totals = [len(sox), len(hipaa), len(pci), len(fedramp), len(cmmc), len(iso)]
+    gaps = [sox_gaps, hip_gaps, pci_gaps, fr_gaps, cm_gaps, iso_gaps]
+    labels = (
+        "SOX Section 404 ITGC / ICFR Financial Systems",
+        "HIPAA / HITECH Business Associate Agreement & ePHI Safeguards",
+        "PCI-DSS v4.0.1 Merchant / Service Provider AoC & CDE",
+        "FedRAMP Rev 5 Continuous Monitoring, 3PAO & POA&M SLA",
+        "CMMC 2.0 SPRS Score, Annual Affirmation & CUI Enclave",
+        "ISO/IEC 27001:2022 ISMS & SOC 2 Type II Surveillance",
+    )
+    entries = [
+        {"total": totals[0], "material_weakness_systems": sox_mw, "systems_with_sod_conflicts": sox_sod,
+         "systems_with_open_significant_deficiencies": sox_sd, "gaps": gaps[0]},
+        {"total": totals[1], "baa_required_not_executed": hip_baa, "ephi_encryption_gaps": hip_enc,
+         "workloads_with_overdue_ocr_breach_notices": hip_ocr, "gaps": gaps[1]},
+        {"total": totals[2], "failed_asv_scans": pci_asv, "environments_with_open_qsa_items": pci_qsa,
+         "cde_mfa_gaps": pci_mfa, "gaps": gaps[2]},
+        {"total": totals[3], "packages_with_overdue_poams": fr_poam, "oscal_ssp_not_current": fr_oscal,
+         "packages_with_unapproved_significant_changes": fr_scr, "gaps": gaps[3]},
+        {"total": totals[4], "enclaves_below_full_sprs_score": cm_low, "conditional_poam_open": cm_poam,
+         "fips_140_crypto_not_validated": cm_fips, "gaps": gaps[4]},
+        {"total": totals[5], "programs_with_open_major_ncrs": iso_major, "programs_with_overdue_ncrs": iso_over,
+         "soc2_non_unqualified_opinions": iso_qual, "gaps": gaps[5]},
+    ]
+    out = {}
+    for i, key in enumerate(V9_ROLLUP_KEYS):
+        e = dict(entries[i])
+        e.update({"domain": labels[i], "table": V9_TABLES[i], "endpoint": V9_REGULATED_ENDPOINTS[i],
+                  "table_present": present[i]})
+        out[key] = e
+    net = _network_posture_domains()
+    srv = _server_posture_pillars()
+    out.update({
+        "v9_milestone": V9_MILESTONE,
+        "cert_pack_version": "v9",
+        "regulated_enterprise_auditors_total": len(V9_ROLLUP_KEYS),
+        "regulated_enterprise_tables_present": sum(1 for p in present if p),
+        "regulated_enterprise_auditors_with_records": sum(1 for t in totals if t > 0),
+        "regulated_enterprise_records_total": sum(totals),
+        "regulated_enterprise_gaps_total": sum(gaps),
+        "network_posture_domains": net,
+        "server_posture_pillars": srv,
+        "combined_posture_domains_and_pillars": net + srv,
+        "posture_scale_label": f"{net + srv} Combined Posture Domains & Pillars ({net} Network + {srv} Server)",
+    })
+    return out
+
 def build_enterprise_certification_pack(org_label=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -1977,6 +2113,7 @@ def build_enterprise_certification_pack(org_label=None):
     v6 = v6_milestone_metrics()
     v7 = v7_milestone_metrics(today)
     v8 = v8_milestone_metrics()
+    v9 = v9_regulated_enterprise_rollups()
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -2021,6 +2158,7 @@ def build_enterprise_certification_pack(org_label=None):
         "v6_milestone": V6_MILESTONE,
         "v7_milestone": V7_MILESTONE,
         "v8_milestone": V8_MILESTONE,
+        "v9_milestone": V9_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -2045,6 +2183,7 @@ def build_enterprise_certification_pack(org_label=None):
         "v6_milestone_metrics": v6,
         "v7_milestone_metrics": v7,
         "v8_milestone_metrics": v8,
+        "v9_regulated_enterprise_rollups": v9,
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",
@@ -2114,6 +2253,7 @@ def render_certification_pack_markdown(rep):
         f"**Certification Pack v6 Milestone:** {rep.get('v6_milestone', V6_MILESTONE)} ({len(rep['attestation_manifest'])} attestation endpoints)  ",
         f"**Certification Pack v7 Milestone:** {rep.get('v7_milestone', V7_MILESTONE)} ({len(rep['attestation_manifest'])} attestation endpoints)  ",
         f"**Certification Pack v8 Milestone:** {rep.get('v8_milestone', V8_MILESTONE)} (Ed25519-Signed Milestone 9.5.0-beta.1)",
+        f"**Certification Pack v9 Milestone:** {rep.get('v9_milestone', V9_MILESTONE)} (Ed25519-Signed Milestone 12.0.0-beta.1)",
         "",
         f"Pillars: {s['pillars_total']} | Certified ready: {s['certified_ready']} | Remediation required: {s['remediation_required']} | "
         f"Critical blockers: {s['critical_blocker']} | Evidence records: {s['evidence_total']}",
@@ -2257,6 +2397,43 @@ def render_certification_pack_markdown(rep):
                   f"| Network & firewall posture index domains (live) | {v8.get('network_posture_domains', 0)} |",
                   f"| Server & infrastructure posture index pillars (live) | {v8.get('server_posture_pillars', 0)} |",
                   f"| Combined posture domains & pillars (live) | {v8.get('combined_posture_domains_and_pillars', 0)} |"]
+    v9 = rep.get("v9_regulated_enterprise_rollups") or {}
+    if v9:
+        def _v9_note(key):
+            e = v9.get(key) or {}
+            return "live" if e.get("table_present") else "not yet provisioned"
+        sox9 = v9.get("sox_404_itgc") or {}
+        hip9 = v9.get("hipaa_hitech_baa") or {}
+        pci9 = v9.get("pci_dss_v4") or {}
+        fr9 = v9.get("fedramp_conmon") or {}
+        cm9 = v9.get("cmmc_sprs_cui") or {}
+        iso9 = v9.get("iso27001_soc2_isms") or {}
+        lines += ["", f"## Milestone {rep.get('v9_milestone', V9_MILESTONE)} (Cert Pack v9) Regulated Enterprise Rollup", "",
+                  "| Regulated Enterprise Metric | Value |", "|---|---|",
+                  f"| SOX Section 404 ITGC financial systems ({BT}k_sox_itgc_systems{BT}, {_v9_note('sox_404_itgc')}) | {sox9.get('total', 0)} |",
+                  f"| SOX systems with a material weakness | {sox9.get('material_weakness_systems', 0)} |",
+                  f"| SOX systems with segregation-of-duties conflicts | {sox9.get('systems_with_sod_conflicts', 0)} |",
+                  f"| HIPAA / HITECH BAA & ePHI workloads ({BT}k_hipaa_baa_ephi_systems{BT}, {_v9_note('hipaa_hitech_baa')}) | {hip9.get('total', 0)} |",
+                  f"| HIPAA workloads with a required BAA not executed | {hip9.get('baa_required_not_executed', 0)} |",
+                  f"| HIPAA workloads with ePHI encryption gaps | {hip9.get('ephi_encryption_gaps', 0)} |",
+                  f"| PCI-DSS v4.0.1 cardholder environments ({BT}k_pci_dss_v4_environments{BT}, {_v9_note('pci_dss_v4')}) | {pci9.get('total', 0)} |",
+                  f"| PCI-DSS environments with a failed ASV scan | {pci9.get('failed_asv_scans', 0)} |",
+                  f"| PCI-DSS environments with open QSA remediation items | {pci9.get('environments_with_open_qsa_items', 0)} |",
+                  f"| FedRAMP Rev 5 ConMon packages ({BT}k_fedramp_conmon_packages{BT}, {_v9_note('fedramp_conmon')}) | {fr9.get('total', 0)} |",
+                  f"| FedRAMP packages with overdue POA&M items | {fr9.get('packages_with_overdue_poams', 0)} |",
+                  f"| FedRAMP packages with OSCAL SSP not current | {fr9.get('oscal_ssp_not_current', 0)} |",
+                  f"| CMMC 2.0 SPRS CUI enclaves ({BT}k_cmmc_sprs_enclaves{BT}, {_v9_note('cmmc_sprs_cui')}) | {cm9.get('total', 0)} |",
+                  f"| CMMC enclaves below the full SPRS score of 110 | {cm9.get('enclaves_below_full_sprs_score', 0)} |",
+                  f"| CMMC enclaves with an open conditional POA&M | {cm9.get('conditional_poam_open', 0)} |",
+                  f"| ISO/IEC 27001:2022 ISMS & SOC 2 Type II programs ({BT}k_iso27001_soc2_isms_programs{BT}, {_v9_note('iso27001_soc2_isms')}) | {iso9.get('total', 0)} |",
+                  f"| ISMS programs with open major nonconformities | {iso9.get('programs_with_open_major_ncrs', 0)} |",
+                  f"| ISMS programs with overdue nonconformities | {iso9.get('programs_with_overdue_ncrs', 0)} |",
+                  f"| Regulated enterprise auditors (v9) | {v9.get('regulated_enterprise_auditors_total', 0)} |",
+                  f"| Regulated enterprise records (v9) | {v9.get('regulated_enterprise_records_total', 0)} |",
+                  f"| Regulated enterprise gaps (v9) | {v9.get('regulated_enterprise_gaps_total', 0)} |",
+                  f"| Network & firewall posture index domains (live) | {v9.get('network_posture_domains', 0)} |",
+                  f"| Server & infrastructure posture index pillars (live) | {v9.get('server_posture_pillars', 0)} |",
+                  f"| Combined posture domains & pillars (live) | {v9.get('combined_posture_domains_and_pillars', 0)} |"]
     lines += ["", "## Attestation Manifest", "", "| Evidence Endpoint | Domain | Frameworks |", "|---|---|---|"]
     for a in rep["attestation_manifest"]:
         lines.append(f"| {BT}{a['endpoint']}{BT} | {_md(a['domain'])} | {_md(', '.join(a['frameworks']))} |")

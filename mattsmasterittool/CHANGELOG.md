@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 12.4.0-beta.1 (2026-12-25) — Enterprise Certification Pack v9 & Buyer GTM Refresh
+
+### Highlights
+- **Enterprise Certification Pack v9 & Buyer GTM / Testing Matrix Refresh (`v1200-cert-pack-v9-gtm-refresh`):**
+  - Extended `GET /api/v1/exec/enterprise-certification-pack` with `v9_milestone` (`12.0.0-beta.1`) and live `v9_regulated_enterprise_rollups` across SOX 404 ITGC, HIPAA / HITECH BAA, PCI-DSS v4.0.1, FedRAMP Rev 5 ConMon, CMMC 2.0 SPRS, and ISO/IEC 27001:2022 ISMS & SOC 2 Type II while preserving all v1–v8 keys.
+  - Refreshed `docs/GOVCON-CAPTURE-TO-DELIVERY.md`, `docs/EXECUTIVE-OVERVIEW.md`, `docs/COMPETITIVE-BATTLECARD.md`, and `docs/TESTING-MATRIX.md`.
+
 ## 12.3.0-beta.1 (2026-12-25) — Firewall HA, OOB Console, DoH/DoT Sinkhole & Guest Wi-Fi Suite
 
 ### Highlights
