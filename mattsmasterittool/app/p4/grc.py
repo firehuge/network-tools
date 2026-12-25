@@ -2346,3 +2346,186 @@ def api_access_review_policy_ac2_audit(
     if str(format or "").lower() in ("md", "markdown"):
         return PlainTextResponse(_access_review_policy_ac2_markdown(report), media_type="text/markdown; charset=utf-8")
     return JSONResponse(report)
+
+
+def _pillar_grade(score: int) -> str:
+    return "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+
+
+def _extract_pillar_metrics(raw: dict) -> tuple[int, list[dict]]:
+    if not isinstance(raw, dict):
+        return 0, []
+    summary = raw.get("summary") if isinstance(raw.get("summary"), dict) else {}
+    score = raw.get("fleet_score")
+    if score is None:
+        score = summary.get("score")
+    if score is None:
+        score = raw.get("score", 100)
+    try:
+        score_i = max(0, min(100, int(round(float(score)))))
+    except (TypeError, ValueError):
+        score_i = 0
+
+    items = []
+    if isinstance(raw.get("findings"), list):
+        items = [f for f in raw["findings"] if isinstance(f, dict)]
+    elif isinstance(raw.get("workloads"), list):
+        for w in raw["workloads"]:
+            for f in (w.get("findings") or []):
+                if isinstance(f, dict):
+                    items.append({**f, "resource": f.get("resource") or w.get("name") or w.get("container") or "workload"})
+    elif isinstance(raw.get("vendors"), list):
+        for v in raw["vendors"]:
+            for f in (v.get("findings") or []):
+                if isinstance(f, dict):
+                    items.append({**f, "resource": f.get("resource") or v.get("name") or "vendor"})
+    elif isinstance(raw.get("hosts"), list):
+        for h in raw["hosts"]:
+            for f in (h.get("findings") or []):
+                if isinstance(f, dict):
+                    items.append({**f, "resource": f.get("resource") or h.get("name") or "host"})
+    return score_i, items
+
+
+def audit_enterprise_server_posture(top_n: int = 15) -> dict:
+    """Unified 12-Pillar Enterprise Server & Compliance Executive Posture Scorecard
+    aggregating Fleet Drift, PKI/TLS, Containers 800-190, Zero Trust Identity,
+    Change Control, Incident/Vuln SLA, Vendor SCRM, Audit-Log Retention,
+    Cryptographic Posture, DR RTO/RPO, OS Hardening Baseline, and Access Review/Policy/CAPA."""
+    from . import sbom as _sbom
+
+    limit_n = max(5, min(int(top_n or 15), 50))
+    now_dt = datetime.now(timezone.utc)
+
+    pillar_specs = [
+        ("fleet_drift", "Fleet Patch & EOL Drift", "SI-2 / CM-8", "/api/v1/sbom/fleet-drift-audit", lambda: _sbom.compute_fleet_drift_audit()),
+        ("pki_tls", "PKI & TLS Certificate Lifecycle", "SC-12 / SC-17", "/api/v1/compliance/pki-tls-audit", lambda: audit_pki_tls_lifecycle()),
+        ("containers_800190", "Container Runtime (NIST 800-190)", "CM-7 / SC-39", "/api/v1/sbom/container-compliance-audit", lambda: _sbom.audit_container_nist800190()),
+        ("zero_trust_identity", "Zero Trust Identity & Privileged Access", "AC-2 / AC-6 / IA-2", "/api/v1/compliance/identity-zero-trust-audit", lambda: audit_identity_zero_trust()),
+        ("change_control", "Change Control & CAB Governance", "CM-3 / CM-4 / SOC 2 CC8.1", "/api/v1/compliance/change-control-audit", lambda: audit_change_control_cm3()),
+        ("incident_vuln_sla", "Incident Response & Vuln SLA", "IR-6 / RA-5 / DFARS 7012", "/api/v1/compliance/incident-sla-audit", lambda: audit_incident_ir_sla()),
+        ("vendor_scrm", "Third-Party Vendor SCRM (800-161)", "SR-3 / SR-6 / SOC 2 CC9.2", "/api/v1/sbom/vendor-scrm-audit", lambda: _sbom.audit_vendor_scrm_800161()),
+        ("audit_log_retention", "Audit-Log Integrity & Retention", "AU-2 / AU-11 / M-21-31", "/api/v1/compliance/audit-log-retention-audit", lambda: audit_log_retention_au11()),
+        ("crypto_posture", "Cryptographic & Encryption-at-Rest", "SC-12 / SC-13 / SC-28", "/api/v1/sbom/crypto-posture-audit", lambda: _sbom.audit_crypto_posture_sc13()),
+        ("dr_readiness", "Disaster Recovery & RTO/RPO", "CP-2 / CP-4 / CP-10", "/api/v1/compliance/dr-readiness-audit", lambda: audit_dr_readiness_cp4()),
+        ("os_hardening", "OS Hardening & Attack Surface", "CM-2 / CM-6 / CM-7", "/api/v1/sbom/os-hardening-baseline-audit", lambda: _sbom.audit_os_hardening_baseline_cm6()),
+        ("access_review_policy", "Access Reviews, Policies & CAPA", "AC-2(3) / CA-5 / PL-1", "/api/v1/compliance/access-review-policy-audit", lambda: audit_access_review_policy_ac2()),
+    ]
+
+    sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
+    pillars = []
+    all_actions = []
+    scores = []
+    passing = 0
+    warning = 0
+    failing = 0
+    total_crit_high = 0
+
+    for key, label, family, endpoint, fn in pillar_specs:
+        raw = fn()
+        sc, items = _extract_pillar_metrics(raw)
+        gr = _pillar_grade(sc)
+        st = "pass" if sc >= 85 else ("warn" if sc >= 70 else "fail")
+        if st == "pass":
+            passing += 1
+        elif st == "warn":
+            warning += 1
+        else:
+            failing += 1
+        crit_high = sum(1 for f in items if str(f.get("severity") or "").lower() in ("critical", "high"))
+        total_crit_high += crit_high
+        scores.append(sc)
+        pillars.append({
+            "key": key,
+            "name": label,
+            "control_family": family,
+            "endpoint": endpoint,
+            "score": sc,
+            "grade": gr,
+            "status": st,
+            "findings_total": len(items),
+            "critical_or_high": crit_high,
+        })
+        for f in items:
+            sev = str(f.get("severity") or "medium").lower()
+            all_actions.append({
+                "pillar": label,
+                "severity": sev,
+                "code": str(f.get("code") or "FINDING"),
+                "resource": str(f.get("resource") or key),
+                "detail": str(f.get("detail") or f.get("message") or ""),
+                "endpoint": endpoint,
+                "_rank": sev_rank.get(sev, 3),
+            })
+
+    overall = int(round(sum(scores) / max(1, len(scores))))
+    grade = _pillar_grade(overall)
+    all_actions.sort(key=lambda x: (x["_rank"], x["pillar"], x["code"]))
+    top_actions = [{k: v for k, v in a.items() if k != "_rank"} for a in all_actions[:limit_n]]
+
+    return {
+        "audited_at": now_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "frameworks": [
+            "NIST SP 800-53 Rev 5 (AC/AU/CA/CM/CP/IA/IR/PL/RA/SC/SI/SR)",
+            "FedRAMP Moderate / High",
+            "CMMC 2.0 Level 2",
+            "SOC 2 Type II / ISO 27001 / ISO 22301",
+            "OMB M-21-31 / DFARS 252.204-7012 / FIPS 140-3",
+        ],
+        "summary": {
+            "overall_score": overall,
+            "overall_grade": grade,
+            "pillars_total": len(pillars),
+            "pillars_passing": passing,
+            "pillars_warning": warning,
+            "pillars_failing": failing,
+            "total_findings": len(all_actions),
+            "critical_or_high_findings": total_crit_high,
+        },
+        "pillars": pillars,
+        "top_remediation_actions": top_actions,
+    }
+
+
+def _enterprise_server_posture_markdown(report: dict) -> str:
+    s = report["summary"]
+    lines = [
+        "# 12-Pillar Enterprise Server & Compliance Executive Posture Scorecard",
+        "",
+        f"- **Audited At:** {report['audited_at']}",
+        f"- **Overall Enterprise Score:** {s['overall_score']}/100 (Grade {s['overall_grade']})",
+        f"- **Pillar Status:** {s['pillars_passing']} Pass / {s['pillars_warning']} Warn / {s['pillars_failing']} Fail (of {s['pillars_total']})",
+        f"- **Findings:** {s['total_findings']} total ({s['critical_or_high_findings']} Critical/High)",
+        "",
+        "## Pillar Scorecard",
+        "",
+        "| Pillar | Control Family | Score | Grade | Status | Crit/High | Findings |",
+        "|---|---|---:|---|---|---:|---:|",
+    ]
+    for p in report["pillars"]:
+        lines.append(
+            f"| {p['name']} | {p['control_family']} | {p['score']} | {p['grade']} | {p['status'].upper()} | {p['critical_or_high']} | {p['findings_total']} |"
+        )
+    lines.extend(["", "## Top Prioritized Remediation Actions", "", "| Severity | Pillar | Code | Resource | Detail |", "|---|---|---|---|---|"])
+    for a in report["top_remediation_actions"]:
+        lines.append(f"| {a['severity']} | {a['pillar']} | {a['code']} | {a['resource']} | {a['detail']} |")
+    if not report["top_remediation_actions"]:
+        lines.append("| clean | all | CLEAN | enterprise | Zero open remediation findings across all 12 server compliance pillars |")
+    return chr(10).join(lines) + chr(10)
+
+
+@router.get("/api/v1/compliance/enterprise-server-posture")
+def api_enterprise_server_posture(request: Request, top_n: int = 15, format: str = "json"):
+    from . import apiq
+
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        u = user(request)
+        require(u, *VIEW)
+
+    report = audit_enterprise_server_posture(top_n=top_n)
+    if str(format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_enterprise_server_posture_markdown(report), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(report)

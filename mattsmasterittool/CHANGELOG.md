@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 1.0.0-beta.1 (2026-12-24)
+- Milestone Public Beta release (Ed25519-signed GitHub Prerelease + CycloneDX SBOM).
+- Added OT / ICS / SCADA Purdue-Model & IEC 62443-3-3 / NIST SP 800-82r3 Firewall Segmentation Auditor (`POST /api/v1/network/ot-ics-purdue/audit` and `/network/ot-ics-purdue/audit.md`).
+
 ## 0.99.0-beta.1 (2026-12-24)
 - Added Multi-Cloud VPC / Security-Group & Cloud Firewall Auditor (`app/p4/fw_cloud_vpc_sg.py`, JSON & Markdown).
 - Added FAR 52.219-9 Small Business Subcontracting Plan & eSRS Goals Auditor (JSON & Markdown, demo-seeded).

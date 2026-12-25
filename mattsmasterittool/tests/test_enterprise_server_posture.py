@@ -1,0 +1,42 @@
+"""Tests for Unified 12-Pillar Enterprise Server & Compliance Executive Posture Scorecard."""
+import os
+import tempfile
+
+
+def test_enterprise_server_posture_aggregates_all_12_pillars_and_markdown(monkeypatch):
+    with tempfile.TemporaryDirectory() as td:
+        db_file = os.path.join(td, "itops_posture.db")
+        monkeypatch.setenv("ITOPS_DB", db_file)
+        monkeypatch.setenv("DATA_DIR", td)
+
+        from app import db as dbmod
+        from app.p4 import grc
+
+        monkeypatch.setattr(dbmod, "DB_PATH", db_file)
+        dbmod.init()
+
+        rep = grc.audit_enterprise_server_posture(top_n=10)
+        assert rep["summary"]["pillars_total"] == 12
+        assert len(rep["pillars"]) == 12
+        assert 0 <= rep["summary"]["overall_score"] <= 100
+        assert rep["summary"]["overall_grade"] in ("A", "B", "C", "D", "F")
+        keys = {p["key"] for p in rep["pillars"]}
+        assert {
+            "fleet_drift",
+            "pki_tls",
+            "containers_800190",
+            "zero_trust_identity",
+            "change_control",
+            "incident_vuln_sla",
+            "vendor_scrm",
+            "audit_log_retention",
+            "crypto_posture",
+            "dr_readiness",
+            "os_hardening",
+            "access_review_policy",
+        } == keys
+
+        md = grc._enterprise_server_posture_markdown(rep)
+        assert "12-Pillar Enterprise Server & Compliance Executive Posture Scorecard" in md
+        assert "## Pillar Scorecard" in md
+        assert "## Top Prioritized Remediation Actions" in md
