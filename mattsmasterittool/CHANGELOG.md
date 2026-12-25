@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 0.89.1-beta.1 (2026-12-24)
+- Added CISO Multi-Vendor Firewall & Network Security Scorecard (`GET /api/v1/network/ciso-scorecard`).
+- Added NIST AC-2/AC-6/IA-2(1) & CISA ZTMM Identity Zero-Trust Auditor (`GET /api/v1/compliance/identity-zero-trust-audit`).
+- Added GWAC/IDIQ/GSA Vehicle Ceiling & Option-Window Auditor (`GET /api/v1/contracts/vehicle-ceiling-audit`) and Enterprise Tool-Consolidation TCO/ROI Proof-Pack Exporter (`GET /api/v1/exec/enterprise-tco-pack`).
+
 ## 0.89.0-beta.1 (2026-12-24)
 - Added NIST SP 800-190 Container & Image Compliance Auditor (`GET /api/v1/sbom/container-compliance-audit`) and 0.89 wave updates.
 

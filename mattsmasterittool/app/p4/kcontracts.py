@@ -4804,3 +4804,247 @@ def api_proposals_capture_roi_audit(request: Request):
             headers={"Content-Disposition": 'attachment; filename="mmit-capture-roi-audit.md"'},
         )
     return JSONResponse(rep)
+
+
+# ── v0.89: GWAC/IDIQ/GSA Vehicle Ceiling Auditor & Enterprise TCO/ROI Consolidation Proof-Pack ──
+
+def build_vehicle_ceiling_audit(threshold_pct: float = 85.0) -> dict:
+    """Audit GWAC/IDIQ/GSA MAS contract vehicle ceilings, funded burn %, headroom, and pending option exercise windows."""
+    now = dt.datetime.now(dt.timezone.utc)
+    now_s = now.strftime("%Y-%m-%d %H:%M:%S UTC")
+    today = now.date()
+    warn_pct = max(50.0, min(95.0, float(threshold_pct)))
+
+    contracts = _safe_rows(
+        "SELECT id, org_id, name, kind, start, end_date, value, status FROM fin_customer_contracts ORDER BY value DESC"
+    )
+    clins = _safe_rows("SELECT contract_id, clin, ceiling, funded FROM k_clins")
+    options = _safe_rows("SELECT contract_id, option_year, status, exercise_by, value FROM k_options WHERE status='Pending'")
+
+    clin_by_k: dict[int, list[dict]] = {}
+    for cl in clins:
+        clin_by_k.setdefault(int(cl["contract_id"]), []).append(cl)
+    opt_by_k: dict[int, list[dict]] = {}
+    for op in options:
+        opt_by_k.setdefault(int(op["contract_id"]), []).append(op)
+
+    vehicles = []
+    alerts = []
+    total_ceiling = 0.0
+    total_funded = 0.0
+    at_risk = 0
+
+    for c in contracts:
+        cid = int(c["id"])
+        st = str(c.get("status") or "Active").strip()
+        if st.lower() in ("closed", "terminated", "expired"):
+            continue
+        k_clins = clin_by_k.get(cid, [])
+        ceil_val = sum(_safe_float(x.get("ceiling")) for x in k_clins) or _safe_float(c.get("value"))
+        fund_val = sum(_safe_float(x.get("funded")) for x in k_clins)
+        headroom = max(0.0, ceil_val - fund_val)
+        util_pct = round((fund_val / ceil_val) * 100.0, 1) if ceil_val > 0 else 0.0
+        total_ceiling += ceil_val
+        total_funded += fund_val
+
+        # Option deadlines <= 90d
+        soon_opts = []
+        for op in opt_by_k.get(cid, []):
+            ex = str(op.get("exercise_by") or "")[:10]
+            try:
+                d_ex = dt.date.fromisoformat(ex)
+                days_left = (d_ex - today).days
+                if days_left <= 90:
+                    soon_opts.append({"option_year": op.get("option_year"), "exercise_by": ex, "days_left": days_left})
+            except Exception:
+                pass
+
+        severity = "ok"
+        reasons = []
+        if util_pct >= warn_pct:
+            severity = "critical"
+            reasons.append(f"Ceiling utilization {util_pct}% >= {warn_pct:.0f}% (mod/ceiling increase required)")
+        elif util_pct >= max(50.0, warn_pct - 15.0):
+            severity = "warning"
+            reasons.append(f"Ceiling utilization {util_pct}% approaching threshold")
+        if soon_opts:
+            if severity == "ok":
+                severity = "warning"
+            reasons.append(f"{len(soon_opts)} pending option(s) due within 90 days")
+
+        if severity != "ok":
+            at_risk += 1
+            alerts.append({"contract_id": cid, "name": c.get("name") or f"Contract #{cid}", "severity": severity, "reasons": reasons})
+
+        vehicles.append({
+            "contract_id": cid,
+            "name": c.get("name") or f"Contract #{cid}",
+            "kind": c.get("kind") or "IDIQ",
+            "status": st,
+            "ceiling": round(ceil_val, 2),
+            "funded": round(fund_val, 2),
+            "headroom": round(headroom, 2),
+            "utilization_pct": util_pct,
+            "clin_count": len(k_clins),
+            "pending_options_90d": soon_opts,
+            "severity": severity,
+        })
+
+    overall_util = round((total_funded / total_ceiling) * 100.0, 1) if total_ceiling > 0 else 0.0
+    health_score = 100.0 if not vehicles else round(max(0.0, ((len(vehicles) - at_risk) / len(vehicles)) * 100.0), 1)
+    return {
+        "generated_at": now_s,
+        "threshold_pct": warn_pct,
+        "vehicle_health_score": health_score,
+        "vehicle_health_grade": _letter_grade(health_score),
+        "summary": {
+            "active_vehicles": len(vehicles),
+            "at_risk_vehicles": at_risk,
+            "total_ceiling": round(total_ceiling, 2),
+            "total_funded": round(total_funded, 2),
+            "total_headroom": round(max(0.0, total_ceiling - total_funded), 2),
+            "overall_utilization_pct": overall_util,
+        },
+        "alerts": alerts[:50],
+        "vehicles": vehicles[:100],
+    }
+
+
+def render_vehicle_ceiling_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    lines = [
+        f"# GWAC / IDIQ / GSA Vehicle Ceiling & Headroom Audit — Grade {rep['vehicle_health_grade']} ({rep['vehicle_health_score']}%)",
+        f"- Generated: {rep['generated_at']}",
+        f"- Active Vehicles: **{s['active_vehicles']}** ({s['at_risk_vehicles']} at risk) | Overall Utilization: **{s['overall_utilization_pct']}%**",
+        f"- Portfolio Ceiling: **${s['total_ceiling']:,.2f}** | Funded: **${s['total_funded']:,.2f}** | Remaining Headroom: **${s['total_headroom']:,.2f}**",
+    ]
+    if rep["alerts"]:
+        lines.extend(["", "## Action Required"])
+        for a in rep["alerts"]:
+            lines.append(f"- **[{a['severity'].upper()}] {a['name']}**: {'; '.join(a['reasons'])}")
+    return "\n".join(lines) + "\n"
+
+
+_TCO_COUNT_SQL = {
+    "assets": "SELECT COUNT(*) AS n FROM assets",
+    "fin_customer_contracts": "SELECT COUNT(*) AS n FROM fin_customer_contracts",
+    "bd_opps": "SELECT COUNT(*) AS n FROM bd_opps",
+    "certs": "SELECT COUNT(*) AS n FROM certs",
+}
+
+
+def _table_count(tbl: str) -> int:
+    sql = _TCO_COUNT_SQL.get(tbl)
+    if not sql:
+        return 0
+    rows = _safe_rows(sql)
+    return int(rows[0]["n"]) if rows else 0
+
+
+def build_enterprise_tco_pack(seats: int = 25, firewalls: int = 10, servers: int = 50) -> dict:
+    """Quantify annual tool-consolidation TCO & ROI replacing point tools with MMIT, backed by live instance inventory."""
+    now_s = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    live_assets = _table_count("assets")
+    live_contracts = _table_count("fin_customer_contracts")
+    live_opps = _table_count("bd_opps")
+    live_certs = _table_count("certs")
+    live_fws = max(int(firewalls), 1)
+    live_srvs = max(int(servers), live_assets, 1)
+    live_seats = max(int(seats), 1)
+
+    # Conservative US enterprise/GovCon market reference ranges (USD/year)
+    replaced_tools = [
+        {"category": "Multi-Vendor Firewall Policy & HA/Compliance Auditor", "typical_annual_usd": round(live_fws * 1800.0, 2), "basis": f"{live_fws} firewalls x $1,800/yr"},
+        {"category": "PKI & TLS Certificate Lifecycle / Auto-Renewal Platform", "typical_annual_usd": round(max(live_certs, 25) * 120.0 + 6000.0, 2), "basis": f"{max(live_certs, 25)} certs + base automation"},
+        {"category": "CMMC L2 / FedRAMP / NIST 800-53 OSCAL GRC & POA&M Suite", "typical_annual_usd": 36000.0, "basis": "Mid-market federal GRC seat/tenant license"},
+        {"category": "Enterprise CMDB, DCIM, Patch-SLA & Drift Management", "typical_annual_usd": round(live_srvs * 180.0, 2), "basis": f"{live_srvs} managed endpoints x $180/yr"},
+        {"category": "GovCon Capture, Proposal BOE, EVM & CPARS Platform", "typical_annual_usd": round(live_seats * 1200.0, 2), "basis": f"{live_seats} BD/PM/finance users x $1,200/yr"},
+        {"category": "Syslog/SIEM Telemetry & Threat-Intel EDL Aggregator", "typical_annual_usd": 18000.0, "basis": "Entry enterprise ingest & EDL feed bundle"},
+    ]
+    legacy_total = round(sum(t["typical_annual_usd"] for t in replaced_tools), 2)
+    mmit_annual = round(max(12000.0, live_seats * 300.0), 2)
+    annual_savings = round(max(0.0, legacy_total - mmit_annual), 2)
+    savings_pct = round((annual_savings / legacy_total) * 100.0, 1) if legacy_total > 0 else 0.0
+    payback_months = round((mmit_annual / (annual_savings / 12.0)), 1) if annual_savings > 0 else 0.0
+
+    return {
+        "generated_at": now_s,
+        "sizing_inputs": {"seats": live_seats, "firewalls": live_fws, "servers_or_assets": live_srvs},
+        "live_instance_proof": {
+            "tracked_assets": live_assets,
+            "tracked_contracts": live_contracts,
+            "tracked_opportunities": live_opps,
+            "tracked_certificates": live_certs,
+            "offline_first_no_cdn": True,
+            "federal_frameworks": ["NIST SP 800-53 Rev 5", "CMMC 2.0 Level 2", "FedRAMP", "FAR/DFARS", "EIA-748 EVM", "OMB M-21-31", "CISA BOD 23-02"],
+        },
+        "summary": {
+            "legacy_point_tools_annual_usd": legacy_total,
+            "mmit_consolidated_annual_usd": mmit_annual,
+            "estimated_annual_savings_usd": annual_savings,
+            "three_year_savings_usd": round(annual_savings * 3.0, 2),
+            "cost_reduction_pct": savings_pct,
+            "estimated_payback_months": payback_months,
+            "tools_consolidated": len(replaced_tools),
+        },
+        "replaced_tool_breakdown": replaced_tools,
+    }
+
+
+def render_enterprise_tco_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    p = rep["live_instance_proof"]
+    lines = [
+        f"# MMIT Enterprise Tool-Consolidation TCO & ROI Proof Pack",
+        f"- Generated: {rep['generated_at']}",
+        f"- Legacy Point-Tool Stack ({s['tools_consolidated']} tools): **${s['legacy_point_tools_annual_usd']:,.2f}/yr**",
+        f"- Consolidated MMIT Annual Estimate: **${s['mmit_consolidated_annual_usd']:,.2f}/yr**",
+        f"- **Estimated Annual Savings: ${s['estimated_annual_savings_usd']:,.2f}/yr ({s['cost_reduction_pct']}% reduction) | 3-Year Savings: ${s['three_year_savings_usd']:,.2f}**",
+        f"- Live Instance Proof: {p['tracked_assets']} assets, {p['tracked_contracts']} contracts, {p['tracked_opportunities']} capture opps, {p['tracked_certificates']} certs",
+        "",
+        "## Replaced Point-Tool Breakdown",
+    ]
+    for t in rep["replaced_tool_breakdown"]:
+        lines.append(f"- **{t['category']}**: ${t['typical_annual_usd']:,.2f}/yr ({t['basis']})")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/vehicle-ceiling-audit")
+def api_contracts_vehicle_ceiling_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    try:
+        thr = float(p.get("threshold_pct") or 85.0)
+    except Exception:
+        thr = 85.0
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_vehicle_ceiling_audit(threshold_pct=thr)
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_vehicle_ceiling_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-vehicle-ceiling-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+@router.get("/api/v1/exec/enterprise-tco-pack")
+def api_exec_enterprise_tco_pack(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    def _gi(k: str, d: int) -> int:
+        try:
+            return max(1, min(100000, int(p.get(k) or d)))
+        except Exception:
+            return d
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_enterprise_tco_pack(seats=_gi("seats", 25), firewalls=_gi("firewalls", 10), servers=_gi("servers", 50))
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_enterprise_tco_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-enterprise-tco-pack.md"'},
+        )
+    return JSONResponse(rep)

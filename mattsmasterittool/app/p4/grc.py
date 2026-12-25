@@ -1207,3 +1207,175 @@ def api_pki_tls_lifecycle_audit(request: Request, warning_days: int = 30, max_li
     if str(format or "").lower() in ("md", "markdown"):
         return PlainTextResponse(_pki_tls_audit_markdown(report), media_type="text/markdown; charset=utf-8")
     return JSONResponse(report)
+
+
+def audit_identity_zero_trust(max_token_days: int = 90) -> dict:
+    """Audit Identity & Privileged Access against NIST SP 800-53 AC-2/AC-6/IA-2(1) and CISA Zero Trust Maturity Model."""
+    now_dt = datetime.now(timezone.utc)
+    now_ts = now_dt.timestamp()
+    max_tok_d = max(1, min(int(max_token_days or 90), 365))
+
+    users = []
+    try:
+        users = [dict(r) for r in q("SELECT id, username, groups, source FROM users ORDER BY id ASC")]
+    except Exception:
+        users = []
+
+    orgs = []
+    try:
+        orgs = [dict(r) for r in q("SELECT id, name, require_mfa FROM orgs ORDER BY id ASC")]
+    except Exception:
+        orgs = []
+
+    clients = []
+    try:
+        clients = [dict(r) for r in q("SELECT id, name, client_id, scopes, disabled FROM api_clients ORDER BY id ASC")]
+    except Exception:
+        clients = []
+
+    tokens = []
+    try:
+        tokens = [dict(r) for r in q("SELECT client_id, scopes, exp FROM api_tokens")]
+    except Exception:
+        tokens = []
+
+    findings = []
+    penalty = 0
+
+    total_users = len(users)
+    priv_users = [u for u in users if any(g.strip().lower() in ("admin", "isso", "superadmin") for g in str(u.get("groups") or "").split(","))]
+    local_priv_users = [u for u in priv_users if str(u.get("source") or "local").lower() == "local"]
+
+    if total_users > 0 and (len(priv_users) / total_users) > 0.35 and len(priv_users) >= 2:
+        findings.append({
+            "severity": "medium",
+            "control": "AC-6",
+            "code": "PRIVILEGED_SPRAWL",
+            "detail": f"{len(priv_users)}/{total_users} accounts hold Admin/ISSO privileges (>35% threshold)",
+        })
+        penalty += 12
+
+    if local_priv_users:
+        findings.append({
+            "severity": "medium",
+            "control": "IA-2(1)",
+            "code": "LOCAL_PRIVILEGED_ACCOUNTS",
+            "detail": f"{len(local_priv_users)} privileged account(s) use local auth instead of federated SSO/OIDC",
+        })
+        penalty += min(15, 5 * len(local_priv_users))
+
+    orgs_without_mfa = [o for o in orgs if not int(o.get("require_mfa") or 0)]
+    if orgs_without_mfa:
+        findings.append({
+            "severity": "high",
+            "control": "IA-2(1)",
+            "code": "ORG_MFA_NOT_ENFORCED",
+            "detail": f"{len(orgs_without_mfa)}/{len(orgs)} org(s) do not enforce mandatory MFA",
+        })
+        penalty += min(25, 12 * len(orgs_without_mfa))
+
+    active_clients = [c for c in clients if not int(c.get("disabled") or 0)]
+    broad_clients = [
+        c for c in active_clients
+        if "*" in str(c.get("scopes") or "") or ":write" in str(c.get("scopes") or "")
+    ]
+    if broad_clients:
+        findings.append({
+            "severity": "medium",
+            "control": "AC-6(1)",
+            "code": "BROAD_API_CLIENT_SCOPES",
+            "detail": f"{len(broad_clients)} active API client(s) hold wildcard or write scopes",
+        })
+        penalty += min(18, 6 * len(broad_clients))
+
+    long_lived_tokens = 0
+    expired_tokens = 0
+    for tk in tokens:
+        exp = float(tk.get("exp") or 0)
+        if exp <= 0:
+            long_lived_tokens += 1
+        elif exp < now_ts:
+            expired_tokens += 1
+        elif (exp - now_ts) > (max_tok_d * 86400):
+            long_lived_tokens += 1
+
+    if long_lived_tokens:
+        findings.append({
+            "severity": "high",
+            "control": "AC-2",
+            "code": "LONG_LIVED_API_TOKENS",
+            "detail": f"{long_lived_tokens} API token(s) exceed {max_tok_d}-day TTL or have no expiry",
+        })
+        penalty += min(20, 10 * long_lived_tokens)
+
+    if expired_tokens:
+        findings.append({
+            "severity": "low",
+            "control": "AC-2(3)",
+            "code": "STALE_EXPIRED_TOKENS",
+            "detail": f"{expired_tokens} expired token(s) remain unpurged in api_tokens",
+        })
+        penalty += 5
+
+    score = max(0, 100 - penalty)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    zt_stage = "Optimal" if score >= 90 else ("Advanced" if score >= 75 else ("Initial" if score >= 55 else "Traditional"))
+
+    return {
+        "audited_at": now_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "frameworks": ["NIST SP 800-53 AC-2/AC-6/IA-2(1)", "CISA Zero Trust Maturity Model (Identity)"],
+        "summary": {
+            "score": score,
+            "grade": grade,
+            "zero_trust_stage": zt_stage,
+            "total_users": total_users,
+            "privileged_users": len(priv_users),
+            "local_privileged_users": len(local_priv_users),
+            "orgs_without_mfa": len(orgs_without_mfa),
+            "active_api_clients": len(active_clients),
+            "broad_api_clients": len(broad_clients),
+            "long_lived_tokens": long_lived_tokens,
+            "expired_tokens": expired_tokens,
+            "finding_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+def _identity_zero_trust_markdown(report: dict) -> str:
+    s = report["summary"]
+    lines = [
+        "# Zero Trust Identity & Privileged Access Compliance Audit",
+        "",
+        f"- **Audited At:** {report['audited_at']}",
+        f"- **Score:** {s['score']}/100 (Grade {s['grade']}, CISA ZT Stage: {s['zero_trust_stage']})",
+        f"- **Users / Privileged / Local-Priv:** {s['total_users']} / {s['privileged_users']} / {s['local_privileged_users']}",
+        f"- **Orgs Missing Mandatory MFA:** {s['orgs_without_mfa']}",
+        f"- **Active API Clients / Broad-Scope:** {s['active_api_clients']} / {s['broad_api_clients']}",
+        f"- **Long-Lived / Expired Tokens:** {s['long_lived_tokens']} / {s['expired_tokens']}",
+        "",
+        "| Severity | Control | Code | Detail |",
+        "|---|---|---|---|",
+    ]
+    for f in report["findings"]:
+        lines.append(f"| {f['severity']} | {f['control']} | {f['code']} | {f['detail']} |")
+    if not report["findings"]:
+        lines.append("| clean | AC-2/IA-2 | CLEAN | No identity or privileged-access findings |")
+    return chr(10).join(lines) + chr(10)
+
+
+@router.get("/api/v1/compliance/identity-zero-trust-audit")
+def api_identity_zero_trust_audit(request: Request, max_token_days: int = 90, format: str = "json"):
+    from . import apiq
+
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        u = user(request)
+        require(u, *VIEW)
+
+    report = audit_identity_zero_trust(max_token_days=max_token_days)
+    if str(format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_identity_zero_trust_markdown(report), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(report)
