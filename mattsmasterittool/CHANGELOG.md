@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 14.7.0-beta.1 (2026-12-25) — 365 Combined Posture Domains & Pillars (265 Server + 100 Network), TISAX/ISO 21434 CSMS & Proxy/BGP-RPKI/gNMI/OT-SCADA FW Suite
+
+### Highlights
+- **265-Pillar Enterprise Server Posture Milestone (`v1450-server-posture-265p-milestone`):**
+  - Added Pillars 261–265 (BackupDR, AnsibleRunner, AuditPBC, AuthLockout, VulnScanner), bringing MMIT to **365 Combined Posture Domains & Pillars** (100 Network + 265 Server).
+- **TISAX (VDA ISA 6.0) & ISO/SAE 21434 Vehicle CSMS Auditor (`v1440-tisax-vda-iso21434-csms-audit`):**
+  - Added automotive / manufacturing supplier security & UNECE WP.29 R155-R156 CSMS auditor with demo seeding.
+- **Enterprise Network & Firewall v14.7.0 Suite (`v1470-fw-proxy-bgpsec-telem-otscada-suite`, `FWV51A`–`FWV51D`):**
+  - Edge Reverse Proxy HTTP Smuggling/H2 (`POST /api/v1/network/edge-proxy-http-smuggling-h2-sec/audit` + `.md`).
+  - BGP RPKI ROV / IRR / ASPA Route-Leak Guard (`POST /api/v1/network/bgp-rpki-rov-aspa-route-leak-sec/audit` + `.md`).
+  - Network Telemetry Streaming gNMI / IPFIX / sFlow SIEM Pipeline (`POST /api/v1/network/net-telemetry-gnmi-ipfix-siem-sec/audit` + `.md`).
+  - OT/ICS SCADA Modbus / DNP3 / IEC 61850 Purdue & Data-Diode (`POST /api/v1/network/ot-ics-scada-purdue-diode-sec/audit` + `.md`).
+
 ## 14.6.0-beta.1 (2026-12-25) — OMB M-22-09 / DoD ZT FY2027 / CISA ZTMM v2.0 Auditor & PCI-CDE / Wi-Fi 6E-7 / Ransomware Canary / Authoritative DNS FW Suite
 
 ### Highlights

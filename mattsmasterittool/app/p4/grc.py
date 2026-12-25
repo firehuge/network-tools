@@ -2680,6 +2680,11 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("server_ad_directory_audit_failures_and_mutations_audit", "Active Directory Admin Action Failures & Unattributed Changes", "NIST AU-2 / Directory Change Accountability", "/api/v1/compliance/server-ad-directory-audit-failures-and-mutations-audit", lambda: audit_server_ad_directory_audit_failures_and_mutations_audit()),
         ("server_servicenow_sync_failure_and_error_audit", "ServiceNow ITSM/CMDB Integration Sync Failures & HTTP Errors", "ITIL 4 / CMDB Synchronization Integrity", "/api/v1/compliance/server-servicenow-sync-failure-and-error-audit", lambda: audit_server_servicenow_sync_failure_and_error_audit()),
         ("server_background_activity_job_failure_and_stall_audit", "Platform Background Activity Job Failures & Stalled Workers", "SRE Reliability / Automation Job Health", "/api/v1/compliance/server-background-activity-job-failure-and-stall-audit", lambda: audit_server_background_activity_job_failure_and_stall_audit()),
+        ("server_backup_restore_dr_test_audit", "DR Backup Restore Schedule & Integrity Verification", "DR Resilience / Backup Verification", "/api/v1/compliance/server-backup-restore-dr-test-audit", lambda: audit_server_backup_restore_dr_test_audit()),
+        ("server_ansible_runner_execution_and_drift_audit", "Ansible Automation Runner Execution & Playbook Failures", "Configuration Automation / IaC Governance", "/api/v1/compliance/server-ansible-runner-execution-and-drift-audit", lambda: audit_server_ansible_runner_execution_and_drift_audit()),
+        ("server_audit_pbc_overdue_and_window_readiness_audit", "Active Audit Window PBC Overdue & Evidence Gaps", "Audit Readiness / Evidence Collection", "/api/v1/compliance/server-audit-pbc-overdue-and-window-readiness-audit", lambda: audit_server_audit_pbc_overdue_and_window_readiness_audit()),
+        ("server_auth_lockout_and_stepup_failure_audit", "Authentication Lockout Storms & AD Step-Up Failures", "Identity Defense / Brute-Force Protection", "/api/v1/compliance/server-auth-lockout-and-stepup-failure-audit", lambda: audit_server_auth_lockout_and_stepup_failure_audit()),
+        ("server_vuln_scanner_target_and_high_cvss_audit", "Vulnerability Scanner Target Health & High-CVSS Exposure", "Vulnerability Management / Patch SLA", "/api/v1/compliance/server-vuln-scanner-target-and-high-cvss-audit", lambda: audit_server_vuln_scanner_target_and_high_cvss_audit()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -10466,5 +10471,441 @@ async def api_server_background_activity_job_failure_and_stall_audit(request: Re
         return err
     data = audit_server_background_activity_job_failure_and_stall_audit()
     if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(data)
+
+
+# ── Pillar 261: DR Backup Restore Schedule & Integrity Verification ──────────
+def audit_server_backup_restore_dr_test_audit() -> dict:
+    """Audit backup_restore_schedules and backup_restore_tests for disabled DR tests, failures, and broken integrity."""
+    import datetime as _dt
+    from ..db import q as _q
+
+    now = _dt.datetime.now(_dt.timezone.utc)
+    cutoff_30d = (now - _dt.timedelta(days=30)).isoformat()
+    scheds = _q("SELECT org_id, enabled, cadence, alert_on_failure, last_run_at, last_status FROM backup_restore_schedules")
+    tests = _q(
+        "SELECT id, org_id, backup_name, status, integrity_ok, parity_status, audit_chain_status, created_at "
+        "FROM backup_restore_tests ORDER BY id DESC LIMIT 100"
+    )
+    findings = []
+    disabled_scheds = 0
+    failed_tests = 0
+    broken_integrity = 0
+
+    for s in scheds:
+        if not s.get("enabled"):
+            disabled_scheds += 1
+            findings.append({
+                "severity": "high",
+                "code": "DR_RESTORE_SCHEDULE_DISABLED",
+                "resource": f"org:{s.get('org_id')}",
+                "detail": f"Automated backup restore test schedule disabled (cadence={s.get('cadence') or 'disabled'}).",
+                "remediation": "Enable recurring automated backup restore verification (NIST CP-9 / CP-10).",
+            })
+        elif (s.get("last_status") or "").lower() in ("failed", "fail", "error"):
+            findings.append({
+                "severity": "critical",
+                "code": "DR_RESTORE_SCHEDULE_FAILED",
+                "resource": f"org:{s.get('org_id')}",
+                "detail": f"Last scheduled backup restore test failed (status={s.get('last_status')}).",
+                "remediation": "Investigate restore failure and re-run DR integrity verification.",
+            })
+        elif s.get("last_run_at") and str(s.get("last_run_at")) < cutoff_30d:
+            findings.append({
+                "severity": "medium",
+                "code": "DR_RESTORE_SCHEDULE_STALE",
+                "resource": f"org:{s.get('org_id')}",
+                "detail": f"Last backup restore test older than 30 days ({s.get('last_run_at')}).",
+                "remediation": "Execute a fresh DR restore test within the 30-day cadence.",
+            })
+        if s.get("enabled") and not s.get("alert_on_failure"):
+            findings.append({
+                "severity": "medium",
+                "code": "DR_RESTORE_ALERTING_OFF",
+                "resource": f"org:{s.get('org_id')}",
+                "detail": "Backup restore schedule has alert_on_failure disabled.",
+                "remediation": "Enable failure alerting on backup restore schedules.",
+            })
+
+    for t in tests:
+        st = (t.get("status") or "").lower()
+        parity = (t.get("parity_status") or "").lower()
+        chain = (t.get("audit_chain_status") or "").lower()
+        if st not in ("passed", "pass", "ok", "success"):
+            failed_tests += 1
+            findings.append({
+                "severity": "critical",
+                "code": "DR_RESTORE_TEST_FAILED",
+                "resource": t.get("backup_name") or f"test:{t.get('id')}",
+                "detail": f"Backup restore test #{t.get('id')} status={t.get('status')} parity={parity} chain={chain}.",
+                "remediation": "Verify backup archive integrity and remediate restore failure.",
+            })
+        elif not t.get("integrity_ok") or parity not in ("pass", "ok", "match") or chain in ("broken", "invalid", "fail"):
+            broken_integrity += 1
+            findings.append({
+                "severity": "high",
+                "code": "DR_RESTORE_INTEGRITY_MISMATCH",
+                "resource": t.get("backup_name") or f"test:{t.get('id')}",
+                "detail": f"Restore test #{t.get('id')} integrity_ok={t.get('integrity_ok')} parity={parity} chain={chain}.",
+                "remediation": "Re-verify SQLite integrity, table parity, and audit log hash chain.",
+            })
+
+    pen = sum(20 if f["severity"] == "critical" else 12 if f["severity"] == "high" else 6 for f in findings)
+    score = max(0, 100 - pen)
+    status = "pass" if score >= 85 and not any(f["severity"] == "critical" for f in findings) else ("warn" if score >= 60 else "fail")
+    return {
+        "pillar": "server_backup_restore_dr_test_audit",
+        "title": "DR Backup Restore Schedule & Integrity Verification Audit",
+        "score": score,
+        "status": status,
+        "summary": {
+            "schedules_checked": len(scheds),
+            "tests_checked": len(tests),
+            "disabled_schedules": disabled_scheds,
+            "failed_tests": failed_tests,
+            "broken_integrity": broken_integrity,
+            "findings_count": len(findings),
+        },
+        "findings": findings[:50],
+    }
+
+
+@router.get("/api/v1/compliance/server-backup-restore-dr-test-audit")
+async def api_server_backup_restore_dr_test_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_backup_restore_dr_test_audit()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(data)
+
+
+# ── Pillar 262: Ansible Automation Runner Execution & Playbook Failures ──────
+def audit_server_ansible_runner_execution_and_drift_audit() -> dict:
+    """Audit ansible_runner_configs and ansible_runner_runs for failed playbooks and non-zero return codes."""
+    from ..db import q as _q
+
+    cfgs = _q("SELECT id, org_id, enabled, playbook_root, default_timeout_sec FROM ansible_runner_configs")
+    runs = _q(
+        "SELECT id, org_id, playbook, status, rc, target_count, check_mode, actor, started_at, finished_at "
+        "FROM ansible_runner_runs ORDER BY id DESC LIMIT 100"
+    )
+    findings = []
+    failed_runs = 0
+    nonzero_rc = 0
+
+    for c in cfgs:
+        if c.get("enabled") and not (c.get("playbook_root") or "").strip():
+            findings.append({
+                "severity": "medium",
+                "code": "ANSIBLE_PLAYBOOK_ROOT_MISSING",
+                "resource": f"org:{c.get('org_id')}",
+                "detail": "Ansible runner enabled without a configured playbook_root.",
+                "remediation": "Set a validated, version-controlled playbook_root directory (NIST CM-3).",
+            })
+
+    for r in runs:
+        st = (r.get("status") or "").lower()
+        rc = r.get("rc")
+        is_apply = not bool(r.get("check_mode"))
+        if st in ("failed", "error", "timeout", "aborted"):
+            failed_runs += 1
+            findings.append({
+                "severity": "critical" if is_apply else "high",
+                "code": "ANSIBLE_PLAYBOOK_RUN_FAILED",
+                "resource": r.get("playbook") or f"run:{r.get('id')}",
+                "detail": f"Run #{r.get('id')} status={r.get('status')} rc={rc} targets={r.get('target_count')} check_mode={r.get('check_mode')}.",
+                "remediation": "Inspect playbook output, correct host drift or task error, and re-run in check mode first.",
+            })
+        elif rc is not None and int(rc) != 0:
+            nonzero_rc += 1
+            findings.append({
+                "severity": "high" if is_apply else "medium",
+                "code": "ANSIBLE_PLAYBOOK_NONZERO_RC",
+                "resource": r.get("playbook") or f"run:{r.get('id')}",
+                "detail": f"Run #{r.get('id')} exited with rc={rc} across {r.get('target_count')} target(s).",
+                "remediation": "Review non-zero Ansible exit code and verify idempotent convergence.",
+            })
+
+    pen = sum(20 if f["severity"] == "critical" else 12 if f["severity"] == "high" else 6 for f in findings)
+    score = max(0, 100 - pen)
+    status = "pass" if score >= 85 and not any(f["severity"] == "critical" for f in findings) else ("warn" if score >= 60 else "fail")
+    return {
+        "pillar": "server_ansible_runner_execution_and_drift_audit",
+        "title": "Ansible Automation Runner Execution & Playbook Failures Audit",
+        "score": score,
+        "status": status,
+        "summary": {
+            "configs_checked": len(cfgs),
+            "runs_checked": len(runs),
+            "failed_runs": failed_runs,
+            "nonzero_rc": nonzero_rc,
+            "findings_count": len(findings),
+        },
+        "findings": findings[:50],
+    }
+
+
+@router.get("/api/v1/compliance/server-ansible-runner-execution-and-drift-audit")
+async def api_server_ansible_runner_execution_and_drift_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ansible_runner_execution_and_drift_audit()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(data)
+
+
+# ── Pillar 263: Active Audit Window PBC Overdue & Evidence Gaps ──────────────
+def audit_server_audit_pbc_overdue_and_window_readiness_audit() -> dict:
+    """Audit active audit_window PBC items for overdue requests, missing evidence artifacts, and unassigned owners."""
+    import datetime as _dt
+    from ..db import q as _q
+
+    today = _dt.datetime.now(_dt.timezone.utc).date().isoformat()
+    windows = _q("SELECT id, title, status, ends_at FROM audit_window")
+    active_ids = {w["id"] for w in windows if (w.get("status") or "").lower() not in ("closed", "archived", "cancelled")}
+    items = _q(
+        "SELECT id, window_id, ref_code, title, control_id, owner_username, due_date, status, evidence_artifact_id "
+        "FROM audit_pbc_item"
+    )
+    findings = []
+    overdue = 0
+    missing_evidence = 0
+    unassigned = 0
+
+    for it in items:
+        if active_ids and it.get("window_id") not in active_ids:
+            continue
+        st = (it.get("status") or "").lower()
+        if st in ("accepted", "closed", "complete", "completed", "waived"):
+            continue
+        due = (it.get("due_date") or "").strip()
+        if due and due < today:
+            overdue += 1
+            findings.append({
+                "severity": "critical",
+                "code": "AUDIT_PBC_ITEM_OVERDUE",
+                "resource": it.get("ref_code") or f"pbc:{it.get('id')}",
+                "detail": f"PBC '{it.get('title')}' (control={it.get('control_id') or 'n/a'}) overdue since {due} (status={st}).",
+                "remediation": "Upload required audit evidence and mark PBC submitted for auditor review (NIST CA-2).",
+            })
+        if st in ("submitted", "in_review", "ready") and not it.get("evidence_artifact_id"):
+            missing_evidence += 1
+            findings.append({
+                "severity": "high",
+                "code": "AUDIT_PBC_EVIDENCE_MISSING",
+                "resource": it.get("ref_code") or f"pbc:{it.get('id')}",
+                "detail": f"PBC '{it.get('title')}' is in status '{st}' without a linked evidence_artifact_id.",
+                "remediation": "Attach a hashed evidence artifact to the PBC item.",
+            })
+        if not (it.get("owner_username") or "").strip():
+            unassigned += 1
+            findings.append({
+                "severity": "medium",
+                "code": "AUDIT_PBC_OWNER_UNASSIGNED",
+                "resource": it.get("ref_code") or f"pbc:{it.get('id')}",
+                "detail": f"Open PBC '{it.get('title')}' has no assigned owner_username.",
+                "remediation": "Assign a control owner responsible for evidence delivery.",
+            })
+
+    pen = sum(20 if f["severity"] == "critical" else 12 if f["severity"] == "high" else 6 for f in findings)
+    score = max(0, 100 - pen)
+    status = "pass" if score >= 85 and not any(f["severity"] == "critical" for f in findings) else ("warn" if score >= 60 else "fail")
+    return {
+        "pillar": "server_audit_pbc_overdue_and_window_readiness_audit",
+        "title": "Active Audit Window PBC Overdue & Evidence Gaps Audit",
+        "score": score,
+        "status": status,
+        "summary": {
+            "windows_checked": len(windows),
+            "pbc_items_checked": len(items),
+            "overdue_items": overdue,
+            "missing_evidence": missing_evidence,
+            "unassigned_items": unassigned,
+            "findings_count": len(findings),
+        },
+        "findings": findings[:50],
+    }
+
+
+@router.get("/api/v1/compliance/server-audit-pbc-overdue-and-window-readiness-audit")
+async def api_server_audit_pbc_overdue_and_window_readiness_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_audit_pbc_overdue_and_window_readiness_audit()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(data)
+
+
+# ── Pillar 264: Authentication Lockout Storms & AD Step-Up Failures ──────────
+def audit_server_auth_lockout_and_stepup_failure_audit() -> dict:
+    """Audit auth_lock active lockouts and ad_stepup_fail repeated MFA/step-up failures."""
+    import time as _time
+    from ..db import q as _q
+
+    now_epoch = _time.time()
+    locks = _q("SELECT scope, k, until, strikes, created, reason FROM auth_lock")
+    stepups = _q("SELECT username, COUNT(*) AS cnt FROM ad_stepup_fail GROUP BY username")
+    findings = []
+    active_locks = 0
+    repeat_stepup_users = 0
+
+    for lk in locks:
+        until = float(lk.get("until") or 0)
+        strikes = int(lk.get("strikes") or 0)
+        if until > now_epoch:
+            active_locks += 1
+            findings.append({
+                "severity": "critical" if strikes >= 5 else "high",
+                "code": "AUTH_LOCKOUT_ACTIVE",
+                "resource": f"{lk.get('scope')}:{lk.get('k')}",
+                "detail": f"Active lockout with {strikes} strike(s) (reason={lk.get('reason') or 'repeated_auth_failure'}).",
+                "remediation": "Investigate source IP/account for brute-force or credential stuffing (NIST AC-7).",
+            })
+        elif strikes >= 5:
+            findings.append({
+                "severity": "medium",
+                "code": "AUTH_REPEATED_STRIKES",
+                "resource": f"{lk.get('scope')}:{lk.get('k')}",
+                "detail": f"Historical lockout record with {strikes} strikes.",
+                "remediation": "Review auth logs and confirm account/IP is not under ongoing attack.",
+            })
+
+    for su in stepups:
+        cnt = int(su.get("cnt") or 0)
+        if cnt >= 3:
+            repeat_stepup_users += 1
+            findings.append({
+                "severity": "high" if cnt >= 5 else "medium",
+                "code": "AD_STEPUP_FAILURE_SPIKE",
+                "resource": su.get("username") or "unknown",
+                "detail": f"Principal '{su.get('username')}' recorded {cnt} AD step-up authentication failures.",
+                "remediation": "Verify MFA/step-up token health and check for unauthorized privilege escalation attempts (NIST IA-2).",
+            })
+
+    pen = sum(20 if f["severity"] == "critical" else 12 if f["severity"] == "high" else 6 for f in findings)
+    score = max(0, 100 - pen)
+    status = "pass" if score >= 85 and not any(f["severity"] == "critical" for f in findings) else ("warn" if score >= 60 else "fail")
+    return {
+        "pillar": "server_auth_lockout_and_stepup_failure_audit",
+        "title": "Authentication Lockout Storms & AD Step-Up Failures Audit",
+        "score": score,
+        "status": status,
+        "summary": {
+            "lock_records_checked": len(locks),
+            "active_locks": active_locks,
+            "stepup_principals_checked": len(stepups),
+            "repeat_stepup_users": repeat_stepup_users,
+            "findings_count": len(findings),
+        },
+        "findings": findings[:50],
+    }
+
+
+@router.get("/api/v1/compliance/server-auth-lockout-and-stepup-failure-audit")
+async def api_server_auth_lockout_and_stepup_failure_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_auth_lockout_and_stepup_failure_audit()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(data)
+
+
+# ── Pillar 265: Vulnerability Scanner Target Health & High-CVSS Exposure ─────
+def audit_server_vuln_scanner_target_and_high_cvss_audit() -> dict:
+    """Audit vs_targets scan health/freshness and vs_vuln critical/high CVSS vulnerability exposure."""
+    import datetime as _dt
+    from ..db import q as _q
+
+    cutoff_14d = (_dt.datetime.now(_dt.timezone.utc) - _dt.timedelta(days=14)).isoformat()
+    targets = _q("SELECT id, asset_id, host, cred_id, enabled, os, last_scan, last_status, pkg_count FROM vs_targets")
+    vulns = _q("SELECT id, cves, cvss, summary, fixed FROM vs_vuln WHERE cvss >= 7.0 ORDER BY cvss DESC LIMIT 100")
+    findings = []
+    failed_targets = 0
+    stale_targets = 0
+    critical_vulns = 0
+    high_vulns = 0
+
+    for t in targets:
+        if not t.get("enabled"):
+            continue
+        st = (t.get("last_status") or "").lower()
+        ls = (t.get("last_scan") or "").strip()
+        host = t.get("host") or f"target:{t.get('id')}"
+        if st in ("failed", "error", "unreachable", "timeout"):
+            failed_targets += 1
+            findings.append({
+                "severity": "high",
+                "code": "VULN_SCAN_TARGET_FAILED",
+                "resource": host,
+                "detail": f"Vulnerability scan target '{host}' last_status={t.get('last_status')}.",
+                "remediation": "Restore scanner credential/reachability and re-scan host (NIST RA-5).",
+            })
+        elif not ls or ls < cutoff_14d:
+            stale_targets += 1
+            findings.append({
+                "severity": "medium",
+                "code": "VULN_SCAN_TARGET_STALE",
+                "resource": host,
+                "detail": f"Enabled target '{host}' has stale or missing last_scan ({ls or 'never'}).",
+                "remediation": "Run authenticated package vulnerability scan within the 14-day SLA.",
+            })
+
+    for v in vulns:
+        cvss = float(v.get("cvss") or 0.0)
+        if cvss >= 9.0:
+            critical_vulns += 1
+            findings.append({
+                "severity": "critical",
+                "code": "VULN_CRITICAL_CVSS_OPEN",
+                "resource": v.get("id") or "vuln",
+                "detail": f"Critical vulnerability {v.get('id')} (CVSS {cvss:.1f}, fixed={v.get('fixed') or 'pending'}): {(v.get('summary') or '')[:120]}.",
+                "remediation": "Prioritize emergency patching within critical SLA (NIST SI-2).",
+            })
+        else:
+            high_vulns += 1
+            findings.append({
+                "severity": "high",
+                "code": "VULN_HIGH_CVSS_OPEN",
+                "resource": v.get("id") or "vuln",
+                "detail": f"High vulnerability {v.get('id')} (CVSS {cvss:.1f}, fixed={v.get('fixed') or 'pending'}).",
+                "remediation": "Schedule package upgrade to fixed version.",
+            })
+
+    pen = sum(20 if f["severity"] == "critical" else 12 if f["severity"] == "high" else 6 for f in findings)
+    score = max(0, 100 - pen)
+    status = "pass" if score >= 85 and not any(f["severity"] == "critical" for f in findings) else ("warn" if score >= 60 else "fail")
+    return {
+        "pillar": "server_vuln_scanner_target_and_high_cvss_audit",
+        "title": "Vulnerability Scanner Target Health & High-CVSS Exposure Audit",
+        "score": score,
+        "status": status,
+        "summary": {
+            "targets_checked": len(targets),
+            "failed_targets": failed_targets,
+            "stale_targets": stale_targets,
+            "critical_vulns": critical_vulns,
+            "high_vulns": high_vulns,
+            "findings_count": len(findings),
+        },
+        "findings": findings[:50],
+    }
+
+
+@router.get("/api/v1/compliance/server-vuln-scanner-target-and-high-cvss-audit")
+async def api_server_vuln_scanner_target_and_high_cvss_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_vuln_scanner_target_and_high_cvss_audit()
+    if format == "md":
         return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
     return JSONResponse(data)

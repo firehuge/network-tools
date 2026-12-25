@@ -564,6 +564,7 @@ def migrate():
         c.executescript(SEC_CYBER_DISC_SCHEMA)
         c.executescript(CIRCIA_TSA_SCHEMA)
         c.executescript(ZTMM_M2209_SCHEMA)
+        c.executescript(TISAX_CSMS_SCHEMA)
         c.execute("CREATE TABLE IF NOT EXISTS fin_customer_contracts(id INTEGER PRIMARY KEY, org_id INTEGER, opp_id INTEGER, name TEXT, kind TEXT, start TEXT, end_date TEXT, value REAL, status TEXT DEFAULT 'Active', notes TEXT, created TEXT)")
         have = {r[1] for r in c.execute("PRAGMA table_info(fin_customer_contracts)").fetchall()}
         for col, decl in K_COLS:
@@ -25816,6 +25817,30 @@ CREATE TABLE IF NOT EXISTS k_ztmm_dod_m2209_programs (
 );
 """
 
+TISAX_CSMS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_tisax_vda_csms_suppliers (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER,
+    supplier_code TEXT NOT NULL,
+    supplier_name TEXT NOT NULL,
+    supply_tier TEXT NOT NULL DEFAULT 'tier1_ecu',
+    enx_scope_id TEXT,
+    required_al_level TEXT NOT NULL DEFAULT 'AL3',
+    achieved_al_level TEXT NOT NULL DEFAULT 'none',
+    tisax_label_expiry TEXT,
+    prototype_protection_required INTEGER NOT NULL DEFAULT 0,
+    prototype_protection_verified INTEGER NOT NULL DEFAULT 0,
+    iso21434_csms_certified INTEGER NOT NULL DEFAULT 0,
+    unece_r155_r156_compliant INTEGER NOT NULL DEFAULT 0,
+    tara_last_updated_date TEXT,
+    open_major_nonconformities INTEGER NOT NULL DEFAULT 0,
+    owner_name TEXT,
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (org_id, supplier_code)
+);
+"""
+
 
 CIRCIA_TSA_SECTORS = ("energy_pipeline", "aviation", "rail_transit", "maritime", "water_wastewater", "dib_federal")
 
@@ -26472,5 +26497,357 @@ def api_contracts_omb_m2209_dod_ztmm_maturity_audit(request: Request):
             render_omb_m2209_dod_ztmm_maturity_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-omb-m2209-dod-ztmm-maturity-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+
+TISAX_CSMS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_tisax_vda_csms_suppliers (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER,
+    supplier_code TEXT NOT NULL,
+    supplier_name TEXT NOT NULL,
+    supply_tier TEXT NOT NULL DEFAULT 'tier1_ecu',
+    enx_scope_id TEXT,
+    required_al_level TEXT NOT NULL DEFAULT 'AL3',
+    achieved_al_level TEXT NOT NULL DEFAULT 'none',
+    tisax_label_expiry TEXT,
+    prototype_protection_required INTEGER NOT NULL DEFAULT 0,
+    prototype_protection_verified INTEGER NOT NULL DEFAULT 0,
+    iso21434_csms_certified INTEGER NOT NULL DEFAULT 0,
+    unece_r155_r156_compliant INTEGER NOT NULL DEFAULT 0,
+    tara_last_updated_date TEXT,
+    open_major_nonconformities INTEGER NOT NULL DEFAULT 0,
+    owner_name TEXT,
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (org_id, supplier_code)
+);
+"""
+
+
+TISAX_CSMS_TIERS = ("oem", "tier1_ecu", "tier1_powertrain", "tier2_component", "prototype_lab")
+
+
+TISAX_CSMS_STATUSES = ("pass", "warn", "fail")
+
+
+TISAX_CSMS_REQUIRED_AL = ("AL2", "AL3")
+
+
+TISAX_AL_RANK = {"none": 0, "AL1": 1, "AL2": 2, "AL3": 3}
+
+
+TISAX_CSMS_CROSSWALK_IDS = [
+    "TISAX-VDA-ISA-6.0",
+    "ENX-TISAX-AL3-Label",
+    "VDA-Prototype-Protection",
+    "ISO-SAE-21434-CSMS",
+    "UNECE-WP29-R155-R156",
+]
+
+
+TISAX_LABEL_EXPIRY_WARN_DAYS = 90
+
+
+TISAX_TARA_MAX_DAYS = 365
+
+
+def ensure_tisax_vda_csms_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(TISAX_CSMS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _tisax_csms_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def _tisax_al(v, default: str = "none") -> str:
+    s = str(v or "").strip().upper()
+    if s in ("", "NONE"):
+        return default if s == "" else "none"
+    if s in ("AL1", "AL2", "AL3"):
+        return s
+    if s in ("1", "2", "3"):
+        return "AL" + s
+    return default
+
+
+def build_tisax_vda_iso21434_csms_audit(supply_tier: str = "", status: str = "", required_al_level: str = "",
+                                        iso21434_csms_certified=None, has_major_nonconformity=None, q: str = "") -> dict:
+    """Audit automotive and manufacturing suppliers against TISAX (VDA ISA 6.0) assessment levels, ENX labels, prototype protection, ISO/SAE 21434 CSMS, UNECE WP.29 R155/R156 and TARA freshness."""
+    ensure_tisax_vda_csms_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    tier_filter = str(supply_tier or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if tier_filter not in TISAX_CSMS_TIERS:
+        tier_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in TISAX_CSMS_STATUSES:
+        status_filter = ""
+    al_filter = str(required_al_level or "").strip().upper()
+    if al_filter in ("2", "3"):
+        al_filter = "AL" + al_filter
+    if al_filter not in TISAX_CSMS_REQUIRED_AL:
+        al_filter = ""
+    iso_filter = _vt_bool_filter(iso21434_csms_certified)
+    nc_filter = _vt_bool_filter(has_major_nonconformity)
+    q_filter = str(q or "").strip().lower()
+
+    rows = _safe_rows(
+        "SELECT id, org_id, supplier_code, supplier_name, supply_tier, enx_scope_id, required_al_level, "
+        "achieved_al_level, tisax_label_expiry, prototype_protection_required, prototype_protection_verified, "
+        "iso21434_csms_certified, unece_r155_r156_compliant, tara_last_updated_date, open_major_nonconformities, "
+        "owner_name, notes, created_at FROM k_tisax_vda_csms_suppliers ORDER BY supplier_code, id"
+    )
+
+    suppliers: list[dict] = []
+    for r in rows:
+        code = str(r.get("supplier_code") or "").strip()
+        name = str(r.get("supplier_name") or "").strip()
+        tier = str(r.get("supply_tier") or "").strip().lower()
+        label = f"{code} {name}".strip()
+        found: list[dict] = []
+
+        def add(severity, fcode, crosswalk, penalty, detail):
+            found.append({"severity": severity, "code": fcode, "crosswalk_id": crosswalk, "penalty": penalty, "detail": detail})
+
+        required_al = _tisax_al(r.get("required_al_level"), "AL3")
+        if required_al not in TISAX_CSMS_REQUIRED_AL:
+            required_al = "AL3"
+        achieved_al = _tisax_al(r.get("achieved_al_level"), "none")
+        required_rank = TISAX_AL_RANK.get(required_al, 3)
+        achieved_rank = TISAX_AL_RANK.get(achieved_al, 0)
+        al_shortfall = achieved_rank < required_rank
+        if al_shortfall:
+            add("critical", "tisax_assessment_level_below_required", "TISAX-VDA-ISA-6.0", 35,
+                f"{label}: TISAX Assessment Level below required OEM target (achieved {achieved_al}, required {required_al})")
+
+        exp_raw = str(r.get("tisax_label_expiry") or "").strip()
+        exp_d = _vt_date(exp_raw)
+        days_until_label = (exp_d - today).days if exp_d is not None else None
+        expired_label = days_until_label is None or days_until_label < 0
+        expiring_90d = days_until_label is not None and 0 <= days_until_label <= TISAX_LABEL_EXPIRY_WARN_DAYS
+        if days_until_label is None:
+            add("critical", "tisax_enx_label_expired_or_missing", "ENX-TISAX-AL3-Label", 30,
+                f"{label}: TISAX ENX label expiry date is missing")
+        elif days_until_label < 0:
+            add("critical", "tisax_enx_label_expired_or_missing", "ENX-TISAX-AL3-Label", 30,
+                f"{label}: TISAX ENX label expired {-days_until_label} day(s) ago")
+        elif expiring_90d:
+            add("medium", "tisax_enx_label_expiring_within_90_days", "ENX-TISAX-AL3-Label", 10,
+                f"{label}: TISAX ENX label expiring within 90 days ({days_until_label} day(s) remaining)")
+
+        major_nc = max(0, _ci_int(r.get("open_major_nonconformities"), 0))
+        has_major_nc = major_nc > 0
+        if has_major_nc:
+            add("critical", "open_tisax_major_nonconformities", "TISAX-VDA-ISA-6.0", 30,
+                f"{label}: {major_nc} open TISAX major non-conformities blocking final ENX label")
+
+        proto_req = 1 if _bcp_flag(r.get("prototype_protection_required"), 0) else 0
+        proto_ver = 1 if _bcp_flag(r.get("prototype_protection_verified"), 0) else 0
+        prototype_gap = proto_req == 1 and proto_ver == 0
+        if prototype_gap:
+            add("critical", "vda_prototype_protection_label_missing", "VDA-Prototype-Protection", 25,
+                f"{label}: VDA ISA 6.0 Prototype Protection label missing for prototype-handling site")
+
+        iso_cert = 1 if _bcp_flag(r.get("iso21434_csms_certified"), 0) else 0
+        csms_gap = iso_cert == 0
+        if csms_gap:
+            add("high", "iso21434_vehicle_csms_uncertified", "ISO-SAE-21434-CSMS", 20,
+                f"{label}: ISO/SAE 21434 Vehicle CSMS uncertified")
+
+        unece = 1 if _bcp_flag(r.get("unece_r155_r156_compliant"), 0) else 0
+        unece_gap = unece == 0
+        if unece_gap:
+            add("high", "unece_r155_r156_csms_sums_gap", "UNECE-WP29-R155-R156", 15,
+                f"{label}: UNECE WP.29 R155/R156 CSMS-SUMS OTA compliance gap")
+
+        tara_raw = str(r.get("tara_last_updated_date") or "").strip()
+        tara_d = _vt_date(tara_raw)
+        days_since_tara = max(0, (today - tara_d).days) if tara_d is not None else None
+        overdue_tara = days_since_tara is None or days_since_tara > TISAX_TARA_MAX_DAYS
+        if days_since_tara is None:
+            add("high", "iso21434_tara_overdue", "ISO-SAE-21434-CSMS", 15,
+                f"{label}: ISO/SAE 21434 TARA last updated date is missing")
+        elif days_since_tara > TISAX_TARA_MAX_DAYS:
+            add("high", "iso21434_tara_overdue", "ISO-SAE-21434-CSMS", 15,
+                f"{label}: ISO/SAE 21434 TARA overdue > 365 days (last updated {days_since_tara} days ago)")
+
+        score = max(0, 100 - sum(f["penalty"] for f in found))
+        crit = sum(1 for f in found if f["severity"] == "critical")
+        high = sum(1 for f in found if f["severity"] == "high")
+        med = sum(1 for f in found if f["severity"] == "medium")
+        if crit > 0 or score < 60:
+            computed = "fail"
+        elif score < 85 or high > 0 or med > 0:
+            computed = "warn"
+        else:
+            computed = "pass"
+
+        suppliers.append({
+            "supplier_id": int(r["id"]), "org_id": r.get("org_id"),
+            "supplier_code": code, "supplier_name": name,
+            "supply_tier": tier,
+            "enx_scope_id": str(r.get("enx_scope_id") or "").strip(),
+            "required_al_level": required_al,
+            "achieved_al_level": achieved_al,
+            "required_al_rank": required_rank,
+            "achieved_al_rank": achieved_rank,
+            "al_shortfall": bool(al_shortfall),
+            "tisax_label_expiry": exp_raw or None,
+            "days_until_label_expiry": days_until_label,
+            "expired_label": bool(expired_label),
+            "expiring_90d": bool(expiring_90d),
+            "prototype_protection_required": proto_req,
+            "prototype_protection_verified": proto_ver,
+            "prototype_gap": bool(prototype_gap),
+            "iso21434_csms_certified": iso_cert,
+            "csms_gap": bool(csms_gap),
+            "unece_r155_r156_compliant": unece,
+            "unece_gap": bool(unece_gap),
+            "tara_last_updated_date": tara_raw or None,
+            "days_since_tara": days_since_tara,
+            "overdue_tara": bool(overdue_tara),
+            "open_major_nonconformities": major_nc,
+            "has_major_nonconformity": bool(has_major_nc),
+            "owner_name": str(r.get("owner_name") or "").strip(),
+            "notes": str(r.get("notes") or ""),
+            "created_at": str(r.get("created_at") or "") or None,
+            "critical_findings": crit, "high_findings": high, "medium_findings": med,
+            "score": score, "status": computed,
+            "findings": found,
+        })
+
+    if tier_filter:
+        suppliers = [x for x in suppliers if x["supply_tier"] == tier_filter]
+    if status_filter:
+        suppliers = [x for x in suppliers if x["status"] == status_filter]
+    if al_filter:
+        suppliers = [x for x in suppliers if x["required_al_level"] == al_filter]
+    if iso_filter is not None:
+        suppliers = [x for x in suppliers if x["iso21434_csms_certified"] == iso_filter]
+    if nc_filter is not None:
+        suppliers = [x for x in suppliers if (1 if x["open_major_nonconformities"] > 0 else 0) == nc_filter]
+    if q_filter:
+        suppliers = [x for x in suppliers if any(
+            q_filter in str(x.get(k) or "").lower()
+            for k in ("supplier_code", "supplier_name", "enx_scope_id", "owner_name"))]
+
+    n = len(suppliers)
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "supply_tier": tier_filter or None,
+            "status": status_filter or None,
+            "required_al_level": al_filter or None,
+            "iso21434_csms_certified": None if iso_filter is None else bool(iso_filter),
+            "has_major_nonconformity": None if nc_filter is None else bool(nc_filter),
+            "q": q_filter or None,
+        },
+        "summary": {
+            "total_suppliers": n,
+            "pass_count": sum(1 for x in suppliers if x["status"] == "pass"),
+            "warn_count": sum(1 for x in suppliers if x["status"] == "warn"),
+            "fail_count": sum(1 for x in suppliers if x["status"] == "fail"),
+            "al_shortfall_count": sum(1 for x in suppliers if x["al_shortfall"]),
+            "expired_label_count": sum(1 for x in suppliers if x["expired_label"]),
+            "expiring_90d_count": sum(1 for x in suppliers if x["expiring_90d"]),
+            "major_nc_total": sum(x["open_major_nonconformities"] for x in suppliers),
+            "prototype_gap_count": sum(1 for x in suppliers if x["prototype_gap"]),
+            "csms_gap_count": sum(1 for x in suppliers if x["csms_gap"]),
+            "unece_gap_count": sum(1 for x in suppliers if x["unece_gap"]),
+            "overdue_tara_count": sum(1 for x in suppliers if x["overdue_tara"]),
+            "avg_readiness_score": round(sum(x["score"] for x in suppliers) / n, 1) if n else 100.0,
+        },
+        "suppliers": suppliers,
+        "crosswalk_ids": list(TISAX_CSMS_CROSSWALK_IDS),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "score starts at 100 and subtracts the penalty of each finding, floored at 0",
+            "status is fail when any critical finding exists or score is below 60, warn when score is 60 to 84 or any high or medium finding exists, else pass",
+            "assessment level rank is none 0, AL1 1, AL2 2, AL3 3; an achieved level below the required OEM target is critical",
+            "a TISAX ENX label expiry missing or before today, open TISAX major non-conformities and a missing VDA ISA 6.0 Prototype Protection label on a prototype-handling site are critical",
+            "a TISAX ENX label expiring within 0 to 90 days is medium",
+            "an uncertified ISO/SAE 21434 Vehicle CSMS, a UNECE WP.29 R155/R156 CSMS-SUMS OTA compliance gap and a TARA missing or more than 365 days old are high",
+            "has_major_nonconformity matches suppliers with one or more open TISAX major non-conformities",
+        ],
+    }
+
+
+def render_tisax_vda_iso21434_csms_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _tisax_csms_md
+    lines = [
+        "# TISAX (VDA ISA 6.0) Automotive / Manufacturing Information Security & ISO/SAE 21434 Vehicle CSMS / UNECE WP.29 R155-R156 Supplier Audit",
+        "",
+        f"Generated: {md(rep['generated_at'])}  ",
+        f"As of: {md(rep['as_of_date'])}",
+        "",
+        "## Summary",
+        "",
+        f"- Total suppliers: {s['total_suppliers']}",
+        f"- Pass: {s['pass_count']} / Warn: {s['warn_count']} / Fail: {s['fail_count']}",
+        f"- Assessment level shortfalls: {s['al_shortfall_count']}",
+        f"- Expired or missing ENX labels: {s['expired_label_count']}",
+        f"- ENX labels expiring within 90 days: {s['expiring_90d_count']}",
+        f"- Open major non-conformities: {s['major_nc_total']}",
+        f"- Prototype Protection gaps: {s['prototype_gap_count']}",
+        f"- ISO/SAE 21434 CSMS gaps: {s['csms_gap_count']}",
+        f"- UNECE WP.29 R155/R156 gaps: {s['unece_gap_count']}",
+        f"- Overdue TARA: {s['overdue_tara_count']}",
+        f"- Average readiness score: {s['avg_readiness_score']}",
+        "",
+        "## Suppliers",
+        "",
+        "| Code | Supplier | Tier | ENX Scope | Required AL | Achieved AL | Score | Status | Days to label expiry | Days since TARA | Open major NC |",
+        "|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+
+    def dv(v):
+        return md(v) if v is not None else "-"
+
+    for x in rep["suppliers"]:
+        lines.append(
+            f"| {md(x['supplier_code'])} | {md(x['supplier_name'])} | {md(x['supply_tier'])} | {md(x['enx_scope_id'])} | "
+            f"{md(x['required_al_level'])} | {md(x['achieved_al_level'])} | {x['score']} | {x['status']} | "
+            f"{dv(x['days_until_label_expiry'])} | {dv(x['days_since_tara'])} | {x['open_major_nonconformities']} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["suppliers"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['supplier_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/tisax-vda-iso21434-csms-audit")
+def api_contracts_tisax_vda_iso21434_csms_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_tisax_vda_iso21434_csms_audit(
+        supply_tier=p.get("supply_tier") or "", status=p.get("status") or "",
+        required_al_level=p.get("required_al_level") or "",
+        iso21434_csms_certified=p.get("iso21434_csms_certified"),
+        has_major_nonconformity=p.get("has_major_nonconformity"), q=p.get("q") or "",
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_tisax_vda_iso21434_csms_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-tisax-vda-iso21434-csms-audit.md"'},
         )
     return JSONResponse(rep)

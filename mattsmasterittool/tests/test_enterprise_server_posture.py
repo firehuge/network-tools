@@ -282,6 +282,11 @@ def test_enterprise_server_posture_aggregates_all_12_pillars_and_markdown(monkey
         "server_ad_directory_audit_failures_and_mutations_audit",
         "server_servicenow_sync_failure_and_error_audit",
         "server_background_activity_job_failure_and_stall_audit",
+        "server_backup_restore_dr_test_audit",
+        "server_ansible_runner_execution_and_drift_audit",
+        "server_audit_pbc_overdue_and_window_readiness_audit",
+        "server_auth_lockout_and_stepup_failure_audit",
+        "server_vuln_scanner_target_and_high_cvss_audit",
         } == keys
 
         md = grc._enterprise_server_posture_markdown(rep)
