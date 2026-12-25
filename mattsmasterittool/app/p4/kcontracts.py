@@ -563,6 +563,7 @@ def migrate():
         c.executescript(GDPR_CPRA_SCHEMA)
         c.executescript(SEC_CYBER_DISC_SCHEMA)
         c.executescript(CIRCIA_TSA_SCHEMA)
+        c.executescript(ZTMM_M2209_SCHEMA)
         c.execute("CREATE TABLE IF NOT EXISTS fin_customer_contracts(id INTEGER PRIMARY KEY, org_id INTEGER, opp_id INTEGER, name TEXT, kind TEXT, start TEXT, end_date TEXT, value REAL, status TEXT DEFAULT 'Active', notes TEXT, created TEXT)")
         have = {r[1] for r in c.execute("PRAGMA table_info(fin_customer_contracts)").fetchall()}
         for col, decl in K_COLS:
@@ -25790,6 +25791,31 @@ CREATE TABLE IF NOT EXISTS k_circia_tsa_ci_entities (
 );
 """
 
+ZTMM_M2209_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_ztmm_dod_m2209_programs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER,
+    program_code TEXT NOT NULL,
+    program_name TEXT NOT NULL,
+    authority_profile TEXT NOT NULL DEFAULT 'enterprise',
+    ztmm_identity_stage TEXT NOT NULL DEFAULT 'traditional',
+    ztmm_devices_stage TEXT NOT NULL DEFAULT 'traditional',
+    ztmm_networks_stage TEXT NOT NULL DEFAULT 'traditional',
+    ztmm_apps_stage TEXT NOT NULL DEFAULT 'traditional',
+    ztmm_data_stage TEXT NOT NULL DEFAULT 'traditional',
+    phishing_resistant_mfa_pct INTEGER NOT NULL DEFAULT 0,
+    encrypted_dns_tls13_enforced INTEGER NOT NULL DEFAULT 0,
+    omb_m2131_el_tier TEXT NOT NULL DEFAULT 'EL0',
+    dod_fy27_target_pct INTEGER NOT NULL DEFAULT 0,
+    edr_endpoint_pct INTEGER NOT NULL DEFAULT 0,
+    last_zt_assessment_date TEXT,
+    owner_name TEXT,
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (org_id, program_code)
+);
+"""
+
 
 CIRCIA_TSA_SECTORS = ("energy_pipeline", "aviation", "rail_transit", "maritime", "water_wastewater", "dib_federal")
 
@@ -26100,5 +26126,351 @@ def api_contracts_circia_tsa_72h_incident_audit(request: Request):
             render_circia_tsa_72h_incident_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-circia-tsa-72h-incident-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+
+ZTMM_M2209_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_ztmm_dod_m2209_programs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER,
+    program_code TEXT NOT NULL,
+    program_name TEXT NOT NULL,
+    authority_profile TEXT NOT NULL DEFAULT 'enterprise',
+    ztmm_identity_stage TEXT NOT NULL DEFAULT 'traditional',
+    ztmm_devices_stage TEXT NOT NULL DEFAULT 'traditional',
+    ztmm_networks_stage TEXT NOT NULL DEFAULT 'traditional',
+    ztmm_apps_stage TEXT NOT NULL DEFAULT 'traditional',
+    ztmm_data_stage TEXT NOT NULL DEFAULT 'traditional',
+    phishing_resistant_mfa_pct INTEGER NOT NULL DEFAULT 0,
+    encrypted_dns_tls13_enforced INTEGER NOT NULL DEFAULT 0,
+    omb_m2131_el_tier TEXT NOT NULL DEFAULT 'EL0',
+    dod_fy27_target_pct INTEGER NOT NULL DEFAULT 0,
+    edr_endpoint_pct INTEGER NOT NULL DEFAULT 0,
+    last_zt_assessment_date TEXT,
+    owner_name TEXT,
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (org_id, program_code)
+);
+"""
+
+
+ZTMM_M2209_AUTHORITY_PROFILES = ("federal_civilian", "dod_mission", "dib_contractor", "enterprise")
+
+
+ZTMM_M2209_STAGES = ("traditional", "initial", "advanced", "optimal")
+
+
+ZTMM_M2209_PILLARS = (
+    ("identity", "ztmm_identity_stage"),
+    ("devices", "ztmm_devices_stage"),
+    ("networks", "ztmm_networks_stage"),
+    ("apps", "ztmm_apps_stage"),
+    ("data", "ztmm_data_stage"),
+)
+
+
+ZTMM_M2209_EL_TIERS = ("EL0", "EL1", "EL2", "EL3")
+
+
+ZTMM_M2209_STATUSES = ("pass", "warn", "fail")
+
+
+ZTMM_M2209_DOD_PROFILES = ("dod_mission", "dib_contractor")
+
+
+ZTMM_M2209_CROSSWALK_IDS = [
+    "OMB-M-22-09-ZTA",
+    "OMB-M-21-31-EL3",
+    "CISA-ZTMM-v2.0",
+    "DoD-ZT-Strategy-FY2027",
+    "NIST-SP-800-207",
+]
+
+
+ZTMM_M2209_ASSESSMENT_STALE_DAYS = 365
+
+
+def ensure_ztmm_dod_m2209_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(ZTMM_M2209_SCHEMA)
+    except Exception:
+        pass
+
+
+def _ztmm_m2209_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def _ztmm_m2209_pct(v) -> int:
+    return max(0, min(100, _ci_int(v, 0)))
+
+
+def build_omb_m2209_dod_ztmm_maturity_audit(authority_profile: str = "", status: str = "", omb_m2131_el_tier: str = "",
+                                           encrypted_dns_tls13_enforced=None, has_traditional_pillar=None, q: str = "") -> dict:
+    """Audit Zero Trust programs against OMB M-22-09, OMB M-21-31 event logging tiers, the CISA Zero Trust Maturity Model v2.0 five pillars and the DoD Zero Trust Strategy FY2027 Target Level."""
+    ensure_ztmm_dod_m2209_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    profile_filter = str(authority_profile or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if profile_filter not in ZTMM_M2209_AUTHORITY_PROFILES:
+        profile_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in ZTMM_M2209_STATUSES:
+        status_filter = ""
+    el_filter = str(omb_m2131_el_tier or "").strip().upper()
+    if el_filter not in ZTMM_M2209_EL_TIERS:
+        el_filter = ""
+    dns_filter = _vt_bool_filter(encrypted_dns_tls13_enforced)
+    trad_filter = _vt_bool_filter(has_traditional_pillar)
+    q_filter = str(q or "").strip().lower()
+
+    rows = _safe_rows(
+        "SELECT id, org_id, program_code, program_name, authority_profile, ztmm_identity_stage, ztmm_devices_stage, "
+        "ztmm_networks_stage, ztmm_apps_stage, ztmm_data_stage, phishing_resistant_mfa_pct, encrypted_dns_tls13_enforced, "
+        "omb_m2131_el_tier, dod_fy27_target_pct, edr_endpoint_pct, last_zt_assessment_date, owner_name, notes, created_at "
+        "FROM k_ztmm_dod_m2209_programs ORDER BY program_code, id"
+    )
+
+    programs: list[dict] = []
+    for r in rows:
+        code = str(r.get("program_code") or "").strip()
+        name = str(r.get("program_name") or "").strip()
+        profile = str(r.get("authority_profile") or "").strip().lower()
+        label = f"{code} {name}".strip()
+        found: list[dict] = []
+
+        def add(severity, fcode, crosswalk, penalty, detail):
+            found.append({"severity": severity, "code": fcode, "crosswalk_id": crosswalk, "penalty": penalty, "detail": detail})
+
+        stages = {}
+        for pillar, col in ZTMM_M2209_PILLARS:
+            st = str(r.get(col) or "").strip().lower()
+            stages[pillar] = st if st in ZTMM_M2209_STAGES else "traditional"
+        traditional = [p for p, _ in ZTMM_M2209_PILLARS if stages[p] == "traditional"]
+        optimal = [p for p, _ in ZTMM_M2209_PILLARS if stages[p] == "optimal"]
+        if traditional:
+            add("critical", "ztmm_pillar_traditional", "CISA-ZTMM-v2.0", 25,
+                f"{label}: CISA ZTMM v2.0 pillar stuck at Traditional maturity ({', '.join(traditional)})")
+
+        mfa = _ztmm_m2209_pct(r.get("phishing_resistant_mfa_pct"))
+        if mfa < 80:
+            add("critical", "omb_m2209_phishing_resistant_mfa_below_80", "OMB-M-22-09-ZTA", 25,
+                f"{label}: OMB M-22-09 phishing-resistant MFA at {mfa}%, below 80% threshold")
+        elif mfa < 95:
+            add("medium", "omb_m2209_phishing_resistant_mfa_below_95", "OMB-M-22-09-ZTA", 10,
+                f"{label}: OMB M-22-09 phishing-resistant MFA at {mfa}%, below 95% target")
+
+        el = str(r.get("omb_m2131_el_tier") or "").strip().upper()
+        if el not in ZTMM_M2209_EL_TIERS:
+            el = "EL0"
+        if el in ("EL0", "EL1"):
+            add("critical", "omb_m2131_event_logging_below_el2", "OMB-M-21-31-EL3", 25,
+                f"{label}: OMB M-21-31 event logging at {el}, below EL2")
+        elif el == "EL2":
+            add("medium", "omb_m2131_event_logging_el2_short_of_el3", "OMB-M-21-31-EL3", 10,
+                f"{label}: OMB M-21-31 event logging at EL2, short of EL3 target")
+
+        dns = 1 if _bcp_flag(r.get("encrypted_dns_tls13_enforced"), 0) else 0
+        if dns == 0:
+            add("high", "omb_m2209_encrypted_dns_tls13_not_enforced", "OMB-M-22-09-ZTA", 15,
+                f"{label}: OMB M-22-09 encrypted DNS / TLS 1.3 not enforced")
+
+        edr = _ztmm_m2209_pct(r.get("edr_endpoint_pct"))
+        if edr < 95:
+            add("high", "omb_m2209_edr_deployment_below_95", "OMB-M-22-09-ZTA", 15,
+                f"{label}: OMB M-22-09 EDR deployment at {edr}% of managed endpoints, below 95% target")
+
+        fy27 = _ztmm_m2209_pct(r.get("dod_fy27_target_pct"))
+        dod_scope = profile in ZTMM_M2209_DOD_PROFILES
+        fy27_gap = False
+        if dod_scope and fy27 < 80:
+            fy27_gap = True
+            add("high", "dod_zt_fy2027_target_below_80", "DoD-ZT-Strategy-FY2027", 20,
+                f"{label}: DoD Zero Trust FY2027 Target Level completion at {fy27}%, below 80%")
+        elif not dod_scope and fy27 < 70:
+            fy27_gap = True
+            add("high", "zt_target_capability_below_70", "NIST-SP-800-207", 15,
+                f"{label}: Zero Trust target capability completion at {fy27}%, below 70%")
+
+        assess_raw = str(r.get("last_zt_assessment_date") or "").strip()
+        assess_d = _vt_date(assess_raw)
+        days_assess = max(0, (today - assess_d).days) if assess_d is not None else None
+        overdue = days_assess is None or days_assess > ZTMM_M2209_ASSESSMENT_STALE_DAYS
+        if days_assess is None:
+            add("high", "annual_zt_maturity_assessment_overdue", "CISA-ZTMM-v2.0", 15,
+                f"{label}: annual Zero Trust maturity assessment date is missing")
+        elif days_assess > ZTMM_M2209_ASSESSMENT_STALE_DAYS:
+            add("high", "annual_zt_maturity_assessment_overdue", "CISA-ZTMM-v2.0", 15,
+                f"{label}: annual Zero Trust maturity assessment {days_assess} days ago, overdue > 365 days")
+
+        score = max(0, 100 - sum(f["penalty"] for f in found))
+        crit = sum(1 for f in found if f["severity"] == "critical")
+        high = sum(1 for f in found if f["severity"] == "high")
+        med = sum(1 for f in found if f["severity"] == "medium")
+        if crit > 0 or score < 60:
+            computed = "fail"
+        elif score < 85 or high > 0 or med > 0:
+            computed = "warn"
+        else:
+            computed = "pass"
+
+        programs.append({
+            "program_id": int(r["id"]), "org_id": r.get("org_id"),
+            "program_code": code, "program_name": name,
+            "authority_profile": profile,
+            "ztmm_identity_stage": stages["identity"],
+            "ztmm_devices_stage": stages["devices"],
+            "ztmm_networks_stage": stages["networks"],
+            "ztmm_apps_stage": stages["apps"],
+            "ztmm_data_stage": stages["data"],
+            "traditional_pillar_count": len(traditional),
+            "optimal_pillar_count": len(optimal),
+            "has_traditional_pillar": bool(traditional),
+            "phishing_resistant_mfa_pct": mfa,
+            "mfa_gap": bool(mfa < 95),
+            "encrypted_dns_tls13_enforced": dns,
+            "omb_m2131_el_tier": el,
+            "el3_shortfall": bool(el != "EL3"),
+            "dod_fy27_target_pct": fy27,
+            "dod_fy27_gap": bool(fy27_gap),
+            "edr_endpoint_pct": edr,
+            "edr_gap": bool(edr < 95),
+            "last_zt_assessment_date": assess_raw or None,
+            "days_since_assessment": days_assess,
+            "overdue_assessment": bool(overdue),
+            "owner_name": str(r.get("owner_name") or "").strip(),
+            "notes": str(r.get("notes") or ""),
+            "created_at": str(r.get("created_at") or "") or None,
+            "critical_findings": crit, "high_findings": high, "medium_findings": med,
+            "score": score, "status": computed,
+            "findings": found,
+        })
+
+    if profile_filter:
+        programs = [x for x in programs if x["authority_profile"] == profile_filter]
+    if status_filter:
+        programs = [x for x in programs if x["status"] == status_filter]
+    if el_filter:
+        programs = [x for x in programs if x["omb_m2131_el_tier"] == el_filter]
+    if dns_filter is not None:
+        programs = [x for x in programs if x["encrypted_dns_tls13_enforced"] == dns_filter]
+    if trad_filter is not None:
+        programs = [x for x in programs if (1 if x["has_traditional_pillar"] else 0) == trad_filter]
+    if q_filter:
+        programs = [x for x in programs if any(
+            q_filter in str(x.get(k) or "").lower()
+            for k in ("program_code", "program_name", "owner_name"))]
+
+    n = len(programs)
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "authority_profile": profile_filter or None,
+            "status": status_filter or None,
+            "omb_m2131_el_tier": el_filter or None,
+            "encrypted_dns_tls13_enforced": None if dns_filter is None else bool(dns_filter),
+            "has_traditional_pillar": None if trad_filter is None else bool(trad_filter),
+            "q": q_filter or None,
+        },
+        "summary": {
+            "total_programs": n,
+            "pass_count": sum(1 for x in programs if x["status"] == "pass"),
+            "warn_count": sum(1 for x in programs if x["status"] == "warn"),
+            "fail_count": sum(1 for x in programs if x["status"] == "fail"),
+            "traditional_pillar_programs": sum(1 for x in programs if x["has_traditional_pillar"]),
+            "mfa_gap_count": sum(1 for x in programs if x["mfa_gap"]),
+            "el3_shortfall_count": sum(1 for x in programs if x["el3_shortfall"]),
+            "dns_tls_gap_count": sum(1 for x in programs if x["encrypted_dns_tls13_enforced"] == 0),
+            "edr_gap_count": sum(1 for x in programs if x["edr_gap"]),
+            "dod_fy27_gap_count": sum(1 for x in programs if x["dod_fy27_gap"]),
+            "overdue_assessment_count": sum(1 for x in programs if x["overdue_assessment"]),
+            "avg_readiness_score": round(sum(x["score"] for x in programs) / n, 1) if n else 100.0,
+        },
+        "programs": programs,
+        "crosswalk_ids": list(ZTMM_M2209_CROSSWALK_IDS),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "score starts at 100 and subtracts the penalty of each finding, floored at 0",
+            "status is fail when any critical finding exists or score is below 60, warn when score is 60 to 84 or any high or medium finding exists, else pass",
+            "any of the five CISA ZTMM v2.0 pillars at the Traditional stage, OMB M-22-09 phishing-resistant MFA below 80% and OMB M-21-31 event logging at EL0 or EL1 are critical",
+            "OMB M-22-09 phishing-resistant MFA from 80% to 94% and OMB M-21-31 event logging at EL2 are medium",
+            "OMB M-22-09 encrypted DNS / TLS 1.3 not enforced, EDR deployment below 95% of managed endpoints and an annual Zero Trust maturity assessment missing or more than 365 days old are high",
+            "DoD Zero Trust FY2027 Target Level completion below 80% for dod_mission and dib_contractor programs, or below 70% for other programs, is high",
+        ],
+    }
+
+
+def render_omb_m2209_dod_ztmm_maturity_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _ztmm_m2209_md
+    lines = [
+        "# OMB M-22-09 / DoD Zero Trust Strategy 2027 & CISA ZTMM v2.0 Pillar Maturity & Evidence Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Zero Trust programs audited: {s['total_programs']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Average readiness score: {s['avg_readiness_score']} / 100",
+        f"- Programs with a pillar at Traditional maturity: {s['traditional_pillar_programs']}",
+        f"- Programs with phishing-resistant MFA below 95%: {s['mfa_gap_count']}",
+        f"- Programs short of OMB M-21-31 EL3 event logging: {s['el3_shortfall_count']}",
+        f"- Programs without encrypted DNS / TLS 1.3 enforced: {s['dns_tls_gap_count']}",
+        f"- Programs with EDR deployment below 95%: {s['edr_gap_count']}",
+        f"- Programs below the Zero Trust FY2027 target completion threshold: {s['dod_fy27_gap_count']}",
+        f"- Programs with an overdue or missing annual Zero Trust assessment: {s['overdue_assessment_count']}",
+        "",
+        "## Programs",
+        "",
+        "| Program | Name | Authority profile | Score | Status | Traditional pillars | Optimal pillars | MFA % | EL tier | FY27 % | Days since assessment |",
+        "|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+
+    def dv(v):
+        return md(v) if v is not None else "-"
+
+    for x in rep["programs"]:
+        lines.append(
+            f"| {md(x['program_code'])} | {md(x['program_name'])} | {md(x['authority_profile'])} | "
+            f"{x['score']} | {x['status']} | {x['traditional_pillar_count']} | {x['optimal_pillar_count']} | "
+            f"{x['phishing_resistant_mfa_pct']} | {md(x['omb_m2131_el_tier'])} | {x['dod_fy27_target_pct']} | "
+            f"{dv(x['days_since_assessment'])} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["programs"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['program_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/omb-m2209-dod-ztmm-maturity-audit")
+def api_contracts_omb_m2209_dod_ztmm_maturity_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_omb_m2209_dod_ztmm_maturity_audit(
+        authority_profile=p.get("authority_profile") or "", status=p.get("status") or "",
+        omb_m2131_el_tier=p.get("omb_m2131_el_tier") or "",
+        encrypted_dns_tls13_enforced=p.get("encrypted_dns_tls13_enforced"),
+        has_traditional_pillar=p.get("has_traditional_pillar"), q=p.get("q") or "",
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_omb_m2209_dod_ztmm_maturity_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-omb-m2209-dod-ztmm-maturity-audit.md"'},
         )
     return JSONResponse(rep)

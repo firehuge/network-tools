@@ -48948,6 +48948,74 @@
         ]
       }
     },
+    "/api/v1/contracts/omb-m2209-dod-ztmm-maturity-audit": {
+      "get": {
+        "description": "Audits k_ztmm_dod_m2209_programs of federal civilian, DoD mission, defense industrial base and enterprise Zero Trust programs against OMB M-22-09 Moving the U.S. Government Toward Zero Trust Cybersecurity Principles, OMB M-21-31 Improving the Federal Government Investigative and Remediation Capabilities event logging maturity tiers, the CISA Zero Trust Maturity Model v2.0 five pillars (Identity, Devices, Networks, Applications and Workloads, Data) and the DoD Zero Trust Strategy FY2027 Target Level; stores only regulation and crosswalk identifiers, with no licensed text; flags any pillar stuck at the Traditional maturity stage, phishing-resistant MFA below 80% and event logging at EL0 or EL1 as critical, and flags phishing-resistant MFA from 80% to 94%, event logging at EL2, encrypted DNS / TLS 1.3 not enforced, EDR deployment below 95% of managed endpoints, DoD FY2027 Target Level completion below 80% for DoD mission and defense industrial base programs or below 70% for other programs, and an annual Zero Trust maturity assessment missing or older than 365 days; returns per-program readiness score (starts at 100 minus finding penalties, floor 0), pass/warn/fail status, findings, days since assessment, traditional and optimal pillar counts, summary rollups and crosswalk identifiers (?authority_profile=federal_civilian|dod_mission|dib_contractor|enterprise&status=pass|warn|fail&omb_m2131_el_tier=EL0|EL1|EL2|EL3&encrypted_dns_tls13_enforced=true|false&has_traditional_pillar=true|false&q=&format=md).",
+        "operationId": "getOmbM2209DodZtmmMaturityAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "OMB M-22-09 / DoD Zero Trust Strategy 2027 & CISA ZTMM v2.0 Pillar Maturity & Evidence auditor (JSON or Markdown)",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/past-performance": {
       "get": {
         "description": "List tenant-scoped Past Performance & CPARS citations for Proposal Volume III.",
@@ -80329,6 +80397,113 @@
         ]
       }
     },
+    "/api/v1/network/dns-auth-dnssec-caa-takeover-sec/audit": {
+      "post": {
+        "description": "Evaluates enterprise authoritative DNS security against NIST SP 800-81-2, RFC 8659 CAA and CISA BOD 18-01.",
+        "operationId": "auditDnsAuthDnssecCaaTakeoverSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "caa_records_restrict_cas": {
+                      "description": "Strict CAA records restrict TLS certificate issuance to approved enterprise CAs only",
+                      "type": "boolean"
+                    },
+                    "dns_provider_stack": {
+                      "description": "Authoritative DNS Stack (AWS Route 53, Cloudflare DNS, Infoblox, NS1)",
+                      "type": "string"
+                    },
+                    "dns_zone_mutation_siem": {
+                      "description": "Unauthorized DNS record edits, NS changes and DNSSEC failures alert SOC SIEM",
+                      "type": "boolean"
+                    },
+                    "dns_zone_name": {
+                      "description": "Enterprise authoritative public DNS zone (example.com / example.org)",
+                      "type": "string"
+                    },
+                    "dnssec_signed_auto_rollover": {
+                      "description": "DNSSEC zone signing enabled with valid DS chain and automated KSK/ZSK rollover",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified authoritative DNS, DNSSEC, CAA & subdomain-takeover findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "registrar_lock_axfr_tsig_locked": {
+                      "description": "Registrar transfer-lock + MFA enabled and AXFR zone transfers restricted via TSIG ACLs",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "zero_dangling_cname_takeovers": {
+                      "description": "Continuous DNS hygiene confirms zero dangling CNAME/NS records to unclaimed cloud apps",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit authoritative public DNS zones for DNSSEC signing with auto-rollover, strict CAA records, zero dangling CNAME/NS subdomain takeovers & registrar-lock/AXFR TSIG controls",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/dns-egress/audit": {
       "post": {
         "description": "Audits DoT/DoH encrypted upstream DNS, DNSSEC validation, direct port-53 bypass blocking, DNS sinkholing/RPZ, open WAN resolver exposure, and egress allow-list discipline across 7 firewall/router vendors.",
@@ -99501,6 +99676,113 @@
         ]
       }
     },
+    "/api/v1/network/pci-dss-v4-cde-segmentation-sec/audit": {
+      "post": {
+        "description": "Evaluates enterprise payment CDE firewall segmentation and scope reduction against PCI DSS v4.0 Req 1 & 11.4.5.",
+        "operationId": "auditPciDssV4CdeSegmentationSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "biannual_pentest_seg_verified": {
+                      "description": "Semi-annual segmentation penetration test passed with zero cross-zone leak paths (Req 11.4.5)",
+                      "type": "boolean"
+                    },
+                    "cde_boundary_violation_siem": {
+                      "description": "CDE firewall denies, rule edits and boundary anomalies alert SOC SIEM in real time",
+                      "type": "boolean"
+                    },
+                    "cde_enclave_name": {
+                      "description": "Enterprise PCI DSS v4.0 Cardholder Data Environment (CDE) firewall enclave",
+                      "type": "string"
+                    },
+                    "cde_fw_stack": {
+                      "description": "CDE Firewall Stack (Palo Alto PA-Series, FortiGate, Check Point, AWS Network FW)",
+                      "type": "string"
+                    },
+                    "default_deny_cde_corp_isolation": {
+                      "description": "Default-deny firewall policy isolates CDE from corporate/untrusted VLANs (Req 1.2/1.3)",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified PCI DSS v4.0 CDE firewall segmentation & scope-reduction findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "no_direct_inet_to_cde_dmz_only": {
+                      "description": "Zero direct inbound internet-to-CDE routes; all payment traffic mediated via hardened DMZ",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "strict_outbound_cde_egress_cap": {
+                      "description": "Strict outbound CDE egress allowlist blocks unauthorized internet/DNS/card-data exfil",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit PCI DSS v4.0 Cardholder Data Environment (CDE) firewall segmentation for default-deny corp isolation, DMZ mediation, strict outbound egress & semi-annual Req 11.4.5 pen-testing",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/physical-security-cctv-badge-iot-vlan/audit": {
       "post": {
         "description": "Evaluates physical-security camera and badge-access network segmentation against NIST SP 800-82 and NDAA Sec 889.",
@@ -102437,6 +102719,113 @@
           }
         ],
         "summary": "Audit HTTP/3 & QUIC (UDP/443) NGFW inspection & downgrade policies against NSA/CISA & NIST SC-7",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/ransomware-lateral-containment-canary/audit": {
+      "post": {
+        "description": "Evaluates east-west ransomware lateral-movement containment against CISA #StopRansomware Guide and NIST SP 800-207.",
+        "operationId": "auditRansomwareLateralContainmentCanary",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "auto_quarantine_killswitch_60s": {
+                      "description": "Automated SOAR/NAC/firewall host-quarantine kill-switch isolates infected hosts in <60s",
+                      "type": "boolean"
+                    },
+                    "containment_stack": {
+                      "description": "Containment Stack (PVLAN/Host-FW + Tier-0 Ringfence + Network Canaries + SOAR NAC)",
+                      "type": "string"
+                    },
+                    "deception_canary_tripwires_live": {
+                      "description": "Internal SMB/SSH/RDP deception canaries deployed with zero-false-positive SOC triggers",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified east-west ransomware lateral-movement containment findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "internal_segment_name": {
+                      "description": "Enterprise internal network segment or data-center ransomware blast-radius zone",
+                      "type": "string"
+                    },
+                    "lateral_movement_siem_correlated": {
+                      "description": "East-west port-scans, PsExec/SMB bursts and canary trips correlated in SOC SIEM",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "tier0_ad_backup_ringfenced": {
+                      "description": "Tier-0 Active Directory, hypervisors & backup servers isolated behind MFA jump-hosts",
+                      "type": "boolean"
+                    },
+                    "workstation_p2p_smb_rdp_blocked": {
+                      "description": "Workstation-to-workstation SMB/RDP/WinRM/WMI blocked via host-FW/PVLAN/microseg",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit internal networks for workstation P2P SMB/RDP blocking, Tier-0 AD/backup ringfencing, internal deception canaries & automated <60s NAC/firewall quarantine kill-switches",
         "tags": [
           "Firewall"
         ]
@@ -112712,6 +113101,113 @@
           }
         ],
         "summary": "Audit enterprise Wi-Fi & WPA3-Enterprise WLAN security against NIST SP 800-153 & PCI-DSS 4.0",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/wifi6e-wpa3-ent-owe-rogue-wips/audit": {
+      "post": {
+        "description": "Evaluates enterprise wireless security posture against NIST SP 800-153 and Wi-Fi Alliance WPA3-Enterprise.",
+        "operationId": "auditWifi6eWpa3EntOweRogueWips",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "eviltwin_deauth_flood_siem": {
+                      "description": "Rogue AP detections, evil-twin spoofs and 802.11 deauth floods stream to SOC SIEM",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified campus Wi-Fi 6E/7 WPA3-Enterprise & WIPS findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "guest_owe_client_isolated": {
+                      "description": "Guest SSIDs use OWE encryption, peer-to-peer client isolation & dedicated DMZ egress",
+                      "type": "boolean"
+                    },
+                    "radsec_tls_aaa_transport_on": {
+                      "description": "AP/WLC-to-RADIUS AAA traffic encrypted via RadSec (TLS/TCP 2083) instead of cleartext UDP",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "wips_rogue_ap_eviltwin_active": {
+                      "description": "24/7 WIPS sensors detect and alert/contain rogue APs and corporate evil-twin SSIDs",
+                      "type": "boolean"
+                    },
+                    "wlan_campus_domain": {
+                      "description": "Enterprise campus Wi-Fi 6E/7 controller domain or wireless site",
+                      "type": "string"
+                    },
+                    "wlan_controller_stack": {
+                      "description": "WLAN Stack (Cisco C9800, Aruba Central, Juniper Mist, FortiAP)",
+                      "type": "string"
+                    },
+                    "wpa3_ent_eaptls_pmf_enforced": {
+                      "description": "Corporate SSIDs enforce WPA3-Enterprise 802.1X EAP-TLS + 802.11w PMF (zero PSK/TKIP)",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit enterprise campus Wi-Fi 6E/7 WLANs for WPA3-Enterprise EAP-TLS + 802.11w PMF, OWE isolated guest SSIDs, 24/7 WIPS rogue-AP/evil-twin containment & RadSec TLS AAA",
         "tags": [
           "Firewall"
         ]

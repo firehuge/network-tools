@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 14.6.0-beta.1 (2026-12-25) — OMB M-22-09 / DoD ZT FY2027 / CISA ZTMM v2.0 Auditor & PCI-CDE / Wi-Fi 6E-7 / Ransomware Canary / Authoritative DNS FW Suite
+
+### Highlights
+- **OMB M-22-09 / DoD Zero Trust Strategy FY2027 & CISA ZTMM v2.0 Auditor (`v1430-omb-m2209-dod-ztmm-maturity-audit`):**
+  - Added `GET /api/v1/contracts/omb-m2209-dod-ztmm-maturity-audit` (`JSON` + `?format=md`, `k_ztmm_dod_m2209_programs`, 6 seeded Federal/DoD/Enterprise ZTA programs).
+- **Enterprise Network & Firewall v14.5.0 Suite (`v1450-fw-milestone-145-mega-suite`, `FWV50A`–`FWV50D`):**
+  - PCI-DSS v4.0 CDE Scope-Reduction Segmentation (`POST /api/v1/network/pci-dss-v4-cde-segmentation-sec/audit` + `.md`).
+  - Campus Wi-Fi 6E/7 WPA3-Enterprise, OWE & Rogue-AP WIPS (`POST /api/v1/network/wifi6e-wpa3-ent-owe-rogue-wips/audit` + `.md`).
+  - East-West Ransomware Lateral-Movement Containment & Canary (`POST /api/v1/network/ransomware-lateral-containment-canary/audit` + `.md`).
+  - Authoritative DNS, DNSSEC, CAA & Dangling-CNAME Takeover (`POST /api/v1/network/dns-auth-dnssec-caa-takeover-sec/audit` + `.md`).
+
 ## 14.5.0-beta.1 (2026-12-25) — Ed25519-Signed Milestone: 360 Combined Posture Domains & Pillars + CISA CIRCIA & TSA Security Directive Auditor
 
 ### Highlights
