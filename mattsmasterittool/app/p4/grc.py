@@ -2720,6 +2720,16 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("server_log_detection_rule_coverage_and_hygiene_audit", "Log Detection Rule Pattern & Ticket Routing Hygiene", "SIEM / Detection Engineering", "/api/v1/compliance/server-log-detection-rule-coverage-and-hygiene-audit", lambda: audit_server_log_detection_rule_coverage_and_hygiene_audit()),
         ("server_domain_email_auth_bod1801_posture_audit", "Domain DNSSEC, DMARC & BOD 18-01 Email Auth Posture", "Perimeter DNS / CISA BOD 18-01", "/api/v1/compliance/server-domain-email-auth-bod1801-posture-audit", lambda: audit_server_domain_email_auth_bod1801_posture_audit()),
         ("server_http_security_headers_owasp_baseline_audit", "HTTP Security Headers HSTS, CSP & OWASP Baseline", "Web Perimeter / OWASP Headers", "/api/v1/compliance/server-http-security-headers-owasp-baseline-audit", lambda: audit_server_http_security_headers_owasp_baseline_audit()),
+        ("server_config_baseline_pinning_and_attestation_audit", "Config Baseline SHA-256 Pinning & Attestation Cadence", "Configuration Management / Baselines", "/api/v1/compliance/server-config-baseline-pinning-and-attestation-audit", lambda: audit_server_config_baseline_pinning_and_attestation_audit()),
+        ("server_config_baseline_drift_ack_hygiene_audit", "Config Baseline Drift Detection & Unacknowledged Checks", "Configuration Management / Drift", "/api/v1/compliance/server-config-baseline-drift-ack-hygiene-audit", lambda: audit_server_config_baseline_drift_ack_hygiene_audit()),
+        ("server_ir_runbook_steps_and_ownership_audit", "Incident Response Runbook Completeness & Ownership", "Incident Response / DFARS 72h", "/api/v1/compliance/server-ir-runbook-steps-and-ownership-audit", lambda: audit_server_ir_runbook_steps_and_ownership_audit()),
+        ("server_ir_exercise_aar_and_evidence_hash_audit", "Incident Response Exercise AAR, Evidence & DFARS Deadline", "Incident Response / Exercises", "/api/v1/compliance/server-ir-exercise-aar-and-evidence-hash-audit", lambda: audit_server_ir_exercise_aar_and_evidence_hash_audit()),
+        ("server_mcp_inbound_readonly_and_allowlist_audit", "Inbound MCP Server Read-Only Guardrail & Tool Allowlist", "AI & MCP Control Plane / Inbound", "/api/v1/compliance/server-mcp-inbound-readonly-and-allowlist-audit", lambda: audit_server_mcp_inbound_readonly_and_allowlist_audit()),
+        ("server_mcp_inbound_token_expiry_and_scope_audit", "Inbound MCP Token Expiry, Scope & Revocation Hygiene", "AI & MCP Control Plane / Auth", "/api/v1/compliance/server-mcp-inbound-token-expiry-and-scope-audit", lambda: audit_server_mcp_inbound_token_expiry_and_scope_audit()),
+        ("server_mcp_outbound_server_tls_and_auth_audit", "Outbound MCP Server TLS Transport & Auth Hygiene", "AI & MCP Control Plane / Outbound", "/api/v1/compliance/server-mcp-outbound-server-tls-and-auth-audit", lambda: audit_server_mcp_outbound_server_tls_and_auth_audit()),
+        ("server_mcp_pull_run_failure_and_error_audit", "Outbound MCP Pull Run Failure & Error Telemetry", "AI & MCP Control Plane / Telemetry", "/api/v1/compliance/server-mcp-pull-run-failure-and-error-audit", lambda: audit_server_mcp_pull_run_failure_and_error_audit()),
+        ("server_seg_matrix_policy_rationale_and_ports_audit", "Segmentation Matrix Policy Rationale & Wildcard Ports", "Zero Trust / Microsegmentation", "/api/v1/compliance/server-seg-matrix-policy-rationale-and-ports-audit", lambda: audit_server_seg_matrix_policy_rationale_and_ports_audit()),
+        ("server_seg_matrix_audit_verdict_and_evidence_audit", "Segmentation Matrix Audit Verdict, Violations & Evidence", "Zero Trust / Microsegmentation", "/api/v1/compliance/server-seg-matrix-audit-verdict-and-evidence-audit", lambda: audit_server_seg_matrix_audit_verdict_and_evidence_audit()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -13517,3 +13527,437 @@ async def api_server_http_security_headers_owasp_baseline_audit(request: Request
     if format == "md":
         return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
     return JSONResponse(data)
+
+
+def audit_server_config_baseline_pinning_and_attestation_audit() -> dict:
+    """Pillar 301: Audit config_baselines for SHA-256 pinning, owner attribution, cadence, and attestation."""
+    from ..db import q as _q
+    rows = _q(
+        "SELECT id, name, target_type, pinned_sha256, owner_name, review_cadence_days, last_attested_at, status "
+        "FROM config_baselines ORDER BY id DESC LIMIT 500"
+    )
+    findings = []
+    score = 100
+    for r in rows:
+        bid = r["id"]
+        name = str(r["name"] or f"baseline-{bid}")
+        if str(r["status"] or "active").lower() != "active":
+            continue
+        sha = str(r["pinned_sha256"] or "").strip()
+        owner = str(r["owner_name"] or "").strip()
+        cadence = int(r["review_cadence_days"] or 0)
+        attested = str(r["last_attested_at"] or "").strip()
+        if len(sha) < 32:
+            findings.append({"severity": "high", "code": "CONFIG_BASELINE_PIN_MISSING", "resource": f"config_baseline:{bid}:{name}", "detail": f"Active config baseline '{name}' has missing or truncated pinned_sha256."})
+            score -= 15
+        if not owner:
+            findings.append({"severity": "medium", "code": "CONFIG_BASELINE_OWNER_MISSING", "resource": f"config_baseline:{bid}:{name}", "detail": f"Active config baseline '{name}' lacks owner_name attribution."})
+            score -= 8
+        if cadence <= 0 or cadence > 90:
+            findings.append({"severity": "medium", "code": "CONFIG_BASELINE_CADENCE_EXCESSIVE", "resource": f"config_baseline:{bid}:{name}", "detail": f"Active config baseline '{name}' review_cadence_days={cadence} exceeds 90-day standard."})
+            score -= 8
+        if not attested:
+            findings.append({"severity": "medium", "code": "CONFIG_BASELINE_UNATTESTED", "resource": f"config_baseline:{bid}:{name}", "detail": f"Active config baseline '{name}' has never been attested (last_attested_at empty)."})
+            score -= 10
+    score = max(0, score)
+    return {
+        "pillar": "server_config_baseline_pinning_and_attestation_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"baselines_evaluated": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-config-baseline-pinning-and-attestation-audit")
+async def api_server_config_baseline_pinning_and_attestation_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_config_baseline_pinning_and_attestation_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Server Config Baseline SHA-256 Pinning & Attestation Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_config_baseline_drift_ack_hygiene_audit() -> dict:
+    """Pillar 302: Audit config_baseline_checks for unacknowledged drift and missing observed hashes."""
+    from ..db import q as _q
+    rows = _q(
+        "SELECT id, baseline_id, observed_sha256, drift_status, ack_reason, ack_by, checked_at "
+        "FROM config_baseline_checks ORDER BY id DESC LIMIT 500"
+    )
+    findings = []
+    score = 100
+    for r in rows:
+        cid = r["id"]
+        bid = r["baseline_id"]
+        obs = str(r["observed_sha256"] or "").strip()
+        drift = str(r["drift_status"] or "aligned").lower()
+        ack_by = str(r["ack_by"] or "").strip()
+        ack_reason = str(r["ack_reason"] or "").strip()
+        if not obs:
+            findings.append({"severity": "medium", "code": "CONFIG_BASELINE_CHECK_HASH_MISSING", "resource": f"config_baseline_check:{cid}:baseline={bid}", "detail": f"Baseline check {cid} (baseline {bid}) recorded empty observed_sha256."})
+            score -= 10
+        if drift not in ("aligned", "pass", "ok", "clean") and (not ack_by or not ack_reason):
+            findings.append({"severity": "high", "code": "CONFIG_BASELINE_DRIFT_UNACKED", "resource": f"config_baseline_check:{cid}:baseline={bid}", "detail": f"Baseline check {cid} (baseline {bid}) reports drift_status='{drift}' without ack_by and ack_reason."})
+            score -= 15
+    score = max(0, score)
+    return {
+        "pillar": "server_config_baseline_drift_ack_hygiene_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"checks_evaluated": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-config-baseline-drift-ack-hygiene-audit")
+async def api_server_config_baseline_drift_ack_hygiene_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_config_baseline_drift_ack_hygiene_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Server Config Baseline Drift & Ack Hygiene Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_ir_runbook_steps_and_ownership_audit() -> dict:
+    """Pillar 303: Audit ir_runbooks for owner attribution, actionable steps_json, and high-severity descriptions."""
+    from ..db import q as _q
+    rows = _q(
+        "SELECT id, slug, title, severity, dfars_72h_applicable, owner, description, steps_json "
+        "FROM ir_runbooks ORDER BY id DESC LIMIT 500"
+    )
+    findings = []
+    score = 100
+    for r in rows:
+        rid = r["id"]
+        title = str(r["title"] or f"runbook-{rid}")
+        sev = str(r["severity"] or "high").lower()
+        owner = str(r["owner"] or "").strip()
+        desc = str(r["description"] or "").strip()
+        steps_raw = str(r["steps_json"] or "[]").strip()
+        try:
+            steps = json.loads(steps_raw) if steps_raw else []
+        except Exception:
+            steps = None
+        if not owner:
+            findings.append({"severity": "medium", "code": "IR_RUNBOOK_OWNER_MISSING", "resource": f"ir_runbook:{rid}:{title}", "detail": f"IR runbook '{title}' lacks an assigned owner."})
+            score -= 10
+        if not isinstance(steps, list) or len(steps) == 0:
+            findings.append({"severity": "high", "code": "IR_RUNBOOK_STEPS_EMPTY", "resource": f"ir_runbook:{rid}:{title}", "detail": f"IR runbook '{title}' has empty or invalid steps_json."})
+            score -= 15
+        if sev in ("critical", "high") and not desc:
+            findings.append({"severity": "low", "code": "IR_RUNBOOK_DESCRIPTION_MISSING", "resource": f"ir_runbook:{rid}:{title}", "detail": f"High/critical IR runbook '{title}' is missing an operational description."})
+            score -= 5
+    score = max(0, score)
+    return {
+        "pillar": "server_ir_runbook_steps_and_ownership_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"runbooks_evaluated": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-ir-runbook-steps-and-ownership-audit")
+async def api_server_ir_runbook_steps_and_ownership_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ir_runbook_steps_and_ownership_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Server IR Runbook Completeness & Ownership Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_ir_exercise_aar_and_evidence_hash_audit() -> dict:
+    """Pillar 304: Audit ir_exercises for AAR completion, SHA-256 report hashes, and DFARS 72h deadlines."""
+    from ..db import q as _q
+    rows = _q(
+        "SELECT id, title, run_type, status, dfars_72h_applicable, dfars_deadline_at, aar_summary, evidence_artifact_id, report_sha256 "
+        "FROM ir_exercises ORDER BY id DESC LIMIT 500"
+    )
+    findings = []
+    score = 100
+    for r in rows:
+        eid = r["id"]
+        title = str(r["title"] or f"exercise-{eid}")
+        status = str(r["status"] or "in_progress").lower()
+        dfars = int(r["dfars_72h_applicable"] or 0)
+        deadline = str(r["dfars_deadline_at"] or "").strip()
+        aar = str(r["aar_summary"] or "").strip()
+        art_id = r["evidence_artifact_id"]
+        sha = str(r["report_sha256"] or "").strip()
+        if dfars == 1 and not deadline:
+            findings.append({"severity": "high", "code": "IR_EXERCISE_DFARS_DEADLINE_MISSING", "resource": f"ir_exercise:{eid}:{title}", "detail": f"DFARS 72h applicable IR exercise '{title}' is missing dfars_deadline_at."})
+            score -= 15
+        if status in ("completed", "closed", "done"):
+            if not aar:
+                findings.append({"severity": "medium", "code": "IR_EXERCISE_AAR_MISSING", "resource": f"ir_exercise:{eid}:{title}", "detail": f"Completed IR exercise '{title}' is missing aar_summary."})
+                score -= 10
+            if not sha or not art_id:
+                findings.append({"severity": "high", "code": "IR_EXERCISE_EVIDENCE_MISSING", "resource": f"ir_exercise:{eid}:{title}", "detail": f"Completed IR exercise '{title}' lacks evidence_artifact_id or report_sha256."})
+                score -= 15
+    score = max(0, score)
+    return {
+        "pillar": "server_ir_exercise_aar_and_evidence_hash_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"exercises_evaluated": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-ir-exercise-aar-and-evidence-hash-audit")
+async def api_server_ir_exercise_aar_and_evidence_hash_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ir_exercise_aar_and_evidence_hash_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Server IR Exercise AAR & Evidence Hash Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_mcp_inbound_readonly_and_allowlist_audit() -> dict:
+    """Pillar 305: Audit mcp_inbound_config for read-only guardrails and explicit tool allowlists."""
+    from ..db import q as _q
+    rows = _q("SELECT org_id, enabled, read_only, allowed_tools_json, updated_at FROM mcp_inbound_config ORDER BY org_id ASC LIMIT 200")
+    findings = []
+    score = 100
+    for r in rows:
+        oid = r["org_id"]
+        if int(r["enabled"] or 0) != 1:
+            continue
+        read_only = int(r["read_only"] if r["read_only"] is not None else 1)
+        raw_tools = str(r["allowed_tools_json"] or "[]").strip()
+        try:
+            tools = json.loads(raw_tools) if raw_tools else []
+        except Exception:
+            tools = None
+        if read_only == 0:
+            findings.append({"severity": "high", "code": "MCP_INBOUND_WRITE_EXPOSED", "resource": f"mcp_inbound_config:org={oid}", "detail": f"Org {oid} has inbound MCP enabled with read_only=0 (write-capable surface)."})
+            score -= 20
+        if not isinstance(tools, list) or len(tools) == 0 or "*" in tools or "all" in [str(x).lower() for x in tools]:
+            findings.append({"severity": "high", "code": "MCP_INBOUND_ALLOWLIST_UNRESTRICTED", "resource": f"mcp_inbound_config:org={oid}", "detail": f"Org {oid} inbound MCP allowed_tools_json is empty, invalid, or contains wildcard."})
+            score -= 15
+    score = max(0, score)
+    return {
+        "pillar": "server_mcp_inbound_readonly_and_allowlist_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"configs_evaluated": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-mcp-inbound-readonly-and-allowlist-audit")
+async def api_server_mcp_inbound_readonly_and_allowlist_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_mcp_inbound_readonly_and_allowlist_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Server Inbound MCP Read-Only & Tool Allowlist Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_mcp_inbound_token_expiry_and_scope_audit() -> dict:
+    """Pillar 306: Audit mcp_inbound_tokens for missing expiry, expired active tokens, and over-privileged scopes."""
+    from ..db import q as _q
+    rows = _q("SELECT id, label, scopes, revoked, expires_at, created_by FROM mcp_inbound_tokens ORDER BY id DESC LIMIT 500")
+    findings = []
+    score = 100
+    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    for r in rows:
+        tid = r["id"]
+        label = str(r["label"] or f"mcp-token-{tid}")
+        if int(r["revoked"] or 0) == 1:
+            continue
+        exp = str(r["expires_at"] or "").strip()
+        scopes = str(r["scopes"] or "read").lower()
+        if not exp:
+            findings.append({"severity": "high", "code": "MCP_TOKEN_NO_EXPIRY", "resource": f"mcp_inbound_token:{tid}:{label}", "detail": f"Active MCP inbound token '{label}' has no expires_at timestamp."})
+            score -= 15
+        elif exp < now_iso:
+            findings.append({"severity": "medium", "code": "MCP_TOKEN_EXPIRED_UNREVOKED", "resource": f"mcp_inbound_token:{tid}:{label}", "detail": f"MCP inbound token '{label}' expired at {exp} but revoked=0."})
+            score -= 10
+        if any(k in scopes for k in ("admin", "write", "*")):
+            findings.append({"severity": "high", "code": "MCP_TOKEN_PRIVILEGED_SCOPE", "resource": f"mcp_inbound_token:{tid}:{label}", "detail": f"Active MCP inbound token '{label}' grants broad scope '{scopes}'."})
+            score -= 15
+    score = max(0, score)
+    return {
+        "pillar": "server_mcp_inbound_token_expiry_and_scope_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"tokens_evaluated": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-mcp-inbound-token-expiry-and-scope-audit")
+async def api_server_mcp_inbound_token_expiry_and_scope_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_mcp_inbound_token_expiry_and_scope_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Server Inbound MCP Token Expiry & Scope Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_mcp_outbound_server_tls_and_auth_audit() -> dict:
+    """Pillar 307: Audit mcp_outbound_servers for cleartext HTTP transport, auth_type='none', and failing sync status."""
+    from ..db import q as _q
+    rows = _q("SELECT id, name, endpoint_url, auth_type, enabled, last_status FROM mcp_outbound_servers ORDER BY id DESC LIMIT 500")
+    findings = []
+    score = 100
+    for r in rows:
+        sid = r["id"]
+        name = str(r["name"] or f"mcp-server-{sid}")
+        if int(r["enabled"] or 0) != 1:
+            continue
+        url = str(r["endpoint_url"] or "").strip().lower()
+        auth = str(r["auth_type"] or "none").strip().lower()
+        st = str(r["last_status"] or "").strip().lower()
+        if not url.startswith("https://"):
+            findings.append({"severity": "high", "code": "MCP_OUTBOUND_CLEARTEXT_TRANSPORT", "resource": f"mcp_outbound_server:{sid}:{name}", "detail": f"Enabled outbound MCP server '{name}' does not use https:// transport."})
+            score -= 20
+        if auth in ("", "none"):
+            findings.append({"severity": "high", "code": "MCP_OUTBOUND_UNAUTHENTICATED", "resource": f"mcp_outbound_server:{sid}:{name}", "detail": f"Enabled outbound MCP server '{name}' is configured with auth_type='{auth or 'none'}'."})
+            score -= 15
+        if any(k in st for k in ("err", "fail", "timeout")):
+            findings.append({"severity": "medium", "code": "MCP_OUTBOUND_SYNC_FAILED", "resource": f"mcp_outbound_server:{sid}:{name}", "detail": f"Enabled outbound MCP server '{name}' last_status='{st}'."})
+            score -= 10
+    score = max(0, score)
+    return {
+        "pillar": "server_mcp_outbound_server_tls_and_auth_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"servers_evaluated": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-mcp-outbound-server-tls-and-auth-audit")
+async def api_server_mcp_outbound_server_tls_and_auth_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_mcp_outbound_server_tls_and_auth_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Server Outbound MCP Server TLS & Auth Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_mcp_pull_run_failure_and_error_audit() -> dict:
+    """Pillar 308: Audit mcp_pull_runs for failed pull runs and recorded error messages."""
+    from ..db import q as _q
+    rows = _q("SELECT id, server_id, tool_name, status, record_count, error_msg FROM mcp_pull_runs ORDER BY id DESC LIMIT 500")
+    findings = []
+    score = 100
+    for r in rows:
+        rid = r["id"]
+        sid = r["server_id"]
+        tool = str(r["tool_name"] or "unknown")
+        st = str(r["status"] or "ok").strip().lower()
+        err = str(r["error_msg"] or "").strip()
+        if st not in ("ok", "success", "completed") or err:
+            findings.append({"severity": "high" if st in ("error", "failed", "fail") else "medium", "code": "MCP_PULL_RUN_FAILED", "resource": f"mcp_pull_run:{rid}:server={sid}:{tool}", "detail": f"MCP pull run {rid} (server {sid}, tool '{tool}') ended with status='{st}' error='{err[:120]}'."})
+            score -= 15
+    score = max(0, score)
+    return {
+        "pillar": "server_mcp_pull_run_failure_and_error_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"runs_evaluated": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-mcp-pull-run-failure-and-error-audit")
+async def api_server_mcp_pull_run_failure_and_error_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_mcp_pull_run_failure_and_error_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Server Outbound MCP Pull Run Failure Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_seg_matrix_policy_rationale_and_ports_audit() -> dict:
+    """Pillar 309: Audit seg_matrix_policies for wildcard allow ports and missing rationale."""
+    from ..db import q as _q
+    rows = _q("SELECT id, src_zone, dst_zone, action, allowed_ports, severity, rationale, enabled FROM seg_matrix_policies ORDER BY id DESC LIMIT 500")
+    findings = []
+    score = 100
+    for r in rows:
+        pid = r["id"]
+        if int(r["enabled"] or 0) != 1:
+            continue
+        src_z = str(r["src_zone"] or "").strip()
+        dst_z = str(r["dst_zone"] or "").strip()
+        action = str(r["action"] or "forbid").strip().lower()
+        ports = str(r["allowed_ports"] or "").strip().lower()
+        rationale = str(r["rationale"] or "").strip()
+        if not src_z or not dst_z:
+            findings.append({"severity": "medium", "code": "SEG_MATRIX_ZONE_EMPTY", "resource": f"seg_matrix_policy:{pid}", "detail": f"Segmentation policy {pid} has empty src_zone or dst_zone."})
+            score -= 10
+        if action in ("allow", "permit") and ports in ("", "*", "any", "all", "1-65535", "0-65535"):
+            findings.append({"severity": "high", "code": "SEG_MATRIX_WILDCARD_ALLOW_PORTS", "resource": f"seg_matrix_policy:{pid}:{src_z}->{dst_z}", "detail": f"Segmentation allow policy {src_z}->{dst_z} permits wildcard ports '{ports or 'empty'}'."})
+            score -= 15
+        if not rationale:
+            findings.append({"severity": "medium", "code": "SEG_MATRIX_RATIONALE_MISSING", "resource": f"seg_matrix_policy:{pid}:{src_z}->{dst_z}", "detail": f"Segmentation policy {src_z}->{dst_z} lacks documented business/security rationale."})
+            score -= 8
+    score = max(0, score)
+    return {
+        "pillar": "server_seg_matrix_policy_rationale_and_ports_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"policies_evaluated": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-seg-matrix-policy-rationale-and-ports-audit")
+async def api_server_seg_matrix_policy_rationale_and_ports_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_seg_matrix_policy_rationale_and_ports_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Server Segmentation Matrix Policy Rationale & Ports Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_seg_matrix_audit_verdict_and_evidence_audit() -> dict:
+    """Pillar 310: Audit seg_matrix_audits for failing verdicts, open violations, and missing evidence hashes."""
+    from ..db import q as _q
+    rows = _q("SELECT id, policy_count, devices_audited, violations_count, verdict, evidence_artifact_id, report_sha256 FROM seg_matrix_audits ORDER BY id DESC LIMIT 500")
+    findings = []
+    score = 100
+    for r in rows:
+        aid = r["id"]
+        verdict = str(r["verdict"] or "pass").strip().lower()
+        viols = int(r["violations_count"] or 0)
+        art_id = r["evidence_artifact_id"]
+        sha = str(r["report_sha256"] or "").strip()
+        if verdict != "pass" or viols > 0:
+            findings.append({"severity": "high", "code": "SEG_MATRIX_AUDIT_VIOLATIONS", "resource": f"seg_matrix_audit:{aid}", "detail": f"Segmentation matrix audit {aid} reported verdict='{verdict}' with {viols} violation(s)."})
+            score -= 20
+        if not sha or not art_id:
+            findings.append({"severity": "medium", "code": "SEG_MATRIX_AUDIT_EVIDENCE_MISSING", "resource": f"seg_matrix_audit:{aid}", "detail": f"Segmentation matrix audit {aid} lacks evidence_artifact_id or report_sha256."})
+            score -= 10
+    score = max(0, score)
+    return {
+        "pillar": "server_seg_matrix_audit_verdict_and_evidence_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"audits_evaluated": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-seg-matrix-audit-verdict-and-evidence-audit")
+async def api_server_seg_matrix_audit_verdict_and_evidence_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_seg_matrix_audit_verdict_and_evidence_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Server Segmentation Matrix Audit Verdict & Evidence Audit", data), media_type="text/markdown")
+    return data

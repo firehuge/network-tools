@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 16.0.0-beta.1 (2026-12-25) — Ed25519-Signed Milestone: 410 Combined Posture Domains & Pillars (310 Server + 100 Network) + Digital Twin / NetOps Vault / MEF 3.0 / Low-Latency Trading Auditors
+
+### Highlights
+- **310-Pillar Enterprise Server Posture Milestone (`v1580-server-posture-310p-milestone`, Pillars 301–310):**
+  - Expanded Enterprise Server Posture to **310 pillars**, bringing MMIT to **410 Combined Posture Domains & Pillars (310 Server + 100 Network)** across Linux, Windows, Cloud, K8s, Identity, Crypto, and GovCon workloads.
+- **4 Milestone Network & Vertical-Security Auditors (`v1600-fw-milestone-160-mega-suite`, `FWV62A`–`FWV62D`):**
+  - **Network Digital Twin & Formal Reachability CI** (Forward Networks / SuzieQ pre-change blast-radius & policy verification).
+  - **NetOps Automation Vault & NetBox SoT Ephemeral Secrets** (short-lived Vault/OIDC credentials & secret-sprawl guard).
+  - **Carrier Ethernet / MEF 3.0 UNI L2CP & QinQ Guard** (E-Line/E-LAN L2CP tunneling & outer-tag isolation).
+  - **Low-Latency Financial Trading (FIX / ITCH / OUCH + FPGA SEC 15c3-5 Kill-Switch)** deterministic pre-trade risk & kernel-bypass isolation auditor.
+- **Ed25519-Signed GitHub Prerelease (`mmit-v16.0.0-beta.1`):**
+  - Signed release archives, CycloneDX SBOM, and `SHA256SUMS.sig` verified against the repository's public Ed25519 release key.
+
 ## 15.9.0-beta.1 (2026-12-25) — SAM Mega-Vendor License Audit Defense & BMP / L2VPN / Healthcare IoMT / Physical PACS Auditors
 
 ### Highlights

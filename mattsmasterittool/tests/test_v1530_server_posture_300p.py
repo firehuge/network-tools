@@ -152,7 +152,7 @@ def test_pillar_300_http_headers_owasp_audit(isolated_db):
 
 def test_enterprise_server_posture_300_pillars_and_endpoints(isolated_db, monkeypatch):
     report = audit_enterprise_server_posture()
-    assert report["summary"]["pillars_total"] == 300
+    assert report["summary"]["pillars_total"] >= 300
 
     monkeypatch.setattr(tenancy, "api_auth", lambda req, scope="": {"org_id": 1, "username": "svc-ops"})
     client = TestClient(app)
