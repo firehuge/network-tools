@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 21.5.0-beta.1 (2026-12-25) — Ed25519-Signed Landmark Milestone: 800 Combined Posture (700 Server + 100 Network), Full Regulated Compliance Suite & FWV105A–D
+
+### Highlights
+- **700-Pillar Server Posture Landmark -> 800 Combined Posture (`v2130-server-posture-700p-landmark`):**
+  - Added 20 new server posture audit pillars (`681`–`700`), reaching the **800 combined posture domains & pillars milestone (700 server + 100 network)** with full OpenAPI v1 coverage.
+- **Enterprise Firewall Landmark 21.5 Mega-Suite `FWV105A`–`FWV105D` (`v2150-fw-milestone-215-mega-suite`):**
+  - Added ECMP Hash-Polarization (RFC 2991/7690) & Active-Active Firewall Asymmetric-Routing Guard (`FWV105A`), IPv6 Neighbor Discovery Cache Exhaustion (RFC 6583) & DAD-DoS Guard (`FWV105B`), BGP 4-Byte ASN (RFC 6793) AS_TRANS/AS23456 Sanitization & Max-AS-Path Guard (`FWV105C`), and BGP UCMP & Link-Bandwidth Extended Community Guard (`FWV105D`).
+- **Cumulative Regulated Industry Compliance Wave (`21.1.0`–`21.5.0-beta.1`):**
+  - Ships alongside PCI DSS v4.0 CDE/ASV/Tokenization, HIPAA/HITECH ePHI/BAA/Breach, ISO/IEC 27001:2022 ISMS SoA/CAPA, SOC 2 Type II TSC/Bridge-Letter/CUEC, and CMMC 2.0 / NIST SP 800-171 Rev. 3 SPRS/CUI Enclave auditors plus `FWV103A`–`FWV105D`.
+
 ## 21.4.0-beta.1 (2026-12-25) — 780 Combined Posture (680 Server + 100 Network), CMMC 2.0 / NIST 800-171r3 SPRS & FWV104A–D
 
 ### Highlights

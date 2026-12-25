@@ -3100,6 +3100,26 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("server_sam_inventory", "Server Software Asset Inventory Completeness Audit", "FinOps & Portfolio", "/api/v1/compliance/server-sam-inventory-audit", lambda: audit_server_sam_inventory()),
         ("server_sam_opportunities", "Server SAM.gov Opportunity Provenance & Hash Audit", "GovCon & Federal", "/api/v1/compliance/server-sam-opportunities-audit", lambda: audit_server_sam_opportunities()),
         ("server_sam_org_hosts", "Server Multi-Tenant SAM Host Core Sizing Audit", "FinOps & Portfolio", "/api/v1/compliance/server-sam-org-hosts-audit", lambda: audit_server_sam_org_hosts()),
+        ("server_sam_products", "Server Software Asset Product Catalog & Prohibition Audit", "FinOps & Portfolio", "/api/v1/compliance/server-sam-products-audit", lambda: audit_server_sam_products()),
+        ("server_sam_users", "Server SAM Product User Mapping Audit", "FinOps & Portfolio", "/api/v1/compliance/server-sam-users-audit", lambda: audit_server_sam_users()),
+        ("server_saved_views", "Server Saved Query View Ownership Audit", "Governance & Risk", "/api/v1/compliance/server-saved-views-audit", lambda: audit_server_saved_views()),
+        ("server_sbom_comps", "Server SBOM Component Vulnerability & License Audit", "Supply Chain & SBOM", "/api/v1/compliance/server-sbom-comps-audit", lambda: audit_server_sbom_comps()),
+        ("server_sbom_docs", "Server SBOM Document Provenance & Format Audit", "Supply Chain & SBOM", "/api/v1/compliance/server-sbom-docs-audit", lambda: audit_server_sbom_docs()),
+        ("server_sc_artifacts", "Server Supply Chain Artifact Hash & Hit Audit", "Supply Chain & SBOM", "/api/v1/compliance/server-sc-artifacts-audit", lambda: audit_server_sc_artifacts()),
+        ("server_sc_prohibited", "Server Supply Chain Prohibited Entity Rule Audit", "Supply Chain & SBOM", "/api/v1/compliance/server-sc-prohibited-audit", lambda: audit_server_sc_prohibited()),
+        ("server_sc_reviews", "Server Supply Chain Vendor Review Scoring Audit", "Supply Chain & SBOM", "/api/v1/compliance/server-sc-reviews-audit", lambda: audit_server_sc_reviews()),
+        ("server_sc_taa", "Server Supply Chain TAA Country Registry Audit", "Supply Chain & SBOM", "/api/v1/compliance/server-sc-taa-audit", lambda: audit_server_sc_taa()),
+        ("server_sc_waivers", "Server Supply Chain Waiver Approval & Expiry Audit", "Supply Chain & SBOM", "/api/v1/compliance/server-sc-waivers-audit", lambda: audit_server_sc_waivers()),
+        ("server_scan_jobs", "Server Discovery & Vulnerability Scan Job Audit", "Vulnerability & Patch", "/api/v1/compliance/server-scan-jobs-audit", lambda: audit_server_scan_jobs()),
+        ("server_scan_policies", "Server Discovery & Scan Policy Governance Audit", "Vulnerability & Patch", "/api/v1/compliance/server-scan-policies-audit", lambda: audit_server_scan_policies()),
+        ("server_service_dependencies", "Server Service Dependency Mapping Integrity Audit", "Infrastructure & Operations", "/api/v1/compliance/server-service-dependencies-audit", lambda: audit_server_service_dependencies()),
+        ("server_service_links", "Server Service Cross-Artifact Linkage Audit", "Infrastructure & Operations", "/api/v1/compliance/server-service-links-audit", lambda: audit_server_service_links()),
+        ("server_service_restart_allowlist", "Server Service Restart Allowlist Criticality Audit", "Infrastructure & Operations", "/api/v1/compliance/server-service-restart-allowlist-audit", lambda: audit_server_service_restart_allowlist()),
+        ("server_service_restart_jobs", "Server Service Restart Approval & Signature Audit", "Infrastructure & Operations", "/api/v1/compliance/server-service-restart-jobs-audit", lambda: audit_server_service_restart_jobs()),
+        ("server_services", "Server Business Service Catalog Ownership Audit", "Infrastructure & Operations", "/api/v1/compliance/server-services-audit", lambda: audit_server_services()),
+        ("server_session_floor", "Server Session Floor Epoch Enforcement Audit", "Identity & Access", "/api/v1/compliance/server-session-floor-audit", lambda: audit_server_session_floor()),
+        ("server_sla_policies", "Server SLA Policy Target Timing Audit", "Infrastructure & Operations", "/api/v1/compliance/server-sla-policies-audit", lambda: audit_server_sla_policies()),
+        ("server_sn_connections", "Server ServiceNow Integration TLS & Health Audit", "Infrastructure & Operations", "/api/v1/compliance/server-sn-connections-audit", lambda: audit_server_sn_connections()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -27373,4 +27393,541 @@ async def api_server_sam_org_hosts_audit(request: Request, format: str = "json")
     data = audit_server_sam_org_hosts()
     if format == "md":
         return PlainTextResponse(_render_core_ops_md("Server Multi-Tenant SAM Host Core Sizing Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_sam_products() -> dict:
+    """Pillar 681: Audit sam_products for prohibited software or missing publisher/name."""
+    rows = _q580("SELECT id, name, publisher, prohibited FROM sam_products")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        if r.get("prohibited"):
+            findings.append({"severity": "high", "code": "SAM_PRODUCT_PROHIBITED", "resource": f"sam_prod:{rid}",
+                             "detail": f"SAM product {rid} ({r.get('name')}) is flagged prohibited."})
+        if not (r.get("name") or "").strip() or not (r.get("publisher") or "").strip():
+            findings.append({"severity": "medium", "code": "SAM_PRODUCT_INCOMPLETE", "resource": f"sam_prod:{rid}",
+                             "detail": f"SAM product {rid} is missing name or publisher."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {"pillar": "server_sam_products", "score": score, "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+            "summary": {"total_products": len(rows), "findings_count": len(findings)}, "findings": findings}
+
+
+@router.get("/api/v1/compliance/server-sam-products-audit")
+async def api_server_sam_products_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_sam_products()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Software Asset Product Catalog & Prohibition Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_sam_users() -> dict:
+    """Pillar 682: Audit sam_users for invalid product IDs or blank usernames."""
+    rows = _q580("SELECT product_id, username FROM sam_users")
+    findings = []
+    for r in rows:
+        key = f"{r.get('product_id')}:{r.get('username')}"
+        if not r.get("product_id") or int(r.get("product_id")) <= 0 or not (r.get("username") or "").strip():
+            findings.append({"severity": "high", "code": "SAM_USER_INVALID", "resource": f"sam_user:{key}",
+                             "detail": f"SAM user record '{key}' has invalid product_id or blank username."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high"))
+    return {"pillar": "server_sam_users", "score": score, "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+            "summary": {"total_users": len(rows), "findings_count": len(findings)}, "findings": findings}
+
+
+@router.get("/api/v1/compliance/server-sam-users-audit")
+async def api_server_sam_users_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_sam_users()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server SAM Product User Mapping Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_saved_views() -> dict:
+    """Pillar 683: Audit saved_views for blank page/name or unowned shared views."""
+    rows = _q580("SELECT id, page, name, owner, shared FROM saved_views")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        if not (r.get("page") or "").strip() or not (r.get("name") or "").strip():
+            findings.append({"severity": "high", "code": "SAVED_VIEW_INCOMPLETE", "resource": f"saved_view:{rid}",
+                             "detail": f"Saved view {rid} is missing page or name."})
+        if r.get("shared") and not (r.get("owner") or "").strip():
+            findings.append({"severity": "medium", "code": "SAVED_VIEW_SHARED_UNOWNED", "resource": f"saved_view:{rid}",
+                             "detail": f"Shared saved view {rid} has no owner."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {"pillar": "server_saved_views", "score": score, "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+            "summary": {"total_views": len(rows), "findings_count": len(findings)}, "findings": findings}
+
+
+@router.get("/api/v1/compliance/server-saved-views-audit")
+async def api_server_saved_views_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_saved_views()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Saved Query View Ownership Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_sbom_comps() -> dict:
+    """Pillar 684: Audit sbom_comps for vulnerable components or missing purl/license."""
+    rows = _q580("SELECT doc_id, name, version, purl, license, vulns FROM sbom_comps")
+    findings = []
+    for r in rows:
+        key = f"{r.get('doc_id')}:{r.get('name')}"
+        v = (r.get("vulns") or "").strip()
+        if v and v not in ("[]", "{}"):
+            findings.append({"severity": "high", "code": "SBOM_COMP_VULNERABLE", "resource": f"sbom_comp:{key}",
+                             "detail": f"SBOM component '{key}' has recorded vulnerabilities."})
+        if not (r.get("purl") or "").strip() or not (r.get("license") or "").strip():
+            findings.append({"severity": "medium", "code": "SBOM_COMP_MISSING_METADATA", "resource": f"sbom_comp:{key}",
+                             "detail": f"SBOM component '{key}' is missing purl or license."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {"pillar": "server_sbom_comps", "score": score, "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+            "summary": {"total_components": len(rows), "findings_count": len(findings)}, "findings": findings}
+
+
+@router.get("/api/v1/compliance/server-sbom-comps-audit")
+async def api_server_sbom_comps_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_sbom_comps()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server SBOM Component Vulnerability & License Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_sbom_docs() -> dict:
+    """Pillar 685: Audit sbom_docs for missing product/fmt or uploader attribution."""
+    rows = _q580("SELECT id, product, version, fmt, uploaded, who FROM sbom_docs")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        if not (r.get("product") or "").strip() or not (r.get("fmt") or "").strip():
+            findings.append({"severity": "high", "code": "SBOM_DOC_INCOMPLETE", "resource": f"sbom_doc:{rid}",
+                             "detail": f"SBOM document {rid} is missing product or format."})
+        if not (r.get("who") or "").strip() or not (r.get("uploaded") or "").strip():
+            findings.append({"severity": "medium", "code": "SBOM_DOC_NO_PROVENANCE", "resource": f"sbom_doc:{rid}",
+                             "detail": f"SBOM document {rid} is missing uploader (who) or uploaded timestamp."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {"pillar": "server_sbom_docs", "score": score, "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+            "summary": {"total_docs": len(rows), "findings_count": len(findings)}, "findings": findings}
+
+
+@router.get("/api/v1/compliance/server-sbom-docs-audit")
+async def api_server_sbom_docs_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_sbom_docs()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server SBOM Document Provenance & Format Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_sc_artifacts() -> dict:
+    """Pillar 686: Audit sc_artifacts for prohibited hits or missing sha256 digest."""
+    rows = _q580("SELECT id, product, sha256, hits, by, ts FROM sc_artifacts")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        hits = (r.get("hits") or "").strip()
+        if hits and hits not in ("[]", "{}"):
+            findings.append({"severity": "high", "code": "SC_ARTIFACT_PROHIBITED_HIT", "resource": f"sc_art:{rid}",
+                             "detail": f"Supply chain artifact {rid} ({r.get('product')}) has prohibited-entity hits."})
+        if not (r.get("sha256") or "").strip():
+            findings.append({"severity": "medium", "code": "SC_ARTIFACT_NO_SHA256", "resource": f"sc_art:{rid}",
+                             "detail": f"Supply chain artifact {rid} is missing sha256 checksum."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {"pillar": "server_sc_artifacts", "score": score, "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+            "summary": {"total_artifacts": len(rows), "findings_count": len(findings)}, "findings": findings}
+
+
+@router.get("/api/v1/compliance/server-sc-artifacts-audit")
+async def api_server_sc_artifacts_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_sc_artifacts()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Supply Chain Artifact Hash & Hit Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_sc_prohibited() -> dict:
+    """Pillar 687: Audit sc_prohibited for missing entity name/clause or actor attribution."""
+    rows = _q580("SELECT id, name, clause, by, ts FROM sc_prohibited")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        if not (r.get("name") or "").strip() or not (r.get("clause") or "").strip():
+            findings.append({"severity": "high", "code": "SC_PROHIBITED_INCOMPLETE", "resource": f"sc_prohib:{rid}",
+                             "detail": f"Supply chain prohibited rule {rid} is missing entity name or clause."})
+        if not (r.get("by") or "").strip() or not (r.get("ts") or "").strip():
+            findings.append({"severity": "medium", "code": "SC_PROHIBITED_NO_ATTRIBUTION", "resource": f"sc_prohib:{rid}",
+                             "detail": f"Supply chain prohibited rule {rid} is missing by or ts."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {"pillar": "server_sc_prohibited", "score": score, "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+            "summary": {"total_rules": len(rows), "findings_count": len(findings)}, "findings": findings}
+
+
+@router.get("/api/v1/compliance/server-sc-prohibited-audit")
+async def api_server_sc_prohibited_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_sc_prohibited()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Supply Chain Prohibited Entity Rule Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_sc_reviews() -> dict:
+    """Pillar 688: Audit sc_reviews for high-risk ratings or missing reviewer/next_due."""
+    rows = _q580("SELECT id, vendor_id, score, rating, reviewer, next_due FROM sc_reviews")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        rat = (r.get("rating") or "").strip().lower()
+        if rat in ("high", "critical", "fail", "prohibited") or (r.get("score") is not None and r.get("score") < 60):
+            findings.append({"severity": "high", "code": "SC_REVIEW_HIGH_RISK", "resource": f"sc_rev:{rid}",
+                             "detail": f"Supply chain review {rid} has elevated risk rating '{r.get('rating')}' (score={r.get('score')})."})
+        if not (r.get("reviewer") or "").strip() or not (r.get("next_due") or "").strip():
+            findings.append({"severity": "medium", "code": "SC_REVIEW_INCOMPLETE", "resource": f"sc_rev:{rid}",
+                             "detail": f"Supply chain review {rid} is missing reviewer or next_due."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {"pillar": "server_sc_reviews", "score": score, "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+            "summary": {"total_reviews": len(rows), "findings_count": len(findings)}, "findings": findings}
+
+
+@router.get("/api/v1/compliance/server-sc-reviews-audit")
+async def api_server_sc_reviews_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_sc_reviews()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Supply Chain Vendor Review Scoring Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_sc_taa() -> dict:
+    """Pillar 689: Audit sc_taa for blank country_norm or country display names."""
+    rows = _q580("SELECT country_norm, country FROM sc_taa")
+    findings = []
+    for r in rows:
+        cn = (r.get("country_norm") or "").strip()
+        if not cn or not (r.get("country") or "").strip():
+            findings.append({"severity": "high", "code": "SC_TAA_BLANK_COUNTRY", "resource": f"sc_taa:{cn or 'blank'}",
+                             "detail": f"TAA country registry entry '{cn}' has blank country_norm or country."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high"))
+    return {"pillar": "server_sc_taa", "score": score, "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+            "summary": {"total_countries": len(rows), "findings_count": len(findings)}, "findings": findings}
+
+
+@router.get("/api/v1/compliance/server-sc-taa-audit")
+async def api_server_sc_taa_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_sc_taa()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Supply Chain TAA Country Registry Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_sc_waivers() -> dict:
+    """Pillar 690: Audit sc_waivers for approved waivers missing decided_by/expires or blank reason."""
+    rows = _q580("SELECT id, subject, rule, reason, expires, status, decided_by FROM sc_waivers")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        st = (r.get("status") or "").strip().lower()
+        if st == "approved" and (not (r.get("decided_by") or "").strip() or not (r.get("expires") or "").strip()):
+            findings.append({"severity": "high", "code": "SC_WAIVER_UNSIGNED_OR_NO_EXPIRY", "resource": f"sc_waiver:{rid}",
+                             "detail": f"Approved supply chain waiver {rid} is missing decided_by or expires."})
+        if not (r.get("reason") or "").strip():
+            findings.append({"severity": "medium", "code": "SC_WAIVER_NO_REASON", "resource": f"sc_waiver:{rid}",
+                             "detail": f"Supply chain waiver {rid} has a blank reason."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {"pillar": "server_sc_waivers", "score": score, "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+            "summary": {"total_waivers": len(rows), "findings_count": len(findings)}, "findings": findings}
+
+
+@router.get("/api/v1/compliance/server-sc-waivers-audit")
+async def api_server_sc_waivers_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_sc_waivers()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Supply Chain Waiver Approval & Expiry Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_scan_jobs() -> dict:
+    """Pillar 691: Audit scan_jobs for failed jobs or missing targets/actor."""
+    rows = _q580("SELECT id, name, targets, status, who FROM scan_jobs")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        st = (r.get("status") or "").strip().lower()
+        if st in ("failed", "error"):
+            findings.append({"severity": "high", "code": "SCAN_JOB_FAILED", "resource": f"scan_job:{rid}",
+                             "detail": f"Scan job {rid} ({r.get('name')}) failed with status '{st}'."})
+        if not (r.get("targets") or "").strip() or not (r.get("who") or "").strip():
+            findings.append({"severity": "medium", "code": "SCAN_JOB_INCOMPLETE", "resource": f"scan_job:{rid}",
+                             "detail": f"Scan job {rid} is missing targets or initiator (who)."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {"pillar": "server_scan_jobs", "score": score, "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+            "summary": {"total_jobs": len(rows), "findings_count": len(findings)}, "findings": findings}
+
+
+@router.get("/api/v1/compliance/server-scan-jobs-audit")
+async def api_server_scan_jobs_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_scan_jobs()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Discovery & Vulnerability Scan Job Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_scan_policies() -> dict:
+    """Pillar 692: Audit scan_policies for enabled policies missing targets/types or owner."""
+    rows = _q580("SELECT id, name, types, targets, enabled, who FROM scan_policies")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        if r.get("enabled") and (not (r.get("targets") or "").strip() or not (r.get("types") or "").strip()):
+            findings.append({"severity": "high", "code": "SCAN_POLICY_NO_TARGETS_OR_TYPES", "resource": f"scan_pol:{rid}",
+                             "detail": f"Enabled scan policy {rid} ({r.get('name')}) is missing targets or types."})
+        if r.get("enabled") and not (r.get("who") or "").strip():
+            findings.append({"severity": "medium", "code": "SCAN_POLICY_UNOWNED", "resource": f"scan_pol:{rid}",
+                             "detail": f"Enabled scan policy {rid} has no owner (who)."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {"pillar": "server_scan_policies", "score": score, "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+            "summary": {"total_policies": len(rows), "findings_count": len(findings)}, "findings": findings}
+
+
+@router.get("/api/v1/compliance/server-scan-policies-audit")
+async def api_server_scan_policies_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_scan_policies()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Discovery & Scan Policy Governance Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_service_dependencies() -> dict:
+    """Pillar 693: Audit service_dependencies for self-loops or missing attribution."""
+    rows = _q580("SELECT id, source_type, source_id, target_type, target_id, created_by FROM service_dependencies")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        if r.get("source_type") == r.get("target_type") and r.get("source_id") == r.get("target_id"):
+            findings.append({"severity": "high", "code": "SVC_DEP_SELF_LOOP", "resource": f"svc_dep:{rid}",
+                             "detail": f"Service dependency {rid} references itself ({r.get('source_type')}:{r.get('source_id')})."})
+        if not (r.get("created_by") or "").strip():
+            findings.append({"severity": "medium", "code": "SVC_DEP_NO_CREATOR", "resource": f"svc_dep:{rid}",
+                             "detail": f"Service dependency {rid} has no created_by attribution."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {"pillar": "server_service_dependencies", "score": score, "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+            "summary": {"total_dependencies": len(rows), "findings_count": len(findings)}, "findings": findings}
+
+
+@router.get("/api/v1/compliance/server-service-dependencies-audit")
+async def api_server_service_dependencies_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_service_dependencies()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Service Dependency Mapping Integrity Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_service_links() -> dict:
+    """Pillar 694: Audit service_links for invalid references or missing attribution."""
+    rows = _q580("SELECT id, service_id, kind, ref_id, ts, who FROM service_links")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        if not (r.get("kind") or "").strip() or not r.get("ref_id") or int(r.get("ref_id")) <= 0:
+            findings.append({"severity": "high", "code": "SVC_LINK_INVALID_REF", "resource": f"svc_link:{rid}",
+                             "detail": f"Service link {rid} has blank kind or non-positive ref_id."})
+        if not (r.get("who") or "").strip() or not (r.get("ts") or "").strip():
+            findings.append({"severity": "medium", "code": "SVC_LINK_NO_ATTRIBUTION", "resource": f"svc_link:{rid}",
+                             "detail": f"Service link {rid} is missing who or ts."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {"pillar": "server_service_links", "score": score, "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+            "summary": {"total_links": len(rows), "findings_count": len(findings)}, "findings": findings}
+
+
+@router.get("/api/v1/compliance/server-service-links-audit")
+async def api_server_service_links_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_service_links()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Service Cross-Artifact Linkage Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_service_restart_allowlist() -> dict:
+    """Pillar 695: Audit service_restart_allowlist for allow_critical entries without notes/added_by."""
+    rows = _q580("SELECT id, service_name, allow_critical, notes, added_by FROM service_restart_allowlist")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        if r.get("allow_critical") and not (r.get("notes") or "").strip():
+            findings.append({"severity": "high", "code": "SVC_RESTART_CRITICAL_UNDOCUMENTED", "resource": f"svc_allow:{rid}",
+                             "detail": f"Service restart allowlist {rid} ({r.get('service_name')}) permits critical restarts without justification notes."})
+        if not (r.get("added_by") or "").strip():
+            findings.append({"severity": "medium", "code": "SVC_RESTART_ALLOW_NO_ACTOR", "resource": f"svc_allow:{rid}",
+                             "detail": f"Service restart allowlist {rid} is missing added_by."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {"pillar": "server_service_restart_allowlist", "score": score, "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+            "summary": {"total_entries": len(rows), "findings_count": len(findings)}, "findings": findings}
+
+
+@router.get("/api/v1/compliance/server-service-restart-allowlist-audit")
+async def api_server_service_restart_allowlist_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_service_restart_allowlist()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Service Restart Allowlist Criticality Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_service_restart_jobs() -> dict:
+    """Pillar 696: Audit service_restart_jobs for executed restarts lacking approval or signature."""
+    rows = _q580("SELECT id, service_name, status, approved_by, signature, exit_code FROM service_restart_jobs")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        st = (r.get("status") or "").strip().lower()
+        if st in ("completed", "dispatched", "failed") and not (r.get("approved_by") or "").strip():
+            findings.append({"severity": "high", "code": "SVC_RESTART_UNAPPROVED_EXEC", "resource": f"svc_restart:{rid}",
+                             "detail": f"Service restart job {rid} ({r.get('service_name')}) ran without approved_by."})
+        if st in ("completed", "dispatched") and not (r.get("signature") or "").strip():
+            findings.append({"severity": "medium", "code": "SVC_RESTART_UNSIGNED", "resource": f"svc_restart:{rid}",
+                             "detail": f"Service restart job {rid} is missing cryptographic signature."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {"pillar": "server_service_restart_jobs", "score": score, "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+            "summary": {"total_jobs": len(rows), "findings_count": len(findings)}, "findings": findings}
+
+
+@router.get("/api/v1/compliance/server-service-restart-jobs-audit")
+async def api_server_service_restart_jobs_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_service_restart_jobs()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Service Restart Approval & Signature Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_services() -> dict:
+    """Pillar 697: Audit services for degraded/outage status or missing owner_group/owner_user."""
+    rows = _q580("SELECT id, name, owner_group, owner_user, status FROM services")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        st = (r.get("status") or "").strip().lower()
+        if st in ("outage", "down", "major outage"):
+            findings.append({"severity": "high", "code": "SERVICE_OUTAGE", "resource": f"service:{rid}",
+                             "detail": f"Service {rid} ({r.get('name')}) is in outage status '{r.get('status')}'."})
+        if not (r.get("owner_group") or "").strip() and not (r.get("owner_user") or "").strip():
+            findings.append({"severity": "medium", "code": "SERVICE_UNOWNED", "resource": f"service:{rid}",
+                             "detail": f"Service {rid} ({r.get('name')}) has neither owner_group nor owner_user."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {"pillar": "server_services", "score": score, "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+            "summary": {"total_services": len(rows), "findings_count": len(findings)}, "findings": findings}
+
+
+@router.get("/api/v1/compliance/server-services-audit")
+async def api_server_services_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_services()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Business Service Catalog Ownership Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_session_floor() -> dict:
+    """Pillar 698: Audit session_floor for non-positive not_before epoch values."""
+    rows = _q580("SELECT uid, not_before FROM session_floor")
+    findings = []
+    for r in rows:
+        uid = r.get("uid")
+        if (r.get("not_before") or 0) <= 0:
+            findings.append({"severity": "high", "code": "SESSION_FLOOR_INVALID_EPOCH", "resource": f"session_floor:{uid}",
+                             "detail": f"Session floor for uid {uid} has non-positive not_before epoch."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high"))
+    return {"pillar": "server_session_floor", "score": score, "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+            "summary": {"total_floors": len(rows), "findings_count": len(findings)}, "findings": findings}
+
+
+@router.get("/api/v1/compliance/server-session-floor-audit")
+async def api_server_session_floor_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_session_floor()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Session Floor Epoch Enforcement Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_sla_policies() -> dict:
+    """Pillar 699: Audit sla_policies for non-positive response/resolve targets or response > resolve."""
+    rows = _q580("SELECT id, name, priority, response_min, resolve_min FROM sla_policies")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        resp = r.get("response_min") or 0
+        resv = r.get("resolve_min") or 0
+        if resp <= 0 or resv <= 0 or resp > resv:
+            findings.append({"severity": "high", "code": "SLA_POLICY_INVALID_TARGETS", "resource": f"sla_pol:{rid}",
+                             "detail": f"SLA policy {rid} ({r.get('name')}/{r.get('priority')}) has invalid response_min={resp} or resolve_min={resv}."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high"))
+    return {"pillar": "server_sla_policies", "score": score, "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+            "summary": {"total_policies": len(rows), "findings_count": len(findings)}, "findings": findings}
+
+
+@router.get("/api/v1/compliance/server-sla-policies-audit")
+async def api_server_sla_policies_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_sla_policies()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server SLA Policy Target Timing Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_sn_connections() -> dict:
+    """Pillar 700: Audit sn_connections for enabled ServiceNow links using plain HTTP or failing last test."""
+    rows = _q580("SELECT id, scope_key, enabled, instance_url, last_test_ok FROM sn_connections")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        url = (r.get("instance_url") or "").strip().lower()
+        if r.get("enabled") and not url.startswith("https://"):
+            findings.append({"severity": "high", "code": "SN_CONN_NON_HTTPS", "resource": f"sn_conn:{rid}",
+                             "detail": f"Enabled ServiceNow connection {rid} ({r.get('scope_key')}) does not use HTTPS."})
+        if r.get("enabled") and r.get("last_test_ok") == 0:
+            findings.append({"severity": "medium", "code": "SN_CONN_TEST_FAILED", "resource": f"sn_conn:{rid}",
+                             "detail": f"Enabled ServiceNow connection {rid} failed its last connectivity test."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {"pillar": "server_sn_connections", "score": score, "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+            "summary": {"total_connections": len(rows), "findings_count": len(findings)}, "findings": findings}
+
+
+@router.get("/api/v1/compliance/server-sn-connections-audit")
+async def api_server_sn_connections_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_sn_connections()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server ServiceNow Integration TLS & Health Audit", data), media_type="text/markdown")
     return JSONResponse(data)

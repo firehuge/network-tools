@@ -797,12 +797,32 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/compliance/server-sam-inventory-audit` | `compliance:read` | Audit SAM software inventory for incomplete host/software or missing version/seen metadata. |
 | `GET /api/v1/compliance/server-sam-opportunities-audit` | `compliance:read` | Audit SAM.gov opportunity cache for blank titles, negative awards, or missing hashes. |
 | `GET /api/v1/compliance/server-sam-org-hosts-audit` | `compliance:read` | Audit multi-tenant SAM host records for blank hostnames or non-positive core counts. |
+| `GET /api/v1/compliance/server-sam-products-audit` | `compliance:read` | Audit SAM products for prohibited software or missing publisher metadata. |
+| `GET /api/v1/compliance/server-sam-users-audit` | `compliance:read` | Audit SAM user mappings for invalid product IDs or blank usernames. |
+| `GET /api/v1/compliance/server-saved-views-audit` | `compliance:read` | Audit saved views for incomplete definitions or unowned shared views. |
+| `GET /api/v1/compliance/server-sbom-comps-audit` | `compliance:read` | Audit SBOM components for vulnerabilities or missing purl/license metadata. |
+| `GET /api/v1/compliance/server-sbom-docs-audit` | `compliance:read` | Audit SBOM documents for missing product/format or uploader provenance. |
 | `GET /api/v1/compliance/server-sbom-osv-kev-and-high-epss-audit` | `compliance:read` | SBOM OSV package CISA KEV hits & high-EPSS (>=0.5) exposure audit (JSON or Markdown) |
+| `GET /api/v1/compliance/server-sc-artifacts-audit` | `compliance:read` | Audit supply chain artifacts for prohibited hits or missing sha256 checksums. |
+| `GET /api/v1/compliance/server-sc-prohibited-audit` | `compliance:read` | Audit supply chain prohibited-entity rules for missing clauses or attribution. |
+| `GET /api/v1/compliance/server-sc-reviews-audit` | `compliance:read` | Audit supply chain vendor reviews for high-risk ratings or missing reviewer/next_due. |
+| `GET /api/v1/compliance/server-sc-taa-audit` | `compliance:read` | Audit supply chain TAA country registry entries for blank codes or names. |
+| `GET /api/v1/compliance/server-sc-waivers-audit` | `compliance:read` | Audit supply chain waivers for unsigned approvals, missing expirations, or blank reasons. |
+| `GET /api/v1/compliance/server-scan-jobs-audit` | `compliance:read` | Audit discovery and vulnerability scan jobs for failures or missing targets/actors. |
+| `GET /api/v1/compliance/server-scan-policies-audit` | `compliance:read` | Audit enabled scan policies for missing targets/types or owners. |
 | `GET /api/v1/compliance/server-seg-matrix-audit-verdict-and-evidence-audit` | `compliance:read` | Audit segmentation matrix audits for failing verdicts, open violations, and evidence SHA-256 hashes |
 | `GET /api/v1/compliance/server-seg-matrix-policy-rationale-and-ports-audit` | `compliance:read` | Audit segmentation matrix policies for wildcard allow ports and documented rationale |
+| `GET /api/v1/compliance/server-service-dependencies-audit` | `compliance:read` | Audit service dependency mappings for self-loops or missing creator attribution. |
+| `GET /api/v1/compliance/server-service-links-audit` | `compliance:read` | Audit service cross-artifact links for invalid references or missing attribution. |
+| `GET /api/v1/compliance/server-service-restart-allowlist-audit` | `compliance:read` | Audit service restart allowlist for undocumented critical restart permissions. |
+| `GET /api/v1/compliance/server-service-restart-jobs-audit` | `compliance:read` | Audit service restart jobs for unapproved executions or missing signatures. |
 | `GET /api/v1/compliance/server-service-watch-audit` | `compliance:read` | Critical server service availability, watchlist health & telemetry freshness auditor (JSON or Markdown) |
 | `GET /api/v1/compliance/server-servicenow-sync-failure-and-error-audit` | `compliance:read` | ServiceNow ITSM/CMDB integration sync failures & HTTP error audit (JSON or Markdown) |
+| `GET /api/v1/compliance/server-services-audit` | `compliance:read` | Audit business service catalog records for outages or missing ownership. |
+| `GET /api/v1/compliance/server-session-floor-audit` | `compliance:read` | Audit session floor records for non-positive not_before epoch values. |
 | `GET /api/v1/compliance/server-session-hijack-and-stale-admin-audit` | `compliance:read` | Admin session IP/UA fingerprinting & locked-but-active session audit (JSON or Markdown) |
+| `GET /api/v1/compliance/server-sla-policies-audit` | `compliance:read` | Audit SLA policies for invalid response or resolution time targets. |
+| `GET /api/v1/compliance/server-sn-connections-audit` | `compliance:read` | Audit enabled ServiceNow connections for non-HTTPS URLs or failed tests. |
 | `GET /api/v1/compliance/server-snmp-monitoring-telemetry-coverage-audit` | `compliance:read` | CMDB telemetry blind-spot & default cleartext SNMP community audit (JSON or Markdown) |
 | `GET /api/v1/compliance/server-snmpv3-exposure-and-inventory-hygiene-audit` | `compliance:read` | SNMPv3 migration debt, SNMP login failures & physical DCIM asset_tag/site audit (JSON or Markdown) |
 | `GET /api/v1/compliance/server-ssp-control-narrative-evidence-and-poam-audit` | `compliance:read` | SSP control narrative completeness, linked evidence & POA&M audit (JSON or Markdown) |
@@ -1096,6 +1116,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/bastion-jumpbox-pam-session/audit` | `compliance:read` | Audit PAM bastions for zero direct SSH/RDP, JIT ephemeral creds, immutable recording & break-glass |
 | `POST /api/v1/network/bastion-ssh-ca-session-rec-audit/audit` | `compliance:read` | Audit network bastions/jump-hosts for <=8h ephemeral SSH-CA certs, FIDO2 MFA+JIT approval, immutable session recording & zero direct prod SSH/RDP |
 | `POST /api/v1/network/bcp38-urpf-antispoof-sec/audit` | `compliance:read` | Enterprise BCP 38 / Strict uRPF (RFC 3704 / RFC 8704 EFP-uRPF) Anti-Spoofing Edge Firewall Auditor |
+| `POST /api/v1/network/bgp-4byte-asn-rfc6793-max-as-sec/audit` | `compliance:read` | Audit BGP 4-Byte ASN RFC 6793 AS_TRANS sanitization & Max-AS-Path length limit guard |
 | `POST /api/v1/network/bgp-addpath-rfc7911-pic-sec/audit` | `compliance:read` | Enterprise BGP Add-Path (RFC 7911) & BGP-PIC Edge Path-ID Isolation & RIB-Exhaustion Guard |
 | `POST /api/v1/network/bgp-allowas-in-as-override-sec/audit` | `compliance:read` | Enterprise BGP allowas-in & as-override (RFC 4364) Multi-Homed CE Routing-Loop & Cost-Community Guard |
 | `POST /api/v1/network/bgp-bmp-rfc7854-adjribin-hijack-sec/audit` | `compliance:read` | Audit BGP Monitoring Protocol (BMP / RFC 7854 & RFC 8671) pre-policy Adj-RIB-In streaming, encrypted OOB collector transport & real-time route-hijack alerting |
@@ -1119,6 +1140,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/bgp-rpki-rov-roa-route-leak/audit` | `compliance:read` | Audit internet edge BGP routers for 100% RPKI ROA signing, ROV drop-invalid filtering, RFC 9234 anti-route-leak & eBGP GTSM+TCP-AO/MD5 auth |
 | `POST /api/v1/network/bgp-rr-rfc4456-confederation-asn-sec/audit` | `compliance:read` | Enterprise BGP Route-Reflector (RFC 4456), Confederation (RFC 5065) & Private-ASN (RFC 6996) Leakage Guard |
 | `POST /api/v1/network/bgp-rtc-route-target-constraint-sec/audit` | `compliance:read` | Enterprise BGP Route Target Constraint (RFC 4684 RTC) & Route-Reflector Tenant Isolation Auditor |
+| `POST /api/v1/network/bgp-ucmp-link-bandwidth-sec/audit` | `compliance:read` | Audit BGP Unequal-Cost Multipath (UCMP) & Link-Bandwidth extended community manipulation guard |
 | `POST /api/v1/network/bier-rfc8279-bitstring-multicast-sec/audit` | `compliance:read` | Enterprise BIER (RFC 8279 / RFC 8296) Bit Index Explicit Replication BitString-Spoofing & Sub-Domain Isolation Guard |
 | `POST /api/v1/network/bmc-idrac-ilo-ipmi-oob-hardening/audit` | `compliance:read` | Audit server BMC/iDRAC/iLO OOB networks for dedicated PAM-only VLAN isolation, disabled IPMI cipher-0, Redfish TLS 1.3 & SIEM logs |
 | `POST /api/v1/network/bms-bacnet-hvac-badge-vlan/audit` | `compliance:read` | Audit smart-building BMS/HVAC/badge networks for non-routable VLAN isolation, JIT PAM vendor access & PoE MAC-pinning |
@@ -1226,6 +1248,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/ebpf-cilium-runtime/audit` | `compliance:read` | Audit Cloud-Native eBPF / Cilium Host-Firewall & Tetragon runtime network security against NIST SP 800-190 |
 | `POST /api/v1/network/ebpf-runtime-container-network-guard/audit` | `compliance:read` | Audit Kubernetes/container clusters for eBPF L7 identity policies, kernel reverse-shell blocks, denied hostNetwork & FQDN egress |
 | `POST /api/v1/network/ebpf-xdp-nftables-kernel-fw-sec/audit` | `compliance:read` | Enterprise Linux Host eBPF / XDP Line-Rate DDoS Drop & nftables Kernel Firewall Auditor |
+| `POST /api/v1/network/ecmp-hash-polarization-asymmetric-sec/audit` | `compliance:read` | Audit ECMP hash-polarization RFC 2991/7690 & active-active firewall asymmetric-routing guard |
 | `POST /api/v1/network/edge-bgp-maxprefix-gtsm-bogon/audit` | `compliance:read` | Audit internet-edge eBGP routers for per-peer maximum-prefix caps, RFC 5082 GTSM TTL-security, full bogon/martian filters & AS-PATH hygiene |
 | `POST /api/v1/network/edge-bot-mgmt-ai-scraper-shield/audit` | `compliance:read` | Audit CDN/edge WAF bot defenses for login/checkout challenges, leaked-credential checks, JA4 headless fingerprinting & AI-scraper rate caps |
 | `POST /api/v1/network/edge-proxy-http-smuggling-h2-sec/audit` | `compliance:read` | Audit edge reverse proxies (Envoy/NGINX/HAProxy) for strict RFC 9112 CL/TE smuggling rejection, HTTP/2 Rapid-Reset caps, untrusted XFF stripping & upstream backend mTLS |
@@ -1335,6 +1358,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/ipv6-dualstack-raguard-parity/audit` | `compliance:read` | Audit dual-stack networks for IPv6/IPv4 firewall policy parity, First-Hop RA-Guard/DHCPv6-Guard, blocked Teredo/6to4 tunnels & RFC 4890 ICMPv6 filtering |
 | `POST /api/v1/network/ipv6-dualstack/audit` | `compliance:read` | Audit IPv6 & dual-stack firewall security against OMB M-21-07, NIST SP 800-119 & RFC 4890 |
 | `POST /api/v1/network/ipv6-flow-label-rfc6437-scrub-sec/audit` | `compliance:read` | Enterprise IPv6 Flow-Label (RFC 6437) Covert-Channel Scrubbing & Stateful-Firewall ECMP-Hash Integrity Guard |
+| `POST /api/v1/network/ipv6-nd-cache-exhaustion-rfc6583-sec/audit` | `compliance:read` | Audit IPv6 Neighbor Discovery cache exhaustion RFC 6583, prefix-sizing & DAD-DoS guard |
 | `POST /api/v1/network/ipv6-only-464xlat-dns64-pref64-sec/audit` | `compliance:read` | Enterprise IPv6-Only 464XLAT (RFC 6877), DNS64 (RFC 6147) & PREF64 (RFC 8781) Firewall Auditor |
 | `POST /api/v1/network/ipv6-ra-guard-ndp-hardening/audit` | `compliance:read` | Audit L2/L3 switches for IPv6 RA-Guard, DHCPv6-Guard, NDP cache rate limits & RH0 extension-header drops |
 | `POST /api/v1/network/ipv6-raguard-dhcpv6-ndp-exhaustion-sec/audit` | `compliance:read` | IPv6 First-Hop Security (RA-Guard, DHCPv6-Guard, NDP Inspection, SAVI & /64 Neighbor-Cache Exhaustion) Auditor |
