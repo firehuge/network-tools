@@ -534,6 +534,7 @@ def migrate():
         c.executescript(SBOM_ATTESTATION_SCHEMA)
         c.executescript(NISPOM_FCL_FACILITY_SCHEMA)
         c.executescript(INSIDER_THREAT_SCHEMA)
+        c.executescript(SCRM_FLOWDOWN_SCHEMA)
         c.execute("CREATE TABLE IF NOT EXISTS fin_customer_contracts(id INTEGER PRIMARY KEY, org_id INTEGER, opp_id INTEGER, name TEXT, kind TEXT, start TEXT, end_date TEXT, value REAL, status TEXT DEFAULT 'Active', notes TEXT, created TEXT)")
         have = {r[1] for r in c.execute("PRAGMA table_info(fin_customer_contracts)").fetchall()}
         for col, decl in K_COLS:
@@ -14836,5 +14837,390 @@ def api_contracts_insider_threat_vetting_audit(request: Request):
             render_insider_threat_vetting_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-insider-threat-vetting-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+
+SCRM_FLOWDOWN_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_scrm_subcontractor_flowdowns (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sub_code TEXT UNIQUE NOT NULL,
+    supplier_name TEXT NOT NULL,
+    cage_code TEXT NOT NULL,
+    supplier_tier TEXT NOT NULL,
+    contract_id INTEGER,
+    annual_subcontract_usd REAL NOT NULL DEFAULT 0.0,
+    handles_cui INTEGER NOT NULL DEFAULT 1,
+    dfars_7012_flowdown_signed INTEGER NOT NULL DEFAULT 1,
+    sprs_score INTEGER,
+    sprs_assessment_date TEXT,
+    cmmc_target_level INTEGER NOT NULL DEFAULT 2,
+    ndaa_889_rep_current INTEGER NOT NULL DEFAULT 1,
+    foci_risk_flag INTEGER NOT NULL DEFAULT 0,
+    single_source_critical INTEGER NOT NULL DEFAULT 0,
+    subtier_visibility_verified INTEGER NOT NULL DEFAULT 1,
+    open_scrm_poam_count INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'active',
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+"""
+
+
+SCRM_TIERS = ("tier1_critical", "tier1_standard", "tier2_component", "cloud_subprocessor", "managed_service")
+
+
+SCRM_STATUSES = ("active", "remediation", "suspended", "offboarding")
+
+
+SCRM_SPRS_FLOOR = 88
+
+
+SCRM_SPRS_TARGET = 100
+
+
+SCRM_SPRS_VALID_DAYS = 1095
+
+
+SCRM_REFERENCES = [
+    {"citation": "NIST SP 800-161 Rev. 1 Cybersecurity Supply Chain Risk Management (C-SCRM)", "title": "Cybersecurity Supply Chain Risk Management Practices for Systems and Organizations", "relevance": "Enterprise supply-chain risk assessment, supplier criticality, single-source concentration, sub-tier visibility, foreign ownership risk and SCRM plan of action and milestones"},
+    {"citation": "DFARS 252.204-7012 / 7019 / 7020 Subcontractor Flow-Down & SPRS", "title": "Safeguarding Defense Information and Cyber Incident Reporting, Notice of NIST SP 800-171 DoD Assessment Requirements and NIST SP 800-171 DoD Assessment Requirements", "relevance": "Flow-down of safeguarding and incident reporting duties to subcontractors that handle CUI, and a current NIST SP 800-171 assessment score posted in SPRS within the 3-year validity window"},
+    {"citation": "NDAA Section 889 Part B Telecommunications Prohibition", "title": "Section 889 of the FY2019 National Defense Authorization Act, Part B prohibition on use of certain telecommunications and video surveillance equipment or services", "relevance": "Current supplier representations that prohibited telecommunications and video surveillance equipment or services are not used"},
+    {"citation": "FAR 52.204-21 Basic Safeguarding of Contractor Information Systems", "title": "Basic Safeguarding of Contractor Information Systems", "relevance": "Basic safeguarding requirements flowed down to subcontractors whose information systems process, store or transmit federal contract information"},
+]
+
+
+SCRM_REMEDIATION = {
+    "missing_dfars_7012_flowdown": ("Execute the DFARS 252.204-7012 safeguarding and cyber incident reporting flow-down clause with the CUI subcontractor and retain the signed modification", "DFARS 252.204-7012 / 7019 / 7020 Subcontractor Flow-Down & SPRS"),
+    "ndaa_889_rep_not_current": ("Obtain a current NDAA Section 889 Part B representation from the supplier confirming no use of prohibited telecommunications or video surveillance equipment or services", "NDAA Section 889 Part B Telecommunications Prohibition"),
+    "foci_supply_chain_risk": ("Assess the foreign ownership, control or influence risk, apply mitigation such as a supply-chain exclusion or alternative sourcing, and document the SCRM decision", "NIST SP 800-161 Rev. 1 Cybersecurity Supply Chain Risk Management (C-SCRM)"),
+    "sprs_missing_or_below_floor": ("Require the CUI subcontractor to post a current NIST SP 800-171 assessment score of at least 88 in SPRS, or restrict CUI access until the score is posted", "DFARS 252.204-7012 / 7019 / 7020 Subcontractor Flow-Down & SPRS"),
+    "sprs_assessment_stale": ("Require the CUI subcontractor to complete a new NIST SP 800-171 assessment and refresh its SPRS posting within the 3-year validity window", "DFARS 252.204-7012 / 7019 / 7020 Subcontractor Flow-Down & SPRS"),
+    "subtier_visibility_unverified": ("Collect the Tier-2 and sub-tier supply-chain bill of materials and verify component provenance with the supplier", "NIST SP 800-161 Rev. 1 Cybersecurity Supply Chain Risk Management (C-SCRM)"),
+    "single_source_open_scrm_poam": ("Close the open SCRM POA&M items for the single-source critical supplier and qualify an alternate source", "NIST SP 800-161 Rev. 1 Cybersecurity Supply Chain Risk Management (C-SCRM)"),
+    "subcontractor_suspended": ("Keep the suspended subcontractor out of CUI and critical supply paths until compliance remediation is verified and reinstatement is approved", "FAR 52.204-21 Basic Safeguarding of Contractor Information Systems"),
+    "open_scrm_poam_items": ("Track and close the open NIST SP 800-161 SCRM POA&M items with the supplier against their scheduled completion dates", "NIST SP 800-161 Rev. 1 Cybersecurity Supply Chain Risk Management (C-SCRM)"),
+    "single_source_concentration": ("Prepare a dual-source plan for the single-source critical supplier to reduce supply-chain concentration risk", "NIST SP 800-161 Rev. 1 Cybersecurity Supply Chain Risk Management (C-SCRM)"),
+    "sprs_below_target": ("Work with the CUI subcontractor to close remaining NIST SP 800-171 gaps and raise its SPRS score to the 100 target", "DFARS 252.204-7012 / 7019 / 7020 Subcontractor Flow-Down & SPRS"),
+}
+
+
+SCRM_ORDER = list(SCRM_REMEDIATION)
+
+
+def ensure_scrm_subcontractor_flowdown_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(SCRM_FLOWDOWN_SCHEMA)
+    except Exception:
+        pass
+
+
+def _scrm_grade(score: float, crit: int, high: int) -> str:
+    if crit > 0 or score < 60.0:
+        return "FAIL"
+    if score < 85.0 or high > 0:
+        return "WARN"
+    return "PASS"
+
+
+def _scrm_float(v, default: float) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def _scrm_score(v):
+    if v is None or v == "":
+        return None
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def _scrm_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def build_scrm_subcontractor_flowdown_audit(supplier_tier: str = "", status: str = "", cui_only=None, flowdown_gap_only=None, foci_only=None, contract_id: int = 0) -> dict:
+    """Audit enterprise and GovCon supply-chain SCRM, subcontractor DFARS 252.204-7012/7019/7020 flow-down, CMMC SPRS and NDAA 889 supplier assurance."""
+    ensure_scrm_subcontractor_flowdown_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    tier_filter = str(supplier_tier or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if tier_filter not in SCRM_TIERS:
+        tier_filter = ""
+    status_filter = str(status or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if status_filter not in SCRM_STATUSES:
+        status_filter = ""
+    cui_filter = _vt_bool_filter(cui_only) == 1
+    gap_filter = _vt_bool_filter(flowdown_gap_only) == 1
+    foci_filter = _vt_bool_filter(foci_only) == 1
+    cid_filter = max(0, _ci_int(contract_id, 0))
+
+    rows = _safe_rows(
+        "SELECT id, sub_code, supplier_name, cage_code, supplier_tier, contract_id, annual_subcontract_usd, handles_cui, "
+        "dfars_7012_flowdown_signed, sprs_score, sprs_assessment_date, cmmc_target_level, ndaa_889_rep_current, foci_risk_flag, "
+        "single_source_critical, subtier_visibility_verified, open_scrm_poam_count, status, notes, created_at, updated_at "
+        "FROM k_scrm_subcontractor_flowdowns ORDER BY sub_code, id"
+    )
+    if cid_filter > 0:
+        rows = [r for r in rows if _ci_int(r.get("contract_id"), 0) == cid_filter]
+    if tier_filter:
+        rows = [r for r in rows if str(r.get("supplier_tier") or "").strip().lower() == tier_filter]
+    if status_filter:
+        rows = [r for r in rows if str(r.get("status") or "").strip().lower() == status_filter]
+
+    findings: list[dict] = []
+    suppliers: list[dict] = []
+
+    for r in rows:
+        sid = int(r["id"])
+        raw_cid = r.get("contract_id")
+        cid = _ci_int(raw_cid, 0) if raw_cid is not None else 0
+        code = str(r.get("sub_code") or "").strip()
+        name = str(r.get("supplier_name") or "").strip()
+        tier = str(r.get("supplier_tier") or "").strip().lower()
+        st = str(r.get("status") or "").strip().lower()
+        spend = max(0.0, _scrm_float(r.get("annual_subcontract_usd"), 0.0))
+        cui = _bcp_flag(r.get("handles_cui"), 1)
+        flowdown = _bcp_flag(r.get("dfars_7012_flowdown_signed"), 1)
+        sprs = _scrm_score(r.get("sprs_score"))
+        sprs_raw = str(r.get("sprs_assessment_date") or "").strip()
+        sprs_date = _vt_date(sprs_raw)
+        cmmc = _ci_int(r.get("cmmc_target_level"), 2)
+        ndaa = _bcp_flag(r.get("ndaa_889_rep_current"), 1)
+        foci = _bcp_flag(r.get("foci_risk_flag"), 0)
+        single = _bcp_flag(r.get("single_source_critical"), 0)
+        subtier = _bcp_flag(r.get("subtier_visibility_verified"), 1)
+        poam = max(0, _ci_int(r.get("open_scrm_poam_count"), 0))
+        label = f"{code} {name}".strip()
+        row_findings: list[dict] = []
+
+        sprs_age = (today - sprs_date).days if sprs_date is not None else None
+        flowdown_gap = cui and not flowdown
+        sprs_below_floor = cui and (sprs is None or sprs < SCRM_SPRS_FLOOR)
+
+        def add(severity, fcode, detail):
+            f = {
+                "severity": severity, "code": fcode, "supplier_id": sid, "sub_code": code, "supplier_name": name,
+                "supplier_tier": tier, "status": st, "contract_id": cid or None, "detail": detail,
+                "clause": SCRM_REMEDIATION[fcode][1],
+            }
+            findings.append(f)
+            row_findings.append(f)
+
+        if flowdown_gap:
+            add("CRITICAL", "missing_dfars_7012_flowdown", f"{label}: CUI subcontractor is missing a signed DFARS 252.204-7012 flow-down clause")
+        if not ndaa:
+            add("CRITICAL", "ndaa_889_rep_not_current", f"{label}: NDAA Section 889 Part B prohibited telecom/surveillance representation is expired or missing")
+        if foci:
+            add("CRITICAL", "foci_supply_chain_risk", f"{label}: unmitigated Foreign Ownership, Control, or Influence (FOCI) supply-chain risk")
+        if sprs_below_floor:
+            if sprs is None:
+                add("CRITICAL", "sprs_missing_or_below_floor", f"{label}: CUI subcontractor has no SPRS score posted (conditional CMMC floor is 88)")
+            else:
+                add("CRITICAL", "sprs_missing_or_below_floor", f"{label}: CUI subcontractor SPRS score {sprs} is below the 88 conditional CMMC floor")
+
+        if cui and (sprs_age is None or sprs_age > SCRM_SPRS_VALID_DAYS):
+            if sprs_age is None:
+                add("HIGH", "sprs_assessment_stale", f"{label}: SPRS assessment date is missing or invalid, so the 3-year DFARS 252.204-7019 validity window cannot be confirmed")
+            else:
+                add("HIGH", "sprs_assessment_stale", f"{label}: SPRS assessment is {sprs_age} days old, older than the 3-year (1095-day) DFARS 252.204-7019 validity window")
+        if not subtier:
+            add("HIGH", "subtier_visibility_unverified", f"{label}: Tier-2 / sub-tier supply-chain bill-of-materials visibility is unverified")
+        if single and poam > 0:
+            add("HIGH", "single_source_open_scrm_poam", f"{label}: single-source critical supplier carries {poam} unresolved SCRM POA&M item(s)")
+        if st == "suspended":
+            add("HIGH", "subcontractor_suspended", f"{label}: subcontractor is currently suspended pending compliance remediation")
+
+        if poam > 0:
+            add("MEDIUM", "open_scrm_poam_items", f"{label}: {poam} open NIST SP 800-161 SCRM POA&M item(s) awaiting closure")
+        if single:
+            add("MEDIUM", "single_source_concentration", f"{label}: single-source critical supplier concentration risk; a dual-source plan is advised")
+        if cui and sprs is not None and SCRM_SPRS_FLOOR <= sprs < SCRM_SPRS_TARGET:
+            add("MEDIUM", "sprs_below_target", f"{label}: CUI subcontractor SPRS score {sprs} is below the 100 target")
+
+        crit = sum(1 for f in row_findings if f["severity"] == "CRITICAL")
+        high = sum(1 for f in row_findings if f["severity"] == "HIGH")
+        med = sum(1 for f in row_findings if f["severity"] == "MEDIUM")
+        score = round(max(0.0, 100.0 - 25.0 * crit - 12.0 * high - 5.0 * med), 1)
+        grade = _scrm_grade(score, crit, high)
+
+        suppliers.append({
+            "supplier_id": sid, "contract_id": cid or None, "sub_code": code, "supplier_name": name,
+            "cage_code": str(r.get("cage_code") or "").strip(), "supplier_tier": tier, "status": st,
+            "annual_subcontract_usd": round(spend, 2),
+            "handles_cui": 1 if cui else 0, "dfars_7012_flowdown_signed": 1 if flowdown else 0,
+            "sprs_score": sprs, "sprs_assessment_date": sprs_raw or None, "sprs_age_days": sprs_age,
+            "cmmc_target_level": cmmc,
+            "ndaa_889_rep_current": 1 if ndaa else 0, "foci_risk_flag": 1 if foci else 0,
+            "single_source_critical": 1 if single else 0, "subtier_visibility_verified": 1 if subtier else 0,
+            "open_scrm_poam_count": poam,
+            "flowdown_gap": bool(flowdown_gap), "sprs_below_floor": bool(sprs_below_floor),
+            "notes": str(r.get("notes") or ""),
+            "created_at": str(r.get("created_at") or "") or None, "updated_at": str(r.get("updated_at") or "") or None,
+            "critical_findings": crit, "high_findings": high, "medium_findings": med,
+            "compliance_score": score, "risk_grade": grade,
+            "has_findings": bool(row_findings), "finding_codes": [f["code"] for f in row_findings],
+        })
+
+    if cui_filter:
+        suppliers = [x for x in suppliers if x["handles_cui"]]
+    if gap_filter:
+        suppliers = [x for x in suppliers if x["flowdown_gap"]]
+    if foci_filter:
+        suppliers = [x for x in suppliers if x["foci_risk_flag"]]
+    keep = {x["supplier_id"] for x in suppliers}
+    findings = [f for f in findings if f["supplier_id"] in keep]
+
+    order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2}
+    findings.sort(key=lambda f: (order.get(f["severity"], 9), f["sub_code"], f["supplier_id"]))
+    crit = sum(1 for f in findings if f["severity"] == "CRITICAL")
+    high = sum(1 for f in findings if f["severity"] == "HIGH")
+    med = sum(1 for f in findings if f["severity"] == "MEDIUM")
+    average = round(sum(x["compliance_score"] for x in suppliers) / len(suppliers), 1) if suppliers else 100.0
+    overall = _scrm_grade(average, crit, high)
+
+    remediation = []
+    for fcode in SCRM_ORDER:
+        hits = [f for f in findings if f["code"] == fcode]
+        if hits:
+            action, clause = SCRM_REMEDIATION[fcode]
+            remediation.append({
+                "priority": 0, "code": fcode, "severity": hits[0]["severity"], "affected_findings": len(hits),
+                "suppliers": sorted({h["sub_code"] or h["supplier_name"] for h in hits}),
+                "action": action, "clause": clause,
+            })
+    remediation.sort(key=lambda x: order.get(x["severity"], 9))
+    for i, x in enumerate(remediation, 1):
+        x["priority"] = i
+
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "supplier_tier": tier_filter or None,
+            "status": status_filter or None,
+            "cui_only": cui_filter,
+            "flowdown_gap_only": gap_filter,
+            "foci_only": foci_filter,
+            "contract_id": cid_filter or None,
+        },
+        "summary": {
+            "total_suppliers": len(suppliers),
+            "pass_count": sum(1 for x in suppliers if x["risk_grade"] == "PASS"),
+            "warn_count": sum(1 for x in suppliers if x["risk_grade"] == "WARN"),
+            "fail_count": sum(1 for x in suppliers if x["risk_grade"] == "FAIL"),
+            "overall_grade": overall,
+            "average_score": average,
+            "total_subcontract_spend_usd": round(sum(x["annual_subcontract_usd"] for x in suppliers), 2),
+            "cui_supplier_count": sum(1 for x in suppliers if x["handles_cui"]),
+            "missing_dfars_flowdown_count": sum(1 for x in suppliers if x["flowdown_gap"]),
+            "ndaa_889_noncompliant_count": sum(1 for x in suppliers if not x["ndaa_889_rep_current"]),
+            "foci_flagged_count": sum(1 for x in suppliers if x["foci_risk_flag"]),
+            "sprs_below_floor_count": sum(1 for x in suppliers if x["sprs_below_floor"]),
+            "single_source_critical_count": sum(1 for x in suppliers if x["single_source_critical"]),
+            "open_scrm_poam_total": sum(x["open_scrm_poam_count"] for x in suppliers),
+            "critical_findings": crit,
+            "high_findings": high,
+            "medium_findings": med,
+        },
+        "suppliers": suppliers,
+        "findings": findings,
+        "prioritized_remediation": remediation,
+        "calculation_notes": [
+            "sprs_age_days = local date.today() - sprs_assessment_date, or null when the date is missing or invalid",
+            "cui_only keeps suppliers with handles_cui set; flowdown_gap_only keeps CUI suppliers without a signed DFARS 252.204-7012 flow-down; foci_only keeps suppliers with foci_risk_flag set",
+            "missing_dfars_flowdown_count counts CUI suppliers without a signed DFARS 252.204-7012 flow-down; sprs_below_floor_count counts CUI suppliers with no SPRS score or a score below 88",
+            "score = max(0, 100 - 25 * critical - 12 * high - 5 * medium); FAIL if any critical or score < 60, WARN if score < 85 or any high, else PASS",
+            "overall_grade applies the same grade rule to average_score and the findings across the filtered suppliers",
+        ],
+        "standards_references": [dict(x) for x in SCRM_REFERENCES],
+    }
+
+
+def render_scrm_subcontractor_flowdown_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    lines = [
+        "# Executive Supply-Chain SCRM, Subcontractor DFARS Flow-Down, CMMC SPRS & NDAA 889 Supplier Assurance Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Overall grade: **{s['overall_grade']}** (average score {s['average_score']})",
+        f"- Suppliers audited: {s['total_suppliers']} (PASS {s['pass_count']}, WARN {s['warn_count']}, FAIL {s['fail_count']})",
+        f"- Findings: Critical {s['critical_findings']}, High {s['high_findings']}, Medium {s['medium_findings']}",
+        f"- Annual subcontract spend: {s['total_subcontract_spend_usd']}",
+        f"- CUI suppliers: {s['cui_supplier_count']}; missing DFARS 252.204-7012 flow-down: {s['missing_dfars_flowdown_count']}",
+        f"- NDAA 889 non-compliant suppliers: {s['ndaa_889_noncompliant_count']}",
+        f"- FOCI-flagged suppliers: {s['foci_flagged_count']}",
+        f"- CUI suppliers with SPRS missing or below 88: {s['sprs_below_floor_count']}",
+        f"- Single-source critical suppliers: {s['single_source_critical_count']}",
+        f"- Open SCRM POA&M items: {s['open_scrm_poam_total']}",
+        "",
+        "## Suppliers",
+        "",
+    ]
+    if rep["suppliers"]:
+        lines.append("| Supplier | Name | CAGE | Tier | Status | Spend (USD) | CUI | DFARS 7012 | SPRS | SPRS Age (d) | CMMC Target | NDAA 889 | FOCI | Single Source | Sub-Tier | Open POA&M | Score | Grade |")
+        lines.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+        for x in rep["suppliers"]:
+            age = x["sprs_age_days"] if x["sprs_age_days"] is not None else "n/a"
+            sprs = x["sprs_score"] if x["sprs_score"] is not None else "n/a"
+            lines.append(
+                f"| {_scrm_md(x['sub_code'])} | {_scrm_md(x['supplier_name'])} | {_scrm_md(x['cage_code'])} | {x['supplier_tier']} | {x['status']} | "
+                f"{x['annual_subcontract_usd']} | {'yes' if x['handles_cui'] else 'no'} | {'signed' if x['dfars_7012_flowdown_signed'] else 'missing'} | "
+                f"{sprs} | {age} | {x['cmmc_target_level']} | {'current' if x['ndaa_889_rep_current'] else 'expired'} | "
+                f"{'flagged' if x['foci_risk_flag'] else 'no'} | {'yes' if x['single_source_critical'] else 'no'} | "
+                f"{'verified' if x['subtier_visibility_verified'] else 'unverified'} | {x['open_scrm_poam_count']} | {x['compliance_score']} | {x['risk_grade']} |"
+            )
+    else:
+        lines.append("No suppliers matched the selected filters.")
+    lines.extend(["", "## Findings", ""])
+    if rep["findings"]:
+        lines.append("| Severity | Code | Supplier | Tier | Detail | Reference |")
+        lines.append("|---|---|---|---|---|---|")
+        for f in rep["findings"]:
+            lines.append(f"| {f['severity']} | {f['code']} | {_scrm_md(f['sub_code'])} | {f['supplier_tier']} | {_scrm_md(f['detail'])} | {f['clause']} |")
+    else:
+        lines.append("No findings. Suppliers meet the audited DFARS flow-down, SPRS, NDAA 889, FOCI, sub-tier visibility and SCRM POA&M checks.")
+    lines.extend(["", "## Prioritized Remediation", ""])
+    if rep["prioritized_remediation"]:
+        for x in rep["prioritized_remediation"]:
+            lines.append(f"- [ ] {x['priority']}. **[{x['severity']}] {x['code']}** ({x['affected_findings']} finding(s), {x['clause']}): {x['action']}")
+    else:
+        lines.append("No remediation required.")
+    lines.extend(["", "## Standards References", ""])
+    for x in rep["standards_references"]:
+        lines.append(f"- **{x['citation']}** \u2014 {x['title']}: {x['relevance']}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/scrm-subcontractor-flowdown-audit")
+def api_contracts_scrm_subcontractor_flowdown_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    raw_cid = p.get("contract_id")
+    try:
+        cid = int(raw_cid) if raw_cid not in (None, "") else 0
+    except (TypeError, ValueError):
+        cid = 0
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_scrm_subcontractor_flowdown_audit(
+        supplier_tier=p.get("supplier_tier") or "", status=p.get("status") or "",
+        cui_only=p.get("cui_only"), flowdown_gap_only=p.get("flowdown_gap_only"), foci_only=p.get("foci_only"), contract_id=cid,
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_scrm_subcontractor_flowdown_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-scrm-subcontractor-flowdown-audit.md"'},
         )
     return JSONResponse(rep)

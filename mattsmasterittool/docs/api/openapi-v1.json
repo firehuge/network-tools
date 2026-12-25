@@ -33498,6 +33498,74 @@
         ]
       }
     },
+    "/api/v1/contracts/scrm-subcontractor-flowdown-audit": {
+      "get": {
+        "description": "Audits k_scrm_subcontractor_flowdowns against NIST SP 800-161 Rev. 1 cybersecurity supply chain risk management, DFARS 252.204-7012, 252.204-7019 and 252.204-7020 subcontractor flow-down and SPRS assessment requirements, NDAA Section 889 Part B telecommunications prohibition and FAR 52.204-21 basic safeguarding; flags CUI subcontractors missing a signed DFARS 252.204-7012 flow-down clause, expired or missing NDAA 889 representations, unmitigated foreign ownership, control or influence (FOCI) risk, CUI subcontractors with a missing SPRS score or a score below the 88 conditional CMMC floor, SPRS assessments older than the 3-year DFARS 252.204-7019 validity window, unverified Tier-2 sub-tier bill-of-materials visibility, single-source critical suppliers with unresolved SCRM POA&M items, suspended subcontractors, open SCRM POA&M items, single-source concentration risk and CUI subcontractors with SPRS scores from 88 to 99; returns per-supplier SPRS assessment age, compliance score and PASS/WARN/FAIL grade, summary KPIs, overall grade and prioritized remediation (?supplier_tier=tier1_critical|tier1_standard|tier2_component|cloud_subprocessor|managed_service&status=active|remediation|suspended|offboarding&cui_only=1|true|0|false&flowdown_gap_only=1|true|0|false&foci_only=1|true|0|false&contract_id=&format=md).",
+        "operationId": "getScrmSubcontractorFlowdownAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Enterprise & GovCon supply-chain SCRM (NIST SP 800-161), subcontractor DFARS 252.204-7012/7019/7020 flow-down, CMMC SPRS & NDAA 889 Tier-1/Tier-2 supplier assurance auditor (JSON or Markdown)",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/small-business-plan-audit": {
       "get": {
         "description": "Audits k_sb_subcontracting_plans for SB/SDB/WOSB/HUBZone/SDVOSB goal variance, FAR 52.219-16 liquidated damages exposure without good faith effort, eSRS ISR/SSR timeliness (FAR 52.219-9(l)), and missing SBLO; returns compliance score, grade and CPARS small business rating forecast (?contract_id=&shortfall_warn_pct=2.0&format=md).",
@@ -55912,6 +55980,97 @@
         ]
       }
     },
+    "/api/v1/network/compliance-evidence-packager/generate": {
+      "post": {
+        "description": "Combines 100-domain posture index and CISA ZTMM 2.0 maturity into a deterministic SHA-256 evidence manifest for 3PAO/C3PAO/QSA assessors.",
+        "operationId": "generateNetworkEvidencePackage",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "device_name": {
+                      "description": "Target firewall or network device identifier",
+                      "type": "string"
+                    },
+                    "domains_attested": {
+                      "description": "Total network posture domains attested in evidence bundle",
+                      "type": "integer"
+                    },
+                    "framework": {
+                      "description": "Target audit framework (FedRAMP-High / CMMC-2.0-L2 / PCI-DSS-4.0)",
+                      "type": "string"
+                    },
+                    "manifest_sha256": {
+                      "description": "Deterministic SHA-256 fingerprint of the evidence manifest",
+                      "type": "string"
+                    },
+                    "overall_score": {
+                      "description": "Overall 100-domain network posture score (0-100)",
+                      "type": "integer"
+                    },
+                    "ztmm_stage": {
+                      "description": "CISA ZTMM 2.0 Network Pillar maturity stage",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Generate SHA-256-fingerprinted FedRAMP/CMMC/PCI-DSS network auditor evidence bundle",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/compliance-poam-crosswalk/generate": {
       "post": {
         "description": "Maps all 100 network posture domains across NIST 800-53r5, CMMC 2.0 L2, FedRAMP High, PCI-DSS 4.0, CISA ZTMM 2.0, and NSA CNSA 2.0, and generates SLA-prioritized POA&M remediation schedules.",
@@ -56509,6 +56668,97 @@
         ]
       }
     },
+    "/api/v1/network/ddos-rate-limit-scrubbing/audit": {
+      "post": {
+        "description": "Evaluates perimeter edges against NIST SC-5 and CISA DDoS guidance for SYN flood protection, UDP amplification controls, BGP FlowSpec/RTBH, and 3x scrubbing headroom.",
+        "operationId": "auditDdosRateLimitScrubbing",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "ddos_ready": {
+                      "description": "True when score >= 85 and zero missing SYN/scrubbing criticals",
+                      "type": "boolean"
+                    },
+                    "ddos_resilience_score": {
+                      "description": "Perimeter DDoS & scrubbing resilience score (0-100)",
+                      "type": "integer"
+                    },
+                    "edges_evaluated": {
+                      "description": "Total perimeter edge profiles audited",
+                      "type": "integer"
+                    },
+                    "missing_flowspec_scrubbing": {
+                      "description": "Edges lacking BGP FlowSpec/RTBH or upstream scrubbing",
+                      "type": "integer"
+                    },
+                    "missing_syn_protection": {
+                      "description": "Edges lacking SYN-cookie/SYN-proxy flood defense",
+                      "type": "integer"
+                    },
+                    "underprovisioned_edges": {
+                      "description": "Edges with < 3x scrubbing capacity headroom over peak baseline",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit perimeter DDoS SYN-cookie, UDP amplification rate-limiting, BGP FlowSpec & scrubbing capacity",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/deception-honeypot/audit": {
       "post": {
         "description": "Audits Thinkst Canary, FortiDeceptor, Illusive, and open-source honeypot deployments for decoy egress-deny with zero internet escape, lateral-movement containment ACLs, zero real production credentials on decoys, automated NAC/SOAR quarantine on decoy touch, OOB deception management separation, and high-fidelity SIEM/webhook alerting.",
@@ -56884,6 +57134,97 @@
           }
         ],
         "summary": "Audit DNS firewall RPZ sinkholing, DGA/DNS-tunneling defense & RRL against CISA Protective DNS",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/dns-security-dnssec-rpz/audit": {
+      "post": {
+        "description": "Audits DNS resolvers against NIST SP 800-81r2 and CISA Protective DNS guidance.",
+        "operationId": "auditDnsSecurityDnssecRpz",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "dns_hardened": {
+                      "description": "True when score >= 85 and zero open-recursion criticals",
+                      "type": "boolean"
+                    },
+                    "dns_security_score": {
+                      "description": "Enterprise DNS security score (0-100)",
+                      "type": "integer"
+                    },
+                    "missing_dnssec_validation": {
+                      "description": "Resolvers without DNSSEC validation",
+                      "type": "integer"
+                    },
+                    "missing_rpz_sinkhole": {
+                      "description": "Resolvers without RPZ threat-feed sinkholing",
+                      "type": "integer"
+                    },
+                    "open_recursion_exposed": {
+                      "description": "Resolvers allowing untrusted open recursion",
+                      "type": "integer"
+                    },
+                    "resolvers_evaluated": {
+                      "description": "Total DNS servers/resolvers audited",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit enterprise DNS resolvers for open recursion, DNSSEC validation, RPZ sinkholes & TSIG AXFR",
         "tags": [
           "Firewall"
         ]
