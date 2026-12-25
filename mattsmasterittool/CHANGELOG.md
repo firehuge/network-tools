@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 24.0.0-beta.1 (2026-12-25)
+
+### Highlights (Ed25519-Signed Landmark Release — 1,300 Combined Posture)
+- **HISTORIC 1,200 Server / 1,300 Combined Posture Landmark (`v2390-server-posture-1200p-1300-combined-landmark`):**
+  - Added 25 Certificate Transparency, 21 CFR Part 11 e-sign, policy-diff, segmentation-matrix, listening-port, BGP-MANRS, and CMDB-sync posture pillars (`1176`–`1200`), reaching **1,300 combined posture domains & pillars (`1,200 Server + 100 Network`)**.
+- **Cumulative Signed Milestone (`23.6.0-beta.1`–`24.0.0-beta.1`):**
+  - Bundles **1,300 Combined Posture (`1,200 Server + 100 Network`)**, GovCon Shipley Color-Team Proposal Readiness Auditor (`k_govcon_shipley_proposal_gates`), GovCon DCAA ICS / Indirect-Rate Pool & Wrap-Rate Variance Auditor (`k_govcon_dcaa_indirect_rate_pools`), M&A Cyber Due-Diligence & TSA Exit Auditor (`k_ma_cyber_due_diligence_deals`), NIST AI RMF 1.0 / EU AI Act / OMB M-24-10 Auditor (`k_ai_rmf_eu_ai_act_systems`), and Firewall Suites `FWV125A`–`FWV128D` (`16` new RFC/CVE auditors).
+
 ## 23.9.0-beta.1 (2026-12-25)
 
 ### Highlights
