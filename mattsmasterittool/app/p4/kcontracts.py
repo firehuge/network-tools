@@ -642,6 +642,7 @@ def migrate():
         c.executescript(RANSOMWARE_CLEANROOM_VAULTS_SCHEMA)
         c.executescript(IOT_EDGE_DEVICE_FLEETS_SCHEMA)
         c.executescript(CSCRM_HARDWARE_LOTS_SCHEMA)
+        c.executescript(GENAI_LLM_DEPLOYMENTS_SCHEMA)
 
 
 # ---------------- access ----------------
@@ -41131,5 +41132,355 @@ def api_contracts_cscrm_ndaa889_counterfeit_hw_audit(request: Request):
             render_cscrm_ndaa889_counterfeit_hw_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-cscrm-ndaa889-counterfeit-hw-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+
+# ---------------- v19.80 enterprise generative AI and shadow LLM data loss prevention, prompt injection guardrails, model card governance and NIST AI 600-1 / OWASP LLM / EU AI Act auditor ----------------
+
+GENAI_LLM_DEPLOYMENTS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_genai_llm_deployments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    deployment_code TEXT NOT NULL,
+    deployment_name TEXT NOT NULL,
+    deployment_tier TEXT NOT NULL,
+    business_unit TEXT NOT NULL,
+    regime TEXT NOT NULL,
+    monthly_active_users INTEGER NOT NULL DEFAULT 0,
+    zero_data_retention_enforced INTEGER NOT NULL DEFAULT 0,
+    dlp_egress_redaction_enabled INTEGER NOT NULL DEFAULT 0,
+    prompt_injection_guardrail_pct REAL NOT NULL DEFAULT 0.0,
+    rag_acl_enforced INTEGER NOT NULL DEFAULT 0,
+    hitl_approval_for_high_risk INTEGER NOT NULL DEFAULT 0,
+    model_card_signed INTEGER NOT NULL DEFAULT 0,
+    unapproved_shadow_endpoints INTEGER NOT NULL DEFAULT 0,
+    last_redteam_eval_date TEXT,
+    owner_team TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(org_id, deployment_code)
+);
+"""
+
+
+GENAI_LLM_TIERS = ("enterprise_rag", "coding_assistant", "customer_chatbot", "agentic_workflow", "shadow_saas_ai")
+
+
+GENAI_LLM_REGIMES = ("federal_cui_genai", "eu_ai_act_gpai", "enterprise_nist_ai600", "regulated_finserv")
+
+
+GENAI_LLM_VERDICTS = ("fail", "warn", "pass")
+
+
+GENAI_LLM_GUARDRAIL_FAIL_PCT = 85.0
+
+
+GENAI_LLM_GUARDRAIL_TARGET_PCT = 95.0
+
+
+GENAI_LLM_EVAL_WARN_DAYS = 90
+
+
+GENAI_LLM_EVAL_FAIL_DAYS = 180
+
+
+GENAI_LLM_CROSSWALK = [
+    "NIST-AI-600-1",
+    "OWASP-LLM01-PROMPT-INJ",
+    "OWASP-LLM02-SENSITIVE-DISCLOSURE",
+    "OWASP-LLM06-EXCESSIVE-AGENCY",
+    "EU-AI-ACT-ART-53",
+    "ISO-IEC-42001",
+    "OMB-M-24-10",
+]
+
+
+def ensure_genai_llm_deployments_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(GENAI_LLM_DEPLOYMENTS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _genai_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def _genai_float(v, default: float = 0.0) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def _genai_only_filter(v) -> bool:
+    return str(v if v is not None else "").strip().lower() in ("1", "true", "yes")
+
+
+def build_genai_shadow_llm_dlp_guardrail_audit(deployment_tier: str = "", business_unit: str = "", regime: str = "",
+                                               status: str = "", zdr_only=None, shadow_only=None, org_id=None) -> dict:
+    """Audit generative AI and shadow LLM deployments for zero data retention, DLP egress redaction, prompt injection guardrails, RAG access-control trimming, human approval of high-risk actions, signed model cards, unapproved shadow endpoints and red-team evaluation freshness."""
+    ensure_genai_llm_deployments_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    tier_filter = str(deployment_tier or "").strip().lower()
+    if tier_filter not in GENAI_LLM_TIERS:
+        tier_filter = ""
+    unit_filter = str(business_unit or "").strip().lower()
+    regime_filter = str(regime or "").strip().lower()
+    if regime_filter not in GENAI_LLM_REGIMES:
+        regime_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in GENAI_LLM_VERDICTS:
+        status_filter = ""
+    zdr_filter = _genai_only_filter(zdr_only)
+    shadow_filter = _genai_only_filter(shadow_only)
+    org_filter = None if org_id is None or org_id == "" else str(org_id).strip()
+
+    rows = _safe_rows(
+        "SELECT id, org_id, deployment_code, deployment_name, deployment_tier, business_unit, regime, "
+        "monthly_active_users, zero_data_retention_enforced, dlp_egress_redaction_enabled, "
+        "prompt_injection_guardrail_pct, rag_acl_enforced, hitl_approval_for_high_risk, model_card_signed, "
+        "unapproved_shadow_endpoints, last_redteam_eval_date, owner_team, notes "
+        "FROM k_genai_llm_deployments ORDER BY deployment_code, id"
+    )
+
+    deployments: list[dict] = []
+    for r in rows:
+        if org_filter is not None and str(r.get("org_id")).strip() != org_filter:
+            continue
+        code = str(r.get("deployment_code") or "").strip()
+        name = str(r.get("deployment_name") or "").strip()
+        label = f"{code} {name}".strip()
+        tier = str(r.get("deployment_tier") or "").strip().lower()
+        unit = str(r.get("business_unit") or "").strip()
+        dep_regime = str(r.get("regime") or "").strip().lower()
+        users = max(0, _ci_int(r.get("monthly_active_users"), 0))
+        zdr = 1 if _bcp_flag(r.get("zero_data_retention_enforced"), 0) else 0
+        dlp = 1 if _bcp_flag(r.get("dlp_egress_redaction_enabled"), 0) else 0
+        guard = _genai_float(r.get("prompt_injection_guardrail_pct"), 0.0)
+        rag = 1 if _bcp_flag(r.get("rag_acl_enforced"), 0) else 0
+        hitl = 1 if _bcp_flag(r.get("hitl_approval_for_high_risk"), 0) else 0
+        card = 1 if _bcp_flag(r.get("model_card_signed"), 0) else 0
+        shadow = max(0, _ci_int(r.get("unapproved_shadow_endpoints"), 0))
+
+        eval_raw = str(r.get("last_redteam_eval_date") or "").strip()
+        eval_d = _vt_date(eval_raw)
+        eval_age = (today - eval_d).days if eval_d is not None else None
+
+        fail_gaps: list[str] = []
+        warn_gaps: list[str] = []
+        details: dict[str, str] = {}
+        if shadow > 0:
+            fail_gaps.append("unapproved_shadow_llm_endpoints")
+            details["unapproved_shadow_llm_endpoints"] = f"{label}: {shadow} unapproved shadow LLM endpoint(s) are in use"
+        if not zdr:
+            fail_gaps.append("zero_data_retention_missing")
+            details["zero_data_retention_missing"] = f"{label}: zero data retention is not enforced with the model provider"
+        if not dlp:
+            fail_gaps.append("dlp_egress_redaction_disabled")
+            details["dlp_egress_redaction_disabled"] = f"{label}: DLP redaction of prompts and responses leaving the deployment is disabled"
+        if not rag:
+            fail_gaps.append("rag_acl_trimming_disabled")
+            details["rag_acl_trimming_disabled"] = f"{label}: retrieval results are not trimmed to the requesting user's access rights"
+        if not hitl:
+            fail_gaps.append("hitl_high_risk_approval_missing")
+            details["hitl_high_risk_approval_missing"] = f"{label}: high-risk actions can run without human-in-the-loop approval"
+        if not card:
+            fail_gaps.append("model_card_unsigned")
+            details["model_card_unsigned"] = f"{label}: the model card has not been signed off"
+        if guard < GENAI_LLM_GUARDRAIL_FAIL_PCT:
+            fail_gaps.append("prompt_injection_guardrail_critical")
+            details["prompt_injection_guardrail_critical"] = f"{label}: prompt injection guardrail effectiveness {guard}% is below 85%"
+        elif guard < GENAI_LLM_GUARDRAIL_TARGET_PCT:
+            warn_gaps.append("prompt_injection_guardrail_partial")
+            details["prompt_injection_guardrail_partial"] = f"{label}: prompt injection guardrail effectiveness {guard}% is below the 95% target"
+        if eval_age is None:
+            fail_gaps.append("redteam_eval_overdue")
+            details["redteam_eval_overdue"] = f"{label}: no red-team evaluation date is recorded"
+        elif eval_age > GENAI_LLM_EVAL_FAIL_DAYS:
+            fail_gaps.append("redteam_eval_overdue")
+            details["redteam_eval_overdue"] = f"{label}: last red-team evaluation was {eval_age} day(s) ago, more than 180 days"
+        elif eval_age > GENAI_LLM_EVAL_WARN_DAYS:
+            warn_gaps.append("redteam_eval_aging")
+            details["redteam_eval_aging"] = f"{label}: last red-team evaluation was {eval_age} day(s) ago, more than 90 days"
+
+        if fail_gaps:
+            verdict = "fail"
+        elif warn_gaps:
+            verdict = "warn"
+        else:
+            verdict = "pass"
+        gaps = fail_gaps + warn_gaps
+        findings = [{"severity": "critical", "code": g, "detail": details[g]} for g in fail_gaps]
+        findings += [{"severity": "medium", "code": g, "detail": details[g]} for g in warn_gaps]
+
+        deployments.append({
+            "deployment_id": int(r["id"]), "org_id": r.get("org_id"),
+            "deployment_code": code, "deployment_name": name,
+            "deployment_tier": tier,
+            "business_unit": unit,
+            "regime": dep_regime,
+            "monthly_active_users": users,
+            "zero_data_retention_enforced": zdr,
+            "dlp_egress_redaction_enabled": dlp,
+            "prompt_injection_guardrail_pct": guard,
+            "rag_acl_enforced": rag,
+            "hitl_approval_for_high_risk": hitl,
+            "model_card_signed": card,
+            "unapproved_shadow_endpoints": shadow,
+            "last_redteam_eval_date": eval_raw or None,
+            "eval_age_days": eval_age,
+            "owner_team": str(r.get("owner_team") or ""),
+            "status": verdict,
+            "verdict": verdict,
+            "gaps": gaps,
+            "fail_gaps": fail_gaps,
+            "warn_gaps": warn_gaps,
+            "findings": findings,
+            "notes": str(r.get("notes") or ""),
+        })
+
+    if tier_filter:
+        deployments = [x for x in deployments if x["deployment_tier"] == tier_filter]
+    if unit_filter:
+        deployments = [x for x in deployments if x["business_unit"].lower() == unit_filter]
+    if regime_filter:
+        deployments = [x for x in deployments if x["regime"] == regime_filter]
+    if status_filter:
+        deployments = [x for x in deployments if x["status"] == status_filter]
+    if zdr_filter:
+        deployments = [x for x in deployments if x["zero_data_retention_enforced"] == 1]
+    if shadow_filter:
+        deployments = [x for x in deployments if x["unapproved_shadow_endpoints"] > 0]
+
+    n = len(deployments)
+    pass_n = sum(1 for x in deployments if x["status"] == "pass")
+    warn_n = sum(1 for x in deployments if x["status"] == "warn")
+    fail_n = sum(1 for x in deployments if x["status"] == "fail")
+    if fail_n:
+        overall = "fail"
+    elif warn_n:
+        overall = "warn"
+    else:
+        overall = "pass"
+    summary = {
+        "total_deployments": n,
+        "total_monthly_active_users": sum(x["monthly_active_users"] for x in deployments),
+        "pass_count": pass_n,
+        "warn_count": warn_n,
+        "fail_count": fail_n,
+        "shadow_endpoint_deployments": sum(1 for x in deployments if x["unapproved_shadow_endpoints"] > 0),
+        "total_unapproved_shadow_endpoints": sum(x["unapproved_shadow_endpoints"] for x in deployments),
+        "zdr_missing_count": sum(1 for x in deployments if x["zero_data_retention_enforced"] != 1),
+        "dlp_disabled_count": sum(1 for x in deployments if x["dlp_egress_redaction_enabled"] != 1),
+        "rag_acl_missing_count": sum(1 for x in deployments if x["rag_acl_enforced"] != 1),
+        "hitl_missing_count": sum(1 for x in deployments if x["hitl_approval_for_high_risk"] != 1),
+        "unsigned_model_card_count": sum(1 for x in deployments if x["model_card_signed"] != 1),
+        "avg_prompt_injection_guardrail_pct": round(sum(x["prompt_injection_guardrail_pct"] for x in deployments) / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "compliance_crosswalk": list(GENAI_LLM_CROSSWALK),
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "deployment_tier": tier_filter or None,
+            "business_unit": unit_filter or None,
+            "regime": regime_filter or None,
+            "status": status_filter or None,
+            "zdr_only": True if zdr_filter else None,
+            "shadow_only": True if shadow_filter else None,
+        },
+        "summary": summary,
+        "deployments": deployments,
+        "crosswalk": list(GENAI_LLM_CROSSWALK),
+        "crosswalk_ids": list(GENAI_LLM_CROSSWALK),
+        "compliance_crosswalk": list(GENAI_LLM_CROSSWALK),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "status is fail when unapproved shadow LLM endpoints are in use, zero data retention is not enforced, DLP egress redaction is disabled, RAG access-control trimming is disabled, human approval for high-risk actions is missing, the model card is unsigned, prompt injection guardrail effectiveness is below 85%, or the last red-team evaluation date is missing or more than 180 days old",
+            "status is warn when not fail and prompt injection guardrail effectiveness is at least 85% and below 95%, or the last red-team evaluation is more than 90 and at most 180 days old; otherwise pass",
+            "warn gap flags are still recorded on a deployment whose status is fail",
+            "avg_prompt_injection_guardrail_pct is the unweighted mean across the deployments returned",
+            "overall_status is fail when any deployment fails, warn when none fail and any deployment warns, otherwise pass",
+            "crosswalk identifiers only; no licensed standard text is stored",
+        ],
+    }
+
+
+def render_genai_shadow_llm_dlp_guardrail_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _genai_md
+    dv = lambda v: v if v is not None and v != "" else "-"
+    lines = [
+        "# Enterprise Generative AI & Shadow LLM DLP, Prompt Injection Guardrail & Model Card Governance Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Deployments audited: {s['total_deployments']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Overall status: {s['overall_status']}",
+        f"- Total monthly active users: {s['total_monthly_active_users']}",
+        f"- Deployments with unapproved shadow LLM endpoints: {s['shadow_endpoint_deployments']}",
+        f"- Unapproved shadow LLM endpoints: {s['total_unapproved_shadow_endpoints']}",
+        f"- Deployments without zero data retention: {s['zdr_missing_count']}",
+        f"- Deployments with DLP egress redaction disabled: {s['dlp_disabled_count']}",
+        f"- Deployments without RAG access-control trimming: {s['rag_acl_missing_count']}",
+        f"- Deployments without human approval for high-risk actions: {s['hitl_missing_count']}",
+        f"- Deployments with an unsigned model card: {s['unsigned_model_card_count']}",
+        f"- Average prompt injection guardrail effectiveness: {s['avg_prompt_injection_guardrail_pct']}%",
+        "",
+        "## Deployments",
+        "",
+        "| Deployment | Name | Tier | Business unit | Regime | Monthly active users | Zero data retention | DLP egress redaction | Guardrail % | RAG ACL | Human approval | Model card signed | Shadow endpoints | Last red-team eval | Eval age (days) | Status | Gaps |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+    for x in rep["deployments"]:
+        lines.append(
+            f"| {md(x['deployment_code'])} | {md(x['deployment_name'])} | {md(x['deployment_tier'])} | {md(x['business_unit'])} | "
+            f"{md(x['regime'])} | {x['monthly_active_users']} | {x['zero_data_retention_enforced']} | {x['dlp_egress_redaction_enabled']} | "
+            f"{x['prompt_injection_guardrail_pct']} | {x['rag_acl_enforced']} | {x['hitl_approval_for_high_risk']} | "
+            f"{x['model_card_signed']} | {x['unapproved_shadow_endpoints']} | {dv(x['last_redteam_eval_date'])} | "
+            f"{dv(x['eval_age_days'])} | {x['status']} | {md(', '.join(x['gaps'])) or '-'} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["deployments"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['deployment_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings. Deployments meet the audited zero data retention, DLP egress redaction, prompt injection guardrail, RAG access-control trimming, human approval, model card sign-off, shadow endpoint and red-team evaluation freshness checks.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/genai-shadow-llm-dlp-guardrail-audit")
+def api_contracts_genai_shadow_llm_dlp_guardrail_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    fmt = str(p.get("format") or "json").strip().lower()
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    rep = build_genai_shadow_llm_dlp_guardrail_audit(
+        deployment_tier=p.get("deployment_tier") or "", business_unit=p.get("business_unit") or "",
+        regime=p.get("regime") or "", status=p.get("status") or "",
+        zdr_only=p.get("zdr_only"),
+        shadow_only=p.get("shadow_only"),
+        org_id=org_id,
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_genai_shadow_llm_dlp_guardrail_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-genai-shadow-llm-dlp-guardrail-audit.md"'},
         )
     return JSONResponse(rep)

@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 20.5.0-beta.1 (2026-12-25) — Ed25519-Signed Milestone: 710 Combined Posture (610 Server + 100 Network), GenAI/Shadow-LLM DLP & CARP/BGP-RR/PMTUD/NSSA Suite
+
+### Highlights
+- **Enterprise Server Posture 610-Pillar Milestone (`v2040-server-posture-610p-milestone`):**
+  - Added Server Posture Pillars 601–610, advancing MMIT to **710 Combined Posture Domains & Pillars (610 Server + 100 Network)**.
+- **Generative-AI & Shadow-LLM DLP Egress, ZDR & Guardrail Auditor (`v1980-genai-shadow-llm-dlp-guardrail-audit`):**
+  - Added `GET /api/v1/contracts/genai-shadow-llm-dlp-guardrail-audit` auditing DLP egress redaction, Zero-Data-Retention, prompt-injection guardrails, RAG ACL trimming, HITL high-risk approval, signed model cards, and NIST AI 600-1 / OWASP LLM / EU AI Act Art. 53 (`k_genai_llm_deployments`).
+- **CARP/pfsync HA, BGP RR/Confed/Private-ASN, ICMPv6 PMTUD & OSPF NSSA Milestone Suite (`v2050-fw-milestone-205-mega-suite`, `FWV97A`–`FWV97D`):**
+  - Added four enterprise network/firewall auditors covering CARP/pfsync HA state-sync isolation, BGP Route-Reflector (RFC 4456) / Confederation (RFC 5065) / Private-ASN (RFC 6996), ICMPv6 PMTUD (RFC 8201) blackhole guard, and OSPF NSSA (RFC 3101) Type-7/Type-5 translator integrity.
+
 ## 20.4.0-beta.1 (2026-12-25) — 700 Combined Posture (600 Server + 100 Network), C-SCRM / NDAA Sec. 889 Hardware Provenance & GUE/OTV/LSRR/DSCP Suite
 
 ### Highlights
