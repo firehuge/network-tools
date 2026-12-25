@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 8.9.0-beta.1 (2026-12-25)
+- **Enterprise Certification Pack v7 & GTM Docs Refresh (`v820-cert-pack-v7-gtm-refresh`):** Upgraded `GET /api/v1/exec/enterprise-certification-pack` with `v7_milestone` and live rollups for SCRM Flow-Down, Sovereign Cloud IL4-IL6, FITARA Tech-Debt, DoD 8140 Workforce, and Zero Trust M-22-09 Governance; refreshed GovCon, Executive Overview, Competitive Battlecard, and Testing Matrix docs to 190+ Combined Posture Domains & Pillars.
+- **MFT/SFTP/AS2, Serverless VPC Egress, Branch Physical-Security VLAN & Synthetic BGP Probe Suite (`v880-fw-mft-svls-psec-synp-suite`):** Added 4 enterprise network/perimeter auditors (`fw_managed_file_transfer_sftp_as2_gateway_auditor`, `fw_cloud_serverless_vpc_connector_egress_auditor`, `fw_branch_sd_branch_poe_cam_physsec_auditor`, `fw_network_synthetic_probe_bgp_looking_glass_auditor`).
+
 ## 8.8.0-beta.1 (2026-12-25)
 - **EDR Containment, K8s Cilium FQDN Egress, VDI/DaaS Zero-Trust & B2B Extranet VPN Suite (`v860-fw-edr-k8seg-vdi-b2b-suite`):** Added 4 enterprise perimeter/workload auditors (`fw_edr_xdr_network_containment_auditor`, `fw_cloud_k8s_egress_fqdn_cilium_auditor`, `fw_vdi_daas_zero_trust_egress_auditor`, `fw_third_party_vendor_b2b_extranet_vpn_auditor`).
 

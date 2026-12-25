@@ -22,6 +22,7 @@ SUITE_MILESTONE = "2.0.0-beta.1"
 REFRESH_MILESTONE = "3.0.0-beta.1"
 V5_MILESTONE = "5.0.0-beta.1"
 V6_MILESTONE = "6.5.0-beta.1"
+V7_MILESTONE = "8.0.0-beta.1"
 CERT_PACK_VERSION = "v6"
 DEFAULT_ORG_LABEL = "MMIT Enterprise"
 BT = chr(96)
@@ -190,6 +191,12 @@ ATTESTATION_MANIFEST = [
     {"endpoint": "GET /api/v1/contracts/sbom-eo14028-assurance-audit", "domain": "Supply-chain SBOM, EO 14028 / OMB M-22-18 / M-23-16 self-attestation, VEX, SLSA provenance & NIST SSDF software assurance", "frameworks": ["EO 14028", "OMB M-22-18", "OMB M-23-16", "NIST SP 800-218 SSDF"]},
     {"endpoint": "GET /api/v1/contracts/nispom-fcl-physical-audit", "domain": "Physical security, NISPOM 32 CFR Part 117 facility clearances, ICD 705 SCIF accreditation, UL 2050 alarms & badge-access reconciliation", "frameworks": ["NISPOM 32 CFR Part 117", "ICD 705", "UL 2050", "DCSA"]},
     {"endpoint": "GET /api/v1/contracts/insider-threat-vetting-audit", "domain": "Insider threat program, Trusted Workforce 2.0 continuous vetting (SEAD 3 / SEAD 4), PAM session review & privileged offboarding revocation SLAs", "frameworks": ["NISPOM 32 CFR Part 117", "SEAD 3", "SEAD 4", "NIST SP 800-53 PS-4/AC-2", "EO 13587"]},
+    # 7.4.0 - 8.1.0 GovCon & Enterprise governance lane (folded into the 8.0.0-beta.1 v7 catalog)
+    {"endpoint": "GET /api/v1/contracts/scrm-subcontractor-flowdown-audit", "domain": "SCRM subcontractor DFARS 252.204-7012 / 7019 / 7020 flow-down, SPRS scores, NDAA Section 889 representations & FOCI supply-chain risk", "frameworks": ["NIST SP 800-161 Rev. 1", "DFARS 252.204-7012", "NDAA Section 889", "FAR 52.204-21"]},
+    {"endpoint": "GET /api/v1/contracts/sovereign-cloud-il5-boundary-audit", "domain": "Sovereign cloud data residency, FedRAMP High / DoD IL4-IL6 boundary, BYOK FIPS 140-3 HSM & ITAR geo-fencing", "frameworks": ["FedRAMP High", "DoD CC SRG IL4-IL6", "ITAR", "FIPS 140-3"]},
+    {"endpoint": "GET /api/v1/contracts/tech-debt-fitara-modernization-audit", "domain": "Technical debt, end-of-support legacy retirement, KTLO spend & FITARA / OMB A-11 modernization", "frameworks": ["FITARA", "OMB Circular A-11", "NIST SP 800-53 SA-22"]},
+    {"endpoint": "GET /api/v1/contracts/workforce-8140-key-personnel-audit", "domain": "DoD 8140 / NICE cyber-workforce certification, key-personnel bench, substitution approval & CPE currency", "frameworks": ["DoD 8140", "NICE SP 800-181", "FAR 52.237"]},
+    {"endpoint": "GET /api/v1/contracts/zero-trust-m2209-governance-audit", "domain": "Zero Trust governance, OMB M-22-09 milestones, CISA ZTMM 2.0 pillar maturity, phishing-resistant MFA & DoD Zero Trust FY27 targets", "frameworks": ["OMB M-22-09", "CISA ZTMM 2.0", "NIST SP 800-207", "DoD Zero Trust Strategy"]},
 ]
 
 FRAMEWORKS = [
@@ -1537,6 +1544,205 @@ def _fold_suite_into_pillars(pillars, m):
                  issues, blockers, suffix)
 
 
+V7_GOVERNANCE_ENDPOINTS = (
+    "GET /api/v1/contracts/scrm-subcontractor-flowdown-audit",
+    "GET /api/v1/contracts/sovereign-cloud-il5-boundary-audit",
+    "GET /api/v1/contracts/tech-debt-fitara-modernization-audit",
+    "GET /api/v1/contracts/workforce-8140-key-personnel-audit",
+    "GET /api/v1/contracts/zero-trust-m2209-governance-audit",
+)
+V7_TABLES = (
+    "k_scrm_subcontractor_flowdowns", "k_sovereign_cloud_enclaves", "k_tech_debt_modernization_apps",
+    "k_workforce_8140_assignments", "k_zero_trust_governance_programs",
+)
+_IL_HIGH = ("dod_il4", "dod_il5", "dod_il6", "il4", "il5", "il6")
+
+
+def _table_present(table):
+    return bool(_rows("SELECT name FROM sqlite_master WHERE type='table' AND name=?", (table,)))
+
+
+def v7_milestone_metrics(today=None):
+    """Live 7.4.0-8.1.0 metrics: SCRM flow-downs, sovereign cloud enclaves, tech debt, 8140 workforce, ZT governance."""
+    today = today or dt.datetime.now(dt.timezone.utc).date()
+    scrm = _static_rows(
+        "SELECT supplier_tier, handles_cui, dfars_7012_flowdown_signed, sprs_score, ndaa_889_rep_current, foci_risk_flag, "
+        "single_source_critical, subtier_visibility_verified, open_scrm_poam_count, annual_subcontract_usd, status "
+        "FROM k_scrm_subcontractor_flowdowns"
+    )
+    scb = _static_rows(
+        "SELECT impact_level, handles_itar_tdp, sovereign_partition_verified, us_person_admin_only, byok_fips140_3_hsm, "
+        "dod_cap_egress_enforced, unapproved_cross_region_flows, status FROM k_sovereign_cloud_enclaves"
+    )
+    td = _static_rows(
+        "SELECT app_tier, eos_date, security_patches_available, annual_ktlo_spend_usd, annual_modernization_spend_usd, "
+        "estimated_replatform_cost_usd, projected_annual_savings_usd, sme_bus_factor, retirement_plan_approved, status "
+        "FROM k_tech_debt_modernization_apps"
+    )
+    wf = _static_rows(
+        "SELECT is_key_personnel, co_substitution_approved, cert_held, cert_expiry_date, cpe_credits_completed, "
+        "cpe_credits_required, backup_bench_count, status FROM k_workforce_8140_assignments"
+    )
+    zt_present = _table_present("k_zero_trust_governance_programs")
+    zt = _static_rows(
+        "SELECT framework_profile, identity_stage, devices_stage, networks_stage, apps_workloads_stage, data_stage, "
+        "phishing_resistant_mfa_pct, edr_enrolled_pct, encrypted_east_west_pct, target_deadline_date, funded_budget_usd, "
+        "required_budget_usd, open_zt_poam_items, executive_sponsor_assigned, status FROM k_zero_trust_governance_programs"
+    )
+
+    scrm_dfars = scrm_889 = scrm_foci = scrm_sprs = scrm_gaps = 0
+    scrm_spend = 0.0
+    for r in scrm:
+        cui = _flag(r.get("handles_cui"), 1) == 1
+        dfars = cui and _flag(r.get("dfars_7012_flowdown_signed"), 1) == 0
+        n889 = _flag(r.get("ndaa_889_rep_current"), 1) == 0
+        foci = _flag(r.get("foci_risk_flag")) == 1
+        score = r.get("sprs_score")
+        sprs = cui and (score is None or str(score).strip() == "" or _f(score) < 88)
+        susp = str(r.get("status") or "").strip().lower() == "suspended"
+        scrm_dfars += dfars
+        scrm_889 += n889
+        scrm_foci += foci
+        scrm_sprs += sprs
+        scrm_gaps += 1 if (dfars or n889 or foci or sprs or susp) else 0
+        scrm_spend += _f(r.get("annual_subcontract_usd"))
+
+    scb_il = scb_itar = scb_itar_gaps = scb_partition = scb_usperson = scb_hsm = scb_xregion = scb_gaps = 0
+    for r in scb:
+        il = str(r.get("impact_level") or "").strip().lower().replace("-", "_")
+        itar = _flag(r.get("handles_itar_tdp")) == 1
+        part = _flag(r.get("sovereign_partition_verified"), 1) == 0
+        usp = _flag(r.get("us_person_admin_only"), 1) == 0
+        hsm = _flag(r.get("byok_fips140_3_hsm"), 1) == 0
+        xr = _f(r.get("unapproved_cross_region_flows")) > 0
+        scb_il += 1 if il in _IL_HIGH else 0
+        scb_itar += 1 if itar else 0
+        scb_itar_gaps += 1 if (itar and (part or usp or xr)) else 0
+        scb_partition += 1 if part else 0
+        scb_usperson += 1 if usp else 0
+        scb_hsm += 1 if hsm else 0
+        scb_xregion += 1 if xr else 0
+        scb_gaps += 1 if (part or usp or hsm or xr) else 0
+
+    td_eos = td_unpatched = td_noplan = td_busfactor = td_gaps = 0
+    ktlo = modern = replatform = savings = 0.0
+    for r in td:
+        eos = _date(r.get("eos_date"))
+        past = bool(eos and eos <= today)
+        unp = _flag(r.get("security_patches_available"), 1) == 0
+        noplan = past and _flag(r.get("retirement_plan_approved")) == 0
+        bus = _f(r.get("sme_bus_factor")) <= 1
+        td_eos += 1 if past else 0
+        td_unpatched += 1 if unp else 0
+        td_noplan += 1 if noplan else 0
+        td_busfactor += 1 if bus else 0
+        td_gaps += 1 if (past or unp or bus) else 0
+        ktlo += _f(r.get("annual_ktlo_spend_usd"))
+        modern += _f(r.get("annual_modernization_spend_usd"))
+        replatform += _f(r.get("estimated_replatform_cost_usd"))
+        savings += _f(r.get("projected_annual_savings_usd"))
+
+    wf_key = wf_missing = wf_expired = wf_cpe = wf_bench = wf_gaps = 0
+    for r in wf:
+        key = _flag(r.get("is_key_personnel")) == 1
+        missing = _flag(r.get("cert_held"), 1) == 0
+        exp = _date(r.get("cert_expiry_date"))
+        expired = bool(exp and exp < today)
+        cpe = _f(r.get("cpe_credits_completed")) < _f(r.get("cpe_credits_required"))
+        bench = key and _f(r.get("backup_bench_count")) < 1
+        wf_key += 1 if key else 0
+        wf_missing += 1 if missing else 0
+        wf_expired += 1 if expired else 0
+        wf_cpe += 1 if cpe else 0
+        wf_bench += 1 if bench else 0
+        wf_gaps += 1 if (missing or expired or cpe or bench) else 0
+
+    zt_gaps = zt_low = zt_mfa = zt_poam = zt_sponsor = 0
+    for r in zt:
+        stages = [str(r.get(k) or "").strip().lower() for k in
+                  ("identity_stage", "devices_stage", "networks_stage", "apps_workloads_stage", "data_stage")]
+        low = any(st in ("", "initial", "traditional") for st in stages)
+        mfa = _f(r.get("phishing_resistant_mfa_pct")) < 100
+        poam = _f(r.get("open_zt_poam_items")) > 0
+        sponsor = _flag(r.get("executive_sponsor_assigned"), 1) == 0
+        zt_low += 1 if low else 0
+        zt_mfa += 1 if mfa else 0
+        zt_poam += 1 if poam else 0
+        zt_sponsor += 1 if sponsor else 0
+        zt_gaps += 1 if (low or mfa or poam or sponsor) else 0
+
+    net = _network_posture_domains()
+    srv = _server_posture_pillars()
+    listed = {a["endpoint"] for a in ATTESTATION_MANIFEST}
+    domains = [
+        {"domain": "SCRM Subcontractor DFARS Flow-Down, SPRS & NDAA Section 889", "table": V7_TABLES[0],
+         "endpoint": V7_GOVERNANCE_ENDPOINTS[0], "records": len(scrm), "gaps": scrm_gaps},
+        {"domain": "Sovereign Cloud Data Residency, DoD IL4-IL6 Boundary & ITAR Geo-Fencing", "table": V7_TABLES[1],
+         "endpoint": V7_GOVERNANCE_ENDPOINTS[1], "records": len(scb), "gaps": scb_gaps},
+        {"domain": "Technical Debt, End-of-Support Retirement & FITARA / OMB A-11 Modernization", "table": V7_TABLES[2],
+         "endpoint": V7_GOVERNANCE_ENDPOINTS[2], "records": len(td), "gaps": td_gaps},
+        {"domain": "DoD 8140 / NICE Cyber-Workforce Certification & Key-Personnel Bench", "table": V7_TABLES[3],
+         "endpoint": V7_GOVERNANCE_ENDPOINTS[3], "records": len(wf), "gaps": wf_gaps},
+        {"domain": "OMB M-22-09 / CISA ZTMM 2.0 Zero Trust Governance", "table": V7_TABLES[4],
+         "endpoint": V7_GOVERNANCE_ENDPOINTS[4], "records": len(zt), "gaps": zt_gaps},
+    ]
+    return {
+        "v7_milestone": V7_MILESTONE,
+        "cert_pack_version": "v7",
+        "scrm_subcontractor_flowdowns": len(scrm),
+        "scrm_annual_subcontract_usd": round(scrm_spend, 2),
+        "scrm_dfars_7012_flowdown_missing": scrm_dfars,
+        "scrm_ndaa_889_rep_not_current": scrm_889,
+        "scrm_foci_risk_suppliers": scrm_foci,
+        "scrm_sprs_missing_or_below_floor": scrm_sprs,
+        "scrm_flowdown_gaps": scrm_gaps,
+        "sovereign_cloud_enclaves": len(scb),
+        "sovereign_cloud_il4_il6_enclaves": scb_il,
+        "sovereign_cloud_itar_enclaves": scb_itar,
+        "sovereign_cloud_itar_geo_fencing_gaps": scb_itar_gaps,
+        "sovereign_cloud_partition_unverified": scb_partition,
+        "sovereign_cloud_us_person_admin_gaps": scb_usperson,
+        "sovereign_cloud_byok_hsm_gaps": scb_hsm,
+        "sovereign_cloud_unapproved_cross_region_enclaves": scb_xregion,
+        "sovereign_cloud_gaps": scb_gaps,
+        "tech_debt_modernization_apps": len(td),
+        "tech_debt_annual_ktlo_spend_usd": round(ktlo, 2),
+        "tech_debt_annual_modernization_spend_usd": round(modern, 2),
+        "tech_debt_estimated_replatform_cost_usd": round(replatform, 2),
+        "tech_debt_projected_annual_savings_usd": round(savings, 2),
+        "tech_debt_end_of_support_apps": td_eos,
+        "tech_debt_unpatched_apps": td_unpatched,
+        "tech_debt_eos_without_retirement_plan": td_noplan,
+        "tech_debt_single_sme_bus_factor_apps": td_busfactor,
+        "tech_debt_gaps": td_gaps,
+        "workforce_8140_assignments": len(wf),
+        "workforce_8140_key_personnel": wf_key,
+        "workforce_8140_cert_missing": wf_missing,
+        "workforce_8140_cert_expired": wf_expired,
+        "workforce_8140_cert_missing_or_expired": wf_missing + wf_expired,
+        "workforce_8140_cpe_shortfalls": wf_cpe,
+        "workforce_8140_key_personnel_without_bench": wf_bench,
+        "workforce_8140_gaps": wf_gaps,
+        "zero_trust_governance_table_present": zt_present,
+        "zero_trust_governance_programs": len(zt),
+        "zero_trust_governance_initial_stage_programs": zt_low,
+        "zero_trust_governance_mfa_gaps": zt_mfa,
+        "zero_trust_governance_open_poam_programs": zt_poam,
+        "zero_trust_governance_no_executive_sponsor": zt_sponsor,
+        "zero_trust_governance_gaps": zt_gaps,
+        "domains": domains,
+        "governance_records_total": len(scrm) + len(scb) + len(td) + len(wf) + len(zt),
+        "governance_gaps_total": scrm_gaps + scb_gaps + td_gaps + wf_gaps + zt_gaps,
+        "governance_endpoints": list(V7_GOVERNANCE_ENDPOINTS),
+        "governance_endpoints_in_catalog": sum(1 for e in V7_GOVERNANCE_ENDPOINTS if e in listed),
+        "network_posture_domains": net,
+        "server_posture_pillars": srv,
+        "combined_posture_domains_and_pillars": net + srv,
+        "posture_scale_label": f"{net + srv} Combined Posture Domains & Pillars ({net} Network + {srv} Server)",
+        "attestation_endpoints": len(ATTESTATION_MANIFEST),
+    }
+
+
 def build_enterprise_certification_pack(org_label=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -1556,6 +1762,7 @@ def build_enterprise_certification_pack(org_label=None):
     _fold_milestone_into_pillars(pillars, milestone)
     v5 = v5_milestone_metrics()
     v6 = v6_milestone_metrics()
+    v7 = v7_milestone_metrics(today)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -1598,6 +1805,7 @@ def build_enterprise_certification_pack(org_label=None):
         "refresh_milestone": REFRESH_MILESTONE,
         "v5_milestone": V5_MILESTONE,
         "v6_milestone": V6_MILESTONE,
+        "v7_milestone": V7_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -1620,6 +1828,19 @@ def build_enterprise_certification_pack(org_label=None):
         "milestone_suite_metrics": milestone,
         "v5_milestone_metrics": v5,
         "v6_milestone_metrics": v6,
+        "v7_milestone_metrics": v7,
+        "v7_summary": {
+            "v7_milestone": V7_MILESTONE,
+            "cert_pack_version": "v7",
+            "governance_pillars": [d["domain"] for d in v7["domains"]],
+            "governance_records_total": v7["governance_records_total"],
+            "governance_gaps_total": v7["governance_gaps_total"],
+            "governance_endpoints_in_catalog": v7["governance_endpoints_in_catalog"],
+            "network_posture_domains": v7["network_posture_domains"],
+            "server_posture_pillars": v7["server_posture_pillars"],
+            "combined_posture_domains_and_pillars": v7["combined_posture_domains_and_pillars"],
+            "attestation_endpoints": len(ATTESTATION_MANIFEST),
+        },
         "v6_summary": {
             "v6_milestone": V6_MILESTONE,
             "cert_pack_version": CERT_PACK_VERSION,
@@ -1654,7 +1875,8 @@ def render_certification_pack_markdown(rep):
         f"**Enterprise Suite Milestone:** {rep.get('suite_milestone', SUITE_MILESTONE)} ({len(rep['attestation_manifest'])} attestation endpoints)  ",
         f"**Certification Pack Refresh:** {rep.get('refresh_milestone', REFRESH_MILESTONE)}  ",
         f"**Certification Pack v5 Milestone:** {rep.get('v5_milestone', V5_MILESTONE)} ({len(rep['attestation_manifest'])} attestation endpoints)  ",
-        f"**Certification Pack v6 Milestone:** {rep.get('v6_milestone', V6_MILESTONE)} ({len(rep['attestation_manifest'])} attestation endpoints)",
+        f"**Certification Pack v6 Milestone:** {rep.get('v6_milestone', V6_MILESTONE)} ({len(rep['attestation_manifest'])} attestation endpoints)  ",
+        f"**Certification Pack v7 Milestone:** {rep.get('v7_milestone', V7_MILESTONE)} ({len(rep['attestation_manifest'])} attestation endpoints)",
         "",
         f"Pillars: {s['pillars_total']} | Certified ready: {s['certified_ready']} | Remediation required: {s['remediation_required']} | "
         f"Critical blockers: {s['critical_blocker']} | Evidence records: {s['evidence_total']}",
@@ -1733,6 +1955,34 @@ def render_certification_pack_markdown(rep):
                   f"| Network & firewall posture index domains (live) | {v6.get('network_posture_domains', 0)} |",
                   f"| Server & infrastructure posture index pillars (live) | {v6.get('server_posture_pillars', 0)} |",
                   f"| Combined enterprise security posture domains & pillars (live) | {v6.get('combined_posture_domains_and_pillars', 0)} |"]
+    v7 = rep.get("v7_milestone_metrics") or {}
+    if v7:
+        lines += ["", f"## Milestone {rep.get('v7_milestone', V7_MILESTONE)} (Cert Pack v7) Executive Rollup", "",
+                  "| GovCon / Enterprise Governance Auditor | Live Table | Evidence Endpoint | Records | Gaps |",
+                  "|---|---|---|---|---|"]
+        for d in v7.get("domains") or []:
+            lines.append(f"| {_md(d['domain'])} | {BT}{d['table']}{BT} | {BT}{d['endpoint']}{BT} | {d['records']} | {d['gaps']} |")
+        zt_note = "present" if v7.get("zero_trust_governance_table_present") else "not yet provisioned"
+        lines += ["", "| Metric | Live Value |", "|---|---|",
+                  f"| SCRM subcontractor flow-down records ({BT}k_scrm_subcontractor_flowdowns{BT}) | {v7.get('scrm_subcontractor_flowdowns', 0)} |",
+                  f"| SCRM DFARS 7012 flow-down missing (CUI suppliers) | {v7.get('scrm_dfars_7012_flowdown_missing', 0)} |",
+                  f"| SCRM NDAA Section 889 representation not current | {v7.get('scrm_ndaa_889_rep_not_current', 0)} |",
+                  f"| Sovereign cloud enclaves ({BT}k_sovereign_cloud_enclaves{BT}) | {v7.get('sovereign_cloud_enclaves', 0)} |",
+                  f"| Sovereign cloud DoD IL4-IL6 enclaves | {v7.get('sovereign_cloud_il4_il6_enclaves', 0)} |",
+                  f"| ITAR enclaves with geo-fencing gaps | {v7.get('sovereign_cloud_itar_geo_fencing_gaps', 0)} |",
+                  f"| Tech-debt modernization apps ({BT}k_tech_debt_modernization_apps{BT}) | {v7.get('tech_debt_modernization_apps', 0)} |",
+                  f"| Annual KTLO spend | ${v7.get('tech_debt_annual_ktlo_spend_usd', 0):,.2f} |",
+                  f"| End-of-support apps | {v7.get('tech_debt_end_of_support_apps', 0)} |",
+                  f"| Apps without available security patches | {v7.get('tech_debt_unpatched_apps', 0)} |",
+                  f"| DoD 8140 workforce assignments ({BT}k_workforce_8140_assignments{BT}) | {v7.get('workforce_8140_assignments', 0)} |",
+                  f"| Key-personnel assignments | {v7.get('workforce_8140_key_personnel', 0)} |",
+                  f"| Assignments with missing or expired certification | {v7.get('workforce_8140_cert_missing_or_expired', 0)} |",
+                  f"| Zero Trust M-22-09 governance programs ({BT}k_zero_trust_governance_programs{BT}, {zt_note}) | {v7.get('zero_trust_governance_programs', 0)} |",
+                  f"| Governance records (v7) | {v7.get('governance_records_total', 0)} |",
+                  f"| Governance gaps (v7) | {v7.get('governance_gaps_total', 0)} |",
+                  f"| Network & firewall posture index domains (live) | {v7.get('network_posture_domains', 0)} |",
+                  f"| Server & infrastructure posture index pillars (live) | {v7.get('server_posture_pillars', 0)} |",
+                  f"| Combined posture domains & pillars (live) | {v7.get('combined_posture_domains_and_pillars', 0)} |"]
     lines += ["", "## Attestation Manifest", "", "| Evidence Endpoint | Domain | Frameworks |", "|---|---|---|"]
     for a in rep["attestation_manifest"]:
         lines.append(f"| {BT}{a['endpoint']}{BT} | {_md(a['domain'])} | {_md(', '.join(a['frameworks']))} |")

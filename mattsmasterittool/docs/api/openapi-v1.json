@@ -40706,7 +40706,7 @@
             "bearer": []
           }
         ],
-        "summary": "Unified Enterprise & GovCon Go-Live Certification Pack & Executive Evidence Manifest across 8 readiness pillars, refreshed for the 3.0.0-beta.1 suite, the Ed25519-signed 5.0.0-beta.1 v5 milestone and the 6.5.0-beta.1 v6 milestone (JSON or Markdown)",
+        "summary": "Unified Enterprise & GovCon Go-Live Certification Pack & Executive Evidence Manifest across 8 readiness pillars, refreshed for the 3.0.0-beta.1 suite, the Ed25519-signed 5.0.0-beta.1 v5 milestone and the 6.5.0-beta.1 v6 milestone, refreshed for the Ed25519-signed 8.0.0-beta.1 v7 milestone (JSON or Markdown)",
         "tags": [
           "Executive"
         ]
@@ -57246,6 +57246,113 @@
         ]
       }
     },
+    "/api/v1/network/branch-physsec-cctv-badge-vlan/audit": {
+      "post": {
+        "description": "Evaluates physical-security network isolation against CISA Physical-Cyber Convergence and NIST PE-3.",
+        "operationId": "auditBranchPhyssecCctvBadgeVlan",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "default_creds_removed": {
+                      "description": "Default vendor passwords and unauth ONVIF disabled",
+                      "type": "boolean"
+                    },
+                    "device_class": {
+                      "description": "Device class (IP CCTV, Badge PACS, Intercom)",
+                      "type": "string"
+                    },
+                    "exterior_port_8021x_macsec": {
+                      "description": "Exposed exterior RJ45/PoE ports enforce 802.1X or MACsec",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified physical-security network findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "isolated_no_internet_vlan": {
+                      "description": "Dedicated VLAN with zero internet or corp lateral routing",
+                      "type": "boolean"
+                    },
+                    "nvr_vms_tls_encrypted": {
+                      "description": "Camera/badge streams to NVR/VMS use TLS 1.2+ encryption",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "site_zone": {
+                      "description": "Facility or branch physical-security network zone",
+                      "type": "string"
+                    },
+                    "ups_poe_failover_tested": {
+                      "description": "PoE switch UPS battery failover verified within 180d",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit IP CCTV, badge PACS & exterior PoE networks for isolated VLANs, 802.1X/MACsec & TLS VMS streams",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/branch-pos-pci-segmentation/audit": {
       "post": {
         "description": "Audits FortiGate, PAN-OS, Meraki MX, and pfSense/OPNsense branch configs for CDE/POS VLAN isolation from Guest/Corp, default-deny egress, zero direct inbound NAT, stateful IPS, encrypted payment uplinks, and NTP+SIEM Req 10 logging.",
@@ -58100,6 +58207,113 @@
           }
         ],
         "summary": "Unified multi-vendor Firewall & Network CISO Executive Scorecard across all 6 posture auditors",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/cloud-egress-finops-waste/audit": {
+      "post": {
+        "description": "Evaluates cloud network egress cost hygiene against FinOps Foundation Framework and CIS Cloud.",
+        "operationId": "auditCloudEgressFinopsWaste",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "cloud_account": {
+                      "description": "Cloud account or subscription name",
+                      "type": "string"
+                    },
+                    "cross_az_traffic_pct": {
+                      "description": "Percent of inter-service traffic crossing AZ boundaries (<=20%)",
+                      "type": "integer"
+                    },
+                    "egress_anomaly_alerting": {
+                      "description": "Automated daily network-egress FinOps anomaly alerts enabled",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified cloud network FinOps findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "FinOps posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "idle_nat_or_eip_count": {
+                      "description": "Count of idle NAT Gateways or unattached public IPs",
+                      "type": "integer"
+                    },
+                    "private_interconnect_used": {
+                      "description": "High-volume egress uses Direct Connect / ExpressRoute",
+                      "type": "boolean"
+                    },
+                    "provider": {
+                      "description": "Cloud provider (AWS, Azure, GCP)",
+                      "type": "string"
+                    },
+                    "risk_score": {
+                      "description": "Computed waste/risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "storage_gateway_endpoints": {
+                      "description": "S3/Storage Gateway endpoints bypass paid NAT per-GB fees",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit cloud network egress FinOps for idle NAT/EIPs, Storage Gateway endpoints, <=20% cross-AZ & anomaly alerts",
         "tags": [
           "Firewall"
         ]
@@ -61583,6 +61797,113 @@
           }
         ],
         "summary": "Audit firewall fleet for CISA KEV CVEs, EoL firmware/hardware, HA sync & golden backup freshness",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/healthcare-iomt-medical-vlan/audit": {
+      "post": {
+        "description": "Evaluates medical device network segmentation against HIPAA Security Rule and NIST SP 1800-8.",
+        "operationId": "auditHealthcareIomtMedicalVlan",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "clinical_zone": {
+                      "description": "Clinical IoMT enclave or hospital VLAN name",
+                      "type": "string"
+                    },
+                    "dedicated_iomt_vlan": {
+                      "description": "Isolated IoMT VLAN with zero direct internet egress",
+                      "type": "boolean"
+                    },
+                    "device_family": {
+                      "description": "Medical device family (Infusion, DICOM, Telemetry)",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "Identified clinical IoMT network findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "hl7_dicom_tls_enforced": {
+                      "description": "HL7/DICOM traffic TLS-encrypted or brokered via gateway",
+                      "type": "boolean"
+                    },
+                    "inline_ips_virtual_patch": {
+                      "description": "Inline IPS virtual-patching active for legacy FDA firmware",
+                      "type": "boolean"
+                    },
+                    "lateral_smb_rdp_blocked": {
+                      "description": "East-west SMB/RDP/WinRM blocked between clinical endpoints",
+                      "type": "boolean"
+                    },
+                    "passive_profiling_active": {
+                      "description": "Passive IoMT asset profiling & anomaly alerting enabled",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit clinical IoMT VLANs for isolation, HL7/DICOM TLS, inline IPS virtual-patching & zero lateral SMB/RDP",
         "tags": [
           "Firewall"
         ]
@@ -66793,6 +67114,113 @@
         ]
       }
     },
+    "/api/v1/network/mft-sftp-as2-gateway/audit": {
+      "post": {
+        "description": "Evaluates Managed File Transfer perimeter security against CISA MFT guidance and PCI-DSS 4.0 Req 4.2.",
+        "operationId": "auditMftSftpAs2Gateway",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "cleartext_ftp_disabled": {
+                      "description": "Cleartext FTP and plain HTTP listeners disabled",
+                      "type": "boolean"
+                    },
+                    "dmz_reverse_proxy": {
+                      "description": "Terminated in DMZ reverse proxy with no direct DB access",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified MFT perimeter findings",
+                      "type": "string"
+                    },
+                    "gateway_name": {
+                      "description": "MFT or SFTP/AS2 perimeter gateway name",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "icap_av_dlp_inline": {
+                      "description": "Inline ICAP malware and DLP scan before internal staging",
+                      "type": "boolean"
+                    },
+                    "mft_platform": {
+                      "description": "MFT vendor platform",
+                      "type": "string"
+                    },
+                    "patch_sla_hours": {
+                      "description": "Critical CVE patch turnaround in hours (<=24h)",
+                      "type": "integer"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "strong_auth_key_cert": {
+                      "description": "SSH keys, client certs, or MFA enforced (no password-only)",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit MFT/SFTP/AS2 perimeter gateways for DMZ proxy, zero cleartext FTP, key/cert auth, ICAP DLP & <=24h patch SLA",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/mgmt-plane-snmp-netconf/audit": {
       "post": {
         "description": "Evaluates network management planes against DISA STIG Network Infrastructure and NIST AC-17.",
@@ -71702,6 +72130,113 @@
         ]
       }
     },
+    "/api/v1/network/reverse-proxy-smuggling-h2/audit": {
+      "post": {
+        "description": "Evaluates reverse-proxy smuggling and HTTP/2 DoS defenses against OWASP and CISA KEV.",
+        "operationId": "auditReverseProxySmugglingH2",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "findings": {
+                      "description": "Identified reverse-proxy security findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "h2_rapid_reset_mitigated": {
+                      "description": "HTTP/2 Rapid-Reset RST_STREAM rate limit enforced",
+                      "type": "boolean"
+                    },
+                    "ingress_proxy": {
+                      "description": "Edge reverse proxy or ingress tier name",
+                      "type": "string"
+                    },
+                    "proxy_engine": {
+                      "description": "Proxy software (Envoy, NGINX, HAProxy, F5)",
+                      "type": "string"
+                    },
+                    "rfc9112_strict_parsing": {
+                      "description": "Strict RFC 9112 parsing rejects ambiguous CL/TE headers",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "upstream_mtls_pinned": {
+                      "description": "Backend proxy-to-origin connections enforce mTLS",
+                      "type": "boolean"
+                    },
+                    "upstream_timeout_sec": {
+                      "description": "Upstream header/body timeout in seconds (<=30s)",
+                      "type": "integer"
+                    },
+                    "xff_edge_sanitized": {
+                      "description": "Untrusted client X-Forwarded-For/Host headers stripped at edge",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit edge reverse proxies for strict RFC 9112 parsing, HTTP/2 Rapid-Reset limits, XFF strip & backend mTLS",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/routing-audit": {
       "get": {
         "description": "Audits Cisco IOS-XE, Juniper Junos, PAN-OS, FortiGate, VyOS, and MikroTik configs for BGP TTL security (GTSM), maximum-prefix limits, prefix-list/RPKI filtering, BGP peer auth, OSPF passive-interface default & area auth, Control Plane Policing (CoPP), and edge uRPF.",
@@ -72788,6 +73323,113 @@
           }
         ],
         "summary": "Compute NIST SP 800-41 Rev 1 firewall policy compliance scorecard across all adapters",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/saas-tenant-restriction-ip-lock/audit": {
+      "post": {
+        "description": "Evaluates enterprise SaaS network controls against CISA SCuBA and NIST AC-4.",
+        "operationId": "auditSaasTenantRestrictionIpLock",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "continuous_session_eval": {
+                      "description": "Continuous Access Evaluation / token IP binding enabled",
+                      "type": "boolean"
+                    },
+                    "enforcement_gateway": {
+                      "description": "SWG/NGFW enforcing tenant headers",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "Identified SaaS tenant-control findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "personal_upload_dlp": {
+                      "description": "Consumer cloud storage upload blocked by inline DLP",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "saas_app": {
+                      "description": "Enterprise SaaS application name",
+                      "type": "string"
+                    },
+                    "shadow_oauth_blocked": {
+                      "description": "Unsanctioned OAuth third-party app consent blocked",
+                      "type": "boolean"
+                    },
+                    "static_egress_ip_locked": {
+                      "description": "SaaS/IdP login restricted to corporate static SASE/NGFW IPs",
+                      "type": "boolean"
+                    },
+                    "tenant_header_injected": {
+                      "description": "HTTP Tenant-Restriction headers block personal/external tenants",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit SaaS gateways for HTTP Tenant-Restriction headers, static egress IP lock, OAuth & inline upload DLP",
         "tags": [
           "Firewall"
         ]
@@ -74330,6 +74972,113 @@
         ]
       }
     },
+    "/api/v1/network/serverless-vpc-egress/audit": {
+      "post": {
+        "description": "Evaluates serverless network perimeter posture against CIS Cloud Benchmarks and NIST SC-7.",
+        "operationId": "auditServerlessVpcEgress",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "cloud_provider": {
+                      "description": "Cloud platform (AWS Lambda, Azure Functions, Cloud Run)",
+                      "type": "string"
+                    },
+                    "dedicated_least_priv_sg": {
+                      "description": "Dedicated least-privilege security group per function tier",
+                      "type": "boolean"
+                    },
+                    "dns_egress_logged": {
+                      "description": "Outbound DNS queries logged and filtered by Protective DNS",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified serverless network findings",
+                      "type": "string"
+                    },
+                    "function_group": {
+                      "description": "Serverless function or app group name",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "private_service_endpoints": {
+                      "description": "Uses PrivateLink/Private Endpoints for DB, KMS & secrets",
+                      "type": "boolean"
+                    },
+                    "public_unauth_urls": {
+                      "description": "Count of unauthenticated public function URLs",
+                      "type": "integer"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "vpc_egress_firewalled": {
+                      "description": "Egress attached to VPC and inspected by NAT/FQDN firewall",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit serverless function groups for VPC NAT/FQDN firewall egress, zero public URLs, PrivateLink & DNS logging",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/service-mesh-mtls-east-west/audit": {
       "post": {
         "description": "Evaluates service-mesh east-west security against NIST SP 800-204B.",
@@ -75283,6 +76032,113 @@
           }
         ],
         "summary": "Audit Secure Web Gateway (SWG), egress proxy & CASB URL filtering (NIST SC-7 / CISA TIC 3.0)",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/synthetic-probe-sla-visibility/audit": {
+      "post": {
+        "description": "Evaluates synthetic path visibility and SLA alerting against NIST AU-6 and SI-4.",
+        "operationId": "auditSyntheticProbeSlaVisibility",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "api_token_age_days": {
+                      "description": "Age of probe API/webhook token in days (<=90d)",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Identified synthetic visibility findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "isp_sla_breach_tracked": {
+                      "description": "Automated ISP/transit packet-loss SLA breach evidence enabled",
+                      "type": "boolean"
+                    },
+                    "multi_region_bgp_dns": {
+                      "description": "Covers multi-region BGP, DNS, and HTTPS path visibility",
+                      "type": "boolean"
+                    },
+                    "noc_alert_mttd_min": {
+                      "description": "Mean time to detect & alert NOC/PagerDuty in minutes (<=5m)",
+                      "type": "integer"
+                    },
+                    "platform": {
+                      "description": "Synthetic telemetry platform",
+                      "type": "string"
+                    },
+                    "private_agent_tls_pinned": {
+                      "description": "Internal enterprise agents use pinned TLS + least privilege",
+                      "type": "boolean"
+                    },
+                    "probe_suite": {
+                      "description": "Synthetic monitoring probe suite name",
+                      "type": "string"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit synthetic network probes for multi-region BGP/DNS coverage, <=90d token rotation, <=5m MTTD & SLA tracking",
         "tags": [
           "Firewall"
         ]
