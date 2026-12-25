@@ -5602,3 +5602,133 @@ def api_contracts_burn_runway_forecast(request: Request):
             headers={"Content-Disposition": 'attachment; filename="mmit-burn-runway-forecast.md"'},
         )
     return JSONResponse(rep)
+
+def build_wrap_rate_pricing_audit(opp_id: int = 0) -> dict:
+    """Audit proposal BOE pricing lines (bd_pricing) for effective wrap/markup, TINA excessive ODC markup, low-margin labor, and est_value variance."""
+    now_s = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    opps = _safe_rows("SELECT id, number, name, customer_name, stage, est_value FROM bd_opps ORDER BY est_value DESC")
+    lines = _safe_rows("SELECT id, opp_id, category, description, qty, unit_cost, markup_pct, source FROM bd_pricing")
+
+    by_opp: dict[int, list[dict]] = {}
+    for ln in lines:
+        by_opp.setdefault(int(ln["opp_id"]), []).append(ln)
+
+    results = []
+    flagged = []
+    total_direct = 0.0
+    total_bid = 0.0
+
+    for o in opps:
+        oid = int(o["id"])
+        if opp_id > 0 and oid != opp_id:
+            continue
+        o_lines = by_opp.get(oid, [])
+        if not o_lines:
+            continue
+        direct_sum = 0.0
+        bid_sum = 0.0
+        issues = []
+        tina_flags = 0
+        low_margin_flags = 0
+
+        for ln in o_lines:
+            qty = _safe_float(ln.get("qty")) or 1.0
+            uc = _safe_float(ln.get("unit_cost"))
+            mk = _safe_float(ln.get("markup_pct"))
+            cat = str(ln.get("category") or "Labor").strip().lower()
+            ext_direct = qty * uc
+            ext_bid = ext_direct * (1.0 + mk / 100.0)
+            direct_sum += ext_direct
+            bid_sum += ext_bid
+
+            if cat in ("odc", "materials", "hardware", "subcontract", "travel") and mk > 45.0:
+                tina_flags += 1
+            if cat == "labor" and uc > 0 and mk < 5.0:
+                low_margin_flags += 1
+
+        total_direct += direct_sum
+        total_bid += bid_sum
+        eff_markup = round(((bid_sum - direct_sum) / direct_sum) * 100.0, 1) if direct_sum > 0 else 0.0
+        gross_margin = round(((bid_sum - direct_sum) / bid_sum) * 100.0, 1) if bid_sum > 0 else 0.0
+        est_v = _safe_float(o.get("est_value"))
+        val_var = round(((bid_sum - est_v) / est_v) * 100.0, 1) if est_v > 0 else 0.0
+
+        if tina_flags:
+            issues.append(f"{tina_flags} ODC/material line(s) exceed 45% markup (FAR 15.403-4 TINA / DCAA scrutiny risk)")
+        if low_margin_flags:
+            issues.append(f"{low_margin_flags} labor line(s) below 5% fee/markup floor (margin erosion risk)")
+        if est_v > 0 and abs(val_var) > 25.0:
+            issues.append(f"BOE total (${bid_sum:,.0f}) deviates {val_var:+.1f}% from pipeline est_value (${est_v:,.0f})")
+
+        severity = "critical" if tina_flags else ("warning" if issues else "ok")
+        entry = {
+            "opp_id": oid,
+            "number": o.get("number") or "",
+            "name": o.get("name") or f"Opp #{oid}",
+            "customer_name": o.get("customer_name") or "",
+            "line_count": len(o_lines),
+            "direct_cost": round(direct_sum, 2),
+            "total_bid_price": round(bid_sum, 2),
+            "effective_markup_pct": eff_markup,
+            "gross_margin_pct": gross_margin,
+            "est_value": round(est_v, 2),
+            "boe_vs_est_variance_pct": val_var,
+            "severity": severity,
+            "issues": issues,
+        }
+        results.append(entry)
+        if issues:
+            flagged.append(entry)
+
+    score = 100.0 if not results else round(max(0.0, ((len(results) - len(flagged)) / len(results)) * 100.0), 1)
+    return {
+        "generated_at": now_s,
+        "opp_id_filter": opp_id,
+        "pricing_integrity_score": score,
+        "pricing_integrity_grade": _letter_grade(score),
+        "summary": {
+            "priced_proposals": len(results),
+            "flagged_proposals": len(flagged),
+            "portfolio_direct_cost": round(total_direct, 2),
+            "portfolio_bid_price": round(total_bid, 2),
+            "portfolio_effective_markup_pct": round(((total_bid - total_direct) / total_direct) * 100.0, 1) if total_direct > 0 else 0.0,
+        },
+        "flagged": flagged[:50],
+        "proposals": results[:50],
+    }
+
+
+def render_wrap_rate_pricing_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    lines = [
+        f"# DCAA Wrap-Rate, Margin & FAR 15.403-4 TINA Pricing Audit — Grade {rep['pricing_integrity_grade']} ({rep['pricing_integrity_score']}%)",
+        f"- Generated: {rep['generated_at']}",
+        f"- Priced Proposals: **{s['priced_proposals']}** ({s['flagged_proposals']} flagged) | Portfolio Markup: **{s['portfolio_effective_markup_pct']}%**",
+        f"- Portfolio Direct Cost: **${s['portfolio_direct_cost']:,.2f}** | Total Bid Price: **${s['portfolio_bid_price']:,.2f}**",
+    ]
+    if rep["flagged"]:
+        lines.extend(["", "## Flagged Pricing & TINA Alerts"])
+        for f in rep["flagged"]:
+            lines.append(f"- **[{f['severity'].upper()}] {f['name']}** (${f['total_bid_price']:,.0f}, markup {f['effective_markup_pct']}%): {'; '.join(f['issues'])}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/wrap-rate-pricing-audit")
+def api_contracts_wrap_rate_pricing_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    try:
+        oid = max(0, int(p.get("opp_id") or 0))
+    except Exception:
+        oid = 0
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_wrap_rate_pricing_audit(opp_id=oid)
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_wrap_rate_pricing_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-wrap-rate-pricing-audit.md"'},
+        )
+    return JSONResponse(rep)
+

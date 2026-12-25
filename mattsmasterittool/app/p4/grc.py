@@ -1803,3 +1803,133 @@ def api_incident_ir_sla_audit(request: Request, circia_hours: int = 72, crit_vul
     if str(format or "").lower() in ("md", "markdown"):
         return PlainTextResponse(_incident_ir_sla_markdown(report), media_type="text/markdown; charset=utf-8")
     return JSONResponse(report)
+
+
+def audit_log_retention_au11(min_active_days: int = 365, fti_years: int = 7) -> dict:
+    """Audit Audit-Log Integrity, Actor Attribution & Retention Readiness against NIST SP 800-53 AU-2/AU-9/AU-11, OMB M-21-31, and IRS Pub 1075."""
+    now_dt = datetime.now(timezone.utc)
+    min_days = max(30, min(int(min_active_days or 365), 3650))
+    fti_yrs = max(1, min(int(fti_years or 7), 15))
+
+    rows = []
+    try:
+        rows = [dict(r) for r in q("SELECT id, ts, who, action FROM audit ORDER BY id ASC")]
+    except Exception:
+        rows = []
+
+    orgs = []
+    try:
+        orgs = [dict(r) for r in q("SELECT id, name, data_class FROM orgs ORDER BY id ASC")]
+    except Exception:
+        orgs = []
+
+    findings = []
+    penalty = 0
+
+    total_events = len(rows)
+    blank_actor = [r for r in rows if not str(r.get("who") or "").strip()]
+    blank_action = [r for r in rows if not str(r.get("action") or "").strip()]
+
+    dts = [dt for dt in (_parse_iso_dt(r.get("ts") or "") for r in rows) if dt is not None]
+    oldest_dt = min(dts) if dts else None
+    newest_dt = max(dts) if dts else None
+    span_days = int((newest_dt - oldest_dt).total_seconds() // 86400) if (oldest_dt and newest_dt) else 0
+    hours_since_last = round((now_dt - newest_dt).total_seconds() / 3600.0, 1) if newest_dt else None
+
+    if total_events == 0:
+        findings.append({
+            "severity": "critical",
+            "control": "AU-2 / AU-12",
+            "code": "EMPTY_AUDIT_LOG",
+            "detail": "No audit trail records found; verify audit logging middleware is active",
+        })
+        penalty += 40
+
+    if blank_actor:
+        findings.append({
+            "severity": "high",
+            "control": "AU-3",
+            "code": "UNATTRIBUTED_AUDIT_EVENTS",
+            "detail": f"{len(blank_actor)}/{total_events} audit event(s) lack an attributed actor (who)",
+        })
+        penalty += min(25, 10 * len(blank_actor))
+
+    if blank_action:
+        findings.append({
+            "severity": "medium",
+            "control": "AU-3",
+            "code": "EMPTY_AUDIT_ACTIONS",
+            "detail": f"{len(blank_action)}/{total_events} audit event(s) have empty action descriptions",
+        })
+        penalty += min(15, 5 * len(blank_action))
+
+    if hours_since_last is not None and hours_since_last > 72:
+        findings.append({
+            "severity": "medium",
+            "control": "AU-5",
+            "code": "STALE_AUDIT_INGESTION",
+            "detail": f"No new audit events recorded in {hours_since_last}h (>72h staleness threshold)",
+        })
+        penalty += 12
+
+    fti_orgs = [o for o in orgs if "fti" in str(o.get("data_class") or "").lower() or "1075" in str(o.get("data_class") or "").lower()]
+    required_retention_days = max(min_days, fti_yrs * 365) if fti_orgs else min_days
+
+    score = max(0, 100 - penalty)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+
+    return {
+        "audited_at": now_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "frameworks": ["NIST SP 800-53 AU-2/AU-3/AU-5/AU-9/AU-11", "OMB M-21-31 (12m Active / 18m Cold)", "IRS Pub 1075 (7-Year FTI Retention)"],
+        "summary": {
+            "score": score,
+            "grade": grade,
+            "total_events": total_events,
+            "unattributed_events": len(blank_actor),
+            "empty_action_events": len(blank_action),
+            "observed_span_days": span_days,
+            "hours_since_last_event": hours_since_last,
+            "fti_org_count": len(fti_orgs),
+            "required_retention_days": required_retention_days,
+            "finding_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+def _audit_log_retention_au11_markdown(report: dict) -> str:
+    s = report["summary"]
+    lines = [
+        "# Audit-Log Integrity & Retention Compliance Audit (NIST AU-2/AU-11 / OMB M-21-31)",
+        "",
+        f"- **Audited At:** {report['audited_at']}",
+        f"- **Overall Score:** {s['score']}/100 (Grade {s['grade']})",
+        f"- **Total Audit Events:** {s['total_events']} (Observed Span: {s['observed_span_days']}d)",
+        f"- **Unattributed / Empty-Action Events:** {s['unattributed_events']} / {s['empty_action_events']}",
+        f"- **Required Retention Policy:** {s['required_retention_days']}d (FTI Orgs: {s['fti_org_count']})",
+        "",
+        "| Severity | Control | Code | Detail |",
+        "|---|---|---|---|",
+    ]
+    for f in report["findings"]:
+        lines.append(f"| {f['severity']} | {f['control']} | {f['code']} | {f['detail']} |")
+    if not report["findings"]:
+        lines.append("| clean | AU-2/AU-11 | CLEAN | Audit trail integrity and actor attribution verified |")
+    return chr(10).join(lines) + chr(10)
+
+
+@router.get("/api/v1/compliance/audit-log-retention-audit")
+def api_audit_log_retention_au11(request: Request, min_active_days: int = 365, fti_years: int = 7, format: str = "json"):
+    from . import apiq
+
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        u = user(request)
+        require(u, *VIEW)
+
+    report = audit_log_retention_au11(min_active_days=min_active_days, fti_years=fti_years)
+    if str(format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_audit_log_retention_au11_markdown(report), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(report)

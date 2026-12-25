@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 0.95.0-beta.1 (2026-12-24)
+- Added Multi-Vendor Firewall DDoS, Zone-Protection & Flood Rate-Limiting Auditor (NIST SC-5 / CISA: `POST /api/v1/network/ddos-protection/audit` and `/network/ddos-protection/audit.md`).
+- Added DCAA Indirect Wrap-Rate, Labor Margin & FAR 15.403-4 TINA Pricing Sanity Auditor (`GET /api/v1/contracts/wrap-rate-pricing-audit`, JSON & Markdown).
+- Added NIST AU-2/AU-11, OMB M-21-31 & IRS Pub 1075 Audit-Log Integrity & Retention Auditor (`GET /api/v1/compliance/audit-log-retention-audit`, JSON & Markdown).
+
 ## 0.94.0-beta.1 (2026-12-24)
 - Added Multi-Vendor L2 Switch, 802.1X NAC & VLAN Security Auditor (DISA STIG L2S / NIST SP 800-207: `POST /api/v1/network/l2-nac/audit` and `/network/l2-nac/audit.md`).
 - Added DCAA Monthly CLIN Burn-Rate, Funding Runway & FAR 52.232-22 LoF Forecaster (`GET /api/v1/contracts/burn-runway-forecast`, JSON & Markdown).

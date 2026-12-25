@@ -11293,6 +11293,101 @@
         ]
       }
     },
+    "/api/v1/compliance/audit-log-retention-audit": {
+      "get": {
+        "operationId": "auditLogRetentionAu11",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "min_active_days",
+            "required": false,
+            "schema": {
+              "default": 365,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "fti_years",
+            "required": false,
+            "schema": {
+              "default": 7,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit audit-log integrity, actor attribution, and retention readiness (NIST SP 800-53 AU-2/AU-3/AU-11, OMB M-21-31, IRS Pub 1075)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/audit-windows": {
       "get": {
         "description": "Time-bounded read-only assessment windows of the token's customers, with stored and effective status.",
@@ -27738,6 +27833,74 @@
           }
         ],
         "summary": "GWAC / IDIQ / GSA MAS vehicle ceiling burn, headroom & pending option window auditor (JSON or Markdown)",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
+    "/api/v1/contracts/wrap-rate-pricing-audit": {
+      "get": {
+        "description": "Audits bd_pricing BOE lines for effective wrap/markup %, gross margin %, >45% ODC TINA risk, <5% labor margin erosion, and >25% BOE-vs-est_value drift (?opp_id=&format=markdown).",
+        "operationId": "getWrapRatePricingAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "DCAA indirect wrap-rate, labor margin & FAR 15.403-4 TINA pricing sanity auditor (JSON or Markdown)",
         "tags": [
           "Contracts"
         ]
@@ -47627,6 +47790,101 @@
           }
         ],
         "summary": "Generate unified CMMC L2 & FedRAMP network/firewall compliance evidence bundle with POA&M items",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/ddos-protection/audit": {
+      "post": {
+        "description": "Audits SYN-cookie flood protection, UDP/ICMP flood thresholds, port-scan/sweep blocking, BCP 38 IP spoofing/uRPF, control-plane rate-limiting, and malformed fragment drops across 6 firewall/router vendors.",
+        "operationId": "auditFirewallDdosProtection",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "checks": {
+                      "description": "Per-control DDoS & flood-mitigation check outcomes",
+                      "type": "array"
+                    },
+                    "ddos_grade": {
+                      "description": "DDoS protection letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "ddos_score": {
+                      "description": "NIST SP 800-53 SC-5 & CISA DDoS protection score (0-100)",
+                      "type": "integer"
+                    },
+                    "generated_at": {
+                      "description": "UTC ISO timestamp of evaluation",
+                      "type": "string"
+                    },
+                    "recommendations": {
+                      "description": "Prioritized DDoS & rate-limiting hardening actions",
+                      "type": "array"
+                    },
+                    "sc5_ddos_ready": {
+                      "description": "Whether the device meets NIST SC-5 perimeter DDoS readiness",
+                      "type": "boolean"
+                    },
+                    "vendor": {
+                      "description": "Detected or specified firewall/router vendor",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit multi-vendor firewall DDoS, zone-protection & flood rate-limiting against NIST SP 800-53 SC-5",
         "tags": [
           "Firewall"
         ]
