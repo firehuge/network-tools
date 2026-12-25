@@ -497,17 +497,37 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/compliance/server-fw-control-nist-mapping-and-digest-audit` | `compliance:read` | Audit benchmark controls for NIST SP 800-53 mappings and check-digest fingerprints |
 | `GET /api/v1/compliance/server-fw-retrieval-failure-and-sha-audit` | `compliance:read` | Audit firewall configuration retrievals for failures and SHA integrity hashes |
 | `GET /api/v1/compliance/server-grc-impl-narrative-and-na-justification-audit` | `compliance:read` | Audit SSP control implementations for narratives, N/A justifications, and owners |
+| `GET /api/v1/compliance/server-grc-system-ato-expiry-and-isso-ao-audit` | `compliance:read` | Audit operational GRC systems for expired authorizations and missing security-officer assignments |
+| `GET /api/v1/compliance/server-harden-run-failure-and-change-ticket-audit` | `compliance:read` | Audit host hardening runs for execution failures and missing change tickets |
 | `GET /api/v1/compliance/server-host-firewall-drift-and-permissive-mode-audit` | `compliance:read` | Host firewall ruleset drift, non-enforcing mode & sync failure audit (JSON or Markdown) |
 | `GET /api/v1/compliance/server-host-fw-rule-expiry-and-any-source-audit` | `compliance:read` | Audit host firewall wildcard exposure, CAB approval, and rule expiry |
 | `GET /api/v1/compliance/server-host-fw-sync-drift-and-hash-mismatch-audit` | `compliance:read` | Audit host firewall sync drift, ruleset hash mismatch, and backend failures |
 | `GET /api/v1/compliance/server-host-listening-ports-wildcard-exposure-audit` | `compliance:read` | Audit host listening ports for wildcard admin/DB binds and missing process attribution |
 | `GET /api/v1/compliance/server-host-security-patch-backlog-and-reboot-audit` | `compliance:read` | Host OS security patch backlog, pending reboot & inventory check error audit (JSON or Markdown) |
+| `GET /api/v1/compliance/server-hr-case-open-it-ticket-linkage-audit` | `compliance:read` | Audit open HR onboarding/offboarding cases for IT ticket linkage and HR owners |
 | `GET /api/v1/compliance/server-http-security-headers-owasp-baseline-audit` | `compliance:read` | Audit web endpoint HSTS, CSP, and OWASP Secure Headers baseline compliance |
 | `GET /api/v1/compliance/server-identity-rbac-session-audit` | `compliance:read` | Server privileged audit-trail attribution & overdue access-control ticket SLA audit (JSON or Markdown) |
 | `GET /api/v1/compliance/server-inbound-webhook-replay-burst-audit` | `compliance:read` | Audit inbound webhook replays for 24h replay bursts and idempotency keys |
+| `GET /api/v1/compliance/server-inbound-webhook-secret-and-usage-audit` | `compliance:read` | Audit active inbound webhooks for HMAC secrets and verified usage |
+| `GET /api/v1/compliance/server-integrations-hub-check-failure-audit` | `compliance:read` | Audit enabled Integrations Hub connectors for failed health checks |
+| `GET /api/v1/compliance/server-intel-entity-sam-exclusion-and-expiry-audit` | `compliance:read` | Audit tracked entities for SAM.gov exclusions/debarments and expired registrations |
+| `GET /api/v1/compliance/server-intel-feed-run-failure-and-sha-audit` | `compliance:read` | Audit intel feed ingestion runs for failures and payload SHA-256 digests |
 | `GET /api/v1/compliance/server-ipam-dns-audit-drift-and-ptr-mismatch-audit` | `compliance:read` | Audit IPAM DNS audit results for A/PTR mismatches and drift |
+| `GET /api/v1/compliance/server-ipsec-tunnel-ikev2-crypto-and-dpd-audit` | `compliance:read` | Audit IPsec tunnels for IKEv2, strong ciphers/DH groups, and Dead Peer Detection |
 | `GET /api/v1/compliance/server-ir-exercise-aar-and-evidence-hash-audit` | `compliance:read` | Audit incident response exercises for AAR summaries, evidence SHA-256 hashes, and DFARS 72h deadlines |
 | `GET /api/v1/compliance/server-ir-runbook-steps-and-ownership-audit` | `compliance:read` | Audit incident response runbooks for ownership, actionable steps, and descriptions |
+| `GET /api/v1/compliance/server-itential-config-https-and-secrets-audit` | `compliance:read` | Audit Itential automation configs for HTTPS transport and encrypted webhook secrets |
+| `GET /api/v1/compliance/server-itential-run-failure-and-http-error-audit` | `compliance:read` | Audit Itential orchestration runs for failed executions and HTTP 4xx/5xx errors |
+| `GET /api/v1/compliance/server-itsm-sync-link-staleness-and-error-audit` | `compliance:read` | Audit ITSM sync links for remote error states and never-synced records |
+| `GET /api/v1/compliance/server-jp-connection-https-and-health-audit` | `compliance:read` | Audit enabled Jira and PagerDuty connections for HTTPS, secrets, and health |
+| `GET /api/v1/compliance/server-jp-item-unassigned-critical-audit` | `compliance:read` | Audit open high/critical Jira and PagerDuty items for missing assignees |
+| `GET /api/v1/compliance/server-jp-link-external-url-and-state-audit` | `compliance:read` | Audit Jira and PagerDuty external links for HTTPS URLs and broken states |
+| `GET /api/v1/compliance/server-jp-log-failure-and-http-error-audit` | `compliance:read` | Audit Jira and PagerDuty integration logs for failed actions and HTTP errors |
+| `GET /api/v1/compliance/server-junos-backup-sha256-and-encryption-audit` | `compliance:read` | Audit Junos configuration backups for SHA-256 integrity and encrypted bodies |
+| `GET /api/v1/compliance/server-junos-eol-snapshot-lifecycle-audit` | `compliance:read` | Audit Junos OS snapshots for end-of-support and unsupported releases |
+| `GET /api/v1/compliance/server-junos-hardening-run-failure-and-backup-audit` | `compliance:read` | Audit Junos hardening runs for execution failures and pre-flight backups |
+| `GET /api/v1/compliance/server-junos-log-integrity-and-sha256-audit` | `compliance:read` | Audit collected Junos logs for SHA-256 integrity digests and empty captures |
+| `GET /api/v1/compliance/server-junos-pki-cert-expiry-and-status-audit` | `compliance:read` | Audit Junos PKI certificates for expired, revoked, or expiring-soon certs |
 | `GET /api/v1/compliance/server-log-detection-rule-coverage-and-hygiene-audit` | `compliance:read` | Audit SIEM log detection rule patterns, disabled critical rules, and ticket routing |
 | `GET /api/v1/compliance/server-maint-window-governance-audit` | `compliance:read` | Maintenance window attribution, invalid schedule range & empty asset scope audit (JSON or Markdown) |
 | `GET /api/v1/compliance/server-mcp-audit-log-errors-and-denials-audit` | `compliance:read` | Audit MCP audit log for denied or failed tool executions and unattributed actors |

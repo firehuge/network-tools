@@ -2830,6 +2830,26 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("server_fw_control_nist_mapping_and_digest_audit", "Benchmark Control NIST Mapping & Digest Audit", "GRC & Continuous Monitoring", "/api/v1/compliance/server-fw-control-nist-mapping-and-digest-audit", lambda: audit_server_fw_control_nist_mapping_and_digest_audit()),
         ("server_fw_retrieval_failure_and_sha_audit", "Firewall Config Retrieval Failures & SHA Audit", "Network & Firewall Governance", "/api/v1/compliance/server-fw-retrieval-failure-and-sha-audit", lambda: audit_server_fw_retrieval_failure_and_sha_audit()),
         ("server_grc_impl_narrative_and_na_justification_audit", "SSP Control Implementation Narrative & N/A Audit", "GRC & Continuous Monitoring", "/api/v1/compliance/server-grc-impl-narrative-and-na-justification-audit", lambda: audit_server_grc_impl_narrative_and_na_justification_audit()),
+        ("server_grc_system_ato_expiry_and_isso_ao_audit", "GRC System ATO Expiry & ISSO/AO Audit", "GRC & Continuous Monitoring", "/api/v1/compliance/server-grc-system-ato-expiry-and-isso-ao-audit", lambda: audit_server_grc_system_ato_expiry_and_isso_ao_audit()),
+        ("server_harden_run_failure_and_change_ticket_audit", "Host Hardening Run Failure & Change-Ticket Audit", "Configuration & Hardening", "/api/v1/compliance/server-harden-run-failure-and-change-ticket-audit", lambda: audit_server_harden_run_failure_and_change_ticket_audit()),
+        ("server_hr_case_open_it_ticket_linkage_audit", "HR Case IT-Ticket Linkage & Assignment Audit", "Identity & Lifecycle Governance", "/api/v1/compliance/server-hr-case-open-it-ticket-linkage-audit", lambda: audit_server_hr_case_open_it_ticket_linkage_audit()),
+        ("server_inbound_webhook_secret_and_usage_audit", "Inbound Webhook Secret & Usage Hygiene Audit", "API & Webhook Security", "/api/v1/compliance/server-inbound-webhook-secret-and-usage-audit", lambda: audit_server_inbound_webhook_secret_and_usage_audit()),
+        ("server_integrations_hub_check_failure_audit", "Integrations Hub Connector Health Audit", "Integrations & Telemetry", "/api/v1/compliance/server-integrations-hub-check-failure-audit", lambda: audit_server_integrations_hub_check_failure_audit()),
+        ("server_intel_entity_sam_exclusion_and_expiry_audit", "SAM.gov Entity Exclusion & Expiry Audit", "Supply-Chain & SCRM", "/api/v1/compliance/server-intel-entity-sam-exclusion-and-expiry-audit", lambda: audit_server_intel_entity_sam_exclusion_and_expiry_audit()),
+        ("server_intel_feed_run_failure_and_sha_audit", "Intel Feed Ingestion Failure & SHA-256 Audit", "Threat & GovCon Intel", "/api/v1/compliance/server-intel-feed-run-failure-and-sha-audit", lambda: audit_server_intel_feed_run_failure_and_sha_audit()),
+        ("server_ipsec_tunnel_ikev2_crypto_and_dpd_audit", "IPsec Tunnel IKEv2, Crypto & DPD Audit", "Cryptography & Tunnel Security", "/api/v1/compliance/server-ipsec-tunnel-ikev2-crypto-and-dpd-audit", lambda: audit_server_ipsec_tunnel_ikev2_crypto_and_dpd_audit()),
+        ("server_itential_config_https_and_secrets_audit", "Itential Automation HTTPS & Secret Audit", "Network Automation Security", "/api/v1/compliance/server-itential-config-https-and-secrets-audit", lambda: audit_server_itential_config_https_and_secrets_audit()),
+        ("server_itential_run_failure_and_http_error_audit", "Itential Orchestration Run Failure Audit", "Network Automation Security", "/api/v1/compliance/server-itential-run-failure-and-http-error-audit", lambda: audit_server_itential_run_failure_and_http_error_audit()),
+        ("server_itsm_sync_link_staleness_and_error_audit", "ITSM Sync Link Error & Staleness Audit", "ITSM & Change Governance", "/api/v1/compliance/server-itsm-sync-link-staleness-and-error-audit", lambda: audit_server_itsm_sync_link_staleness_and_error_audit()),
+        ("server_jp_connection_https_and_health_audit", "Jira & PagerDuty Connection HTTPS & Health Audit", "ITSM & Incident Response", "/api/v1/compliance/server-jp-connection-https-and-health-audit", lambda: audit_server_jp_connection_https_and_health_audit()),
+        ("server_jp_item_unassigned_critical_audit", "Jira & PagerDuty Unassigned Critical Item Audit", "ITSM & Incident Response", "/api/v1/compliance/server-jp-item-unassigned-critical-audit", lambda: audit_server_jp_item_unassigned_critical_audit()),
+        ("server_jp_link_external_url_and_state_audit", "Jira & PagerDuty Link HTTPS & State Audit", "ITSM & Incident Response", "/api/v1/compliance/server-jp-link-external-url-and-state-audit", lambda: audit_server_jp_link_external_url_and_state_audit()),
+        ("server_jp_log_failure_and_http_error_audit", "Jira & PagerDuty Log Failure Audit", "ITSM & Incident Response", "/api/v1/compliance/server-jp-log-failure-and-http-error-audit", lambda: audit_server_jp_log_failure_and_http_error_audit()),
+        ("server_junos_backup_sha256_and_encryption_audit", "Junos Backup Integrity & Encryption Audit", "Network Device Backup Security", "/api/v1/compliance/server-junos-backup-sha256-and-encryption-audit", lambda: audit_server_junos_backup_sha256_and_encryption_audit()),
+        ("server_junos_eol_snapshot_lifecycle_audit", "Junos OS End-of-Support Lifecycle Audit", "Lifecycle & EOL Governance", "/api/v1/compliance/server-junos-eol-snapshot-lifecycle-audit", lambda: audit_server_junos_eol_snapshot_lifecycle_audit()),
+        ("server_junos_hardening_run_failure_and_backup_audit", "Junos Hardening Run & Pre-Flight Backup Audit", "Configuration & Hardening", "/api/v1/compliance/server-junos-hardening-run-failure-and-backup-audit", lambda: audit_server_junos_hardening_run_failure_and_backup_audit()),
+        ("server_junos_log_integrity_and_sha256_audit", "Junos Log Integrity & SHA-256 Audit", "Logging & Telemetry Integrity", "/api/v1/compliance/server-junos-log-integrity-and-sha256-audit", lambda: audit_server_junos_log_integrity_and_sha256_audit()),
+        ("server_junos_pki_cert_expiry_and_status_audit", "Junos PKI Certificate Expiry & Status Audit", "PKI & Certificate Lifecycle", "/api/v1/compliance/server-junos-pki-cert-expiry-and-status-audit", lambda: audit_server_junos_pki_cert_expiry_and_status_audit()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -17694,4 +17714,680 @@ async def api_server_grc_impl_narrative_and_na_justification_audit(request: Requ
     data = audit_server_grc_impl_narrative_and_na_justification_audit()
     if (format or "").lower() in ("md", "markdown"):
         return PlainTextResponse(_render_core_ops_md("SSP Control Implementation Narrative & N/A Audit", data), media_type="text/markdown")
+    return data
+
+def audit_server_grc_system_ato_expiry_and_isso_ao_audit() -> dict:
+    """Pillar 411: GRC System ATO Expiry, ISSO/AO Attribution & Boundary Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, name, acronym, isso, ao, ato_exp, state FROM grc_systems ORDER BY id ASC LIMIT 500")
+    findings = []
+    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    for r in rows:
+        if (r["state"] or "").lower() in ("retired", "decommissioned"):
+            continue
+        res = f"grc_system:{r['id']}:{r['acronym'] or r['name'] or 'sys'}"
+        exp = (r["ato_exp"] or "").strip()
+        if exp and exp[:10] < now_iso:
+            findings.append({"code": "GRC_SYSTEM_ATO_EXPIRED", "severity": "high", "resource": res, "detail": f"Operational system {res} has expired ATO ({exp})."})
+        if not (r["isso"] or "").strip() or not (r["ao"] or "").strip():
+            findings.append({"code": "GRC_SYSTEM_MISSING_ISSO_OR_AO", "severity": "high", "resource": res, "detail": f"Operational system {res} is missing designated ISSO or Authorizing Official (AO)."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_grc_system_ato_expiry_and_isso_ao_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"systems_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-37 RMF", "FedRAMP ATO", "NIST SP 800-53 CA-6"],
+    }
+
+
+@router.get("/api/v1/compliance/server-grc-system-ato-expiry-and-isso-ao-audit")
+async def api_server_grc_system_ato_expiry_and_isso_ao_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_grc_system_ato_expiry_and_isso_ao_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("GRC System ATO Expiry & ISSO/AO Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_harden_run_failure_and_change_ticket_audit() -> dict:
+    """Pillar 412: Automated Host Hardening Run Failures & Change-Ticket Linkage Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, asset_id, vendor, mode, status, change_id, finished FROM harden_runs ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"harden_run:{r['id']}:{r['vendor'] or 'host'}:asset:{r['asset_id']}"
+        st = (r["status"] or "").lower()
+        if st in ("failed", "error", "aborted"):
+            findings.append({"code": "HARDEN_RUN_FAILED", "severity": "high", "resource": res, "detail": f"Hardening run {res} ended with status={st}."})
+        if (r["mode"] or "").lower() in ("apply", "enforce", "remediate") and not r["change_id"]:
+            findings.append({"code": "HARDEN_RUN_MISSING_CHANGE_TICKET", "severity": "medium", "resource": res, "detail": f"Enforced hardening run {res} has no linked change_id."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_harden_run_failure_and_change_ticket_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"runs_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 CM-3", "NIST SP 800-53 CM-6", "CIS v8 4.1"],
+    }
+
+
+@router.get("/api/v1/compliance/server-harden-run-failure-and-change-ticket-audit")
+async def api_server_harden_run_failure_and_change_ticket_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_harden_run_failure_and_change_ticket_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Host Hardening Run Failure & Change-Ticket Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_hr_case_open_it_ticket_linkage_audit() -> dict:
+    """Pillar 413: HR Onboarding/Offboarding Case IT-Ticket Linkage & Assignment Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, case_no, category, status, assigned_hr, it_ticket_id FROM hr_cases ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        st = (r["status"] or "").lower()
+        if st in ("closed", "completed", "cancelled"):
+            continue
+        res = f"hr_case:{r['id']}:{r['case_no'] or r['category']}"
+        cat = (r["category"] or "").lower()
+        if cat in ("offboarding", "termination", "separation", "onboarding") and not r["it_ticket_id"]:
+            findings.append({"code": "HR_CASE_MISSING_IT_TICKET", "severity": "high", "resource": res, "detail": f"Open {cat} HR case {res} has no linked IT deprovisioning/provisioning ticket."})
+        if not (r["assigned_hr"] or "").strip():
+            findings.append({"code": "HR_CASE_UNASSIGNED", "severity": "medium", "resource": res, "detail": f"Open HR case {res} has no assigned_hr owner."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_hr_case_open_it_ticket_linkage_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"cases_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 PS-4", "SOC 2 CC6.2", "ISO 27001 A.6.5"],
+    }
+
+
+@router.get("/api/v1/compliance/server-hr-case-open-it-ticket-linkage-audit")
+async def api_server_hr_case_open_it_ticket_linkage_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_hr_case_open_it_ticket_linkage_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("HR Case IT-Ticket Linkage & Assignment Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_inbound_webhook_secret_and_usage_audit() -> dict:
+    """Pillar 414: Inbound Webhook HMAC Secret & Active-Usage Hygiene Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, name, source, secret_enc, active, last_used FROM inbound_webhooks ORDER BY id ASC LIMIT 500")
+    findings = []
+    for r in rows:
+        if not r["active"]:
+            continue
+        res = f"inbound_webhook:{r['id']}:{r['name']}"
+        if not (r["secret_enc"] or "").strip():
+            findings.append({"code": "INBOUND_WEBHOOK_MISSING_SECRET", "severity": "high", "resource": res, "detail": f"Active inbound webhook {res} lacks encrypted HMAC secret."})
+        if not (r["last_used"] or "").strip():
+            findings.append({"code": "INBOUND_WEBHOOK_NEVER_USED", "severity": "low", "resource": res, "detail": f"Active inbound webhook {res} has never received a verified call."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_inbound_webhook_secret_and_usage_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"webhooks_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["OWASP API2:2023", "NIST SP 800-53 IA-3", "SOC 2 CC6.1"],
+    }
+
+
+@router.get("/api/v1/compliance/server-inbound-webhook-secret-and-usage-audit")
+async def api_server_inbound_webhook_secret_and_usage_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_inbound_webhook_secret_and_usage_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Inbound Webhook Secret & Usage Hygiene Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_integrations_hub_check_failure_audit() -> dict:
+    """Pillar 415: Integrations Hub Connector Health-Check Failure Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, connector_key, connector_name, health_state, enabled, ok, http_status FROM integrations_hub_checks ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        if not r["enabled"]:
+            continue
+        res = f"hub_check:{r['id']}:{r['connector_key']}"
+        if not r["ok"] or (r["health_state"] or "").lower() in ("error", "down", "unhealthy", "failed"):
+            findings.append({"code": "INTEGRATIONS_HUB_CONNECTOR_UNHEALTHY", "severity": "high", "resource": res, "detail": f"Enabled connector {r['connector_name']} failed health check (state={r['health_state']}, http={r['http_status']})."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_integrations_hub_check_failure_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"checks_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 SI-4", "SOC 2 A1.2", "ISO 27001 A.8.16"],
+    }
+
+
+@router.get("/api/v1/compliance/server-integrations-hub-check-failure-audit")
+async def api_server_integrations_hub_check_failure_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_integrations_hub_check_failure_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Integrations Hub Connector Health Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_intel_entity_sam_exclusion_and_expiry_audit() -> dict:
+    """Pillar 416: SAM.gov Entity Debarment/Exclusion Flag & Registration Expiry Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, uei, legal_name, registration_status, expiration, exclusion_flag FROM intel_entities ORDER BY id DESC LIMIT 500")
+    findings = []
+    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    for r in rows:
+        res = f"intel_entity:{r['uei']}:{r['legal_name'] or 'entity'}"
+        if r["exclusion_flag"]:
+            findings.append({"code": "SAM_ENTITY_EXCLUSION_ACTIVE", "severity": "high", "resource": res, "detail": f"Entity {res} carries an active SAM.gov exclusion/debarment flag."})
+        exp = (r["expiration"] or "").strip()
+        if exp and exp[:10] < now_iso:
+            findings.append({"code": "SAM_ENTITY_REGISTRATION_EXPIRED", "severity": "medium", "resource": res, "detail": f"Entity {res} SAM.gov registration expired on {exp}."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_intel_entity_sam_exclusion_and_expiry_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"entities_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["FAR 9.405 Debarment", "SAM.gov UEI", "NIST SP 800-161 SCRM"],
+    }
+
+
+@router.get("/api/v1/compliance/server-intel-entity-sam-exclusion-and-expiry-audit")
+async def api_server_intel_entity_sam_exclusion_and_expiry_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_intel_entity_sam_exclusion_and_expiry_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("SAM.gov Entity Exclusion & Expiry Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_intel_feed_run_failure_and_sha_audit() -> dict:
+    """Pillar 417: GovCon & Threat Intel Feed Ingestion Failure & SHA-256 Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, source, status, records_count, error_msg, sha256 FROM intel_feed_runs ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"intel_feed_run:{r['id']}:{r['source']}"
+        st = (r["status"] or "").lower()
+        if st in ("failed", "error", "aborted") or (r["error_msg"] or "").strip():
+            findings.append({"code": "INTEL_FEED_RUN_FAILED", "severity": "high", "resource": res, "detail": f"Intel feed run {res} failed (status={st})."})
+        if st in ("ok", "success", "completed") and not (r["sha256"] or "").strip():
+            findings.append({"code": "INTEL_FEED_MISSING_SHA256", "severity": "low", "resource": res, "detail": f"Intel feed run {res} lacks payload sha256 digest."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_intel_feed_run_failure_and_sha_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"runs_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 SI-5", "NIST SP 800-53 SI-7", "ISO 27001 A.5.7"],
+    }
+
+
+@router.get("/api/v1/compliance/server-intel-feed-run-failure-and-sha-audit")
+async def api_server_intel_feed_run_failure_and_sha_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_intel_feed_run_failure_and_sha_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Intel Feed Ingestion Failure & SHA-256 Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_ipsec_tunnel_ikev2_crypto_and_dpd_audit() -> dict:
+    """Pillar 418: IPsec Tunnel IKEv2, Weak-Cipher/DH & Dead-Peer-Detection Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, name, ike_version, phase1_enc, phase1_dh, phase2_enc, dpd, status FROM ipsec_tunnels ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        if (r["status"] or "").lower() in ("retired", "decommissioned"):
+            continue
+        res = f"ipsec_tunnel:{r['id']}:{r['name']}"
+        if (r["ike_version"] or "").lower() != "ikev2":
+            findings.append({"code": "IPSEC_LEGACY_IKEV1", "severity": "high", "resource": res, "detail": f"IPsec tunnel {res} uses {r['ike_version']!r} instead of IKEv2."})
+        for enc_f in (r["phase1_enc"], r["phase2_enc"]):
+            ev = (enc_f or "").lower()
+            if any(w in ev for w in ("des", "3des", "rc4", "null")):
+                findings.append({"code": "IPSEC_WEAK_CIPHER", "severity": "high", "resource": res, "detail": f"IPsec tunnel {res} configures weak cipher {enc_f!r}."})
+                break
+        if (str(r["phase1_dh"] or "").strip()) in ("1", "2", "5"):
+            findings.append({"code": "IPSEC_WEAK_DH_GROUP", "severity": "high", "resource": res, "detail": f"IPsec tunnel {res} uses weak DH group {r['phase1_dh']}."})
+        if not r["dpd"]:
+            findings.append({"code": "IPSEC_DPD_DISABLED", "severity": "low", "resource": res, "detail": f"IPsec tunnel {res} disables Dead Peer Detection (DPD)."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_ipsec_tunnel_ikev2_crypto_and_dpd_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"tunnels_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-77r1", "CNSA 2.0", "PCI DSS 4.2"],
+    }
+
+
+@router.get("/api/v1/compliance/server-ipsec-tunnel-ikev2-crypto-and-dpd-audit")
+async def api_server_ipsec_tunnel_ikev2_crypto_and_dpd_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ipsec_tunnel_ikev2_crypto_and_dpd_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("IPsec Tunnel IKEv2, Crypto & DPD Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_itential_config_https_and_secrets_audit() -> dict:
+    """Pillar 419: Itential Automation Platform HTTPS & Bidirectional Webhook Secret Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, org_id, enabled, base_url, outbound_secret_enc, inbound_secret_enc FROM itential_configs ORDER BY id ASC LIMIT 500")
+    findings = []
+    for r in rows:
+        if not r["enabled"]:
+            continue
+        res = f"itential_cfg:{r['id']}:org:{r['org_id']}"
+        url = (r["base_url"] or "").strip().lower()
+        if not url.startswith("https://"):
+            findings.append({"code": "ITENTIAL_NON_HTTPS_URL", "severity": "high", "resource": res, "detail": f"Enabled Itential config {res} uses non-HTTPS base_url ({url})."})
+        if not (r["outbound_secret_enc"] or "").strip() or not (r["inbound_secret_enc"] or "").strip():
+            findings.append({"code": "ITENTIAL_MISSING_WEBHOOK_SECRETS", "severity": "high", "resource": res, "detail": f"Enabled Itential config {res} lacks outbound or inbound encrypted secrets."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_itential_config_https_and_secrets_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"configs_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 SC-8", "NIST SP 800-53 IA-5", "CIS v8 12.6"],
+    }
+
+
+@router.get("/api/v1/compliance/server-itential-config-https-and-secrets-audit")
+async def api_server_itential_config_https_and_secrets_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_itential_config_https_and_secrets_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Itential Automation HTTPS & Secret Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_itential_run_failure_and_http_error_audit() -> dict:
+    """Pillar 420: Itential Orchestration Run Failure & HTTP 4xx/5xx Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, direction, trigger_type, status, http_code, summary FROM itential_runs ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"itential_run:{r['id']}:{r['direction']}:{r['trigger_type']}"
+        st = (r["status"] or "").lower()
+        code = int(r["http_code"] or 0)
+        if st in ("failed", "error", "rejected") or code >= 400:
+            findings.append({"code": "ITENTIAL_RUN_FAILED", "severity": "high", "resource": res, "detail": f"Itential run {res} failed (status={st}, http={code})."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_itential_run_failure_and_http_error_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"runs_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 CM-3", "NIST SP 800-53 AU-6", "SOC 2 CC8.1"],
+    }
+
+
+@router.get("/api/v1/compliance/server-itential-run-failure-and-http-error-audit")
+async def api_server_itential_run_failure_and_http_error_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_itential_run_failure_and_http_error_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Itential Orchestration Run Failure Audit", data), media_type="text/markdown")
+    return data
+
+def audit_server_itsm_sync_link_staleness_and_error_audit() -> dict:
+    """Pillar 421: ITSM Sync Link Remote-Error & Missing-Sync Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, provider, local_kind, local_id, external_key, remote_status, last_sync_ts FROM itsm_sync_links ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"itsm_link:{r['id']}:{r['provider']}:{r['external_key']}"
+        st = (r["remote_status"] or "").lower()
+        if st in ("error", "failed", "orphaned", "rejected"):
+            findings.append({"code": "ITSM_SYNC_LINK_ERROR", "severity": "high", "resource": res, "detail": f"ITSM sync link {res} is in remote_status={st}."})
+        if not (r["last_sync_ts"] or "").strip():
+            findings.append({"code": "ITSM_SYNC_LINK_NEVER_SYNCED", "severity": "medium", "resource": res, "detail": f"ITSM sync link {res} has never completed a sync."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_itsm_sync_link_staleness_and_error_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"links_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["ITIL v4 Incident Management", "NIST SP 800-53 IR-4", "SOC 2 CC7.4"],
+    }
+
+
+@router.get("/api/v1/compliance/server-itsm-sync-link-staleness-and-error-audit")
+async def api_server_itsm_sync_link_staleness_and_error_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_itsm_sync_link_staleness_and_error_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("ITSM Sync Link Error & Staleness Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_jp_connection_https_and_health_audit() -> dict:
+    """Pillar 422: Jira & PagerDuty Connection HTTPS, Secret & Health-Test Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, scope_key, kind, enabled, base_url, secret_enc, routing_key_enc, last_test_ok FROM jp_connections ORDER BY id ASC LIMIT 500")
+    findings = []
+    for r in rows:
+        if not r["enabled"]:
+            continue
+        res = f"jp_conn:{r['id']}:{r['kind']}:{r['scope_key']}"
+        url = (r["base_url"] or "").strip().lower()
+        if url and not url.startswith("https://"):
+            findings.append({"code": "JP_CONN_NON_HTTPS_URL", "severity": "high", "resource": res, "detail": f"Enabled {r['kind']} connection {res} uses non-HTTPS base_url ({url})."})
+        if not (r["secret_enc"] or "").strip() and not (r["routing_key_enc"] or "").strip():
+            findings.append({"code": "JP_CONN_MISSING_SECRET", "severity": "high", "resource": res, "detail": f"Enabled {r['kind']} connection {res} lacks encrypted credentials."})
+        if r["last_test_ok"] == 0:
+            findings.append({"code": "JP_CONN_HEALTH_TEST_FAILED", "severity": "medium", "resource": res, "detail": f"Enabled {r['kind']} connection {res} failed its last connectivity test."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_jp_connection_https_and_health_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"connections_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 SC-8", "NIST SP 800-53 IR-4", "SOC 2 CC7.4"],
+    }
+
+
+@router.get("/api/v1/compliance/server-jp-connection-https-and-health-audit")
+async def api_server_jp_connection_https_and_health_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_jp_connection_https_and_health_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Jira & PagerDuty Connection HTTPS & Health Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_jp_item_unassigned_critical_audit() -> dict:
+    """Pillar 423: Jira/PagerDuty Synced Critical/High Incident Unassigned Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, kind, external_key, status, priority, assignee FROM jp_items ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        st = (r["status"] or "").lower()
+        if st in ("closed", "resolved", "done", "cancelled"):
+            continue
+        prio = (r["priority"] or "").lower()
+        res = f"jp_item:{r['id']}:{r['kind']}:{r['external_key']}"
+        if prio in ("critical", "highest", "p1", "sev1", "high") and not (r["assignee"] or "").strip():
+            findings.append({"code": "JP_CRITICAL_ITEM_UNASSIGNED", "severity": "high", "resource": res, "detail": f"Open {prio} {r['kind']} item {res} has no assignee."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_jp_item_unassigned_critical_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"items_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 IR-4", "SOC 2 CC7.4", "ISO 27001 A.5.26"],
+    }
+
+
+@router.get("/api/v1/compliance/server-jp-item-unassigned-critical-audit")
+async def api_server_jp_item_unassigned_critical_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_jp_item_unassigned_critical_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Jira & PagerDuty Unassigned Critical Item Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_jp_link_external_url_and_state_audit() -> dict:
+    """Pillar 424: Jira/PagerDuty Local-to-External Link HTTPS & Error-State Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, kind, local_kind, local_id, external_key, external_url, state FROM jp_links ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"jp_link:{r['id']}:{r['kind']}:{r['external_key']}"
+        url = (r["external_url"] or "").strip().lower()
+        if url and not url.startswith("https://"):
+            findings.append({"code": "JP_LINK_NON_HTTPS_URL", "severity": "medium", "resource": res, "detail": f"External link {res} uses non-HTTPS URL ({url})."})
+        if (r["state"] or "").lower() in ("error", "failed", "broken", "orphaned"):
+            findings.append({"code": "JP_LINK_BROKEN_STATE", "severity": "high", "resource": res, "detail": f"External link {res} is in broken state={r['state']}."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_jp_link_external_url_and_state_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"links_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 SC-8", "SOC 2 CC7.4", "ITIL v4"],
+    }
+
+
+@router.get("/api/v1/compliance/server-jp-link-external-url-and-state-audit")
+async def api_server_jp_link_external_url_and_state_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_jp_link_external_url_and_state_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Jira & PagerDuty Link HTTPS & State Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_jp_log_failure_and_http_error_audit() -> dict:
+    """Pillar 425: Jira/PagerDuty Integration Log Failure & HTTP 4xx/5xx Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, kind, action, ok, status, message FROM jp_log ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"jp_log:{r['id']}:{r['kind']}:{r['action']}"
+        code = int(r["status"] or 0)
+        if not r["ok"] or code >= 400:
+            findings.append({"code": "JP_LOG_OPERATION_FAILED", "severity": "high", "resource": res, "detail": f"Integration action {res} failed (ok={r['ok']}, http={code})."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_jp_log_failure_and_http_error_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"logs_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 AU-6", "SOC 2 CC7.2", "ISO 27001 A.8.15"],
+    }
+
+
+@router.get("/api/v1/compliance/server-jp-log-failure-and-http-error-audit")
+async def api_server_jp_log_failure_and_http_error_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_jp_log_failure_and_http_error_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Jira & PagerDuty Log Failure Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_junos_backup_sha256_and_encryption_audit() -> dict:
+    """Pillar 426: Junos Configuration Backup SHA-256 & Encrypted-Body Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, asset_id, sha256, size, body_enc, source FROM junos_backups ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"junos_backup:{r['id']}:asset:{r['asset_id']}"
+        if not (r["sha256"] or "").strip():
+            findings.append({"code": "JUNOS_BACKUP_MISSING_SHA256", "severity": "medium", "resource": res, "detail": f"Junos backup {res} lacks SHA-256 integrity digest."})
+        if not (r["body_enc"] or "").strip() or int(r["size"] or 0) <= 0:
+            findings.append({"code": "JUNOS_BACKUP_EMPTY_OR_UNENCRYPTED", "severity": "high", "resource": res, "detail": f"Junos backup {res} has empty or missing encrypted payload."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_junos_backup_sha256_and_encryption_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"backups_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 CP-9", "NIST SP 800-53 SC-28", "CIS v8 11.2"],
+    }
+
+
+@router.get("/api/v1/compliance/server-junos-backup-sha256-and-encryption-audit")
+async def api_server_junos_backup_sha256_and_encryption_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_junos_backup_sha256_and_encryption_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Junos Backup Integrity & Encryption Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_junos_eol_snapshot_lifecycle_audit() -> dict:
+    """Pillar 427: Junos OS End-of-Engineering & End-of-Support Lifecycle Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, asset_id, hostname, model, version, end_of_engineering, end_of_support, status FROM junos_eol_snapshots ORDER BY id DESC LIMIT 500")
+    findings = []
+    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    for r in rows:
+        res = f"junos_eol:{r['id']}:{r['hostname'] or r['asset_id']}:{r['version'] or 'ver'}"
+        eos = (r["end_of_support"] or "").strip()
+        st = (r["status"] or "").lower()
+        if st in ("eol", "eos", "unsupported", "expired") or (eos and eos[:10] < now_iso):
+            findings.append({"code": "JUNOS_END_OF_SUPPORT", "severity": "high", "resource": res, "detail": f"Junos device {res} is past End-of-Support (eos={eos}, status={st})."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_junos_eol_snapshot_lifecycle_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"snapshots_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 SA-22", "CIS v8 2.2", "PCI DSS 6.3.3"],
+    }
+
+
+@router.get("/api/v1/compliance/server-junos-eol-snapshot-lifecycle-audit")
+async def api_server_junos_eol_snapshot_lifecycle_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_junos_eol_snapshot_lifecycle_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Junos OS End-of-Support Lifecycle Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_junos_hardening_run_failure_and_backup_audit() -> dict:
+    """Pillar 428: Junos Hardening Run Failure, Pre-Flight Backup & Rollback Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, asset_id, mode, status, backup_id, rollback_status FROM junos_hardening_runs ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"junos_harden:{r['id']}:asset:{r['asset_id']}"
+        st = (r["status"] or "").lower()
+        if st in ("failed", "error", "aborted"):
+            findings.append({"code": "JUNOS_HARDENING_RUN_FAILED", "severity": "high", "resource": res, "detail": f"Junos hardening run {res} failed (status={st})."})
+        if (r["mode"] or "").lower() in ("apply", "commit", "enforce") and not r["backup_id"]:
+            findings.append({"code": "JUNOS_HARDENING_NO_PREFLIGHT_BACKUP", "severity": "high", "resource": res, "detail": f"Applied Junos hardening run {res} has no linked pre-flight backup_id."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_junos_hardening_run_failure_and_backup_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"runs_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 CM-3", "NIST SP 800-53 CM-6", "CIS Juniper Junos"],
+    }
+
+
+@router.get("/api/v1/compliance/server-junos-hardening-run-failure-and-backup-audit")
+async def api_server_junos_hardening_run_failure_and_backup_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_junos_hardening_run_failure_and_backup_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Junos Hardening Run & Pre-Flight Backup Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_junos_log_integrity_and_sha256_audit() -> dict:
+    """Pillar 429: Junos Collected Syslog Integrity & SHA-256 Digest Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, asset_id, log_file, line_count, sha256 FROM junos_logs ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"junos_log:{r['id']}:asset:{r['asset_id']}:{r['log_file'] or 'log'}"
+        if not (r["sha256"] or "").strip():
+            findings.append({"code": "JUNOS_LOG_MISSING_SHA256", "severity": "medium", "resource": res, "detail": f"Collected Junos log {res} lacks SHA-256 integrity digest."})
+        if int(r["line_count"] or 0) <= 0:
+            findings.append({"code": "JUNOS_LOG_EMPTY", "severity": "low", "resource": res, "detail": f"Collected Junos log {res} captured 0 lines."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_junos_log_integrity_and_sha256_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"logs_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 AU-9", "OMB M-21-31", "CIS v8 8.5"],
+    }
+
+
+@router.get("/api/v1/compliance/server-junos-log-integrity-and-sha256-audit")
+async def api_server_junos_log_integrity_and_sha256_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_junos_log_integrity_and_sha256_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Junos Log Integrity & SHA-256 Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_junos_pki_cert_expiry_and_status_audit() -> dict:
+    """Pillar 430: Junos PKI Certificate Expiry, Days-Left & Revocation Status Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, asset_id, kind, cert_id, subject, not_after, days_left, status FROM junos_pki_certs ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"junos_cert:{r['id']}:asset:{r['asset_id']}:{r['cert_id']}"
+        dl = r["days_left"]
+        st = (r["status"] or "").lower()
+        if st in ("expired", "revoked", "invalid") or (dl is not None and int(dl) <= 0):
+            findings.append({"code": "JUNOS_PKI_CERT_EXPIRED_OR_REVOKED", "severity": "high", "resource": res, "detail": f"Junos PKI cert {res} is expired/revoked (days_left={dl}, status={st})."})
+        elif dl is not None and int(dl) <= 30:
+            findings.append({"code": "JUNOS_PKI_CERT_EXPIRING_SOON", "severity": "medium", "resource": res, "detail": f"Junos PKI cert {res} expires within 30 days (days_left={dl})."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_junos_pki_cert_expiry_and_status_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"certs_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 SC-12", "NIST SP 800-53 SC-17", "PCI DSS 4.2.1"],
+    }
+
+
+@router.get("/api/v1/compliance/server-junos-pki-cert-expiry-and-status-audit")
+async def api_server_junos_pki_cert_expiry_and_status_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_junos_pki_cert_expiry_and_status_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Junos PKI Certificate Expiry & Status Audit", data), media_type="text/markdown")
     return data

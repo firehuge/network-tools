@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 18.4.0-beta.1 (2026-12-25) — 530 Combined Posture Domains & Pillars (430 Server + 100 Network)
+
+### Highlights
+- **Enterprise Server Posture 420p & 430p Milestones (`v1820-server-posture-420p-milestone` + `v1830-server-posture-430p-milestone`):**
+  - Added Server Posture Pillars 411–430, advancing MMIT to **530 Combined Posture Domains & Pillars (430 Server + 100 Network)**.
+
 ## 18.3.0-beta.1 (2026-12-25) — OT/ICS NERC CIP & IEC 62443 Auditor + OCI / EVPN-MPLS / IMDSv2 / MLAG Suite
 
 ### Highlights
