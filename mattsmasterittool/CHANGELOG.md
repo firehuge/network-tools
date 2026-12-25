@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 6.7.0-beta.1 (2026-12-25)
+- **Enterprise & GovCon Insider Threat Program, Trusted Workforce 2.0 Continuous Vetting (SEAD 3/4) & Privileged Offboarding Auditor:** Added `GET /api/v1/contracts/insider-threat-vetting-audit` (JSON & `?format=md`, `k_insider_threat_programs`, 6 seeded units), plus any newly landed network/server posture expansions.
+
 ## 6.6.0-beta.1 (2026-12-25)
 - **150 Combined Posture Domains & Pillars (90 Network + 60 Server) + NISPOM/FCL/ICD 705 SCIF Physical Security:**
   - **90-Domain Network Posture Milestone:** Added NAT Pool & Session-Table DoS (`fw_nat_pool_session_dos_security`), L7 App-ID & User-ID Identity Firewall (`fw_appid_l7_identity_firewall`), DNS Firewall RPZ & Tunneling Defense (`fw_dns_rpz_tunneling_defense`), K8s Gateway API & Ingress Edge (`fw_k8s_gateway_api_ingress_security`), WebRTC TURN/STUN Media Perimeter (`fw_webrtc_turn_media_perimeter`), and Network DR / Commit-Confirmed Rollback / Golden-Baseline Attestation (`fw_net_dr_golden_rollback_security`).

@@ -260,6 +260,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/contracts/federal-register` | `compliance:read` | Live Federal Register FAR/DFARS/CMMC regulatory rule-change watch |
 | `GET /api/v1/contracts/finops-cloud-cost-audit` | `compliance:read` | FinOps FOCUS 1.0 cloud-cost allocation, tagging hygiene, commitment utilization (RI/SP/CUD), idle-waste savings & GovCon CLIN chargeback auditor (JSON or Markdown) |
 | `GET /api/v1/contracts/gfp-property-audit` | `compliance:read` | DFARS 252.245-7003 / FAR Part 45 Government-furnished property (GFP/CAP) accountability, IUID & DCMA PMSA readiness auditor (JSON or Markdown) |
+| `GET /api/v1/contracts/insider-threat-vetting-audit` | `compliance:read` | Enterprise & GovCon insider threat program, Trusted Workforce 2.0 Continuous Vetting (SEAD 3/4) & privileged offboarding auditor (JSON or Markdown) |
 | `GET /api/v1/contracts/labor-clearance-audit` | `compliance:read` | FAR 52.222-41 SCA wage determination, NISPOM/DCSA security clearance (FCL/PCL) & key personnel compliance auditor (JSON or Markdown) |
 | `GET /api/v1/contracts/ma-novation-legal-hold-audit` | `compliance:read` | Enterprise & GovCon M&A / novation (FAR 42.1204), divestiture, legal hold (FRCP 37(e)) & litigation ePreservation readiness auditor (JSON or Markdown) |
 | `GET /api/v1/contracts/nispom-fcl-physical-audit` | `compliance:read` | Enterprise & GovCon physical security, NISPOM (32 CFR Part 117) facility clearance (FCL), ICD 705 SCIF & badge-access auditor (JSON or Markdown) |

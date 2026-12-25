@@ -31399,6 +31399,74 @@
         ]
       }
     },
+    "/api/v1/contracts/insider-threat-vetting-audit": {
+      "get": {
+        "description": "Audits k_insider_threat_programs against 32 CFR Part 117.12 NISPOM Insider Threat Program requirements, EO 13587 structural reforms for classified networks, SEAD 3 reporting requirements and SEAD 4 adjudicative guidelines under Trusted Workforce 2.0 Continuous Vetting, and NIST SP 800-53 PS-3, PS-4 and AC-6; flags terminated privileged access not revoked within the 4-hour offboarding SLA, missing Insider Threat Program Senior Official appointments, unreviewed privileged break-glass sessions, Continuous Vetting enrollment below the 85% critical floor, overdue SEAD 3 foreign travel, foreign contact or adverse-information reports, PAM session recording below 95%, high-severity DLP alert backlogs or DLP triage SLAs above 24 hours, Continuous Vetting enrollment below the 98% target, annual insider threat training below 95%, annual self-inspections overdue by more than 365 days and open high-severity DLP alerts; returns per-program Continuous Vetting enrollment, days since self-inspection, compliance score and PASS/WARN/FAIL grade, summary KPIs, overall grade and prioritized remediation (?program_tier=cleared_defense|critical_infra|enterprise_it|finance_erp|rd_engineering|cloud_ops&status=active|remediation|escalated|archived&sla_breach_only=1|true|0|false&vetting_gap_only=1|true|0|false&contract_id=&format=md).",
+        "operationId": "getInsiderThreatVettingAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Enterprise & GovCon insider threat program, Trusted Workforce 2.0 Continuous Vetting (SEAD 3/4) & privileged offboarding auditor (JSON or Markdown)",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/labor-clearance-audit": {
       "get": {
         "description": "Audits k_labor_clearance_roster for key personnel vacancies and unapproved substitutions, clearance level mismatches, expired or soon-expiring clearances, pending clearance pipeline bottlenecks and blocked revenue, and SCA base wage and H&W fringe underpayment against the DOL wage determination; returns labor compliance score, grade, DOL back-pay exposure, monthly blocked revenue, key personnel fill rate and clearance readiness (?contract_id=&clearance_warn_days=90&format=md).",

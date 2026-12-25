@@ -533,6 +533,7 @@ def migrate():
         c.executescript(CYBER_INSURANCE_POLICY_SCHEMA)
         c.executescript(SBOM_ATTESTATION_SCHEMA)
         c.executescript(NISPOM_FCL_FACILITY_SCHEMA)
+        c.executescript(INSIDER_THREAT_SCHEMA)
         c.execute("CREATE TABLE IF NOT EXISTS fin_customer_contracts(id INTEGER PRIMARY KEY, org_id INTEGER, opp_id INTEGER, name TEXT, kind TEXT, start TEXT, end_date TEXT, value REAL, status TEXT DEFAULT 'Active', notes TEXT, created TEXT)")
         have = {r[1] for r in c.execute("PRAGMA table_info(fin_customer_contracts)").fetchall()}
         for col, decl in K_COLS:
@@ -14453,5 +14454,387 @@ def api_contracts_nispom_fcl_physical_audit(request: Request):
             render_nispom_fcl_physical_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-nispom-fcl-physical-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+INSIDER_THREAT_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_insider_threat_programs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    program_code TEXT UNIQUE NOT NULL,
+    unit_name TEXT NOT NULL,
+    program_tier TEXT NOT NULL,
+    contract_id INTEGER,
+    itpso_appointed INTEGER NOT NULL DEFAULT 1,
+    total_cleared_or_priv_staff INTEGER NOT NULL DEFAULT 0,
+    cv_enrolled_count INTEGER NOT NULL DEFAULT 0,
+    pam_session_recorded_pct REAL NOT NULL DEFAULT 100.0,
+    breakglass_unreviewed_count INTEGER NOT NULL DEFAULT 0,
+    sead3_overdue_reports INTEGER NOT NULL DEFAULT 0,
+    offboarding_revocation_sla_breaches INTEGER NOT NULL DEFAULT 0,
+    dlp_high_alerts_open INTEGER NOT NULL DEFAULT 0,
+    dlp_triage_sla_hours REAL NOT NULL DEFAULT 8.0,
+    annual_itp_training_pct REAL NOT NULL DEFAULT 100.0,
+    last_self_inspection_date TEXT,
+    status TEXT NOT NULL DEFAULT 'active',
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+"""
+
+
+ITV_TIERS = ("cleared_defense", "critical_infra", "enterprise_it", "finance_erp", "rd_engineering", "cloud_ops")
+
+
+ITV_STATUSES = ("active", "remediation", "escalated", "archived")
+
+
+ITV_CV_CRITICAL_FLOOR = 85.0
+
+
+ITV_CV_TARGET = 98.0
+
+
+ITV_PAM_MIN_PCT = 95.0
+
+
+ITV_TRAINING_MIN_PCT = 95.0
+
+
+ITV_DLP_BACKLOG = 3
+
+
+ITV_DLP_TRIAGE_MAX_HOURS = 24.0
+
+
+ITV_SELF_INSPECTION_MAX_DAYS = 365
+
+
+ITV_REFERENCES = [
+    {"citation": "32 CFR Part 117.12 NISPOM Insider Threat Program", "title": "National Industrial Security Program Operating Manual, Insider Threat Program", "relevance": "Appointment of an Insider Threat Program Senior Official, insider threat awareness training, self-inspections and reporting of insider threat matters"},
+    {"citation": "EO 13587 Structural Reforms to Improve the Security of Classified Networks", "title": "Executive Order 13587 on Structural Reforms to Improve the Security of Classified Networks and the Responsible Sharing and Safeguarding of Classified Information", "relevance": "Insider threat detection and prevention programs, monitoring of user activity on classified networks and protection against unauthorized disclosure"},
+    {"citation": "SEAD 3 & SEAD 4 Reporting Requirements and Adjudicative Guidelines", "title": "Security Executive Agent Directive 3 Reporting Requirements for Personnel with Access to Classified Information and Directive 4 National Security Adjudicative Guidelines", "relevance": "Reporting of foreign travel, foreign contacts and adverse information, and continuous evaluation of eligibility for access to classified information"},
+    {"citation": "NIST SP 800-53 PS-3 / PS-4 / AC-6 Personnel Security & Least Privilege", "title": "Security and Privacy Controls for Information Systems and Organizations", "relevance": "Personnel screening (PS-3), personnel termination and access revocation (PS-4) and least privilege with review of privileged sessions (AC-6)"},
+]
+
+
+ITV_REMEDIATION = {
+    "offboarding_revocation_sla_breach": ("Revoke all privileged and cleared access for terminated personnel within the 4-hour offboarding SLA, confirm revocation in the identity and PAM systems and record the evidence", "NIST SP 800-53 PS-3 / PS-4 / AC-6 Personnel Security & Least Privilege"),
+    "itpso_not_appointed": ("Appoint an Insider Threat Program Senior Official in writing and register the appointment with the cognizant security office", "32 CFR Part 117.12 NISPOM Insider Threat Program"),
+    "breakglass_sessions_unreviewed": ("Review every privileged break-glass account session, document the justification and approver and close the review backlog", "NIST SP 800-53 PS-3 / PS-4 / AC-6 Personnel Security & Least Privilege"),
+    "cv_enrollment_below_critical_floor": ("Enroll the remaining cleared and privileged personnel in Trusted Workforce 2.0 Continuous Vetting to restore enrollment to at least the 85% critical floor", "SEAD 3 & SEAD 4 Reporting Requirements and Adjudicative Guidelines"),
+    "sead3_reports_overdue": ("Collect and submit the overdue SEAD 3 foreign travel, foreign contact and adverse-information reports and remind personnel of reporting duties", "SEAD 3 & SEAD 4 Reporting Requirements and Adjudicative Guidelines"),
+    "pam_session_recording_below_95": ("Route privileged sessions through the Privileged Access Management platform with session recording enabled until at least 95% of sessions are recorded", "EO 13587 Structural Reforms to Improve the Security of Classified Networks"),
+    "dlp_high_alert_backlog_or_triage_sla": ("Triage and close the open high-severity DLP exfiltration alerts and restore the DLP triage SLA to 24 hours or less", "EO 13587 Structural Reforms to Improve the Security of Classified Networks"),
+    "cv_enrollment_below_target": ("Complete Trusted Workforce 2.0 Continuous Vetting enrollment for the remaining cleared and privileged personnel to reach the 98% target", "SEAD 3 & SEAD 4 Reporting Requirements and Adjudicative Guidelines"),
+    "annual_itp_training_below_95": ("Complete annual Insider Threat Program awareness training for the remaining personnel until completion reaches at least 95%", "32 CFR Part 117.12 NISPOM Insider Threat Program"),
+    "self_inspection_overdue": ("Perform the annual Insider Threat Program self-inspection and record its completion date", "32 CFR Part 117.12 NISPOM Insider Threat Program"),
+    "dlp_high_alerts_open": ("Investigate and close the open high-severity DLP alerts awaiting closure", "EO 13587 Structural Reforms to Improve the Security of Classified Networks"),
+}
+
+
+ITV_ORDER = list(ITV_REMEDIATION)
+
+
+def ensure_insider_threat_program_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(INSIDER_THREAT_SCHEMA)
+    except Exception:
+        pass
+
+
+def _itv_grade(score: float, crit: int, high: int) -> str:
+    if crit > 0 or score < 60.0:
+        return "FAIL"
+    if score < 85.0 or high > 0:
+        return "WARN"
+    return "PASS"
+
+
+def _itv_float(v, default: float) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def _itv_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def build_insider_threat_vetting_audit(program_tier: str = "", status: str = "", sla_breach_only=None, vetting_gap_only=None, contract_id: int = 0) -> dict:
+    """Audit enterprise and GovCon insider threat programs, Trusted Workforce 2.0 Continuous Vetting (SEAD 3/4) and privileged offboarding."""
+    ensure_insider_threat_program_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    tier_filter = str(program_tier or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if tier_filter not in ITV_TIERS:
+        tier_filter = ""
+    status_filter = str(status or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if status_filter not in ITV_STATUSES:
+        status_filter = ""
+    sla_filter = _vt_bool_filter(sla_breach_only) == 1
+    gap_filter = _vt_bool_filter(vetting_gap_only) == 1
+    cid_filter = max(0, _ci_int(contract_id, 0))
+
+    rows = _safe_rows(
+        "SELECT id, program_code, unit_name, program_tier, contract_id, itpso_appointed, total_cleared_or_priv_staff, "
+        "cv_enrolled_count, pam_session_recorded_pct, breakglass_unreviewed_count, sead3_overdue_reports, "
+        "offboarding_revocation_sla_breaches, dlp_high_alerts_open, dlp_triage_sla_hours, annual_itp_training_pct, "
+        "last_self_inspection_date, status, notes, created_at, updated_at FROM k_insider_threat_programs ORDER BY program_code, id"
+    )
+    if cid_filter > 0:
+        rows = [r for r in rows if _ci_int(r.get("contract_id"), 0) == cid_filter]
+    if tier_filter:
+        rows = [r for r in rows if str(r.get("program_tier") or "").strip().lower() == tier_filter]
+    if status_filter:
+        rows = [r for r in rows if str(r.get("status") or "").strip().lower() == status_filter]
+
+    findings: list[dict] = []
+    programs: list[dict] = []
+
+    for r in rows:
+        pid = int(r["id"])
+        raw_cid = r.get("contract_id")
+        cid = _ci_int(raw_cid, 0) if raw_cid is not None else 0
+        code = str(r.get("program_code") or "").strip()
+        unit = str(r.get("unit_name") or "").strip()
+        tier = str(r.get("program_tier") or "").strip().lower()
+        st = str(r.get("status") or "").strip().lower()
+        itpso = _bcp_flag(r.get("itpso_appointed"), 1)
+        staff = max(0, _ci_int(r.get("total_cleared_or_priv_staff"), 0))
+        enrolled = max(0, _ci_int(r.get("cv_enrolled_count"), 0))
+        pam_pct = _itv_float(r.get("pam_session_recorded_pct"), 100.0)
+        breakglass = max(0, _ci_int(r.get("breakglass_unreviewed_count"), 0))
+        sead3 = max(0, _ci_int(r.get("sead3_overdue_reports"), 0))
+        offboard = max(0, _ci_int(r.get("offboarding_revocation_sla_breaches"), 0))
+        dlp_open = max(0, _ci_int(r.get("dlp_high_alerts_open"), 0))
+        dlp_hours = _itv_float(r.get("dlp_triage_sla_hours"), 8.0)
+        training = _itv_float(r.get("annual_itp_training_pct"), 100.0)
+        insp_raw = str(r.get("last_self_inspection_date") or "").strip()
+        insp = _vt_date(insp_raw)
+        label = f"{code} {unit}".strip()
+        row_findings: list[dict] = []
+
+        cv_pct = round((enrolled / staff) * 100.0, 2) if staff > 0 else 100.0
+        days_since = (today - insp).days if insp is not None else None
+
+        def add(severity, fcode, detail):
+            f = {
+                "severity": severity, "code": fcode, "program_id": pid, "program_code": code, "unit_name": unit,
+                "program_tier": tier, "status": st, "contract_id": cid or None, "detail": detail,
+                "clause": ITV_REMEDIATION[fcode][1],
+            }
+            findings.append(f)
+            row_findings.append(f)
+
+        if offboard > 0:
+            add("CRITICAL", "offboarding_revocation_sla_breach", f"{label}: {offboard} terminated privileged account(s) not revoked within the 4-hour offboarding SLA")
+        if not itpso:
+            add("CRITICAL", "itpso_not_appointed", f"{label}: Insider Threat Program Senior Official is not appointed per 32 CFR 117.12")
+        if breakglass > 0:
+            add("CRITICAL", "breakglass_sessions_unreviewed", f"{label}: {breakglass} unreviewed privileged break-glass account session(s)")
+        if staff > 0 and cv_pct < ITV_CV_CRITICAL_FLOOR:
+            add("CRITICAL", "cv_enrollment_below_critical_floor", f"{label}: Trusted Workforce 2.0 Continuous Vetting enrollment {cv_pct}% is below the 85% critical floor")
+
+        if sead3 > 0:
+            add("HIGH", "sead3_reports_overdue", f"{label}: {sead3} overdue SEAD 3 foreign travel, foreign contact or adverse-information report(s)")
+        if pam_pct < ITV_PAM_MIN_PCT:
+            add("HIGH", "pam_session_recording_below_95", f"{label}: Privileged Access Management session recording {pam_pct}% is below 95%")
+        if dlp_open >= ITV_DLP_BACKLOG or dlp_hours > ITV_DLP_TRIAGE_MAX_HOURS:
+            add("HIGH", "dlp_high_alert_backlog_or_triage_sla", f"{label}: {dlp_open} open high-severity DLP exfiltration alert(s) with a {dlp_hours}-hour triage SLA (backlog of 3 or more, or triage SLA above 24 hours)")
+        if staff > 0 and ITV_CV_CRITICAL_FLOOR <= cv_pct < ITV_CV_TARGET:
+            add("HIGH", "cv_enrollment_below_target", f"{label}: Trusted Workforce 2.0 Continuous Vetting enrollment {cv_pct}% is below the 98% target")
+
+        if training < ITV_TRAINING_MIN_PCT:
+            add("MEDIUM", "annual_itp_training_below_95", f"{label}: annual Insider Threat Program awareness training {training}% is below 95%")
+        if days_since is None or days_since > ITV_SELF_INSPECTION_MAX_DAYS:
+            if days_since is None:
+                add("MEDIUM", "self_inspection_overdue", f"{label}: annual Insider Threat self-inspection date is missing or invalid")
+            else:
+                add("MEDIUM", "self_inspection_overdue", f"{label}: last Insider Threat self-inspection was {days_since} days ago, more than 365 days")
+        if 0 < dlp_open < ITV_DLP_BACKLOG:
+            add("MEDIUM", "dlp_high_alerts_open", f"{label}: {dlp_open} open high-severity DLP alert(s) awaiting closure")
+
+        crit = sum(1 for f in row_findings if f["severity"] == "CRITICAL")
+        high = sum(1 for f in row_findings if f["severity"] == "HIGH")
+        med = sum(1 for f in row_findings if f["severity"] == "MEDIUM")
+        score = round(max(0.0, 100.0 - 25.0 * crit - 12.0 * high - 5.0 * med), 1)
+        grade = _itv_grade(score, crit, high)
+
+        programs.append({
+            "program_id": pid, "contract_id": cid or None, "program_code": code, "unit_name": unit,
+            "program_tier": tier, "status": st,
+            "itpso_appointed": 1 if itpso else 0,
+            "total_cleared_or_priv_staff": staff, "cv_enrolled_count": enrolled, "cv_enrollment_pct": cv_pct,
+            "pam_session_recorded_pct": pam_pct, "breakglass_unreviewed_count": breakglass,
+            "sead3_overdue_reports": sead3, "offboarding_revocation_sla_breaches": offboard,
+            "dlp_high_alerts_open": dlp_open, "dlp_triage_sla_hours": dlp_hours,
+            "annual_itp_training_pct": training,
+            "last_self_inspection_date": insp_raw or None, "days_since_self_inspection": days_since,
+            "sla_breach": offboard > 0 or dlp_hours > ITV_DLP_TRIAGE_MAX_HOURS,
+            "vetting_gap": staff > 0 and cv_pct < ITV_CV_TARGET,
+            "notes": str(r.get("notes") or ""),
+            "created_at": str(r.get("created_at") or "") or None, "updated_at": str(r.get("updated_at") or "") or None,
+            "critical_findings": crit, "high_findings": high, "medium_findings": med,
+            "compliance_score": score, "risk_grade": grade,
+            "has_findings": bool(row_findings), "finding_codes": [f["code"] for f in row_findings],
+        })
+
+    if sla_filter:
+        programs = [x for x in programs if x["sla_breach"]]
+    if gap_filter:
+        programs = [x for x in programs if x["vetting_gap"]]
+    keep = {x["program_id"] for x in programs}
+    findings = [f for f in findings if f["program_id"] in keep]
+
+    order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2}
+    findings.sort(key=lambda f: (order.get(f["severity"], 9), f["program_code"], f["program_id"]))
+    crit = sum(1 for f in findings if f["severity"] == "CRITICAL")
+    high = sum(1 for f in findings if f["severity"] == "HIGH")
+    med = sum(1 for f in findings if f["severity"] == "MEDIUM")
+    average = round(sum(x["compliance_score"] for x in programs) / len(programs), 1) if programs else 100.0
+    overall = _itv_grade(average, crit, high)
+
+    remediation = []
+    for fcode in ITV_ORDER:
+        hits = [f for f in findings if f["code"] == fcode]
+        if hits:
+            action, clause = ITV_REMEDIATION[fcode]
+            remediation.append({
+                "priority": 0, "code": fcode, "severity": hits[0]["severity"], "affected_findings": len(hits),
+                "programs": sorted({h["program_code"] or h["unit_name"] for h in hits}),
+                "action": action, "clause": clause,
+            })
+    remediation.sort(key=lambda x: order.get(x["severity"], 9))
+    for i, x in enumerate(remediation, 1):
+        x["priority"] = i
+
+    total_staff = sum(x["total_cleared_or_priv_staff"] for x in programs)
+    total_enrolled = sum(x["cv_enrolled_count"] for x in programs)
+    fleet_pct = round((total_enrolled / total_staff) * 100.0, 2) if total_staff > 0 else 100.0
+
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "program_tier": tier_filter or None,
+            "status": status_filter or None,
+            "sla_breach_only": sla_filter,
+            "vetting_gap_only": gap_filter,
+            "contract_id": cid_filter or None,
+        },
+        "summary": {
+            "total_programs": len(programs),
+            "pass_count": sum(1 for x in programs if x["risk_grade"] == "PASS"),
+            "warn_count": sum(1 for x in programs if x["risk_grade"] == "WARN"),
+            "fail_count": sum(1 for x in programs if x["risk_grade"] == "FAIL"),
+            "overall_grade": overall,
+            "average_score": average,
+            "total_cleared_or_priv_staff": total_staff,
+            "total_cv_enrolled": total_enrolled,
+            "fleet_cv_enrollment_pct": fleet_pct,
+            "offboarding_breaches_total": sum(x["offboarding_revocation_sla_breaches"] for x in programs),
+            "breakglass_unreviewed_total": sum(x["breakglass_unreviewed_count"] for x in programs),
+            "sead3_overdue_total": sum(x["sead3_overdue_reports"] for x in programs),
+            "dlp_high_alerts_total": sum(x["dlp_high_alerts_open"] for x in programs),
+            "missing_itpso_count": sum(1 for x in programs if not x["itpso_appointed"]),
+            "critical_findings": crit,
+            "high_findings": high,
+            "medium_findings": med,
+        },
+        "programs": programs,
+        "findings": findings,
+        "prioritized_remediation": remediation,
+        "calculation_notes": [
+            "cv_enrollment_pct = round(cv_enrolled_count / total_cleared_or_priv_staff * 100, 2), or 100.0 when total_cleared_or_priv_staff is 0",
+            "days_since_self_inspection = local date.today() - last_self_inspection_date, or null when the date is missing or invalid",
+            "fleet_cv_enrollment_pct = round(total_cv_enrolled / total_cleared_or_priv_staff * 100, 2) across the filtered programs, or 100.0 when the staff total is 0",
+            "sla_breach_only keeps programs with offboarding revocation SLA breaches or a DLP triage SLA above 24 hours; vetting_gap_only keeps programs with Continuous Vetting enrollment below the 98% target",
+            "score = max(0, 100 - 25 * critical - 12 * high - 5 * medium); FAIL if any critical or score < 60, WARN if score < 85 or any high, else PASS",
+            "overall_grade applies the same grade rule to average_score and the findings across the filtered programs",
+        ],
+        "standards_references": [dict(x) for x in ITV_REFERENCES],
+    }
+
+
+def render_insider_threat_vetting_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    lines = [
+        "# Executive Insider Threat Program, Trusted Workforce 2.0 Continuous Vetting & Privileged Offboarding Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Overall grade: **{s['overall_grade']}** (average score {s['average_score']})",
+        f"- Programs audited: {s['total_programs']} (PASS {s['pass_count']}, WARN {s['warn_count']}, FAIL {s['fail_count']})",
+        f"- Findings: Critical {s['critical_findings']}, High {s['high_findings']}, Medium {s['medium_findings']}",
+        f"- Cleared or privileged staff: {s['total_cleared_or_priv_staff']}; enrolled in Continuous Vetting: {s['total_cv_enrolled']} ({s['fleet_cv_enrollment_pct']}%)",
+        f"- Offboarding revocation SLA breaches: {s['offboarding_breaches_total']}",
+        f"- Unreviewed break-glass sessions: {s['breakglass_unreviewed_total']}",
+        f"- Overdue SEAD 3 reports: {s['sead3_overdue_total']}",
+        f"- Open high-severity DLP alerts: {s['dlp_high_alerts_total']}",
+        f"- Programs without an appointed Insider Threat Program Senior Official: {s['missing_itpso_count']}",
+        "",
+        "## Programs",
+        "",
+    ]
+    if rep["programs"]:
+        lines.append("| Program | Unit | Tier | Status | ITPSO | Staff | CV Enrolled | CV % | PAM % | Break-Glass | SEAD 3 | Offboarding | DLP Open | DLP SLA (h) | Training % | Inspection Age (d) | Score | Grade |")
+        lines.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+        for x in rep["programs"]:
+            age = x["days_since_self_inspection"] if x["days_since_self_inspection"] is not None else "n/a"
+            lines.append(
+                f"| {_itv_md(x['program_code'])} | {_itv_md(x['unit_name'])} | {x['program_tier']} | {x['status']} | "
+                f"{'yes' if x['itpso_appointed'] else 'no'} | {x['total_cleared_or_priv_staff']} | {x['cv_enrolled_count']} | "
+                f"{x['cv_enrollment_pct']} | {x['pam_session_recorded_pct']} | {x['breakglass_unreviewed_count']} | "
+                f"{x['sead3_overdue_reports']} | {x['offboarding_revocation_sla_breaches']} | {x['dlp_high_alerts_open']} | "
+                f"{x['dlp_triage_sla_hours']} | {x['annual_itp_training_pct']} | {age} | {x['compliance_score']} | {x['risk_grade']} |"
+            )
+    else:
+        lines.append("No programs matched the selected filters.")
+    lines.extend(["", "## Findings", ""])
+    if rep["findings"]:
+        lines.append("| Severity | Code | Program | Tier | Detail | Reference |")
+        lines.append("|---|---|---|---|---|---|")
+        for f in rep["findings"]:
+            lines.append(f"| {f['severity']} | {f['code']} | {_itv_md(f['program_code'])} | {f['program_tier']} | {_itv_md(f['detail'])} | {f['clause']} |")
+    else:
+        lines.append("No findings. Programs meet the audited insider threat, Continuous Vetting, SEAD 3, PAM, break-glass, offboarding, DLP and training checks.")
+    lines.extend(["", "## Prioritized Remediation", ""])
+    if rep["prioritized_remediation"]:
+        for x in rep["prioritized_remediation"]:
+            lines.append(f"- [ ] {x['priority']}. **[{x['severity']}] {x['code']}** ({x['affected_findings']} finding(s), {x['clause']}): {x['action']}")
+    else:
+        lines.append("No remediation required.")
+    lines.extend(["", "## Standards References", ""])
+    for x in rep["standards_references"]:
+        lines.append(f"- **{x['citation']}** \u2014 {x['title']}: {x['relevance']}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/insider-threat-vetting-audit")
+def api_contracts_insider_threat_vetting_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    raw_cid = p.get("contract_id")
+    try:
+        cid = int(raw_cid) if raw_cid not in (None, "") else 0
+    except (TypeError, ValueError):
+        cid = 0
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_insider_threat_vetting_audit(
+        program_tier=p.get("program_tier") or "", status=p.get("status") or "",
+        sla_breach_only=p.get("sla_breach_only"), vetting_gap_only=p.get("vetting_gap_only"), contract_id=cid,
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_insider_threat_vetting_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-insider-threat-vetting-audit.md"'},
         )
     return JSONResponse(rep)
