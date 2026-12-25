@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 6.9.0-beta.1 (2026-12-25)
+- **8-Platform Firewall Remediation CLI Synthesizer (`fw_remediation_cli_synthesizer.py`):** Added `POST /api/v1/network/remediation-cli-synthesizer/generate` (JSON + `?format=md`) synthesizing vendor-native Apply CLI, Rollback CLI, Pre/Post Verify CLI, and CAB Risk/Maintenance-Window packs across PAN-OS, FortiOS, IOS-XE, FTD, BIG-IP, pfSense, Junos, and VyOS from 100-Domain posture findings or raw configs.
+- **100-Domain Network Compliance & FedRAMP/CMMC POA&M Crosswalk (`fw_compliance_poam_crosswalk.py`):** Added `POST /api/v1/network/compliance-poam-crosswalk/generate` (JSON + `?format=md`) mapping all 100 network posture domains across NIST 800-53r5, CMMC 2.0 L2, FedRAMP High, PCI-DSS 4.0, CISA ZTMM 2.0, and NSA CNSA 2.0 with SLA-prioritized 15d/30d/90d/180d POA&M schedules.
+
 ## 6.8.0-beta.1 (2026-12-25)
 - **100-Domain Enterprise Network & Firewall Security Posture Milestone (160 Combined Posture Domains & Pillars: 100 Network + 60 Server):** Added Domains 91–100 — Clientless ZTNA RDP/SSH Bastion, Enterprise WAF/OpenAPI/GraphQL/Bot Defense, Cloud Egress FQDN NAT Gateway, SD-WAN App-Aware Overlay Crypto, BGP FlowSpec/RTBH DDoS Scrubbing, Enterprise NAC 802.1X/MAB/Quarantine, East-West Microsegmentation & Host Firewall, Post-Quantum (PQC) Hybrid TLS/IPsec Readiness, OOB Console & BMC/iDRAC/iLO Isolation, and Firewall SOAR Automated Containment/EDL.
 

@@ -130,6 +130,8 @@ from . import fw_microsegmentation_host_firewall_policy as FWUSEG
 from . import fw_pqc_hybrid_tls_ipsec_readiness as FWPQCR
 from . import fw_out_of_band_console_bmc_security as FWOOBM
 from . import fw_soar_automated_containment_playbooks as FWSOAR
+from . import fw_remediation_cli_synthesizer as FWREMC
+from . import fw_compliance_poam_crosswalk as FWPOAM
 from . import fw_macsec_link_encryption as FWMAC
 from . import fw_api_gateway_mtls as FWAGW
 from . import fw_snmp_telemetry_security as FWSNMP
@@ -567,6 +569,8 @@ PUBLIC = {
     ("POST", "/api/v1/network/pqc-hybrid-tls-ipsec-readiness/audit"): _I("auditPqcHybridTlsIpsecReadiness", "Audit post-quantum hybrid TLS 1.3 (ML-KEM) & IPsec IKEv2 (RFC 8784/9370) perimeter readiness against CNSA 2.0", "compliance:read", "Firewall", FWPQCR.COLS_PQC_PERIMETER, desc="Audits TLS 1.3 proxies, NGFWs, and strongSwan/IPsec gateways for legacy non-PFS removal, hybrid ML-KEM-768/1024 TLS, RFC 8784/9370 IPsec PPK/KEM, AES-256-GCM/SHA-384 floor, CBOM/cert agility, and PQC SIEM telemetry."),
     ("POST", "/api/v1/network/oob-console-bmc-security/audit"): _I("auditOutOfBandConsoleBmc", "Audit out-of-band (OOB) management networks, serial consoles & BMC/iDRAC/iLO isolation against NIST SC-7 & CISA OOB", "compliance:read", "Firewall", FWOOBM.COLS_OOB_BMC, desc="Audits Opengear, Avocent/Digi, Dell iDRAC, and HPE iLO for IPMI v1.5/cipher-0 removal, dedicated OOB VRF & jump-host isolation, TACACS+/RADIUS/MFA auth, Redfish HTTPS/signed firmware, encrypted cellular failover, and SIEM console logging."),
     ("POST", "/api/v1/network/soar-automated-containment/audit"): _I("auditSoarAutomatedContainment", "Audit firewall SOAR automated quarantine, Dynamic Address Groups (DAG) & HTTPS EDL feeds against NIST IR-4", "compliance:read", "Firewall", FWSOAR.COLS_SOAR_CONTAINMENT, desc="Audits PAN-OS XSOAR/EDL/DAG, FortiSOAR, Cisco FMC/PxGrid, and Splunk SOAR for least-privilege API keys, cert-verified HTTPS EDLs, automated DAG/ANC quarantine, never-block safelists, TTL/HITL guardrails, and immutable SIEM logging."),
+    ("POST", "/api/v1/network/remediation-cli-synthesizer/generate"): _I("generateFirewallRemediationCli", "Synthesize vendor-native Apply, Rollback & Verification CLI CAB packs from 100-Domain Network Posture findings", "compliance:read", "Firewall", FWREMC.COLS_REMEDIATION_CLI, desc="Transforms 100-Domain Network Posture findings or raw configs into vendor-native Apply CLI, Rollback CLI, Pre/Post verification commands, and CAB risk metadata across PAN-OS, FortiOS, IOS-XE, FTD, BIG-IP, pfSense, Junos, and VyOS."),
+    ("POST", "/api/v1/network/compliance-poam-crosswalk/generate"): _I("generateNetworkCompliancePoamCrosswalk", "100-Domain Multi-Framework Network Compliance Crosswalk & Automated FedRAMP/CMMC POA&M Generator", "compliance:read", "Firewall", FWPOAM.COLS_COMPLIANCE_POAM, desc="Maps all 100 network posture domains across NIST 800-53r5, CMMC 2.0 L2, FedRAMP High, PCI-DSS 4.0, CISA ZTMM 2.0, and NSA CNSA 2.0, and generates SLA-prioritized POA&M remediation schedules."),
     ("POST", "/api/v1/network/enterprise-posture/audit"): _I("auditEnterpriseNetworkPosture", "Unified 100-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Security Posture Index", "compliance:read", "Firewall", FWEP.COLS_ENTERPRISE_NET_POSTURE, desc="Aggregates up to 100 multi-vendor network and firewall security auditors into a single boardroom posture index."),
     ("POST", "/api/v1/network/enterprise-posture/audit"): _I("auditEnterpriseNetworkPosture", "Unified 70-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Security Posture Index", "compliance:read", "Firewall", FWEP.COLS_ENTERPRISE_NET_POSTURE, desc="Aggregates up to 70 multi-vendor network and firewall security auditors into a single boardroom posture index."),
     ("POST", "/api/v1/network/enterprise-posture/audit"): _I("auditEnterpriseNetworkPosture", "Unified 68-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Security Posture Index", "compliance:read", "Firewall", FWEP.COLS_ENTERPRISE_NET_POSTURE, desc="Aggregates up to 68 multi-vendor network and firewall security auditors into a single boardroom posture index."),
@@ -1280,6 +1284,8 @@ _EXTRA_TREES = {
     ("POST", "/api/v1/network/pqc-hybrid-tls-ipsec-readiness/audit"): {c[0]: True for c in FWPQCR.COLS_PQC_PERIMETER},
     ("POST", "/api/v1/network/oob-console-bmc-security/audit"): {c[0]: True for c in FWOOBM.COLS_OOB_BMC},
     ("POST", "/api/v1/network/soar-automated-containment/audit"): {c[0]: True for c in FWSOAR.COLS_SOAR_CONTAINMENT},
+    ("POST", "/api/v1/network/remediation-cli-synthesizer/generate"): {c[0]: True for c in FWREMC.COLS_REMEDIATION_CLI},
+    ("POST", "/api/v1/network/compliance-poam-crosswalk/generate"): {c[0]: True for c in FWPOAM.COLS_COMPLIANCE_POAM},
     ("POST", "/api/v1/network/split-tunnel-local-breakout/audit"): {c[0]: True for c in FWST.COLS_SPLIT_TUNNEL_BREAKOUT},
     ("POST", "/api/v1/network/macsec-link-encryption/audit"): {c[0]: True for c in FWMAC.COLS_MACSEC_LINK_ENCRYPTION},
     ("POST", "/api/v1/network/api-gateway-mtls/audit"): {c[0]: True for c in FWAGW.COLS_API_GATEWAY_MTLS},

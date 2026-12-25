@@ -54687,6 +54687,97 @@
         ]
       }
     },
+    "/api/v1/network/compliance-poam-crosswalk/generate": {
+      "post": {
+        "description": "Maps all 100 network posture domains across NIST 800-53r5, CMMC 2.0 L2, FedRAMP High, PCI-DSS 4.0, CISA ZTMM 2.0, and NSA CNSA 2.0, and generates SLA-prioritized POA&M remediation schedules.",
+        "operationId": "generateNetworkCompliancePoamCrosswalk",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "critical_poam_count": {
+                      "description": "Critical (15-day SLA) POA&M items",
+                      "type": "integer"
+                    },
+                    "domains_evaluated": {
+                      "description": "Total network posture domains evaluated (up to 100)",
+                      "type": "integer"
+                    },
+                    "frameworks_mapped": {
+                      "description": "Total compliance frameworks crosswalked (6)",
+                      "type": "integer"
+                    },
+                    "high_poam_count": {
+                      "description": "High (30-day SLA) POA&M items",
+                      "type": "integer"
+                    },
+                    "overall_posture_score": {
+                      "description": "Overall 100-domain network posture score (0-100)",
+                      "type": "integer"
+                    },
+                    "poam_items_generated": {
+                      "description": "Total FedRAMP/CMMC POA&M items generated for gaps",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "100-Domain Multi-Framework Network Compliance Crosswalk & Automated FedRAMP/CMMC POA&M Generator",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/compliance/evidence-bundle": {
       "get": {
         "description": "Aggregates live NIST SP 800-41 firewall policy scores, external perimeter BOD 18-01/NIST 800-52/OWASP scorecards, BGP/MANRS audits, and threat EDLs into a CMMC Level 2 & FedRAMP evidence bundle with auto-generated POA&M items.",
@@ -64542,6 +64633,97 @@
           }
         ],
         "summary": "Audit HTTP/3 & QUIC (UDP/443) NGFW inspection & downgrade policies against NSA/CISA & NIST SC-7",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/remediation-cli-synthesizer/generate": {
+      "post": {
+        "description": "Transforms 100-Domain Network Posture findings or raw configs into vendor-native Apply CLI, Rollback CLI, Pre/Post verification commands, and CAB risk metadata across PAN-OS, FortiOS, IOS-XE, FTD, BIG-IP, pfSense, Junos, and VyOS.",
+        "operationId": "generateFirewallRemediationCli",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "apply_commands_count": {
+                      "description": "Total synthesized Apply CLI lines",
+                      "type": "integer"
+                    },
+                    "cab_risk_level": {
+                      "description": "Computed CAB change risk level (low/medium/high/critical)",
+                      "type": "string"
+                    },
+                    "findings_mapped": {
+                      "description": "Total findings mapped to remediation playbooks",
+                      "type": "integer"
+                    },
+                    "requires_maintenance_window": {
+                      "description": "True if any remediation impacts live dataplane or VPN tunnels",
+                      "type": "boolean"
+                    },
+                    "rollback_commands_count": {
+                      "description": "Total synthesized Rollback CLI lines",
+                      "type": "integer"
+                    },
+                    "target_vendor": {
+                      "description": "Target firewall/network platform for synthesized CLI",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Synthesize vendor-native Apply, Rollback & Verification CLI CAB packs from 100-Domain Network Posture findings",
         "tags": [
           "Firewall"
         ]
