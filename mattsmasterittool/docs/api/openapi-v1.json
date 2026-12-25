@@ -46343,6 +46343,74 @@
         ]
       }
     },
+    "/api/v1/contracts/itar-ear-export-control-audit": {
+      "get": {
+        "description": "Audits k_itar_ear_export_programs of defense, aerospace and dual-use export programs against ITAR (22 CFR Parts 120-130), EAR (15 CFR Parts 730-774), technical assistance agreement and DSP/BIS license validity, Technology Control Plan annual review and deemed-export controls; stores only regulation and crosswalk identifiers, with no licensed text; flags unauthorized foreign-national deemed-export access to controlled technical data, an ITAR US-Person-Only enclave not enforced, a 22 CFR 122 DDTC registration missing or expired for ITAR or dual ITAR/EAR programs, an expired TAA/DSP/BIS export license, a 22 CFR 120.67 Empowered Official unassigned for ITAR or dual ITAR/EAR programs, a Technology Control Plan review missing or older than 365 days, annual export training below 85% and open DDTC/BIS Voluntary Self-Disclosures, and warns on a DDTC registration or export license expiring within 45 days and annual training between 85% and 99%; returns per-program readiness score (starts at 100 minus finding penalties, floor 0), pass/warn/fail status, findings, days to DDTC expiry, days to license expiry and days since TCP review, summary rollups and crosswalk identifiers (?regime=itar_usml|ear_eccn|dual_itar_ear&status=pass|warn|fail&us_person_enclave_enforced=true|false&empowered_official_assigned=true|false&has_open_vsd=true|false&q=&format=md).",
+        "operationId": "getItarEarExportControlAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ITAR (22 CFR Parts 120-130), EAR (15 CFR Parts 730-774), TAA / License & Deemed-Export Compliance auditor (JSON or Markdown)",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/labor-clearance-audit": {
       "get": {
         "description": "Audits k_labor_clearance_roster for key personnel vacancies and unapproved substitutions, clearance level mismatches, expired or soon-expiring clearances, pending clearance pipeline bottlenecks and blocked revenue, and SCA base wage and H&W fringe underpayment against the DOL wage determination; returns labor compliance score, grade, DOL back-pay exposure, monthly blocked revenue, key personnel fill rate and clearance readiness (?contract_id=&clearance_warn_days=90&format=md).",
@@ -73861,6 +73929,113 @@
         ]
       }
     },
+    "/api/v1/network/cloud-egress-fqdn-imds-guard/audit": {
+      "post": {
+        "description": "Evaluates enterprise cloud VPC/VNet egress filtering and metadata protection against CIS Cloud Foundations and NIST SC-7.",
+        "operationId": "auditCloudEgressFqdnImdsGuard",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "central_fqdn_egress_allowlist": {
+                      "description": "All workload outbound internet flows traverse central egress FW with FQDN allowlists",
+                      "type": "boolean"
+                    },
+                    "cloud_egress_denies_siem": {
+                      "description": "Cloud egress firewall FQDN denies and metadata-access anomalies stream to SIEM",
+                      "type": "boolean"
+                    },
+                    "cloud_egress_vpc": {
+                      "description": "Enterprise cloud egress hub VPC, VNet or Transit Gateway",
+                      "type": "string"
+                    },
+                    "cloud_fw_stack": {
+                      "description": "Cloud Egress Stack (AWS Network Firewall, Azure Firewall Premium, GCP NGFW)",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "Identified cloud egress FQDN filtering & IMDSv2 guard findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "imdsv2_metadata_ssrf_blocked": {
+                      "description": "Compute workloads enforce IMDSv2 (hop-limit 1) / metadata header guards against SSRF",
+                      "type": "boolean"
+                    },
+                    "privatelink_org_scoped_policy": {
+                      "description": "VPC Endpoints / PrivateLink enforce org-ID resource policies blocking exfil to external accounts",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "zero_public_ips_backend_tiers": {
+                      "description": "Zero public IPs attached directly to backend compute, K8s nodes or RDS/SQL databases",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit multi-cloud egress firewalls for centralized FQDN allowlists, IMDSv2 SSRF blocking, zero public backend IPs & org-scoped PrivateLink policies",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/cloud-egress-fqdn-nat-gateway/audit": {
       "post": {
         "description": "Audits AWS Network Firewall, Azure Firewall Premium, GCP Cloud NGFW, and Aviatrix for default-deny egress, FQDN/SNI allowlisting, TLS inspection/C2 blocking, IMDSv2/DNS pinning, no-public-IP enforcement, and VPC flow/SIEM logging.",
@@ -79666,6 +79841,113 @@
           }
         ],
         "summary": "Audit data-center spine-leaf, EVPN-VXLAN & overlay fabric security (NIST SC-7/SC-8 / RFC 7432)",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/ew-ransomware-lateral-killswitch/audit": {
+      "post": {
+        "description": "Evaluates enterprise east-west ransomware blast-radius containment against CISA #StopRansomware and NIST SP 800-207.",
+        "operationId": "auditEwRansomwareLateralKillswitch",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "backup_repo_network_airgapped": {
+                      "description": "Immutable backup repos unreachable from prod/user VLANs (pull-only dedicated mgmt)",
+                      "type": "boolean"
+                    },
+                    "breakglass_killswitch_drilled": {
+                      "description": "Automated break-glass ransomware zone-isolation killswitch pre-staged & drilled quarterly",
+                      "type": "boolean"
+                    },
+                    "enclave_segment": {
+                      "description": "Enterprise internal campus, server farm or Tier-0 enclave",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "Identified east-west ransomware containment & killswitch findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "lateral_scan_bursts_siem": {
+                      "description": "East-west SMB/RDP scan bursts and Tier-0 boundary denials page SOC via SIEM",
+                      "type": "boolean"
+                    },
+                    "peer_smb_rdp_winrm_blocked": {
+                      "description": "Workstation-to-workstation SMB (445), RDP (3389) & WinRM lateral traffic blocked",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "seg_fabric": {
+                      "description": "Segmentation Fabric (PAN-OS Internal FW, Illumio, Cisco SDA, NSX-T)",
+                      "type": "string"
+                    },
+                    "tier0_ad_hypervisor_isolated": {
+                      "description": "Tier-0 AD DCs, vCenter/ESXi hypervisors & IAM servers reachable only via PAW/jump",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit east-west ransomware containment for workstation SMB/RDP blocking, Tier-0 AD/hypervisor isolation, air-gapped backup repos & drilled killswitches",
         "tags": [
           "Firewall"
         ]
@@ -106136,6 +106418,113 @@
         ]
       }
     },
+    "/api/v1/network/wan-dual-carrier-bfd-failover-sec/audit": {
+      "post": {
+        "description": "Evaluates enterprise WAN resilience and symmetric stateful-inspection continuity against RFC 5880 and NIST SP 800-53 CP-8.",
+        "operationId": "auditWanDualCarrierBfdFailoverSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "bfd_flap_brownout_alerts_siem": {
+                      "description": "BFD session drops, optical power degradation and packet-loss brownouts alert SIEM",
+                      "type": "boolean"
+                    },
+                    "bfd_subsecond_failover_enabled": {
+                      "description": "BFD (RFC 5880) enabled on BGP/OSPF/static-route WAN peers for sub-second failover",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified WAN circuit diversity, BFD failover & routing-symmetry findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "physical_dual_carrier_diverse": {
+                      "description": "Dual ISP/MPLS circuits use physically diverse last-mile conduits & independent carriers",
+                      "type": "boolean"
+                    },
+                    "quarterly_failover_drill_passed": {
+                      "description": "Live WAN carrier-cut failover drill executed and passed RTO target within 90 days",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "symmetric_stateful_fw_routing": {
+                      "description": "Ingress and egress paths maintain strict symmetry across stateful NGFW clusters",
+                      "type": "boolean"
+                    },
+                    "wan_edge_site": {
+                      "description": "Enterprise data-center or critical campus WAN edge site",
+                      "type": "string"
+                    },
+                    "wan_edge_stack": {
+                      "description": "WAN Edge Stack (Dual-Carrier BGP+BFD, PAN-OS/FortiGate SD-WAN, IOS-XE)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit WAN edges for physically diverse dual-carrier fiber, RFC 5880 BFD sub-second failover, symmetric stateful-FW routing & quarterly failover drills",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/wan-mpls-macsec-encryption/audit": {
       "post": {
         "description": "Evaluates inter-site link encryption against NSA CSfC, FIPS 140-3, and NIST SC-8.",
@@ -106539,6 +106928,113 @@
           }
         ],
         "summary": "Audit WebRTC TURN/STUN & real-time media-relay perimeter security against RFC 8656 & NIST SC-7/SC-8",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/wifi-wpa3-eaptls-pmf-wips-guard/audit": {
+      "post": {
+        "description": "Evaluates enterprise wireless security posture against NIST SP 800-153 and Wi-Fi Alliance WPA3-Enterprise.",
+        "operationId": "auditWifiWpa3EaptlsPmfWipsGuard",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "dynamic_vlan_role_isolated": {
+                      "description": "RADIUS/ISE dynamic VLANs isolate corporate, BYOD and IoT wireless clients",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified corporate Wi-Fi WPA3-Enterprise EAP-TLS, PMF & WIPS findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "pmf_80211w_required": {
+                      "description": "Protected Management Frames (802.11w PMF) required blocking deauth/Evil-Twin attacks",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "rogue_ap_eap_fails_siem": {
+                      "description": "Rogue-AP sightings, Evil-Twin probes and EAP-TLS failures stream to SOC SIEM",
+                      "type": "boolean"
+                    },
+                    "wips_rogue_ap_auto_contained": {
+                      "description": "Dedicated WIPS detects and auto-contains rogue/honeypot APs connected to corp LAN",
+                      "type": "boolean"
+                    },
+                    "wlan_platform": {
+                      "description": "Wireless Stack (Cisco Catalyst 9800, Aruba Central, Juniper Mist, Meraki)",
+                      "type": "string"
+                    },
+                    "wlan_site_profile": {
+                      "description": "Enterprise corporate wireless controller or site SSID profile",
+                      "type": "string"
+                    },
+                    "wpa3_ent_eaptls_no_psk_peap": {
+                      "description": "Corporate SSIDs enforce WPA3-Enterprise EAP-TLS certs (zero PSK or PEAP-MSCHAPv2)",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit corporate Wi-Fi 6E/7 fleets for WPA3-Enterprise EAP-TLS certs, 802.11w PMF required, WIPS rogue-AP auto-containment & dynamic VLAN role isolation",
         "tags": [
           "Firewall"
         ]

@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 13.5.0-beta.1 (2026-12-25) — Ed25519-Signed Milestone (335 Combined Posture Domains & Pillars + ITAR/EAR Export Control + Ransomware-Killswitch/Cloud-Egress/WPA3-WIPS/Dual-WAN Suite)
+
+### Highlights
+- **ITAR (22 CFR Parts 120–130), EAR (15 CFR Parts 730–774), TAA/License & Deemed-Export Compliance Auditor (`v1320-itar-ear-export-control-audit`):**
+  - Added ITAR/EAR Defense & Dual-Use Export Control Auditor (`GET /api/v1/contracts/itar-ear-export-control-audit` + `?format=md`), backed by `k_itar_ear_export_programs` and demo seed data.
+- **Enterprise Network & Firewall Milestone 13.5 Mega-Suite (`v1350-fw-milestone-135-mega-suite`):**
+  - East-West Ransomware Containment & Lateral-Killswitch Auditor.
+  - Cloud Egress Firewall FQDN Filtering & IMDSv2 Guard Auditor.
+  - Wi-Fi 6E / WPA3-Enterprise EAP-TLS, PMF & WIPS Rogue-AP Auditor.
+  - Dual-Carrier WAN Diversity, BFD Sub-Second Failover & Symmetry Auditor.
+
 ## 13.4.0-beta.1 (2026-12-25) — Triple-Bot Sweep (335 Combined Posture Domains & Pillars + EU DORA ICT/TLPT + Flow/Tunnel/PCI-CDE/Firmware Suite)
 
 ### Highlights

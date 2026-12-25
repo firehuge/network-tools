@@ -557,6 +557,7 @@ def migrate():
         c.executescript(NIS2_UKCAF_SCHEMA)
         c.executescript(FERPA_DSA_SCHEMA)
         c.executescript(DORA_ICT_SCHEMA)
+        c.executescript(ITAR_EAR_SCHEMA)
         c.execute("CREATE TABLE IF NOT EXISTS fin_customer_contracts(id INTEGER PRIMARY KEY, org_id INTEGER, opp_id INTEGER, name TEXT, kind TEXT, start TEXT, end_date TEXT, value REAL, status TEXT DEFAULT 'Active', notes TEXT, created TEXT)")
         have = {r[1] for r in c.execute("PRAGMA table_info(fin_customer_contracts)").fetchall()}
         for col, decl in K_COLS:
@@ -24097,5 +24098,339 @@ def api_contracts_dora_ict_tlpt_register_audit(request: Request):
             render_dora_ict_tlpt_register_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-dora-ict-tlpt-register-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+ITAR_EAR_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_itar_ear_export_programs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER,
+    program_code TEXT NOT NULL,
+    program_name TEXT NOT NULL,
+    regime TEXT NOT NULL DEFAULT 'itar_usml',
+    classification_code TEXT,
+    ddtc_registration_expiry TEXT,
+    license_or_taa_id TEXT,
+    license_expiry_date TEXT,
+    tcp_last_review_date TEXT,
+    us_person_enclave_enforced INTEGER NOT NULL DEFAULT 0,
+    foreign_national_deemed_export_unauth INTEGER NOT NULL DEFAULT 0,
+    empowered_official_assigned INTEGER NOT NULL DEFAULT 0,
+    annual_training_pct INTEGER NOT NULL DEFAULT 0,
+    open_vsd_count INTEGER NOT NULL DEFAULT 0,
+    owner_name TEXT,
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (org_id, program_code)
+);
+"""
+
+
+ITAR_EAR_REGIMES = ("itar_usml", "ear_eccn", "dual_itar_ear")
+
+
+ITAR_EAR_ITAR_REGIMES = ("itar_usml", "dual_itar_ear")
+
+
+ITAR_EAR_STATUSES = ("pass", "warn", "fail")
+
+
+ITAR_EAR_CROSSWALK_IDS = [
+    "ITAR-22CFR122-DDTC-Reg",
+    "ITAR-22CFR120.67-EO",
+    "ITAR-22CFR124-TAA-MLA",
+    "EAR-15CFR734.13-Deemed-Export",
+    "NIST-800-171-3.1-Access",
+]
+
+
+ITAR_EAR_EXPIRY_WARN_DAYS = 45
+
+
+ITAR_EAR_TCP_REVIEW_DAYS = 365
+
+
+def ensure_itar_ear_export_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(ITAR_EAR_SCHEMA)
+    except Exception:
+        pass
+
+
+def _itar_ear_days_to(raw, today):
+    d = _vt_date(raw)
+    if d is None:
+        return None
+    return (d - today).days
+
+
+def _itar_ear_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def build_itar_ear_export_control_audit(regime: str = "", status: str = "", us_person_enclave_enforced=None,
+                                        empowered_official_assigned=None, has_open_vsd=None, q: str = "") -> dict:
+    """Audit defense, aerospace and dual-use export programs against ITAR (22 CFR Parts 120-130), EAR (15 CFR Parts 730-774), TAA/license validity, Technology Control Plan review and deemed-export controls."""
+    ensure_itar_ear_export_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    regime_filter = str(regime or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if regime_filter not in ITAR_EAR_REGIMES:
+        regime_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in ITAR_EAR_STATUSES:
+        status_filter = ""
+    enclave_filter = _vt_bool_filter(us_person_enclave_enforced)
+    eo_filter = _vt_bool_filter(empowered_official_assigned)
+    vsd_filter = _vt_bool_filter(has_open_vsd)
+    q_filter = str(q or "").strip().lower()
+
+    rows = _safe_rows(
+        "SELECT id, org_id, program_code, program_name, regime, classification_code, ddtc_registration_expiry, "
+        "license_or_taa_id, license_expiry_date, tcp_last_review_date, us_person_enclave_enforced, "
+        "foreign_national_deemed_export_unauth, empowered_official_assigned, annual_training_pct, open_vsd_count, "
+        "owner_name, notes, created_at FROM k_itar_ear_export_programs ORDER BY program_code, id"
+    )
+
+    programs: list[dict] = []
+    for r in rows:
+        code = str(r.get("program_code") or "").strip()
+        name = str(r.get("program_name") or "").strip()
+        reg = str(r.get("regime") or "").strip().lower()
+        itar = reg in ITAR_EAR_ITAR_REGIMES
+        label = f"{code} {name}".strip()
+        found: list[dict] = []
+
+        def add(severity, fcode, crosswalk, penalty, detail):
+            found.append({"severity": severity, "code": fcode, "crosswalk_id": crosswalk, "penalty": penalty, "detail": detail})
+
+        deemed = max(0, _ci_int(r.get("foreign_national_deemed_export_unauth"), 0))
+        if deemed > 0:
+            add("critical", "deemed_export_unauthorized_foreign_national", "EAR-15CFR734.13-Deemed-Export", 35,
+                f"{label}: {deemed} unauthorized foreign-national deemed-export access(es) to controlled technical data")
+
+        enclave = 1 if _bcp_flag(r.get("us_person_enclave_enforced"), 0) else 0
+        enclave_gap = itar and enclave == 0
+        if enclave_gap:
+            add("critical", "us_person_enclave_not_enforced", "ITAR-22CFR120.67-EO", 30,
+                f"{label}: ITAR US-Person-Only enclave is not enforced")
+
+        ddtc_raw = str(r.get("ddtc_registration_expiry") or "").strip()
+        days_ddtc = _itar_ear_days_to(ddtc_raw, today)
+        ddtc_expired = itar and (days_ddtc is None or days_ddtc < 0)
+        if itar:
+            if days_ddtc is None:
+                add("critical", "ddtc_registration_expired_or_missing", "ITAR-22CFR122-DDTC-Reg", 25,
+                    f"{label}: 22 CFR 122 DDTC registration expiry is missing")
+            elif days_ddtc < 0:
+                add("critical", "ddtc_registration_expired_or_missing", "ITAR-22CFR122-DDTC-Reg", 25,
+                    f"{label}: 22 CFR 122 DDTC registration expired {-days_ddtc} day(s) ago")
+            elif days_ddtc <= ITAR_EAR_EXPIRY_WARN_DAYS:
+                add("medium", "ddtc_registration_expiring_soon", "ITAR-22CFR122-DDTC-Reg", 10,
+                    f"{label}: 22 CFR 122 DDTC registration expires in {days_ddtc} day(s), within 45 days")
+
+        lic_raw = str(r.get("license_expiry_date") or "").strip()
+        days_lic = _itar_ear_days_to(lic_raw, today)
+        lic_id = str(r.get("license_or_taa_id") or "").strip()
+        lic_expired = days_lic is not None and days_lic < 0
+        if lic_expired:
+            add("critical", "export_license_expired", "ITAR-22CFR124-TAA-MLA", 25,
+                f"{label}: TAA/DSP/BIS export license {lic_id or '(unidentified)'} expired {-days_lic} day(s) ago")
+        elif days_lic is not None and days_lic <= ITAR_EAR_EXPIRY_WARN_DAYS:
+            add("medium", "export_license_expiring_soon", "ITAR-22CFR124-TAA-MLA", 10,
+                f"{label}: TAA/DSP/BIS export license {lic_id or '(unidentified)'} expires in {days_lic} day(s), within 45 days")
+
+        eo = 1 if _bcp_flag(r.get("empowered_official_assigned"), 0) else 0
+        if itar and eo == 0:
+            add("high", "empowered_official_unassigned", "ITAR-22CFR120.67-EO", 20,
+                f"{label}: 22 CFR 120.67 Empowered Official is unassigned")
+
+        tcp_raw = str(r.get("tcp_last_review_date") or "").strip()
+        tcp_d = _vt_date(tcp_raw)
+        days_tcp = max(0, (today - tcp_d).days) if tcp_d is not None else None
+        tcp_overdue = days_tcp is None or days_tcp > ITAR_EAR_TCP_REVIEW_DAYS
+        if days_tcp is None:
+            add("high", "tcp_annual_review_overdue", "ITAR-22CFR124-TAA-MLA", 15,
+                f"{label}: Technology Control Plan annual review date is missing")
+        elif days_tcp > ITAR_EAR_TCP_REVIEW_DAYS:
+            add("high", "tcp_annual_review_overdue", "ITAR-22CFR124-TAA-MLA", 15,
+                f"{label}: Technology Control Plan was last reviewed {days_tcp} days ago, more than 365 days")
+
+        training = max(0, min(100, _ci_int(r.get("annual_training_pct"), 0)))
+        if training < 85:
+            add("high", "export_training_below_85", "NIST-800-171-3.1-Access", 15,
+                f"{label}: annual export compliance training completion is {training}%, below 85%")
+        elif training < 100:
+            add("medium", "export_training_incomplete", "NIST-800-171-3.1-Access", 5,
+                f"{label}: annual export compliance training completion is {training}%, below 100%")
+
+        vsd = max(0, _ci_int(r.get("open_vsd_count"), 0))
+        if vsd > 0:
+            add("high", "open_voluntary_self_disclosure", "ITAR-22CFR127-VSD", 20,
+                f"{label}: {vsd} open DDTC/BIS Voluntary Self-Disclosure(s) pending remediation")
+
+        score = max(0, 100 - sum(f["penalty"] for f in found))
+        crit = sum(1 for f in found if f["severity"] == "critical")
+        high = sum(1 for f in found if f["severity"] == "high")
+        med = sum(1 for f in found if f["severity"] == "medium")
+        if crit > 0 or score < 60:
+            computed = "fail"
+        elif score < 85 or high > 0 or med > 0:
+            computed = "warn"
+        else:
+            computed = "pass"
+
+        programs.append({
+            "program_id": int(r["id"]), "org_id": r.get("org_id"),
+            "program_code": code, "program_name": name, "regime": reg,
+            "classification_code": str(r.get("classification_code") or "").strip(),
+            "ddtc_registration_expiry": ddtc_raw or None,
+            "days_to_ddtc_expiry": days_ddtc,
+            "ddtc_expired_or_missing": bool(ddtc_expired),
+            "license_or_taa_id": lic_id,
+            "license_expiry_date": lic_raw or None,
+            "days_to_license_expiry": days_lic,
+            "license_expired": bool(lic_expired),
+            "tcp_last_review_date": tcp_raw or None,
+            "days_since_tcp_review": days_tcp,
+            "tcp_review_overdue": bool(tcp_overdue),
+            "us_person_enclave_enforced": enclave,
+            "enclave_gap": bool(enclave_gap),
+            "foreign_national_deemed_export_unauth": deemed,
+            "empowered_official_assigned": eo,
+            "annual_training_pct": training,
+            "open_vsd_count": vsd,
+            "owner_name": str(r.get("owner_name") or "").strip(),
+            "notes": str(r.get("notes") or ""),
+            "created_at": str(r.get("created_at") or "") or None,
+            "critical_findings": crit, "high_findings": high, "medium_findings": med,
+            "score": score, "status": computed,
+            "findings": found,
+        })
+
+    if regime_filter:
+        programs = [x for x in programs if x["regime"] == regime_filter]
+    if status_filter:
+        programs = [x for x in programs if x["status"] == status_filter]
+    if enclave_filter is not None:
+        programs = [x for x in programs if x["us_person_enclave_enforced"] == enclave_filter]
+    if eo_filter is not None:
+        programs = [x for x in programs if x["empowered_official_assigned"] == eo_filter]
+    if vsd_filter is not None:
+        programs = [x for x in programs if (1 if x["open_vsd_count"] > 0 else 0) == vsd_filter]
+    if q_filter:
+        programs = [x for x in programs if any(
+            q_filter in str(x.get(k) or "").lower()
+            for k in ("program_code", "program_name", "classification_code", "license_or_taa_id", "owner_name"))]
+
+    n = len(programs)
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "regime": regime_filter or None,
+            "status": status_filter or None,
+            "us_person_enclave_enforced": None if enclave_filter is None else bool(enclave_filter),
+            "empowered_official_assigned": None if eo_filter is None else bool(eo_filter),
+            "has_open_vsd": None if vsd_filter is None else bool(vsd_filter),
+            "q": q_filter or None,
+        },
+        "summary": {
+            "total_programs": n,
+            "pass_count": sum(1 for x in programs if x["status"] == "pass"),
+            "warn_count": sum(1 for x in programs if x["status"] == "warn"),
+            "fail_count": sum(1 for x in programs if x["status"] == "fail"),
+            "itar_programs_count": sum(1 for x in programs if x["regime"] in ITAR_EAR_ITAR_REGIMES),
+            "ear_programs_count": sum(1 for x in programs if x["regime"] in ("ear_eccn", "dual_itar_ear")),
+            "enclave_gap_count": sum(1 for x in programs if x["enclave_gap"]),
+            "deemed_export_violation_total": sum(x["foreign_national_deemed_export_unauth"] for x in programs),
+            "expired_ddtc_count": sum(1 for x in programs if x["ddtc_expired_or_missing"]),
+            "expired_license_count": sum(1 for x in programs if x["license_expired"]),
+            "overdue_tcp_count": sum(1 for x in programs if x["tcp_review_overdue"]),
+            "open_vsd_total": sum(x["open_vsd_count"] for x in programs),
+            "avg_readiness_score": round(sum(x["score"] for x in programs) / n, 1) if n else 100.0,
+        },
+        "programs": programs,
+        "crosswalk_ids": list(ITAR_EAR_CROSSWALK_IDS),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "score starts at 100 and subtracts the penalty of each finding, floored at 0",
+            "status is fail when any critical finding exists or score is below 60, warn when score is 60 to 84 or any high or medium finding exists, else pass",
+            "DDTC registration is required for itar_usml and dual_itar_ear programs; missing or past expiry is critical, expiry within 45 days is medium",
+            "a license expiry date in the past is critical; an expiry within 45 days is medium",
+            "a Technology Control Plan review missing or more than 365 days old is high",
+            "annual training below 85% is high; 85% to 99% is medium",
+        ],
+    }
+
+
+def render_itar_ear_export_control_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _itar_ear_md
+    lines = [
+        "# Executive ITAR, EAR & TAA / License Export Control Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Export programs audited: {s['total_programs']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Average readiness score: {s['avg_readiness_score']} / 100",
+        f"- ITAR programs (including dual ITAR/EAR): {s['itar_programs_count']}",
+        f"- EAR programs (including dual ITAR/EAR): {s['ear_programs_count']}",
+        f"- ITAR US-Person enclave gaps: {s['enclave_gap_count']}",
+        f"- Unauthorized foreign-national deemed-export accesses: {s['deemed_export_violation_total']}",
+        f"- Expired or missing DDTC registrations: {s['expired_ddtc_count']}",
+        f"- Expired TAA/DSP/BIS licenses: {s['expired_license_count']}",
+        f"- Overdue Technology Control Plan reviews: {s['overdue_tcp_count']}",
+        f"- Open Voluntary Self-Disclosures: {s['open_vsd_total']}",
+        "",
+        "## Programs",
+        "",
+        "| Program | Name | Regime | Classification | Score | Status | Days to DDTC expiry | Days to license expiry | Days since TCP review |",
+        "|---|---|---|---|---|---|---|---|---|",
+    ]
+
+    def dv(v):
+        return md(v) if v is not None else "-"
+
+    for x in rep["programs"]:
+        lines.append(
+            f"| {md(x['program_code'])} | {md(x['program_name'])} | {md(x['regime'])} | {md(x['classification_code'])} | "
+            f"{x['score']} | {x['status']} | {dv(x['days_to_ddtc_expiry'])} | {dv(x['days_to_license_expiry'])} | {dv(x['days_since_tcp_review'])} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["programs"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['program_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/itar-ear-export-control-audit")
+def api_contracts_itar_ear_export_control_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_itar_ear_export_control_audit(
+        regime=p.get("regime") or "", status=p.get("status") or "",
+        us_person_enclave_enforced=p.get("us_person_enclave_enforced"),
+        empowered_official_assigned=p.get("empowered_official_assigned"),
+        has_open_vsd=p.get("has_open_vsd"), q=p.get("q") or "",
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_itar_ear_export_control_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-itar-ear-export-control-audit.md"'},
         )
     return JSONResponse(rep)
