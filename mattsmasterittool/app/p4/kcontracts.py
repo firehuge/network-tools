@@ -541,6 +541,7 @@ def migrate():
         c.executescript(ZERO_TRUST_SCHEMA)
         c.executescript(SECTION508_VPAT_SCHEMA)
         c.executescript(GSA_PRC_SCHEMA)
+        c.executescript(NARA_FOIA_SCHEMA)
         c.execute("CREATE TABLE IF NOT EXISTS fin_customer_contracts(id INTEGER PRIMARY KEY, org_id INTEGER, opp_id INTEGER, name TEXT, kind TEXT, start TEXT, end_date TEXT, value REAL, status TEXT DEFAULT 'Active', notes TEXT, created TEXT)")
         have = {r[1] for r in c.execute("PRAGMA table_info(fin_customer_contracts)").fetchall()}
         for col, decl in K_COLS:
@@ -17518,5 +17519,392 @@ def api_contracts_gsa_prc_mfc_pricing_audit(request: Request):
             render_gsa_prc_mfc_pricing_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-gsa-prc-mfc-pricing-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+
+NARA_FOIA_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_nara_foia_record_schedules (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    schedule_code TEXT UNIQUE NOT NULL,
+    repository_name TEXT NOT NULL,
+    business_unit TEXT NOT NULL,
+    regime_type TEXT NOT NULL,
+    contract_id INTEGER,
+    electronic_managed_pct REAL NOT NULL DEFAULT 100.0,
+    worm_immutable_enabled INTEGER NOT NULL DEFAULT 1,
+    retention_years INTEGER NOT NULL DEFAULT 7,
+    required_retention_years INTEGER NOT NULL DEFAULT 7,
+    metadata_schema_compliant INTEGER NOT NULL DEFAULT 1,
+    legal_hold_override_verified INTEGER NOT NULL DEFAULT 1,
+    overdue_disposition_items INTEGER NOT NULL DEFAULT 0,
+    open_foia_dsr_requests INTEGER NOT NULL DEFAULT 0,
+    overdue_foia_dsr_requests INTEGER NOT NULL DEFAULT 0,
+    avg_response_days REAL NOT NULL DEFAULT 10.0,
+    last_audit_date TEXT,
+    status TEXT NOT NULL DEFAULT 'active',
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+"""
+
+
+NARA_FOIA_REGIMES = (
+    "nara_m2307_federal", "nara_capstone_email", "sec_17a4_worm",
+    "hipaa_clinical_records", "gdpr_dsr_enterprise", "contract_files_far4703",
+)
+
+
+NARA_FOIA_WORM_REGIMES = ("nara_m2307_federal", "nara_capstone_email", "sec_17a4_worm")
+
+
+NARA_FOIA_STATUSES = ("active", "remediating", "at_risk", "certified")
+
+
+NARA_FOIA_ELECTRONIC_MIN_PCT = 95.0
+
+
+NARA_FOIA_RESPONSE_TARGET_DAYS = 20.0
+
+
+NARA_FOIA_SEVERE_BACKLOG = 5
+
+
+NARA_FOIA_OVER_RETENTION_LIMIT = 1000
+
+
+NARA_FOIA_AUDIT_STALE_DAYS = 365
+
+
+NARA_FOIA_REFERENCES = [
+    {"citation": "OMB / NARA M-23-07 Transition to Electronic Records Mandate", "title": "OMB Memorandum M-23-07 Update to Transition to Electronic Records", "relevance": "Federal agencies must manage, preserve and transfer permanent and temporary records in electronic formats, ending paper-based recordkeeping for federal records"},
+    {"citation": "36 CFR Part 1236 Electronic Records Management & NARA Capstone GRS 6.1", "title": "NARA electronic records management regulations and the Capstone approach for email records", "relevance": "Electronic records must carry required transfer metadata, remain authentic and reliable, and email of designated officials is retained under the Capstone General Records Schedule"},
+    {"citation": "Freedom of Information Act (5 U.S.C. 552) 20-Business-Day Response SLA", "title": "Freedom of Information Act statutory response deadline and privacy data subject request timelines", "relevance": "FOIA requests must be answered within 20 business days, and data subject requests under privacy laws such as GDPR Article 12 within one month, so overdue backlogs are a statutory compliance risk"},
+    {"citation": "SEC Rule 17a-4(f) / FINRA 4511 WORM Immutability & FAR 4.703 Contractor Records Retention", "title": "Broker-dealer electronic recordkeeping, books and records retention, and federal contractor records retention", "relevance": "Broker-dealer records must be preserved in a non-rewriteable, non-erasable format or with an audit trail, and contractor records must be retained for the periods in FAR 4.703 and be available for audit"},
+]
+
+
+NARA_FOIA_REMEDIATION = {
+    "retention_period_below_minimum": ("Extend the configured retention period to at least the statutory or contract minimum so records are not destroyed prematurely", "SEC Rule 17a-4(f) / FINRA 4511 WORM Immutability & FAR 4.703 Contractor Records Retention"),
+    "worm_immutability_disabled_regulated": ("Enable Write-Once-Read-Many / Object-Lock immutability on the regulated federal or SEC 17a-4 records repository and verify it with a deletion test", "SEC Rule 17a-4(f) / FINRA 4511 WORM Immutability & FAR 4.703 Contractor Records Retention"),
+    "legal_hold_override_unverified": ("Verify and test that automatic disposition pauses whenever a legal hold is active, and document the test result", "36 CFR Part 1236 Electronic Records Management & NARA Capstone GRS 6.1"),
+    "foia_dsr_backlog_severe": ("Stand up a surge response team to clear the severe FOIA / DSR backlog of 5 or more overdue requests and report progress to the records officer", "Freedom of Information Act (5 U.S.C. 552) 20-Business-Day Response SLA"),
+    "foia_dsr_requests_overdue": ("Prioritize and close the overdue FOIA / DSR requests that are past the 20-business-day / 30-day statutory response deadline", "Freedom of Information Act (5 U.S.C. 552) 20-Business-Day Response SLA"),
+    "electronic_records_below_threshold": ("Digitize or ingest the remaining paper records so at least 95% of records are managed electronically under the M-23-07 mandate", "OMB / NARA M-23-07 Transition to Electronic Records Mandate"),
+    "transfer_metadata_schema_missing": ("Add the required 36 CFR 1236 / NARA transfer metadata fields to the repository and validate them on ingest", "36 CFR Part 1236 Electronic Records Management & NARA Capstone GRS 6.1"),
+    "avg_response_time_exceeds_target": ("Reduce the average FOIA / DSR fulfillment time to 20 days or less through triage, search automation and staffing", "Freedom of Information Act (5 U.S.C. 552) 20-Business-Day Response SLA"),
+    "over_retention_backlog_elevated": ("Review and dispose of the expired records held past retention without a legal hold (more than 1,000 items) to shrink breach and litigation exposure", "36 CFR Part 1236 Electronic Records Management & NARA Capstone GRS 6.1"),
+    "records_audit_missing_or_stale": ("Perform and record the annual records-schedule disposition audit, which is missing or older than 365 days", "OMB / NARA M-23-07 Transition to Electronic Records Mandate"),
+    "worm_immutability_disabled_commercial": ("Enable WORM / Object-Lock immutability on the commercial or contract records repository", "SEC Rule 17a-4(f) / FINRA 4511 WORM Immutability & FAR 4.703 Contractor Records Retention"),
+}
+
+
+NARA_FOIA_ORDER = list(NARA_FOIA_REMEDIATION)
+
+
+def ensure_nara_foia_records_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(NARA_FOIA_SCHEMA)
+    except Exception:
+        pass
+
+
+def _nara_foia_grade(score: float, crit: int, high: int) -> str:
+    if crit > 0 or score < 60.0:
+        return "FAIL"
+    if score < 85.0 or high > 0:
+        return "WARN"
+    return "PASS"
+
+
+def _nara_foia_norm(v) -> str:
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_")
+
+
+def _nara_foia_float(v, default: float) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def _nara_foia_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def build_nara_foia_records_governance_audit(regime_type: str = "", status: str = "", overdue_foia_only=None, worm_gap_only=None, contract_id: int = 0) -> dict:
+    """Audit enterprise and federal records schedules for NARA M-23-07, 36 CFR 1236, SEC 17a-4 WORM retention and FOIA / DSR response SLAs."""
+    ensure_nara_foia_records_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    regime_filter = _nara_foia_norm(regime_type)
+    if regime_filter not in NARA_FOIA_REGIMES:
+        regime_filter = ""
+    status_filter = _nara_foia_norm(status)
+    if status_filter not in NARA_FOIA_STATUSES:
+        status_filter = ""
+    overdue_filter = _vt_bool_filter(overdue_foia_only) == 1
+    worm_filter = _vt_bool_filter(worm_gap_only) == 1
+    cid_filter = max(0, _ci_int(contract_id, 0))
+
+    rows = _safe_rows(
+        "SELECT id, schedule_code, repository_name, business_unit, regime_type, contract_id, electronic_managed_pct, "
+        "worm_immutable_enabled, retention_years, required_retention_years, metadata_schema_compliant, "
+        "legal_hold_override_verified, overdue_disposition_items, open_foia_dsr_requests, overdue_foia_dsr_requests, "
+        "avg_response_days, last_audit_date, status, notes, created_at, updated_at "
+        "FROM k_nara_foia_record_schedules ORDER BY schedule_code, id"
+    )
+    if cid_filter > 0:
+        rows = [r for r in rows if _ci_int(r.get("contract_id"), 0) == cid_filter]
+    if regime_filter:
+        rows = [r for r in rows if _nara_foia_norm(r.get("regime_type")) == regime_filter]
+    if status_filter:
+        rows = [r for r in rows if _nara_foia_norm(r.get("status")) == status_filter]
+
+    findings: list[dict] = []
+    schedules: list[dict] = []
+
+    for r in rows:
+        sid = int(r["id"])
+        raw_cid = r.get("contract_id")
+        cid = _ci_int(raw_cid, 0) if raw_cid is not None else 0
+        code = str(r.get("schedule_code") or "").strip()
+        name = str(r.get("repository_name") or "").strip()
+        regime = _nara_foia_norm(r.get("regime_type"))
+        st = _nara_foia_norm(r.get("status"))
+        electronic = round(min(100.0, max(0.0, _nara_foia_float(r.get("electronic_managed_pct"), 100.0))), 2)
+        worm = _bcp_flag(r.get("worm_immutable_enabled"), 1)
+        retention = max(0, _ci_int(r.get("retention_years"), 7))
+        required = max(0, _ci_int(r.get("required_retention_years"), 7))
+        shortfall = max(0, required - retention)
+        metadata_ok = _bcp_flag(r.get("metadata_schema_compliant"), 1)
+        hold_ok = _bcp_flag(r.get("legal_hold_override_verified"), 1)
+        over_disp = max(0, _ci_int(r.get("overdue_disposition_items"), 0))
+        open_req = max(0, _ci_int(r.get("open_foia_dsr_requests"), 0))
+        overdue_req = max(0, _ci_int(r.get("overdue_foia_dsr_requests"), 0))
+        avg_days = round(max(0.0, _nara_foia_float(r.get("avg_response_days"), 10.0)), 2)
+        audit_raw = str(r.get("last_audit_date") or "").strip()
+        audited = _vt_date(audit_raw)
+        days_since = max(0, (today - audited).days) if audited is not None else None
+        regulated = regime in NARA_FOIA_WORM_REGIMES
+        label = f"{code} {name}".strip()
+        row_findings: list[dict] = []
+
+        def add(severity, fcode, detail):
+            f = {
+                "severity": severity, "code": fcode, "schedule_id": sid, "schedule_code": code, "repository_name": name,
+                "regime_type": regime, "status": st, "contract_id": cid or None, "detail": detail,
+                "clause": NARA_FOIA_REMEDIATION[fcode][1],
+            }
+            findings.append(f)
+            row_findings.append(f)
+
+        if shortfall > 0:
+            add("CRITICAL", "retention_period_below_minimum", f"{label}: configured retention {retention} year(s) is shorter than the statutory/contract minimum of {required} year(s) (shortfall {shortfall}) \u2014 premature destruction violation")
+        if not worm and regulated:
+            add("CRITICAL", "worm_immutability_disabled_regulated", f"{label}: WORM / Object-Lock immutability disabled on regulated federal or SEC 17a-4 records repository ({regime})")
+        if not hold_ok:
+            add("CRITICAL", "legal_hold_override_unverified", f"{label}: auto-disposition legal-hold pause not verified \u2014 spoliation sanction risk")
+        if overdue_req >= NARA_FOIA_SEVERE_BACKLOG:
+            add("CRITICAL", "foia_dsr_backlog_severe", f"{label}: severe statutory FOIA / DSR backlog of {overdue_req} overdue request(s) past the 20-business-day / 30-day SLA")
+
+        if 1 <= overdue_req < NARA_FOIA_SEVERE_BACKLOG:
+            add("HIGH", "foia_dsr_requests_overdue", f"{label}: {overdue_req} overdue FOIA / DSR request(s) past the statutory response deadline")
+        if electronic < NARA_FOIA_ELECTRONIC_MIN_PCT:
+            add("HIGH", "electronic_records_below_threshold", f"{label}: electronic records management at {electronic}%, below 95% \u2014 NARA M-23-07 paperless mandate gap")
+        if not metadata_ok:
+            add("HIGH", "transfer_metadata_schema_missing", f"{label}: missing 36 CFR 1236 / NARA transfer metadata schema")
+        if avg_days > NARA_FOIA_RESPONSE_TARGET_DAYS:
+            add("HIGH", "avg_response_time_exceeds_target", f"{label}: average FOIA / DSR fulfillment time {avg_days} days exceeds the 20-day target SLA")
+
+        if over_disp > NARA_FOIA_OVER_RETENTION_LIMIT:
+            add("MEDIUM", "over_retention_backlog_elevated", f"{label}: over-retention backlog of {over_disp} expired record(s) without legal hold \u2014 unnecessary breach and litigation surface")
+        if days_since is None or days_since > NARA_FOIA_AUDIT_STALE_DAYS:
+            age = "missing or invalid" if days_since is None else f"{days_since} days old"
+            add("MEDIUM", "records_audit_missing_or_stale", f"{label}: annual records-schedule disposition audit is {age}, missing or older than 365 days")
+        if not worm and not regulated:
+            add("MEDIUM", "worm_immutability_disabled_commercial", f"{label}: WORM immutability not enabled on commercial/contract records repository ({regime or 'unspecified'})")
+
+        crit = sum(1 for f in row_findings if f["severity"] == "CRITICAL")
+        high = sum(1 for f in row_findings if f["severity"] == "HIGH")
+        med = sum(1 for f in row_findings if f["severity"] == "MEDIUM")
+        score = round(max(0.0, 100.0 - 25.0 * crit - 12.0 * high - 5.0 * med), 1)
+        grade = _nara_foia_grade(score, crit, high)
+
+        schedules.append({
+            "schedule_id": sid, "contract_id": cid or None, "schedule_code": code, "repository_name": name,
+            "business_unit": str(r.get("business_unit") or "").strip(), "regime_type": regime, "status": st,
+            "electronic_managed_pct": electronic,
+            "worm_immutable_enabled": 1 if worm else 0,
+            "worm_gap": bool(not worm),
+            "retention_years": retention, "required_retention_years": required,
+            "retention_shortfall_years": shortfall,
+            "metadata_schema_compliant": 1 if metadata_ok else 0,
+            "legal_hold_override_verified": 1 if hold_ok else 0,
+            "overdue_disposition_items": over_disp,
+            "open_foia_dsr_requests": open_req,
+            "overdue_foia_dsr_requests": overdue_req,
+            "avg_response_days": avg_days,
+            "last_audit_date": audit_raw or None, "days_since_audit": days_since,
+            "audit_stale": bool(days_since is None or days_since > NARA_FOIA_AUDIT_STALE_DAYS),
+            "notes": str(r.get("notes") or ""),
+            "created_at": str(r.get("created_at") or "") or None, "updated_at": str(r.get("updated_at") or "") or None,
+            "critical_findings": crit, "high_findings": high, "medium_findings": med,
+            "records_compliance_score": score, "risk_grade": grade,
+            "has_findings": bool(row_findings), "finding_codes": [f["code"] for f in row_findings],
+        })
+
+    if overdue_filter:
+        schedules = [x for x in schedules if x["overdue_foia_dsr_requests"] > 0]
+    if worm_filter:
+        schedules = [x for x in schedules if x["worm_gap"]]
+    keep = {x["schedule_id"] for x in schedules}
+    findings = [f for f in findings if f["schedule_id"] in keep]
+
+    order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2}
+    findings.sort(key=lambda f: (order.get(f["severity"], 9), f["schedule_code"], f["schedule_id"]))
+    crit = sum(1 for f in findings if f["severity"] == "CRITICAL")
+    high = sum(1 for f in findings if f["severity"] == "HIGH")
+    med = sum(1 for f in findings if f["severity"] == "MEDIUM")
+    n = len(schedules)
+    average = round(sum(x["records_compliance_score"] for x in schedules) / n, 1) if n else 100.0
+    overall = _nara_foia_grade(average, crit, high)
+
+    remediation = []
+    for fcode in NARA_FOIA_ORDER:
+        hits = [f for f in findings if f["code"] == fcode]
+        if hits:
+            action, clause = NARA_FOIA_REMEDIATION[fcode]
+            remediation.append({
+                "priority": 0, "code": fcode, "severity": hits[0]["severity"], "affected_findings": len(hits),
+                "schedules": sorted({h["schedule_code"] or h["repository_name"] for h in hits}),
+                "action": action, "clause": clause,
+            })
+    remediation.sort(key=lambda x: order.get(x["severity"], 9))
+    for i, x in enumerate(remediation, 1):
+        x["priority"] = i
+
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "regime_type": regime_filter or None,
+            "status": status_filter or None,
+            "overdue_foia_only": overdue_filter,
+            "worm_gap_only": worm_filter,
+            "contract_id": cid_filter or None,
+        },
+        "summary": {
+            "total_schedules": n,
+            "pass_count": sum(1 for x in schedules if x["risk_grade"] == "PASS"),
+            "warn_count": sum(1 for x in schedules if x["risk_grade"] == "WARN"),
+            "fail_count": sum(1 for x in schedules if x["risk_grade"] == "FAIL"),
+            "overall_grade": overall,
+            "average_score": average,
+            "avg_electronic_managed_pct": round(sum(x["electronic_managed_pct"] for x in schedules) / n, 2) if n else 0.0,
+            "worm_gap_count": sum(1 for x in schedules if x["worm_gap"]),
+            "retention_shortfall_count": sum(1 for x in schedules if x["retention_shortfall_years"] > 0),
+            "legal_hold_unverified_count": sum(1 for x in schedules if not x["legal_hold_override_verified"]),
+            "total_open_foia_dsr": sum(x["open_foia_dsr_requests"] for x in schedules),
+            "total_overdue_foia_dsr": sum(x["overdue_foia_dsr_requests"] for x in schedules),
+            "total_overdue_disposition_items": sum(x["overdue_disposition_items"] for x in schedules),
+            "critical_findings": crit,
+            "high_findings": high,
+            "medium_findings": med,
+        },
+        "schedules": schedules,
+        "findings": findings,
+        "prioritized_remediation": remediation,
+        "calculation_notes": [
+            "days_since_audit = local date.today() - last_audit_date, or null when last_audit_date is missing or invalid",
+            "electronic_managed_pct is clamped to the range 0 to 100; negative counts, retention years, response days and days since audit are treated as 0",
+            "retention_shortfall_years = max(0, required_retention_years - retention_years)",
+            "WORM / Object-Lock disabled is Critical for nara_m2307_federal, nara_capstone_email and sec_17a4_worm repositories, and Medium for other regimes",
+            "overdue FOIA / DSR requests are Critical at 5 or more and High at 1 to 4; the annual records audit is stale when missing or older than 365 days",
+            "overdue_foia_only keeps schedules with overdue FOIA / DSR requests; worm_gap_only keeps schedules without WORM immutability",
+            "records_compliance_score = max(0, 100 - 25 * critical - 12 * high - 5 * medium); FAIL if any critical or score < 60, WARN if score < 85 or any high, else PASS",
+            "overall_grade applies the same grade rule to average_score and the findings across the filtered schedules",
+        ],
+        "standards_references": [dict(x) for x in NARA_FOIA_REFERENCES],
+    }
+
+
+def render_nara_foia_records_governance_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    lines = [
+        "# Executive Records Management, NARA M-23-07 / 36 CFR 1236, SEC 17a-4 WORM Retention & FOIA / DSR Response SLA Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Overall grade: **{s['overall_grade']}** (average score {s['average_score']})",
+        f"- Schedules audited: {s['total_schedules']} (PASS {s['pass_count']}, WARN {s['warn_count']}, FAIL {s['fail_count']})",
+        f"- Findings: Critical {s['critical_findings']}, High {s['high_findings']}, Medium {s['medium_findings']}",
+        f"- Average electronic records managed: {s['avg_electronic_managed_pct']}%",
+        f"- WORM immutability gaps: {s['worm_gap_count']}; retention shortfalls: {s['retention_shortfall_count']}; legal-hold pause unverified: {s['legal_hold_unverified_count']}",
+        f"- Open FOIA / DSR requests: {s['total_open_foia_dsr']}; overdue FOIA / DSR requests: {s['total_overdue_foia_dsr']}",
+        f"- Overdue disposition items (over-retention): {s['total_overdue_disposition_items']}",
+        "",
+        "## Schedules",
+        "",
+    ]
+    if rep["schedules"]:
+        lines.append("| Schedule | Repository | Business Unit | Regime | Status | Electronic % | WORM | Retention (req) | Shortfall | Metadata | Legal Hold | Over-Retention | Open FOIA/DSR | Overdue FOIA/DSR | Avg Response Days | Last Audit | Days Since Audit | Score | Grade |")
+        lines.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+        for x in rep["schedules"]:
+            days = x["days_since_audit"] if x["days_since_audit"] is not None else "n/a"
+            lines.append(
+                f"| {_nara_foia_md(x['schedule_code'])} | {_nara_foia_md(x['repository_name'])} | {_nara_foia_md(x['business_unit'])} | {x['regime_type']} | {x['status']} | "
+                f"{x['electronic_managed_pct']} | {'yes' if x['worm_immutable_enabled'] else 'no'} | {x['retention_years']} ({x['required_retention_years']}) | {x['retention_shortfall_years']} | "
+                f"{'yes' if x['metadata_schema_compliant'] else 'no'} | {'yes' if x['legal_hold_override_verified'] else 'no'} | {x['overdue_disposition_items']} | "
+                f"{x['open_foia_dsr_requests']} | {x['overdue_foia_dsr_requests']} | {x['avg_response_days']} | {x['last_audit_date'] or 'n/a'} | {days} | "
+                f"{x['records_compliance_score']} | {x['risk_grade']} |"
+            )
+    else:
+        lines.append("No schedules matched the selected filters.")
+    lines.extend(["", "## Findings", ""])
+    if rep["findings"]:
+        lines.append("| Severity | Code | Schedule | Regime | Detail | Reference |")
+        lines.append("|---|---|---|---|---|---|")
+        for f in rep["findings"]:
+            lines.append(f"| {f['severity']} | {f['code']} | {_nara_foia_md(f['schedule_code'])} | {f['regime_type']} | {_nara_foia_md(f['detail'])} | {f['clause']} |")
+    else:
+        lines.append("No findings. Schedules meet the audited retention, WORM immutability, legal-hold, electronic records, metadata, disposition and FOIA / DSR response checks.")
+    lines.extend(["", "## Prioritized Remediation", ""])
+    if rep["prioritized_remediation"]:
+        for x in rep["prioritized_remediation"]:
+            lines.append(f"- [ ] {x['priority']}. **[{x['severity']}] {x['code']}** ({x['affected_findings']} finding(s), {x['clause']}): {x['action']}")
+    else:
+        lines.append("No remediation required.")
+    lines.extend(["", "## Standards References", ""])
+    for x in rep["standards_references"]:
+        lines.append(f"- **{x['citation']}** \u2014 {x['title']}: {x['relevance']}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/nara-foia-records-governance-audit")
+def api_contracts_nara_foia_records_governance_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    raw_cid = p.get("contract_id")
+    try:
+        cid = int(raw_cid) if raw_cid not in (None, "") else 0
+    except (TypeError, ValueError):
+        cid = 0
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_nara_foia_records_governance_audit(
+        regime_type=p.get("regime_type") or "", status=p.get("status") or "",
+        overdue_foia_only=p.get("overdue_foia_only"), worm_gap_only=p.get("worm_gap_only"), contract_id=cid,
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_nara_foia_records_governance_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-nara-foia-records-governance-audit.md"'},
         )
     return JSONResponse(rep)

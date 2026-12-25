@@ -658,3 +658,82 @@ def change_configs(cid):
     """config versions captured while a change was open (shown on the change page)"""
     return q("SELECT v.id, v.asset_id, v.ts, v.baseline, a.name FROM cfg_versions v JOIN assets a ON a.id=v.asset_id WHERE v.change_id=? ORDER BY v.id", (cid,))
 JINJA = {"netcfg_for_change": change_configs}
+
+
+# ── Pillar 110: Infrastructure Config Target & Unacknowledged Drift Hygiene ───
+
+def audit_infra_config_drift(*, top_n: int = 25) -> dict:
+    """Audit cfg_targets and cfg_drift for disabled TLS verification, failed pulls, and open unexpected configuration drift."""
+    from datetime import datetime, timezone
+    now_iso = datetime.now(timezone.utc).isoformat()
+    try:
+        targets = [dict(r) for r in q("SELECT asset_id, vendor, method, host, verify_tls, enabled, last_status FROM cfg_targets WHERE enabled=1 LIMIT 500")]
+    except Exception:
+        targets = []
+    try:
+        open_drift = [dict(r) for r in q("SELECT id, asset_id, added, removed, status, expected, change_id FROM cfg_drift WHERE lower(COALESCE(status,''))='open' AND COALESCE(expected,0)=0 ORDER BY id DESC LIMIT 500")]
+    except Exception:
+        open_drift = []
+    no_tls = [t for t in targets if int(t.get("verify_tls") or 0) == 0 and (t.get("method") or "").lower() in ("https", "rest", "api", "netconf_tls")]
+    failed_pull = [t for t in targets if (t.get("last_status") or "").lower() in ("error", "failed")]
+    unchanged_drift = [d for d in open_drift if d.get("change_id") is None]
+    findings = []
+    for d in unchanged_drift[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "unapproved_open_config_drift",
+            "drift_id": d.get("id"),
+            "detail": f"Asset #{d.get('asset_id')} has open unexpected config drift #{d.get('id')} (+{d.get('added')}/-{d.get('removed')} lines) with no linked change ticket.",
+        })
+    for t in no_tls[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "config_target_tls_verify_disabled",
+            "asset_id": t.get("asset_id"),
+            "detail": f"Config backup target asset #{t.get('asset_id')} ({t.get('host')}) has TLS verification disabled.",
+        })
+    for t in failed_pull[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "config_target_pull_failed",
+            "asset_id": t.get("asset_id"),
+            "detail": f"Config backup target asset #{t.get('asset_id')} ({t.get('host')}) last pull status is '{t.get('last_status')}'.",
+        })
+    score = 100
+    score -= min(45, len(unchanged_drift) * 15)
+    score -= min(30, len(no_tls) * 15)
+    score -= min(25, len(failed_pull) * 10)
+    score = max(0, score)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.compliance.infra_config_drift.v1",
+        "generated_at": now_iso,
+        "score": score,
+        "grade": grade,
+        "summary": {
+            "enabled_targets": len(targets),
+            "tls_verify_disabled_targets": len(no_tls),
+            "failed_pull_targets": len(failed_pull),
+            "open_unapproved_drifts": len(unchanged_drift),
+        },
+        "findings": findings[:top_n],
+        "findings_count": len(findings),
+    }
+
+
+@router.get("/api/v1/compliance/infra-config-drift-audit")
+def api_infra_config_drift_audit(request: Request, top_n: int = 25, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_infra_config_drift(top_n=max(1, min(int(top_n), 200)))
+    if (format or "").lower() == "md":
+        sm = data["summary"]
+        lines = [
+            f"# Infrastructure Config Target & Unacknowledged Drift Hygiene ({data['grade']} / {data['score']})",
+            f"- Enabled Targets: {sm['enabled_targets']} | TLS Unverified: {sm['tls_verify_disabled_targets']} | Failed Pulls: {sm['failed_pull_targets']} | Open Unapproved Drift: {sm['open_unapproved_drifts']}",
+        ]
+        for f in data["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return JSONResponse(data)

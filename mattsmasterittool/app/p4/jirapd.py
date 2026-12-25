@@ -607,3 +607,81 @@ def api_list_items(request: Request, kind: str = "", status: str = ""):
         tuple(args),
     )
     return apiq.listing_py(request, tok, "integrations/jira-pagerduty/items", rows, COLS_ITEM, tuple(c[0] for c in COLS_ITEM))
+
+
+# ── Pillar 109: ITSM Jira & PagerDuty Connector Sync Reliability Auditor ──────
+
+def audit_itsm_jira_pd_sync(*, top_n: int = 25) -> dict:
+    """Audit jp_connections and jp_log for insecure HTTP base URLs, missing credentials on enabled connectors, and failed sync log events."""
+    from datetime import datetime, timezone
+    now_iso = datetime.now(timezone.utc).isoformat()
+    try:
+        conns = [dict(r) for r in q("SELECT id, scope_key, kind, enabled, base_url, secret_enc, routing_key_enc FROM jp_connections WHERE enabled=1 LIMIT 200")]
+    except Exception:
+        conns = []
+    try:
+        failed_logs = [dict(r) for r in q("SELECT id, ts, conn_id, kind, action, ok, status, message FROM jp_log WHERE ok=0 ORDER BY id DESC LIMIT 500")]
+    except Exception:
+        failed_logs = []
+    insecure_urls = [c for c in conns if (c.get("base_url") or "").lower().startswith("http://")]
+    missing_creds = [c for c in conns if not (c.get("secret_enc") or "").strip() and not (c.get("routing_key_enc") or "").strip()]
+    findings = []
+    for c in insecure_urls[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "insecure_itsm_connector_url",
+            "conn_id": c.get("id"),
+            "detail": f"Enabled {c.get('kind')} connector #{c.get('id')} uses cleartext HTTP base_url ({c.get('base_url')}).",
+        })
+    for c in missing_creds[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "itsm_connector_missing_credentials",
+            "conn_id": c.get("id"),
+            "detail": f"Enabled {c.get('kind')} connector #{c.get('id')} has no encrypted secret or routing key configured.",
+        })
+    for lg in failed_logs[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "failed_itsm_sync_event",
+            "log_id": lg.get("id"),
+            "detail": f"{lg.get('kind')} action '{lg.get('action')}' failed (http={lg.get('status')}): {lg.get('message')}.",
+        })
+    score = 100
+    score -= min(40, len(insecure_urls) * 25)
+    score -= min(30, len(missing_creds) * 15)
+    score -= min(30, len(failed_logs) * 10)
+    score = max(0, score)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.compliance.itsm_jira_pd_sync.v1",
+        "generated_at": now_iso,
+        "score": score,
+        "grade": grade,
+        "summary": {
+            "enabled_connections": len(conns),
+            "insecure_http_connections": len(insecure_urls),
+            "missing_credential_connections": len(missing_creds),
+            "failed_sync_events": len(failed_logs),
+        },
+        "findings": findings[:top_n],
+        "findings_count": len(findings),
+    }
+
+
+@router.get("/api/v1/compliance/itsm-jira-pd-sync-audit")
+def api_itsm_jira_pd_sync_audit(request: Request, top_n: int = 25, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_itsm_jira_pd_sync(top_n=max(1, min(int(top_n), 200)))
+    if (format or "").lower() == "md":
+        sm = data["summary"]
+        lines = [
+            f"# ITSM Jira & PagerDuty Connector Sync Reliability ({data['grade']} / {data['score']})",
+            f"- Enabled Connections: {sm['enabled_connections']} | Insecure HTTP: {sm['insecure_http_connections']} | Missing Creds: {sm['missing_credential_connections']} | Failed Events: {sm['failed_sync_events']}",
+        ]
+        for f in data["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return JSONResponse(data)

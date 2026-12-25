@@ -2414,7 +2414,7 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
     from . import snmptraps as _snmp
     from . import chgctl as _chgctl
     from . import cisrollup as _cisr, backups as _bkp, cfgchanges as _cc, certmon as _cm, svcmon as _sm, syslogd as _sl
-    from . import cisrollup as _cisr, backups as _bkp, cfgchanges as _cc, certmon as _cm, svcmon as _sm, syslogd as _sl, auto_evidence as _aev, cfgcopy as _ccopy, cisattest as _cat, segmentation_matrix as _segm, topo as _topo, auditlog as _auditlog, certauto as _certauto, container_agent as _container_agent, dcimx as _dcimx, enterprise_connectors as _entconn, awsposture as _awsp, cloudposture as _cloudp, evidencepkg as _evpkg, integrations_hub as _inthub, monv2 as _monv2, profiles as _profiles, problems as _problems, oncall as _oncall, repsched as _repsched, webauthn as _webauthn
+    from . import cisrollup as _cisr, backups as _bkp, cfgchanges as _cc, certmon as _cm, svcmon as _sm, syslogd as _sl, auto_evidence as _aev, cfgcopy as _ccopy, cisattest as _cat, segmentation_matrix as _segm, topo as _topo, auditlog as _auditlog, certauto as _certauto, container_agent as _container_agent, dcimx as _dcimx, enterprise_connectors as _entconn, awsposture as _awsp, cloudposture as _cloudp, evidencepkg as _evpkg, integrations_hub as _inthub, monv2 as _monv2, profiles as _profiles, problems as _problems, oncall as _oncall, repsched as _repsched, webauthn as _webauthn, sessions as _sessions, useradmin as _useradmin, oidc as _oidc, jirapd as _jirapd, netcfg as _netcfg
 
     limit_n = max(5, min(int(top_n or 15), 50))
     now_dt = datetime.now(timezone.utc)
@@ -2525,6 +2525,11 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("oncall_escalation_readiness", "On-Call Escalation & Incident Coverage Readiness", "NIST SP 800-53 IR-4 / ISO 22301", "/api/v1/compliance/oncall-escalation-readiness-audit", lambda: _oncall.audit_oncall_escalation_readiness()),
         ("scheduled_report_delivery", "Scheduled Compliance Report Delivery & Ownership Hygiene", "NIST SP 800-53 CA-7 / FedRAMP ConMon", "/api/v1/compliance/scheduled-report-delivery-audit", lambda: _repsched.audit_scheduled_report_delivery()),
         ("webauthn_fido2_hygiene", "FIDO2 / WebAuthn Phishing-Resistant Credential Hygiene", "OMB M-22-09 / NIST SP 800-63B AAL3", "/api/v1/compliance/webauthn-fido2-hygiene-audit", lambda: _webauthn.audit_webauthn_fido2_hygiene()),
+        ("user_session_hygiene", "Active User Session Lifetime & Revocation Hygiene", "NIST SP 800-53 AC-12 / OWASP ASVS", "/api/v1/compliance/user-session-hygiene-audit", lambda: _sessions.audit_user_session_hygiene()),
+        ("password_reset_token_hygiene", "Password Reset Token Expiry & Credential Recovery Hygiene", "NIST SP 800-63B / OWASP ASVS 2.5", "/api/v1/compliance/password-reset-token-audit", lambda: _useradmin.audit_password_reset_token_hygiene()),
+        ("oidc_mtls_binding_hygiene", "OIDC Federation State & mTLS Client-Cert Binding Hygiene", "OMB M-22-09 / RFC 8705 / NIST IA-2", "/api/v1/compliance/oidc-mtls-binding-audit", lambda: _oidc.audit_oidc_mtls_binding_hygiene()),
+        ("itsm_jira_pd_sync", "ITSM Jira & PagerDuty Connector Sync Reliability", "ITIL v4 / NIST SP 800-53 IR-6", "/api/v1/compliance/itsm-jira-pd-sync-audit", lambda: _jirapd.audit_itsm_jira_pd_sync()),
+        ("infra_config_drift", "Infrastructure Config Target & Unacknowledged Drift Hygiene", "NIST SP 800-53 CM-3 / CIS v8 4.1", "/api/v1/compliance/infra-config-drift-audit", lambda: _netcfg.audit_infra_config_drift()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}

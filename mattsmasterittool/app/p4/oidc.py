@@ -996,3 +996,83 @@ def tick():
 
 
 JINJA = {}
+
+
+# ── Pillar 108: OIDC Federation State & mTLS Client-Cert Binding Hygiene ──────
+
+def audit_oidc_mtls_binding_hygiene(*, top_n: int = 25) -> dict:
+    """Audit oidc_auth_state and oidc_mtls_links for expired unpurged OIDC states, insecure HTTP redirect URIs, and incomplete mTLS bindings."""
+    from datetime import datetime, timezone
+    import time as _time
+    now_iso = datetime.now(timezone.utc).isoformat()
+    now_ep = _time.time()
+    try:
+        states = [dict(r) for r in q("SELECT state, redirect_uri, expires_at, used FROM oidc_auth_state ORDER BY created_at DESC LIMIT 500")]
+    except Exception:
+        states = []
+    try:
+        links = [dict(r) for r in q("SELECT id, user_id, subject_dn, san_upn, updated_by FROM oidc_mtls_links ORDER BY id DESC LIMIT 500")]
+    except Exception:
+        links = []
+    expired_states = [x for x in states if int(x.get("used") or 0) == 0 and float(x.get("expires_at") or 0) < now_ep]
+    insecure_redir = [x for x in states if (x.get("redirect_uri") or "").lower().startswith("http://") and "localhost" not in (x.get("redirect_uri") or "").lower() and "127.0.0.1" not in (x.get("redirect_uri") or "")]
+    incomplete_mtls = [l for l in links if not (l.get("subject_dn") or "").strip() and not (l.get("san_upn") or "").strip()]
+    findings = []
+    for x in insecure_redir[:top_n]:
+        findings.append({
+            "severity": "critical",
+            "category": "insecure_oidc_redirect_uri",
+            "detail": f"OIDC auth state uses cleartext HTTP redirect URI: {x.get('redirect_uri')}.",
+        })
+    for l in incomplete_mtls[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "incomplete_mtls_cert_binding",
+            "user_id": l.get("user_id"),
+            "detail": f"mTLS link #{l.get('id')} for user_id={l.get('user_id')} has neither subject_dn nor san_upn bound.",
+        })
+    if expired_states:
+        findings.append({
+            "severity": "low",
+            "category": "unpurged_expired_oidc_states",
+            "detail": f"{len(expired_states)} expired unused OIDC auth state row(s) remain unpurged.",
+        })
+    score = 100
+    score -= min(45, len(insecure_redir) * 30)
+    score -= min(35, len(incomplete_mtls) * 15)
+    score -= min(20, len(expired_states) * 5)
+    score = max(0, score)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.compliance.oidc_mtls_binding_hygiene.v1",
+        "generated_at": now_iso,
+        "score": score,
+        "grade": grade,
+        "summary": {
+            "total_states": len(states),
+            "expired_unused_states": len(expired_states),
+            "insecure_redirect_uris": len(insecure_redir),
+            "mtls_links": len(links),
+            "incomplete_mtls_links": len(incomplete_mtls),
+        },
+        "findings": findings[:top_n],
+        "findings_count": len(findings),
+    }
+
+
+@router.get("/api/v1/compliance/oidc-mtls-binding-audit")
+def api_oidc_mtls_binding_audit(request: Request, top_n: int = 25, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_oidc_mtls_binding_hygiene(top_n=max(1, min(int(top_n), 200)))
+    if (format or "").lower() == "md":
+        sm = data["summary"]
+        lines = [
+            f"# OIDC Federation State & mTLS Client-Cert Binding Hygiene ({data['grade']} / {data['score']})",
+            f"- States: {sm['total_states']} (expired {sm['expired_unused_states']}, HTTP redirects {sm['insecure_redirect_uris']}) | mTLS Links: {sm['mtls_links']} (incomplete {sm['incomplete_mtls_links']})",
+        ]
+        for f in data["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return JSONResponse(data)

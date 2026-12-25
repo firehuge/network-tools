@@ -127,6 +127,11 @@ def test_enterprise_server_posture_aggregates_all_12_pillars_and_markdown(monkey
         "oncall_escalation_readiness",
         "scheduled_report_delivery",
         "webauthn_fido2_hygiene",
+        "user_session_hygiene",
+        "password_reset_token_hygiene",
+        "oidc_mtls_binding_hygiene",
+        "itsm_jira_pd_sync",
+        "infra_config_drift",
         } == keys
 
         md = grc._enterprise_server_posture_markdown(rep)

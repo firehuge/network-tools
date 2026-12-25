@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 9.5.0-beta.1 (2026-12-25) — Ed25519-Signed Milestone
+- **NARA M-23-07 / SEC 17a-4 WORM Electronic Records & FOIA/DSR SLA Auditor (`v920-nara-foia-records-governance-audit`):** Added `GET /api/v1/contracts/nara-foia-records-governance-audit` (+ `?format=md`), `k_nara_foia_record_schedules`, and seeded demo data.
+- **Software Supply-Chain Registry Egress, Cloud IMDSv2/SSRF Guard, Mainframe TN3270E/MQ Enclave & Zero-Trust Micro-Perimeter Drift Suite (`v940-fw-milestone-950-mega-suite`):** Added 4 flagship enterprise network/security auditors.
+- **Ed25519-Signed GitHub Prerelease (`mmit-v9.5.0-beta.1`):** Consolidates all `9.1.0-beta.1` through `9.5.0-beta.1` additions (including the **200+ Combined Posture Domains & Pillars** milestone, Section 508/VPAT, GSA MAS PRC/MFC, NARA/FOIA, and 20 new enterprise network/security auditors) into a signed CycloneDX SBOM + tarball/wheel/installer prerelease.
+
 ## 9.4.0-beta.1 (2026-12-25)
 - **Secrets Vault/KMS Perimeter, ERP Financial Enclave, OTel/Prometheus Observability & IPv6 RA-Guard Suite (`v930-fw-vault-erp-otel-v6ra-suite`):** Added 4 enterprise network/security auditors (`fw_secrets_vault_kms_network_perimeter_auditor`, `fw_erp_sap_oracle_financial_enclave_auditor`, `fw_observability_otel_prometheus_telemetry_auditor`, `fw_ipv6_ndp_ra_guard_slaac_hardening_auditor`).
 

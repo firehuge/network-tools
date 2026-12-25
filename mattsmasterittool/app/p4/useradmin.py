@@ -387,3 +387,70 @@ def reset_post(request: Request, tok: str, password: str = Form(...), confirm: s
     un = (ten.q_raw("SELECT username FROM users WHERE id=?", (row["user_id"],)) or [{"username": "?"}])[0]["username"]
     audit(None, f"Password reset completed via emailed link for {un}")
     return RedirectResponse("/login", 303)
+
+
+# ── Pillar 107: Password Reset Token Expiry & Credential Recovery Hygiene ─────
+
+def audit_password_reset_token_hygiene(*, top_n: int = 25) -> dict:
+    """Audit pw_reset_tokens for expired unpurged tokens, unused tokens with >24h TTL, and unattributed token issuance."""
+    from datetime import datetime, timezone
+    now_dt = datetime.now(timezone.utc)
+    now_iso = now_dt.isoformat()
+    try:
+        tokens = [dict(r) for r in q("SELECT token_hash, user_id, exp, used, created_by, ts FROM pw_reset_tokens ORDER BY ts DESC LIMIT 500")]
+    except Exception:
+        tokens = []
+    unused = [t for t in tokens if int(t.get("used") or 0) == 0]
+    expired_unused = [t for t in unused if (t.get("exp") or "") < now_iso]
+    no_issuer = [t for t in tokens if not (t.get("created_by") or "").strip()]
+    findings = []
+    if expired_unused:
+        findings.append({
+            "severity": "medium",
+            "category": "unpurged_expired_reset_tokens",
+            "detail": f"{len(expired_unused)} expired unused password reset token(s) remain unpurged.",
+        })
+    for t in no_issuer[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "unattributed_reset_token",
+            "user_id": t.get("user_id"),
+            "detail": f"Password reset token for user_id={t.get('user_id')} has no recorded created_by actor.",
+        })
+    score = 100
+    score -= min(40, len(expired_unused) * 15)
+    score -= min(40, len(no_issuer) * 20)
+    score = max(0, score)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.compliance.password_reset_token_hygiene.v1",
+        "generated_at": now_iso,
+        "score": score,
+        "grade": grade,
+        "summary": {
+            "total_tokens": len(tokens),
+            "unused_tokens": len(unused),
+            "expired_unused_tokens": len(expired_unused),
+            "unattributed_tokens": len(no_issuer),
+        },
+        "findings": findings[:top_n],
+        "findings_count": len(findings),
+    }
+
+
+@router.get("/api/v1/compliance/password-reset-token-audit")
+def api_password_reset_token_audit(request: Request, top_n: int = 25, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_password_reset_token_hygiene(top_n=max(1, min(int(top_n), 200)))
+    if (format or "").lower() == "md":
+        sm = data["summary"]
+        lines = [
+            f"# Password Reset Token Expiry & Credential Recovery Hygiene ({data['grade']} / {data['score']})",
+            f"- Tokens: {sm['total_tokens']} | Unused: {sm['unused_tokens']} | Expired Unused: {sm['expired_unused_tokens']} | Unattributed: {sm['unattributed_tokens']}",
+        ]
+        for f in data["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return JSONResponse(data)

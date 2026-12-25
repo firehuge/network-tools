@@ -484,3 +484,83 @@ def admin_end(request: Request, u=Depends(user), ref: str = Form("")):
         return _go("/settings/sessions", "No such session")
     end(r["sid"], "admin", r["created"]); audit(u, f"session ended by an administrator: {r['username']} (from {r.get('ip') or '?'})")
     return _go("/settings/sessions", "Session ended")
+
+
+# ── Pillar 106: Active User Session Lifetime & Revocation Hygiene Auditor ─────
+
+def audit_user_session_hygiene(*, top_n: int = 25) -> dict:
+    """Audit user_sessions for long-lived (>24h) active sessions, stale idle (>12h) active sessions, and high concurrent sessions per user."""
+    from datetime import datetime, timezone
+    import time as _time
+    now_iso = datetime.now(timezone.utc).isoformat()
+    now_ep = _time.time()
+    try:
+        active = [dict(r) for r in q("SELECT sid, ref, uid, role, created, last_seen, ip, state FROM user_sessions WHERE lower(COALESCE(state,''))='active' ORDER BY created ASC LIMIT 1000")]
+    except Exception:
+        active = []
+    long_lived = [x for x in active if x.get("created") and (now_ep - float(x["created"])) > 86400]
+    stale_idle = [x for x in active if x.get("last_seen") and (now_ep - float(x["last_seen"])) > 43200]
+    per_uid = {}
+    for x in active:
+        per_uid[x.get("uid")] = per_uid.get(x.get("uid"), 0) + 1
+    excessive_users = [uid for uid, cnt in per_uid.items() if cnt > 5]
+    findings = []
+    for x in long_lived[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "long_lived_active_session",
+            "session_ref": x.get("ref") or x.get("sid"),
+            "detail": f"Active session for uid={x.get('uid')} ({x.get('role')}) has exceeded 24h maximum lifetime.",
+        })
+    for x in stale_idle[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "stale_idle_active_session",
+            "session_ref": x.get("ref") or x.get("sid"),
+            "detail": f"Active session for uid={x.get('uid')} has been idle for >12 hours without revocation.",
+        })
+    for uid in excessive_users[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "excessive_concurrent_sessions",
+            "user_id": uid,
+            "detail": f"User #{uid} holds {per_uid[uid]} concurrent active sessions (>5 threshold).",
+        })
+    score = 100
+    score -= min(40, len(long_lived) * 15)
+    score -= min(35, len(stale_idle) * 10)
+    score -= min(25, len(excessive_users) * 15)
+    score = max(0, score)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.compliance.user_session_hygiene.v1",
+        "generated_at": now_iso,
+        "score": score,
+        "grade": grade,
+        "summary": {
+            "active_sessions": len(active),
+            "long_lived_sessions": len(long_lived),
+            "stale_idle_sessions": len(stale_idle),
+            "excessive_concurrent_users": len(excessive_users),
+        },
+        "findings": findings[:top_n],
+        "findings_count": len(findings),
+    }
+
+
+@router.get("/api/v1/compliance/user-session-hygiene-audit")
+def api_user_session_hygiene_audit(request: Request, top_n: int = 25, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_user_session_hygiene(top_n=max(1, min(int(top_n), 200)))
+    if (format or "").lower() == "md":
+        sm = data["summary"]
+        lines = [
+            f"# Active User Session Lifetime & Revocation Hygiene ({data['grade']} / {data['score']})",
+            f"- Active Sessions: {sm['active_sessions']} | Long-Lived (>24h): {sm['long_lived_sessions']} | Stale Idle (>12h): {sm['stale_idle_sessions']} | Excessive Concurrent Users: {sm['excessive_concurrent_users']}",
+        ]
+        for f in data["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return JSONResponse(data)
