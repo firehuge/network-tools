@@ -1008,3 +1008,202 @@ def api_list_cp9_backup_restore_verifications(request: Request, limit: int = 25)
         "tests": rows,
         "count": total,
     })
+
+
+from datetime import datetime, timezone
+from fastapi.responses import PlainTextResponse
+
+def _parse_iso_dt(val: str):
+    if not val:
+        return None
+    s = str(val).strip()
+    if not s:
+        return None
+    if s.endswith("Z"):
+        s = s[:-1] + "+00:00"
+    for fmt in (None, "%Y-%m-%d %H:%M:%S", "%Y-%m-%d"):
+        try:
+            if fmt is None:
+                dt = datetime.fromisoformat(s)
+            else:
+                dt = datetime.strptime(s[:19], fmt)
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            return dt
+        except Exception:
+            continue
+    return None
+
+
+def audit_pki_tls_lifecycle(warning_days: int = 30, max_lifetime_days: int = 47) -> dict:
+    """Audit PKI & TLS certificates against NIST SP 800-52r2, FIPS 140-3 key sizes, CA/B Forum 47-day readiness, and PQC posture."""
+    now_dt = datetime.now(timezone.utc)
+    warn_d = max(1, min(int(warning_days or 30), 365))
+    max_life = max(7, min(int(max_lifetime_days or 47), 825))
+
+    rows = [
+        dict(r)
+        for r in q(
+            "SELECT id, name, host, port, subject, issuer, key_type, key_size, sig_alg, "
+            "not_before, not_after, auto_renew, renew_days, status, owner_group "
+            "FROM certs ORDER BY id ASC"
+        )
+    ]
+
+    items = []
+    expired_count = 0
+    expiring_soon_count = 0
+    weak_crypto_count = 0
+    unautomated_count = 0
+    cab_47day_ready_count = 0
+    pqc_ready_count = 0
+    total_penalty = 0
+
+    for c in rows:
+        findings = []
+        penalty = 0
+        nb = _parse_iso_dt(c.get("not_before") or "")
+        na = _parse_iso_dt(c.get("not_after") or "")
+        days_left = None
+        validity_days = None
+
+        if na is not None:
+            days_left = int((na - now_dt).total_seconds() // 86400)
+            if days_left < 0:
+                expired_count += 1
+                findings.append({"severity": "critical", "code": "CERT_EXPIRED", "detail": f"Expired {abs(days_left)}d ago"})
+                penalty += 30
+            elif days_left <= 14:
+                expiring_soon_count += 1
+                findings.append({"severity": "high", "code": "CERT_EXPIRING_14D", "detail": f"Expires in {days_left}d"})
+                penalty += 18
+            elif days_left <= warn_d:
+                expiring_soon_count += 1
+                findings.append({"severity": "medium", "code": "CERT_EXPIRING_SOON", "detail": f"Expires in {days_left}d (<= {warn_d}d)"})
+                penalty += 10
+
+        if nb is not None and na is not None and na > nb:
+            validity_days = int((na - nb).total_seconds() // 86400)
+            if validity_days <= max_life:
+                cab_47day_ready_count += 1
+            else:
+                findings.append({
+                    "severity": "low",
+                    "code": "EXCEEDS_CAB_47DAY",
+                    "detail": f"Lifetime {validity_days}d exceeds {max_life}d CA/B Forum target",
+                })
+                penalty += 4
+
+        kt = str(c.get("key_type") or "").upper()
+        ks = int(c.get("key_size") or 0)
+        sig = str(c.get("sig_alg") or "").lower()
+
+        is_pqc = any(tok in kt or tok in sig for tok in ("ML-DSA", "MLDSA", "DILITHIUM", "SLH-DSA", "FALCON", "HYBRID"))
+        if is_pqc:
+            pqc_ready_count += 1
+
+        weak = False
+        if "md5" in sig or "sha1" in sig or "sha-1" in sig:
+            weak = True
+            findings.append({"severity": "critical", "code": "WEAK_SIG_ALG", "detail": f"Deprecated signature algorithm: {c.get('sig_alg')}"})
+            penalty += 25
+        if "RSA" in kt and ks and ks < 2048:
+            weak = True
+            findings.append({"severity": "critical", "code": "WEAK_RSA_KEY", "detail": f"RSA-{ks} below NIST SP 800-52r2 2048-bit floor"})
+            penalty += 25
+        elif ("EC" in kt or "ECDSA" in kt) and ks and ks < 256:
+            weak = True
+            findings.append({"severity": "high", "code": "WEAK_EC_KEY", "detail": f"ECDSA-{ks} below P-256 floor"})
+            penalty += 20
+        if weak:
+            weak_crypto_count += 1
+
+        auto_renew = bool(c.get("auto_renew"))
+        if not auto_renew:
+            unautomated_count += 1
+            findings.append({"severity": "medium", "code": "NO_AUTO_RENEW", "detail": "Manual renewal only; enable ACME/EST/SCEP automation"})
+            penalty += 8
+
+        cert_score = max(0, 100 - penalty)
+        total_penalty += penalty
+        items.append({
+            "id": c.get("id"),
+            "name": c.get("name") or c.get("host") or f"cert-{c.get('id')}",
+            "host": c.get("host") or "",
+            "port": c.get("port") or 443,
+            "issuer": c.get("issuer") or "",
+            "key_type": kt or "UNKNOWN",
+            "key_size": ks,
+            "sig_alg": c.get("sig_alg") or "",
+            "days_left": days_left,
+            "validity_days": validity_days,
+            "auto_renew": auto_renew,
+            "pqc_ready": is_pqc,
+            "score": cert_score,
+            "findings": findings,
+        })
+
+    total = len(items)
+    score = max(0, int(round(100 - (total_penalty / max(1, total))))) if total else 100
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+
+    return {
+        "audited_at": now_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "frameworks": ["NIST SP 800-52 Rev 2", "FIPS 140-3", "CA/B Forum 47-Day Lifecycle", "NIST PQC ML-DSA"],
+        "summary": {
+            "total_certs": total,
+            "score": score,
+            "grade": grade,
+            "expired_count": expired_count,
+            "expiring_soon_count": expiring_soon_count,
+            "weak_crypto_count": weak_crypto_count,
+            "unautomated_count": unautomated_count,
+            "cab_47day_ready_count": cab_47day_ready_count,
+            "pqc_ready_count": pqc_ready_count,
+        },
+        "thresholds": {"warning_days": warn_d, "max_lifetime_days": max_life},
+        "certificates": items,
+    }
+
+
+def _pki_tls_audit_markdown(report: dict) -> str:
+    s = report["summary"]
+    lines = [
+        "# PKI & TLS Certificate Lifecycle Compliance Audit",
+        "",
+        f"- **Audited At:** {report['audited_at']}",
+        f"- **Overall Score:** {s['score']}/100 (Grade {s['grade']})",
+        f"- **Certificates Audited:** {s['total_certs']}",
+        f"- **Expired / Expiring Soon:** {s['expired_count']} / {s['expiring_soon_count']}",
+        f"- **Weak Crypto (NIST 800-52r2):** {s['weak_crypto_count']}",
+        f"- **Manual Renewal (No Auto-Renew):** {s['unautomated_count']}",
+        f"- **CA/B Forum 47-Day Ready:** {s['cab_47day_ready_count']} / {s['total_certs']}",
+        f"- **PQC / Hybrid Ready:** {s['pqc_ready_count']} / {s['total_certs']}",
+        "",
+        "| Certificate | Host | Key | Days Left | Auto-Renew | Score | Findings |",
+        "|---|---|---|---:|---|---:|---|",
+    ]
+    for item in report["certificates"]:
+        f_txt = ", ".join(f["code"] for f in item["findings"]) or "CLEAN"
+        dl = str(item["days_left"]) if item["days_left"] is not None else "n/a"
+        lines.append(
+            f"| {item['name']} | {item['host']}:{item['port']} | {item['key_type']}-{item['key_size']} | {dl} | {'yes' if item['auto_renew'] else 'no'} | {item['score']} | {f_txt} |"
+        )
+    return chr(10).join(lines) + chr(10)
+
+
+@router.get("/api/v1/compliance/pki-tls-audit")
+def api_pki_tls_lifecycle_audit(request: Request, warning_days: int = 30, max_lifetime_days: int = 47, format: str = "json"):
+    from . import apiq
+
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        u = user(request)
+        require(u, *VIEW)
+
+    report = audit_pki_tls_lifecycle(warning_days=warning_days, max_lifetime_days=max_lifetime_days)
+    if str(format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_pki_tls_audit_markdown(report), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(report)

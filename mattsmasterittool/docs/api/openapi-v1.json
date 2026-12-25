@@ -20091,6 +20091,101 @@
         ]
       }
     },
+    "/api/v1/compliance/pki-tls-audit": {
+      "get": {
+        "operationId": "auditPkiTlsLifecycle",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "warning_days",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_lifetime_days",
+            "required": false,
+            "schema": {
+              "default": 47,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit PKI and TLS certificate lifecycle compliance (NIST SP 800-52r2, CA/B Forum 47-day, PQC readiness)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/risk-waivers": {
       "get": {
         "description": "Returns organization-scoped policy exceptions and risk waivers with mandatory compensating controls, hard expiration buckets (expired, expiring_14d, expiring_30d, active), POA&M links, Evidence Vault artifact links, and a summary rollup. Filter with org_id, status, expiry_bucket, severity, and q.",
@@ -53554,6 +53649,105 @@
         ]
       }
     },
+    "/api/v1/network/siem-logging/audit": {
+      "post": {
+        "description": "Audits remote syslog forwarding, TLS/6514 log encryption, NTP time sync, session/deny logging, admin audit trails, and legacy SNMPv1/v2c exposure across 7 firewall/router vendors.",
+        "operationId": "auditFirewallSiemLogging",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "checks": {
+                      "description": "Per-control logging & telemetry check outcomes",
+                      "type": "array"
+                    },
+                    "generated_at": {
+                      "description": "UTC ISO timestamp of evaluation",
+                      "type": "string"
+                    },
+                    "logging_grade": {
+                      "description": "Logging readiness letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "logging_score": {
+                      "description": "OMB M-21-31 & NIST SP 800-92 logging readiness score (0-100)",
+                      "type": "integer"
+                    },
+                    "omb_m2131_tier": {
+                      "description": "Estimated OMB M-21-31 Event Logging Maturity Tier (EL0-EL3)",
+                      "type": "string"
+                    },
+                    "recommendations": {
+                      "description": "Prioritized logging & SIEM hardening actions",
+                      "type": "array"
+                    },
+                    "siem_ready": {
+                      "description": "Whether the device meets federal remote SIEM telemetry baseline",
+                      "type": "boolean"
+                    },
+                    "vendor": {
+                      "description": "Detected or specified firewall/router vendor",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit multi-vendor firewall logging & SIEM telemetry against OMB M-21-31 & NIST SP 800-92",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/vpn-audit": {
       "get": {
         "description": "Audits PAN-OS (GlobalProtect & IKE/IPsec), FortiGate (IPsec & SSL-VPN), Junos, pfSense, and Cisco IOS-XE/FTD configs for IKEv1/aggressive mode, weak DH groups (1/2/5), weak ciphers/hashes (DES/3DES/MD5/SHA-1), missing PFS, PSK auth, and MFA-less or split-tunnel remote access.",
@@ -61015,6 +61209,74 @@
         "summary": "List problems",
         "tags": [
           "Service desk"
+        ]
+      }
+    },
+    "/api/v1/proposals/capture-roi-audit": {
+      "get": {
+        "description": "Computes win rate by count and dollar value, B&P Capture ROI multiple, FAR 15.506 PTW price variance, top loss reasons, and active >=$1M Bid/No-Bid gate-review gaps (?agency=&format=markdown).",
+        "operationId": "getCaptureRoiAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "proposals:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Enterprise Bid/No-Bid gate scorecard, win-rate, PTW variance, and B&P Capture ROI analytics (JSON or Markdown)",
+        "tags": [
+          "Proposals"
         ]
       }
     },

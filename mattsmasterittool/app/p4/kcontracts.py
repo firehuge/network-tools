@@ -3051,3 +3051,1756 @@ def api_contracts_teaming_oci_audit(request: Request):
             headers={"Content-Disposition": 'attachment; filename="mmit-teaming-oci-audit.md"'},
         )
     return JSONResponse(rep)
+
+
+# --- v0.79 Live eCFR Title 48 (FAR/DFARS) & Title 32 (CMMC/DoD) Regulatory Tracker ---
+ECFR_HOST = "www.ecfr.gov"
+ECFR_MAX_BYTES = 6 * 1024 * 1024  # 6 MiB streaming cap (Title 48 ~3.9 MiB, Title 32 ~1.2 MiB)
+ECFR_TRACKED_TITLES = (48, 32)
+ECFR_KEY_PARTS = {
+    (48, "1"): ("FAR", "Federal Acquisition Regulations System"),
+    (48, "15"): ("FAR", "Contracting by Negotiation (Source Selection & Debriefing)"),
+    (48, "31"): ("FAR", "Contract Cost Principles & Procedures (DCAA / CAS)"),
+    (48, "32"): ("FAR", "Contract Financing & Prompt Payment Act"),
+    (48, "42"): ("FAR", "Contract Administration & Audit Services (CPARS / EVM)"),
+    (48, "52"): ("FAR", "Solicitation Provisions & Contract Clauses"),
+    (48, "204"): ("DFARS", "Administrative & Information Matters (Cyber / Safeguarding)"),
+    (48, "215"): ("DFARS", "Contracting by Negotiation (DoD Cost/Pricing)"),
+    (48, "252"): ("DFARS", "DoD Solicitation Provisions & Contract Clauses"),
+    (32, "117"): ("NISPOM (32 CFR 117)", "National Industrial Security Program Operating Manual"),
+    (32, "170"): ("CMMC (32 CFR 170)", "Cybersecurity Maturity Model Certification Program"),
+    (32, "236"): ("DIB CS (32 CFR 236)", "DoD Defense Industrial Base Cybersecurity Activities"),
+    (32, "2002"): ("CUI (32 CFR 2002)", "Controlled Unclassified Information"),
+}
+
+
+def _ecfr_https_get_json(path: str, timeout: int = 20) -> dict:
+    """Strict allow-listed HTTPS GET to www.ecfr.gov (no redirects, 6 MiB streaming cap)."""
+    if not path.startswith("/api/versioner/v1/"):
+        raise ValueError("Invalid eCFR versioner API path")
+    ctx = ssl.create_default_context()
+    hc = http.client.HTTPSConnection(ECFR_HOST, 443, timeout=timeout, context=ctx)
+    try:
+        hc.request(
+            "GET",
+            path,
+            headers={
+                "Host": ECFR_HOST,
+                "User-Agent": "MMIT-eCFR-Client/0.79",
+                "Accept": "application/json",
+            },
+        )
+        resp = hc.getresponse()
+        if resp.status != 200:
+            raise OSError(f"eCFR HTTP {resp.status} for {path}")
+        chunks = []
+        total = 0
+        while True:
+            buf = resp.read(65536)
+            if not buf:
+                break
+            total += len(buf)
+            if total > ECFR_MAX_BYTES:
+                raise OSError(f"eCFR response exceeded {ECFR_MAX_BYTES} byte cap")
+            chunks.append(buf)
+        return json.loads(b"".join(chunks).decode("utf-8"))
+    finally:
+        hc.close()
+
+
+def _classify_ecfr_part(title_num: int, chapter_id: str, part_id: str) -> tuple[str, int]:
+    """Return (regulatory_family, is_key_govcon) for a CFR part."""
+    key = (int(title_num), str(part_id).strip())
+    if key in ECFR_KEY_PARTS:
+        return ECFR_KEY_PARTS[key][0], 1
+    if int(title_num) == 48:
+        cid = str(chapter_id).strip()
+        if cid == "1":
+            return "FAR", 0
+        if cid == "2":
+            return "DFARS", 0
+        return "Agency FAR Supp", 0
+    if int(title_num) == 32:
+        return "DoD / National Defense", 0
+    return f"Title {title_num}", 0
+
+
+def parse_ecfr_structure(title_num: int, structure: dict) -> tuple[int, list[dict]]:
+    """Walk eCFR versioner structure JSON and return (chapter_count, part_rows)."""
+    chapters = structure.get("children") or []
+    parts: list[dict] = []
+
+    def _count_sections(node: dict) -> int:
+        cnt = 1 if node.get("type") == "section" else 0
+        for child in node.get("children") or []:
+            cnt += _count_sections(child)
+        return cnt
+
+    def _walk(node: dict, ch_id: str, ch_label: str) -> None:
+        ntype = node.get("type")
+        if ntype == "chapter":
+            ch_id = str(node.get("identifier") or "")[:32]
+            ch_label = str(node.get("label_description") or node.get("label") or "")[:200]
+        if ntype == "part":
+            pid = str(node.get("identifier") or "").strip()[:32]
+            plab = str(node.get("label_description") or node.get("label") or "").strip()[:260]
+            if pid and "[Reserved]" not in plab:
+                fam, is_key = _classify_ecfr_part(title_num, ch_id, pid)
+                parts.append({
+                    "title_num": int(title_num),
+                    "chapter_id": ch_id,
+                    "chapter_label": ch_label,
+                    "part_id": pid,
+                    "part_label": plab,
+                    "section_count": _count_sections(node),
+                    "regulatory_family": fam,
+                    "is_key_govcon": is_key,
+                })
+            return
+        for child in node.get("children") or []:
+            _walk(child, ch_id, ch_label)
+
+    for ch in chapters:
+        _walk(ch, "", "")
+    return len(chapters), parts
+
+
+def sync_ecfr_titles(titles: tuple[int, ...] = ECFR_TRACKED_TITLES) -> dict:
+    """Live-sync Title 48 (FAR/DFARS) and Title 32 (CMMC/DoD) metadata + structure from www.ecfr.gov."""
+    meta = _ecfr_https_get_json("/api/versioner/v1/titles.json")
+    by_num = {int(t["number"]): t for t in (meta.get("titles") or []) if t.get("number") is not None}
+    ts = now()
+    synced_titles = []
+    total_parts = 0
+    for tnum in titles:
+        tinfo = by_num.get(int(tnum))
+        if not tinfo:
+            continue
+        as_of = str(tinfo.get("up_to_date_as_of") or tinfo.get("latest_issue_date") or "")[:10]
+        if not re.match(r"^\d{4}-\d{2}-\d{2}$", as_of):
+            continue
+        struct = _ecfr_https_get_json(f"/api/versioner/v1/structure/{as_of}/title-{int(tnum)}.json")
+        ch_cnt, parts = parse_ecfr_structure(int(tnum), struct)
+        with conn() as c:
+            c.execute(
+                """INSERT INTO k_ecfr_titles
+                   (title_num, name, latest_amended_on, latest_issue_date, up_to_date_as_of,
+                    chapter_count, part_count, fetched_ts, source)
+                   VALUES (?,?,?,?,?,?,?,?,?)
+                   ON CONFLICT(title_num) DO UPDATE SET
+                    name=excluded.name,
+                    latest_amended_on=excluded.latest_amended_on,
+                    latest_issue_date=excluded.latest_issue_date,
+                    up_to_date_as_of=excluded.up_to_date_as_of,
+                    chapter_count=excluded.chapter_count,
+                    part_count=excluded.part_count,
+                    fetched_ts=excluded.fetched_ts,
+                    source=excluded.source""",
+                (
+                    int(tnum),
+                    str(tinfo.get("name") or f"Title {tnum}")[:200],
+                    str(tinfo.get("latest_amended_on") or "")[:10],
+                    str(tinfo.get("latest_issue_date") or "")[:10],
+                    as_of,
+                    ch_cnt,
+                    len(parts),
+                    ts,
+                    ECFR_HOST,
+                ),
+            )
+            c.execute("DELETE FROM k_ecfr_parts WHERE title_num=?", (int(tnum),))
+            for pr in parts:
+                c.execute(
+                    """INSERT OR REPLACE INTO k_ecfr_parts
+                       (title_num, chapter_id, chapter_label, part_id, part_label,
+                        section_count, regulatory_family, is_key_govcon, fetched_ts)
+                       VALUES (?,?,?,?,?,?,?,?,?)""",
+                    (
+                        pr["title_num"],
+                        pr["chapter_id"],
+                        pr["chapter_label"],
+                        pr["part_id"],
+                        pr["part_label"],
+                        pr["section_count"],
+                        pr["regulatory_family"],
+                        pr["is_key_govcon"],
+                        ts,
+                    ),
+                )
+        total_parts += len(parts)
+        synced_titles.append({
+            "title_num": int(tnum),
+            "name": tinfo.get("name"),
+            "latest_amended_on": tinfo.get("latest_amended_on"),
+            "up_to_date_as_of": as_of,
+            "chapter_count": ch_cnt,
+            "part_count": len(parts),
+        })
+    return {"synced_titles": synced_titles, "total_parts": total_parts, "fetched_ts": ts, "source": ECFR_HOST}
+
+
+def _ecfr_clause_counts() -> dict[str, int]:
+    """Count local k_clauses entries mapped by leading CFR part prefix (e.g. '52', '252')."""
+    counts: dict[str, int] = {}
+    for row in q("SELECT number FROM k_clauses"):
+        m = re.match(r"^(\d+)\.", str(row.get("number") or "").strip())
+        if m:
+            p = m.group(1)
+            counts[p] = counts.get(p, 0) + 1
+    return counts
+
+
+def ecfr_snapshot(title: int | None = None, family: str = "", query: str = "", key_only: bool = False, limit: int = 200) -> dict:
+    """Return cached eCFR Title 48 / Title 32 metadata, summary, key parts, and filtered parts."""
+    titles = [dict(r) for r in q("SELECT * FROM k_ecfr_titles ORDER BY title_num DESC")]
+    sql = "SELECT * FROM k_ecfr_parts WHERE 1=1"
+    args: list = []
+    if title in (32, 48):
+        sql += " AND title_num=?"
+        args.append(int(title))
+    if family:
+        fl = family.strip().lower()
+        if fl in ("far", "dfars"):
+            sql += " AND lower(regulatory_family) = ?"
+            args.append(fl)
+        else:
+            sql += " AND lower(regulatory_family) LIKE ?"
+            args.append(f"%{fl}%")
+    if query:
+        like = f"%{query.strip().lower()}%"
+        sql += " AND (lower(part_id) LIKE ? OR lower(part_label) LIKE ? OR lower(chapter_label) LIKE ?)"
+        args.extend([like, like, like])
+    if key_only:
+        sql += " AND is_key_govcon=1"
+    sql += " ORDER BY is_key_govcon DESC, title_num DESC, CAST(part_id AS INTEGER), part_id LIMIT ?"
+    args.append(max(1, min(int(limit), 500)))
+    clause_map = _ecfr_clause_counts()
+    parts = []
+    for r in q(sql, tuple(args)):
+        d = dict(r)
+        d["local_clause_count"] = clause_map.get(str(d["part_id"]), 0)
+        d["ecfr_url"] = f"https://www.ecfr.gov/current/title-{d['title_num']}/part-{d['part_id']}"
+        parts.append(d)
+    key_parts = [dict(r, local_clause_count=clause_map.get(str(r["part_id"]), 0))
+                 for r in q("SELECT * FROM k_ecfr_parts WHERE is_key_govcon=1 ORDER BY title_num DESC, CAST(part_id AS INTEGER)")]
+    total_indexed = (q("SELECT COUNT(*) c FROM k_ecfr_parts", one=True) or {}).get("c", 0)
+    total_clauses = (q("SELECT COUNT(*) c FROM k_clauses", one=True) or {}).get("c", 0)
+    return {
+        "titles": titles,
+        "summary": {
+            "titles_tracked": len(titles),
+            "parts_indexed": total_indexed,
+            "key_parts_count": len(key_parts),
+            "local_clauses_count": total_clauses,
+        },
+        "key_parts": key_parts,
+        "parts": parts,
+        "source": ECFR_HOST,
+        "cached": bool(titles),
+    }
+
+
+@router.get("/contracts/ecfr", response_class=HTMLResponse)
+def contracts_ecfr_page(
+    request: Request,
+    title: str = "",
+    family: str = "",
+    q_text: str = "",
+    key_only: str = "",
+    msg: str = "",
+    u=Depends(user),
+):
+    _gate(u)
+    t_num = int(title) if title in ("32", "48") else None
+    snap = ecfr_snapshot(
+        title=t_num,
+        family=family,
+        query=q_text,
+        key_only=(key_only == "1"),
+        limit=200,
+    )
+    return render(
+        request,
+        "kcontracts_ecfr.html",
+        u=u,
+        msg=msg,
+        title_filter=title,
+        family_filter=family,
+        q_filter=q_text,
+        key_only=(key_only == "1"),
+        snap=snap,
+        can_sync=can_write(u),
+        tabs=[(h, l, h == "/contracts/ecfr") for h, l in TOP],
+    )
+
+
+@router.post("/contracts/ecfr/sync")
+def contracts_ecfr_sync(u=Depends(user)):
+    _gate(u)
+    if not can_write(u):
+        raise HTTPException(403, f"Needs the {R.label('Contracts')} role")
+    try:
+        res = sync_ecfr_titles()
+    except (OSError, ValueError) as exc:
+        return go("/contracts/ecfr", f"eCFR sync failed: {str(exc)[:140]}")
+    audit(u, f"ecfr_sync titles={len(res['synced_titles'])} parts={res['total_parts']}")
+    return go("/contracts/ecfr", f"Synced {len(res['synced_titles'])} eCFR titles ({res['total_parts']} parts)")
+
+
+@router.get("/contracts/ecfr/export.csv")
+def contracts_ecfr_export_csv(
+    title: str = "",
+    family: str = "",
+    q_text: str = "",
+    key_only: str = "",
+    u=Depends(user),
+):
+    _gate(u)
+    import csv, io
+    from fastapi.responses import Response
+    from .. import csvsafe
+    t_num = int(title) if title in ("32", "48") else None
+    snap = ecfr_snapshot(title=t_num, family=family, query=q_text, key_only=(key_only == "1"), limit=500)
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow([csvsafe.safe_cell(x) for x in (
+        "CFR Title", "Chapter", "Part", "Regulatory Family", "Part Title",
+        "Sections", "Key GovCon/Cyber", "Local Clause Library Matches", "eCFR URL", "Fetched",
+    )])
+    for r in snap["parts"]:
+        w.writerow([csvsafe.safe_cell(x) for x in (
+            f"Title {r['title_num']}",
+            f"Ch {r['chapter_id']} - {r['chapter_label']}",
+            f"Part {r['part_id']}",
+            r["regulatory_family"],
+            r["part_label"],
+            r["section_count"],
+            "Yes" if r["is_key_govcon"] else "No",
+            r["local_clause_count"],
+            r["ecfr_url"],
+            r["fetched_ts"],
+        )])
+    return Response(
+        buf.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="mmit-ecfr-far-cmmc.csv"'},
+    )
+
+
+@router.get("/api/v1/contracts/ecfr")
+def api_contracts_ecfr(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    t_str = str(p.get("title") or "").strip()
+    t_num = int(t_str) if t_str in ("32", "48") else None
+    family = str(p.get("family") or "").strip()[:60]
+    query = str(p.get("q") or "").strip()[:120]
+    key_only = str(p.get("key_only") or "").strip() in ("1", "true", "yes")
+    refresh = str(p.get("refresh") or "").strip() in ("1", "true", "yes")
+    if refresh:
+        try:
+            sync_ecfr_titles((t_num,) if t_num else ECFR_TRACKED_TITLES)
+        except (OSError, ValueError) as exc:
+            raise ApiError(502, "upstream_error", f"eCFR sync failed: {str(exc)[:140]}")
+    snap = ecfr_snapshot(title=t_num, family=family, query=query, key_only=key_only, limit=200)
+    return JSONResponse(snap)
+
+
+# ── v0.81: Live Federal Register FAR/DFARS/CMMC Rule Watch & 1-Click Proposal/BOE Evidence Pack ──
+
+FEDREG_HOST = "www.federalregister.gov"
+FEDREG_MAX_BYTES = 2 * 1024 * 1024
+
+
+def _fedreg_https_get_json(path: str, timeout: int = 20) -> dict:
+    """Strict pinned HTTPS GET to www.federalregister.gov (no redirects, 2 MiB cap)."""
+    import http.client
+    if not path.startswith("/api/v1/"):
+        raise ValueError("invalid Federal Register API path")
+    c = http.client.HTTPSConnection(FEDREG_HOST, timeout=timeout)
+    try:
+        c.request(
+            "GET",
+            path,
+            headers={
+                "User-Agent": "MMIT-GovCon-Intel/0.81",
+                "Accept": "application/json",
+            },
+        )
+        r = c.getresponse()
+        if r.status != 200:
+            raise ValueError(f"Federal Register HTTP {r.status}")
+        raw = r.read(FEDREG_MAX_BYTES + 1)
+        if len(raw) > FEDREG_MAX_BYTES:
+            raise ValueError("Federal Register payload exceeded 2 MiB cap")
+        data = json.loads(raw.decode("utf-8", "replace"))
+        if not isinstance(data, dict):
+            raise ValueError("Federal Register response was not a JSON object")
+        return data
+    finally:
+        c.close()
+
+
+def sync_federal_register_rules(term: str = "FAR DFARS CMMC", limit: int = 25) -> dict:
+    """Sync live Federal Register FAR/DFARS/CMMC/NIST rules & notices into k_fedreg_rules."""
+    clean_term = (term or "FAR DFARS CMMC").strip()[:120]
+    per_page = max(1, min(int(limit or 25), 50))
+    qs = urllib.parse.urlencode({
+        "per_page": per_page,
+        "order": "newest",
+        "conditions[term]": clean_term,
+    })
+    data = _fedreg_https_get_json(f"/api/v1/documents.json?{qs}")
+    now = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    results = data.get("results") or []
+    synced = 0
+    with conn() as c:
+        for doc in results:
+            dnum = str(doc.get("document_number") or "").strip()[:40]
+            if not dnum:
+                continue
+            agencies = [
+                str(a.get("name") or a.get("raw_name") or "").strip()[:120]
+                for a in (doc.get("agencies") or [])
+                if isinstance(a, dict)
+            ]
+            cfrs = [
+                f"{x.get('title')} CFR {x.get('part')}"
+                for x in (doc.get("cfr_references") or [])
+                if isinstance(x, dict) and x.get("title")
+            ]
+            c.execute(
+                """INSERT INTO k_fedreg_rules
+                   (document_number, doc_type, title, publication_date, agencies_json,
+                    abstract, html_url, cfr_references_json, search_term, fetched_ts)
+                   VALUES(?,?,?,?,?,?,?,?,?,?)
+                   ON CONFLICT(document_number) DO UPDATE SET
+                    doc_type=excluded.doc_type,
+                    title=excluded.title,
+                    publication_date=excluded.publication_date,
+                    agencies_json=excluded.agencies_json,
+                    abstract=excluded.abstract,
+                    html_url=excluded.html_url,
+                    cfr_references_json=excluded.cfr_references_json,
+                    search_term=excluded.search_term,
+                    fetched_ts=excluded.fetched_ts""",
+                (
+                    dnum,
+                    str(doc.get("type") or "")[:40],
+                    str(doc.get("title") or "")[:300],
+                    str(doc.get("publication_date") or "")[:20],
+                    json.dumps(agencies),
+                    str(doc.get("abstract") or "")[:1200],
+                    str(doc.get("html_url") or "")[:300],
+                    json.dumps(cfrs),
+                    clean_term,
+                    now,
+                ),
+            )
+            synced += 1
+    return {"synced": synced, "total_matching": int(data.get("count") or synced), "term": clean_term, "fetched_ts": now, "source": FEDREG_HOST}
+
+
+def federal_register_snapshot(doc_type: str = "", query: str = "", limit: int = 50) -> dict:
+    sql = "SELECT * FROM k_fedreg_rules WHERE 1=1"
+    args: list = []
+    if doc_type:
+        sql += " AND LOWER(doc_type)=LOWER(?)"
+        args.append(doc_type.strip()[:40])
+    if query:
+        like = f"%{query.strip()[:120]}%"
+        sql += " AND (title LIKE ? OR abstract LIKE ? OR document_number LIKE ?)"
+        args.extend([like, like, like])
+    sql += " ORDER BY publication_date DESC, document_number DESC LIMIT ?"
+    args.append(max(1, min(int(limit or 50), 200)))
+    rows = []
+    for r in q(sql, tuple(args)):
+        d = dict(r)
+        try:
+            d["agencies"] = json.loads(d.pop("agencies_json") or "[]")
+        except Exception:
+            d["agencies"] = []
+        try:
+            d["cfr_references"] = json.loads(d.pop("cfr_references_json") or "[]")
+        except Exception:
+            d["cfr_references"] = []
+        rows.append(d)
+    total = (q("SELECT COUNT(*) c FROM k_fedreg_rules", one=True) or {}).get("c", 0)
+    return {"rules": rows, "count": len(rows), "total_cached": total, "source": FEDREG_HOST}
+
+
+def _safe_count_sql(sql: str, args: tuple = ()) -> int:
+    try:
+        row = q(sql, args, one=True)
+        return int((row or {}).get("c") or 0)
+    except Exception:
+        return 0
+
+
+def _safe_rows(sql: str, args: tuple = ()) -> list[dict]:
+    try:
+        return [dict(r) for r in q(sql, args)]
+    except Exception:
+        return []
+
+
+def build_proposal_boe_evidence_pack(opp_id: int | None = None) -> dict:
+    """Build a 1-click Red-Team / DCAA Proposal & BOE Evidence Pack across MMIT GovCon tables."""
+    now = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    opp_row = None
+    if opp_id is not None:
+        rows = _safe_rows("SELECT id, number, name, customer_name, opp_type, stage, value, pwin, close_date FROM bd_opps WHERE id=?", (int(opp_id),))
+        opp_row = rows[0] if rows else None
+
+    if opp_row:
+        reqs_total = _safe_count_sql("SELECT COUNT(*) c FROM bd_requirements WHERE opp_id=?", (int(opp_id),))
+        reqs_done = _safe_count_sql("SELECT COUNT(*) c FROM bd_requirements WHERE opp_id=? AND LOWER(COALESCE(response_status,'')) IN ('complete','completed','reviewed','final','done')", (int(opp_id),))
+        models = _safe_rows("SELECT id, name, contract_type, target_margin_pct, status FROM price_models WHERE opp_id=? ORDER BY id DESC LIMIT 10", (int(opp_id),))
+    else:
+        reqs_total = _safe_count_sql("SELECT COUNT(*) c FROM bd_requirements")
+        reqs_done = _safe_count_sql("SELECT COUNT(*) c FROM bd_requirements WHERE LOWER(COALESCE(response_status,'')) IN ('complete','completed','reviewed','final','done')")
+        models = _safe_rows("SELECT id, name, contract_type, target_margin_pct, status FROM price_models ORDER BY id DESC LIMIT 10")
+
+    opps_active = _safe_count_sql("SELECT COUNT(*) c FROM bd_opps")
+    lcats_count = _safe_count_sql("SELECT COUNT(*) c FROM price_lcats")
+    bls_cpi_rows = _safe_count_sql("SELECT COUNT(*) c FROM price_bls_cpi_cache")
+    treasury_rows = _safe_count_sql("SELECT COUNT(*) c FROM price_treasury_rates_cache")
+    holidays_rows = _safe_count_sql("SELECT COUNT(*) c FROM price_fed_holidays_cache")
+    teaming_rows = _safe_count_sql("SELECT COUNT(*) c FROM teaming")
+    past_perf_rows = _safe_count_sql("SELECT COUNT(*) c FROM k_past_perf")
+    cpars_rows = _safe_count_sql("SELECT COUNT(*) c FROM k_cpars")
+    evm_rows = _safe_count_sql("SELECT COUNT(*) c FROM k_evm")
+    ecfr_titles = _safe_rows("SELECT title_num, title_name, up_to_date_as_of, latest_amended_on, part_count FROM k_ecfr_titles ORDER BY title_num DESC")
+    ecfr_parts_count = _safe_count_sql("SELECT COUNT(*) c FROM k_ecfr_parts")
+    fedreg_count = _safe_count_sql("SELECT COUNT(*) c FROM k_fedreg_rules")
+    fedreg_recent = _safe_rows("SELECT document_number, doc_type, publication_date, title, html_url FROM k_fedreg_rules ORDER BY publication_date DESC LIMIT 5")
+
+    checks = [
+        {"id": "capture_opps", "domain": "Capture & Compliance", "label": "Active capture pipeline populated", "passed": opps_active > 0, "evidence": f"{opps_active} opportunities"},
+        {"id": "compliance_matrix", "domain": "Capture & Compliance", "label": "RFP compliance matrix shredded", "passed": reqs_total > 0, "evidence": f"{reqs_done}/{reqs_total} requirements complete"},
+        {"id": "boe_models", "domain": "Pricing & BOE", "label": "Structured BOE / pricing models present", "passed": len(models) > 0, "evidence": f"{len(models)} pricing models, {lcats_count} LCATs"},
+        {"id": "bls_escalation", "domain": "Pricing & BOE", "label": "BLS CPI-U escalation benchmarks cached", "passed": bls_cpi_rows > 0, "evidence": f"{bls_cpi_rows} CPI-U series points"},
+        {"id": "treasury_cas414", "domain": "Pricing & BOE", "label": "US Treasury CAS 414 FCCM & Prompt Pay rates cached", "passed": treasury_rows > 0, "evidence": f"{treasury_rows} Treasury rate periods"},
+        {"id": "past_perf_cpars", "domain": "Past Performance", "label": "Past performance & CPARS substantiation available", "passed": (past_perf_rows + cpars_rows) > 0, "evidence": f"{past_perf_rows} past-perf refs, {cpars_rows} CPARS, {evm_rows} EVM snapshots"},
+        {"id": "ecfr_currency", "domain": "Regulatory Currency", "label": "eCFR Title 48 FAR/DFARS & Title 32 CMMC synced", "passed": len(ecfr_titles) > 0 and ecfr_parts_count > 0, "evidence": f"{len(ecfr_titles)} CFR titles, {ecfr_parts_count} active parts"},
+        {"id": "fedreg_watch", "domain": "Regulatory Currency", "label": "Federal Register FAR/DFARS/CMMC rule watch active", "passed": fedreg_count > 0, "evidence": f"{fedreg_count} cached Federal Register notices/rules"},
+    ]
+    passed_count = sum(1 for ch in checks if ch["passed"])
+    score = round((passed_count / len(checks)) * 100, 1)
+    gaps = [ch["label"] for ch in checks if not ch["passed"]]
+
+    return {
+        "generated_at": now,
+        "scope": "opportunity" if opp_row else "enterprise_portfolio",
+        "opportunity": opp_row,
+        "readiness_score": score,
+        "checks_passed": passed_count,
+        "checks_total": len(checks),
+        "gaps": gaps,
+        "checks": checks,
+        "summary": {
+            "opportunities": opps_active,
+            "requirements_total": reqs_total,
+            "requirements_complete": reqs_done,
+            "pricing_models": len(models),
+            "lcats": lcats_count,
+            "teaming_partners": teaming_rows,
+            "bls_cpi_points": bls_cpi_rows,
+            "treasury_rate_periods": treasury_rows,
+            "federal_holidays_cached": holidays_rows,
+            "past_performance_records": past_perf_rows,
+            "cpars_records": cpars_rows,
+            "evm_snapshots": evm_rows,
+            "ecfr_titles": len(ecfr_titles),
+            "ecfr_parts": ecfr_parts_count,
+            "federal_register_rules": fedreg_count,
+        },
+        "pricing_models": models,
+        "ecfr_titles": ecfr_titles,
+        "recent_federal_register": fedreg_recent,
+    }
+
+
+def render_proposal_boe_markdown(pack: dict) -> str:
+    opp = pack.get("opportunity")
+    hdr = f"# Proposal & BOE Evidence Pack — {opp['number']} {opp['name']}" if opp else "# Enterprise Proposal & BOE Evidence Pack"
+    lines = [
+        hdr,
+        f"- Generated: {pack['generated_at']}",
+        f"- Red-Team / DCAA Readiness Score: **{pack['readiness_score']}%** ({pack['checks_passed']}/{pack['checks_total']} checks passed)",
+        "",
+        "## Evidence Checklist",
+    ]
+    for ch in pack["checks"]:
+        mark = "PASS" if ch["passed"] else "GAP"
+        lines.append(f"- [{mark}] **{ch['domain']}** — {ch['label']} ({ch['evidence']})")
+    if pack["gaps"]:
+        lines.extend(["", "## Actionable Gaps Before Submission"])
+        for g in pack["gaps"]:
+            lines.append(f"- {g}")
+    if pack["recent_federal_register"]:
+        lines.extend(["", "## Latest Federal Register FAR/DFARS/CMMC Watch"])
+        for r in pack["recent_federal_register"]:
+            lines.append(f"- `{r['document_number']}` ({r['publication_date']}, {r['doc_type']}): {r['title']}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/federal-register")
+def api_contracts_federal_register(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    doc_type = str(p.get("type") or "").strip()[:40]
+    query = str(p.get("q") or "").strip()[:120]
+    term = str(p.get("term") or "FAR DFARS CMMC").strip()[:120]
+    refresh = str(p.get("refresh") or "").strip() in ("1", "true", "yes")
+    try:
+        limit = max(1, min(int(p.get("limit") or 50), 200))
+    except ValueError:
+        limit = 50
+    if refresh:
+        try:
+            sync_federal_register_rules(term=term, limit=min(limit, 50))
+        except (OSError, ValueError) as exc:
+            raise ApiError(502, "upstream_error", f"Federal Register sync failed: {str(exc)[:140]}")
+    return JSONResponse(federal_register_snapshot(doc_type=doc_type, query=query, limit=limit))
+
+
+@router.get("/api/v1/contracts/proposal-boe-pack")
+def api_contracts_proposal_boe_pack(request: Request):
+    apiq.authenticate(request, "proposals:read")
+    p = request.query_params
+    opp_raw = str(p.get("opp_id") or "").strip()
+    opp_id = int(opp_raw) if opp_raw.isdigit() else None
+    fmt = str(p.get("format") or "json").strip().lower()
+    pack = build_proposal_boe_evidence_pack(opp_id=opp_id)
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_proposal_boe_markdown(pack),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-proposal-boe-evidence-pack.md"'},
+        )
+    return JSONResponse(pack)
+
+
+# ── v0.82: Contract-Cliff & Renewal Risk Radar + Unified CISO/CFO/Capture Executive Scorecard ──
+
+def _parse_iso_date(s: str | None) -> dt.date | None:
+    if not s:
+        return None
+    raw = str(s).strip()[:10]
+    try:
+        return dt.date.fromisoformat(raw)
+    except ValueError:
+        return None
+
+
+def _risk_tier(days_left: int) -> str:
+    if days_left <= 30:
+        return "critical"
+    if days_left <= 90:
+        return "high"
+    return "medium"
+
+
+def build_renewal_cliff_radar(days: int = 180) -> dict:
+    """Scan active contracts and pending option years for upcoming renewal-cliff & recompete risk."""
+    horizon = max(7, min(int(days or 180), 730))
+    today = dt.datetime.now(dt.timezone.utc).date()
+    cutoff = today + dt.timedelta(days=horizon)
+
+    contracts = _safe_rows(
+        "SELECT id, name, kind, start, end_date, value, status, opp_id FROM fin_customer_contracts ORDER BY end_date ASC"
+    )
+    options = _safe_rows(
+        "SELECT id, contract_id, period, start, end, value, exercise_by, status FROM k_options ORDER BY exercise_by ASC"
+    )
+    open_opp_ids = {
+        int(r["id"])
+        for r in _safe_rows("SELECT id FROM bd_opps WHERE LOWER(COALESCE(stage,'')) NOT IN ('won','lost','closed','no-bid')")
+        if r.get("id") is not None
+    }
+
+    expiring_contracts = []
+    buckets = {"30d": 0.0, "60d": 0.0, "90d": 0.0, "180d": 0.0, "beyond_180d": 0.0}
+    total_active_value = 0.0
+    recompete_gaps = []
+
+    for c in contracts:
+        status = str(c.get("status") or "Active").lower()
+        val = float(c.get("value") or 0.0)
+        if status in ("active", "open", "awarded", "in progress", ""):
+            total_active_value += val
+        end_d = _parse_iso_date(c.get("end_date"))
+        if not end_d or end_d < today - dt.timedelta(days=30):
+            continue
+        days_left = (end_d - today).days
+        if end_d <= cutoff:
+            tier = _risk_tier(days_left)
+            linked_opp = c.get("opp_id")
+            has_recompete = (int(linked_opp) in open_opp_ids) if linked_opp else False
+            item = {
+                "contract_id": c["id"],
+                "name": c.get("name") or f"Contract #{c['id']}",
+                "kind": c.get("kind") or "",
+                "end_date": end_d.isoformat(),
+                "days_left": days_left,
+                "value": round(val, 2),
+                "risk_tier": tier,
+                "has_active_recompete": has_recompete,
+            }
+            expiring_contracts.append(item)
+            if not has_recompete and days_left <= 180:
+                recompete_gaps.append(item)
+            if days_left <= 30:
+                buckets["30d"] += val
+            elif days_left <= 60:
+                buckets["60d"] += val
+            elif days_left <= 90:
+                buckets["90d"] += val
+            elif days_left <= 180:
+                buckets["180d"] += val
+            else:
+                buckets["beyond_180d"] += val
+
+    pending_options = []
+    for o in options:
+        if str(o.get("status") or "Pending").lower() in ("exercised", "closed", "lapsed", "cancelled"):
+            continue
+        ex_d = _parse_iso_date(o.get("exercise_by") or o.get("end"))
+        if not ex_d or ex_d < today - dt.timedelta(days=14) or ex_d > cutoff:
+            continue
+        d_left = (ex_d - today).days
+        pending_options.append({
+            "option_id": o["id"],
+            "contract_id": o["contract_id"],
+            "period": o.get("period") or "",
+            "exercise_by": ex_d.isoformat(),
+            "days_left": d_left,
+            "value": round(float(o.get("value") or 0.0), 2),
+            "risk_tier": _risk_tier(d_left),
+        })
+
+    expiring_contracts.sort(key=lambda x: x["days_left"])
+    pending_options.sort(key=lambda x: x["days_left"])
+    revenue_at_risk = round(sum(x["value"] for x in expiring_contracts), 2)
+    options_at_risk = round(sum(x["value"] for x in pending_options), 2)
+
+    return {
+        "as_of": today.isoformat(),
+        "horizon_days": horizon,
+        "total_active_contract_value": round(total_active_value, 2),
+        "revenue_at_risk": revenue_at_risk,
+        "options_value_at_risk": options_at_risk,
+        "buckets": {k: round(v, 2) for k, v in buckets.items()},
+        "expiring_contracts_count": len(expiring_contracts),
+        "pending_options_count": len(pending_options),
+        "recompete_gaps_count": len(recompete_gaps),
+        "expiring_contracts": expiring_contracts[:50],
+        "pending_options": pending_options[:50],
+        "recompete_gaps": recompete_gaps[:25],
+    }
+
+
+def _letter_grade(score: float) -> str:
+    if score >= 90:
+        return "A"
+    if score >= 80:
+        return "B"
+    if score >= 70:
+        return "C"
+    if score >= 60:
+        return "D"
+    return "F"
+
+
+def build_govcon_exec_scorecard(days: int = 180) -> dict:
+    """Unified CISO / CFO / Capture Executive Scorecard across MMIT."""
+    now = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    cliff = build_renewal_cliff_radar(days=days)
+    boe = build_proposal_boe_evidence_pack()
+
+    # Pipeline & weighted Pwin
+    opp_rows = _safe_rows("SELECT value, pwin, stage FROM bd_opps")
+    pipeline_value = 0.0
+    weighted_pipeline = 0.0
+    for r in opp_rows:
+        st = str(r.get("stage") or "").lower()
+        if st in ("lost", "no-bid", "closed"):
+            continue
+        v = float(r.get("value") or 0.0)
+        pw = float(r.get("pwin") or 0.0)
+        if pw > 1.0:
+            pw = pw / 100.0
+        pipeline_value += v
+        weighted_pipeline += v * max(0.0, min(pw, 1.0))
+
+    # Intel & Cyber counters
+    edgar_count = _safe_count_sql("SELECT COUNT(*) c FROM intel_sec_edgar_cache")
+    agencies_count = _safe_count_sql("SELECT COUNT(*) c FROM intel_toptier_agencies_cache")
+    fx_count = _safe_count_sql("SELECT COUNT(*) c FROM intel_fx_rates_cache")
+    oscal_controls = _safe_count_sql("SELECT COUNT(*) c FROM nist_oscal_baseline_controls")
+    linux_adv = _safe_count_sql("SELECT COUNT(*) c FROM sbom_linux_advisories")
+    kev_count = _safe_count_sql("SELECT COUNT(*) c FROM cisa_kev")
+    poam_open = _safe_count_sql("SELECT COUNT(*) c FROM poam WHERE LOWER(COALESCE(status,'')) NOT IN ('closed','completed','mitigated')")
+
+    # Pillar scores (0-100)
+    cfo_checks = [
+        cliff["total_active_contract_value"] > 0,
+        boe["summary"]["pricing_models"] > 0,
+        boe["summary"]["bls_cpi_points"] > 0,
+        boe["summary"]["treasury_rate_periods"] > 0,
+        fx_count > 0,
+    ]
+    cfo_score = round((sum(1 for x in cfo_checks if x) / len(cfo_checks)) * 100, 1)
+
+    capture_checks = [
+        len(opp_rows) > 0,
+        boe["readiness_score"] >= 50.0,
+        boe["summary"]["ecfr_parts"] > 0,
+        boe["summary"]["federal_register_rules"] > 0,
+        (edgar_count + agencies_count) > 0,
+    ]
+    capture_score = round((sum(1 for x in capture_checks if x) / len(capture_checks)) * 100, 1)
+
+    ciso_checks = [
+        oscal_controls > 0,
+        linux_adv > 0,
+        kev_count > 0,
+        poam_open == 0 or oscal_controls > 0,
+    ]
+    ciso_score = round((sum(1 for x in ciso_checks if x) / len(ciso_checks)) * 100, 1)
+
+    overall = round((cfo_score + capture_score + ciso_score) / 3.0, 1)
+    return {
+        "generated_at": now,
+        "overall_score": overall,
+        "overall_grade": _letter_grade(overall),
+        "pillars": {
+            "cfo": {
+                "score": cfo_score,
+                "grade": _letter_grade(cfo_score),
+                "active_contract_value": cliff["total_active_contract_value"],
+                "revenue_at_risk": cliff["revenue_at_risk"],
+                "options_value_at_risk": cliff["options_value_at_risk"],
+                "recompete_gaps": cliff["recompete_gaps_count"],
+                "pricing_models": boe["summary"]["pricing_models"],
+                "bls_cpi_points": boe["summary"]["bls_cpi_points"],
+                "treasury_rate_periods": boe["summary"]["treasury_rate_periods"],
+                "fx_rates_cached": fx_count,
+            },
+            "capture": {
+                "score": capture_score,
+                "grade": _letter_grade(capture_score),
+                "opportunities": len(opp_rows),
+                "pipeline_value": round(pipeline_value, 2),
+                "weighted_pipeline_value": round(weighted_pipeline, 2),
+                "proposal_boe_readiness_score": boe["readiness_score"],
+                "ecfr_parts": boe["summary"]["ecfr_parts"],
+                "federal_register_rules": boe["summary"]["federal_register_rules"],
+                "sec_edgar_dossiers": edgar_count,
+                "usaspending_agencies": agencies_count,
+            },
+            "ciso": {
+                "score": ciso_score,
+                "grade": _letter_grade(ciso_score),
+                "nist_oscal_baseline_controls": oscal_controls,
+                "linux_advisories_cached": linux_adv,
+                "cisa_kev_cached": kev_count,
+                "open_poams": poam_open,
+            },
+        },
+        "renewal_cliff_summary": {
+            "horizon_days": cliff["horizon_days"],
+            "expiring_contracts_count": cliff["expiring_contracts_count"],
+            "pending_options_count": cliff["pending_options_count"],
+            "recompete_gaps_count": cliff["recompete_gaps_count"],
+            "buckets": cliff["buckets"],
+        },
+    }
+
+
+def render_govcon_exec_markdown(sc: dict) -> str:
+    p = sc["pillars"]
+    lines = [
+        f"# Enterprise GovCon Executive Scorecard — Grade {sc['overall_grade']} ({sc['overall_score']}%)",
+        f"- Generated: {sc['generated_at']}",
+        "",
+        f"## CFO Pillar — Grade {p['cfo']['grade']} ({p['cfo']['score']}%)",
+        f"- Active Contract Backlog: ${p['cfo']['active_contract_value']:,.2f}",
+        f"- Revenue at Risk ({sc['renewal_cliff_summary']['horizon_days']}d): ${p['cfo']['revenue_at_risk']:,.2f} ({p['cfo']['recompete_gaps']} recompete gaps)",
+        f"- Pricing/BOE Backing: {p['cfo']['pricing_models']} models, {p['cfo']['bls_cpi_points']} BLS CPI points, {p['cfo']['treasury_rate_periods']} Treasury CAS 414 periods, {p['cfo']['fx_rates_cached']} FX rates",
+        "",
+        f"## Capture & BD Pillar — Grade {p['capture']['grade']} ({p['capture']['score']}%)",
+        f"- Active Pipeline: ${p['capture']['pipeline_value']:,.2f} (Weighted Pwin: ${p['capture']['weighted_pipeline_value']:,.2f} across {p['capture']['opportunities']} opps)",
+        f"- Proposal/BOE Readiness: {p['capture']['proposal_boe_readiness_score']}%",
+        f"- Regulatory & Market Intel: {p['capture']['ecfr_parts']} eCFR parts, {p['capture']['federal_register_rules']} Federal Register rules, {p['capture']['sec_edgar_dossiers']} EDGAR dossiers, {p['capture']['usaspending_agencies']} agencies",
+        "",
+        f"## CISO & Cyber Pillar — Grade {p['ciso']['grade']} ({p['ciso']['score']}%)",
+        f"- NIST SP 800-53 Rev 5 OSCAL Baseline Controls: {p['ciso']['nist_oscal_baseline_controls']}",
+        f"- Threat & Advisory Feeds: {p['ciso']['linux_advisories_cached']} Linux/OSS advisories, {p['ciso']['cisa_kev_cached']} CISA KEV items, {p['ciso']['open_poams']} open POA&Ms",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/renewal-cliff")
+def api_contracts_renewal_cliff(request: Request):
+    apiq.authenticate(request, "proposals:read")
+    p = request.query_params
+    try:
+        days = int(p.get("days") or 180)
+    except ValueError:
+        days = 180
+    return JSONResponse(build_renewal_cliff_radar(days=days))
+
+
+@router.get("/api/v1/exec/govcon-scorecard")
+def api_exec_govcon_scorecard(request: Request):
+    apiq.authenticate(request, "exec:read")
+    p = request.query_params
+    try:
+        days = int(p.get("days") or 180)
+    except ValueError:
+        days = 180
+    fmt = str(p.get("format") or "json").strip().lower()
+    sc = build_govcon_exec_scorecard(days=days)
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_govcon_exec_markdown(sc),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-govcon-exec-scorecard.md"'},
+        )
+    return JSONResponse(sc)
+
+
+# ── v0.83: Subcontractor FAR/DFARS/CMMC Flowdown & FAR 52.219-9 Small-Business Subcontracting Audit ──
+
+MANDATORY_CYBER_FLOWDOWNS = (
+    "FAR 52.204-21",
+    "FAR 52.204-25",
+    "DFARS 252.204-7012",
+    "DFARS 252.204-7021",
+)
+
+# Statutory federal small-business subcontracting plan benchmark percentages (FAR 52.219-9 / SBA)
+SB_STATUTORY_GOALS_PCT = {
+    "SB": 23.0,
+    "SDB": 5.0,
+    "WOSB": 5.0,
+    "HUBZone": 3.0,
+    "SDVOSB": 5.0,
+}
+
+
+def _norm_sb_cats(sb_type: str) -> set[str]:
+    t = (sb_type or "").upper()
+    cats: set[str] = set()
+    if any(k in t for k in ("SMALL", "SB", "8(A)", "SDB", "WOSB", "EDWOSB", "HUBZONE", "SDVOSB", "VOSB")):
+        if "LARGE" not in t and "OTHER THAN" not in t:
+            cats.add("SB")
+    if "SDB" in t or "8(A)" in t:
+        cats.add("SDB")
+    if "WOSB" in t or "EDWOSB" in t or "WOMEN" in t:
+        cats.add("WOSB")
+    if "HUBZONE" in t:
+        cats.add("HUBZone")
+    if "SDVOSB" in t or "SERVICE-DISABLED" in t:
+        cats.add("SDVOSB")
+    return cats
+
+
+def build_subcontractor_flowdown_audit(contract_id: int | None = None) -> dict:
+    """DCMA CPSR / SBA FAR 52.219-9 subcontractor flowdown & small-business goal audit."""
+    now = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    if contract_id is not None:
+        subs = _safe_rows(
+            "SELECT id, contract_id, sub_uei, sub_name, value, sb_type, flowdowns, status FROM k_subs WHERE contract_id=? ORDER BY value DESC",
+            (int(contract_id),),
+        )
+    else:
+        subs = _safe_rows(
+            "SELECT id, contract_id, sub_uei, sub_name, value, sb_type, flowdowns, status FROM k_subs ORDER BY value DESC"
+        )
+
+    total_sub_value = 0.0
+    sb_totals = {k: 0.0 for k in SB_STATUTORY_GOALS_PCT}
+    audited_subs = []
+    findings = []
+    compliant_count = 0
+
+    for s in subs:
+        if str(s.get("status") or "Active").lower() in ("closed", "terminated", "inactive"):
+            continue
+        val = float(s.get("value") or 0.0)
+        total_sub_value += val
+        cats = _norm_sb_cats(str(s.get("sb_type") or ""))
+        for cat in cats:
+            if cat in sb_totals:
+                sb_totals[cat] += val
+        try:
+            raw_fd = json.loads(s.get("flowdowns") or "[]")
+            fd_list = [str(x).strip() for x in raw_fd] if isinstance(raw_fd, list) else []
+        except Exception:
+            fd_list = []
+        fd_upper = {x.upper() for x in fd_list}
+        missing = [cl for cl in MANDATORY_CYBER_FLOWDOWNS if cl.upper() not in fd_upper]
+        uei = str(s.get("sub_uei") or "").strip()
+        uei_valid = len(uei) == 12 and uei.isalnum()
+        sub_ok = (len(missing) == 0) and uei_valid
+        if sub_ok:
+            compliant_count += 1
+        else:
+            if not uei_valid:
+                findings.append({"severity": "high", "sub_name": s.get("sub_name") or f"Sub #{s['id']}", "issue": "Missing or invalid 12-character SAM.gov UEI"})
+            if missing:
+                findings.append({"severity": "high" if "DFARS 252.204-7012" in missing or "DFARS 252.204-7021" in missing else "medium", "sub_name": s.get("sub_name") or f"Sub #{s['id']}", "issue": f"Missing mandatory flowdowns: {', '.join(missing)}"})
+        audited_subs.append({
+            "id": s["id"],
+            "contract_id": s["contract_id"],
+            "sub_name": s.get("sub_name") or f"Sub #{s['id']}",
+            "sub_uei": uei,
+            "uei_valid": uei_valid,
+            "value": round(val, 2),
+            "sb_type": s.get("sb_type") or "Other Than Small",
+            "sb_categories": sorted(cats),
+            "flowdowns_present": fd_list,
+            "flowdowns_missing": missing,
+            "compliant": sub_ok,
+        })
+
+    sb_goals = []
+    goals_met = 0
+    for cat, target_pct in SB_STATUTORY_GOALS_PCT.items():
+        actual_val = round(sb_totals[cat], 2)
+        actual_pct = round((actual_val / total_sub_value) * 100.0, 1) if total_sub_value > 0 else 0.0
+        met = actual_pct >= target_pct
+        if met:
+            goals_met += 1
+        sb_goals.append({
+            "category": cat,
+            "target_pct": target_pct,
+            "actual_pct": actual_pct,
+            "actual_value": actual_val,
+            "met": met,
+            "delta_pct": round(actual_pct - target_pct, 1),
+        })
+
+    active_n = len(audited_subs)
+    flowdown_pct = round((compliant_count / active_n) * 100.0, 1) if active_n > 0 else 0.0
+    sb_goal_pct = round((goals_met / len(SB_STATUTORY_GOALS_PCT)) * 100.0, 1)
+    cpsr_score = round((flowdown_pct * 0.65) + (sb_goal_pct * 0.35), 1)
+
+    return {
+        "generated_at": now,
+        "contract_id": contract_id,
+        "active_subcontractors": active_n,
+        "compliant_subcontractors": compliant_count,
+        "total_subcontract_value": round(total_sub_value, 2),
+        "flowdown_compliance_pct": flowdown_pct,
+        "sb_goals_met": goals_met,
+        "sb_goals_total": len(SB_STATUTORY_GOALS_PCT),
+        "cpsr_readiness_score": cpsr_score,
+        "cpsr_grade": _letter_grade(cpsr_score),
+        "mandatory_flowdowns": list(MANDATORY_CYBER_FLOWDOWNS),
+        "sb_goals": sb_goals,
+        "findings": findings[:50],
+        "subcontractors": audited_subs[:100],
+    }
+
+
+def render_subcontractor_audit_markdown(rep: dict) -> str:
+    lines = [
+        f"# Subcontractor Flowdown & FAR 52.219-9 Small-Business Audit — Grade {rep['cpsr_grade']} ({rep['cpsr_readiness_score']}%)",
+        f"- Generated: {rep['generated_at']}",
+        f"- Active Subcontractors: {rep['active_subcontractors']} ({rep['compliant_subcontractors']} fully compliant, ${rep['total_subcontract_value']:,.2f} total value)",
+        "",
+        "## FAR 52.219-9 Small-Business Subcontracting Goals",
+    ]
+    for g in rep["sb_goals"]:
+        mark = "MET" if g["met"] else "SHORTFALL"
+        lines.append(f"- [{mark}] **{g['category']}**: {g['actual_pct']}% vs {g['target_pct']}% target (${g['actual_value']:,.2f})")
+    if rep["findings"]:
+        lines.extend(["", "## CPSR Flowdown & UEI Findings"])
+        for f in rep["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] **{f['sub_name']}**: {f['issue']}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/subcontractor-audit")
+def api_contracts_subcontractor_audit(request: Request):
+    apiq.authenticate(request, "proposals:read")
+    p = request.query_params
+    cid_raw = str(p.get("contract_id") or "").strip()
+    cid = int(cid_raw) if cid_raw.isdigit() else None
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_subcontractor_flowdown_audit(contract_id=cid)
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_subcontractor_audit_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-subcontractor-cpsr-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+# ── v0.84: DCAA Provisional Indirect Rate, EIA-748 EVM Variance & FAR 52.232-22 CLIN Funding Auditor ──
+
+def _safe_float(v, default: float = 0.0) -> float:
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return default
+
+
+def build_evm_dcaa_audit(contract_id: int | None = None, wrap_ceiling: float = 2.8) -> dict:
+    """Audit DCAA provisional indirect wrap rates, EIA-748 EVM CPI/SPI health, and FAR 52.232-22 CLIN funding."""
+    now = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    ceiling_cap = max(1.2, min(float(wrap_ceiling or 2.8), 5.0))
+
+    rates = _safe_rows("SELECT id, name, pool, fringe_pct, overhead_pct, ga_pct FROM price_rates ORDER BY id ASC")
+    if contract_id is not None:
+        evm_rows = _safe_rows(
+            "SELECT id, contract_id, period, bac, pv, ev, ac, note FROM k_evm WHERE contract_id=? ORDER BY period DESC",
+            (int(contract_id),),
+        )
+        clin_rows = _safe_rows(
+            "SELECT id, contract_id, clin, description, type, period, ceiling, funded FROM k_clins WHERE contract_id=? ORDER BY clin ASC",
+            (int(contract_id),),
+        )
+    else:
+        evm_rows = _safe_rows("SELECT id, contract_id, period, bac, pv, ev, ac, note FROM k_evm ORDER BY period DESC LIMIT 100")
+        clin_rows = _safe_rows("SELECT id, contract_id, clin, description, type, period, ceiling, funded FROM k_clins ORDER BY contract_id ASC, clin ASC LIMIT 200")
+
+    findings = []
+
+    # 1. DCAA Indirect Rate & Wrap-Rate audit
+    audited_rates = []
+    rates_ok = 0
+    for r in rates:
+        fr = _safe_float(r.get("fringe_pct"))
+        oh = _safe_float(r.get("overhead_pct"))
+        ga = _safe_float(r.get("ga_pct"))
+        # Normalize percentages entered as 30.0 vs 0.30
+        fr_d = fr / 100.0 if fr > 1.0 else fr
+        oh_d = oh / 100.0 if oh > 1.0 else oh
+        ga_d = ga / 100.0 if ga > 1.0 else ga
+        wrap = round((1.0 + fr_d) * (1.0 + oh_d) * (1.0 + ga_d), 4)
+        ok = (wrap >= 1.0) and (wrap <= ceiling_cap)
+        if ok:
+            rates_ok += 1
+        else:
+            findings.append({
+                "domain": "DCAA Indirect Rates",
+                "severity": "high",
+                "subject": r.get("name") or f"Rate #{r['id']}",
+                "issue": f"Effective wrap multiplier {wrap}x exceeds threshold {ceiling_cap}x",
+            })
+        audited_rates.append({
+            "id": r["id"],
+            "name": r.get("name") or "",
+            "pool": r.get("pool") or "onsite",
+            "fringe_pct": round(fr_d * 100.0, 2),
+            "overhead_pct": round(oh_d * 100.0, 2),
+            "ga_pct": round(ga_d * 100.0, 2),
+            "wrap_multiplier": wrap,
+            "compliant": ok,
+        })
+
+    # 2. EIA-748 EVM CPI/SPI Variance audit
+    audited_evm = []
+    evm_healthy = 0
+    for e in evm_rows:
+        bac = _safe_float(e.get("bac"))
+        pv = _safe_float(e.get("pv"))
+        ev = _safe_float(e.get("ev"))
+        ac = _safe_float(e.get("ac"))
+        cpi = round(ev / ac, 3) if ac > 0 else 1.0
+        spi = round(ev / pv, 3) if pv > 0 else 1.0
+        cv = round(ev - ac, 2)
+        sv = round(ev - pv, 2)
+        eac = round(bac / cpi, 2) if (bac > 0 and cpi > 0) else round(bac, 2)
+        vac = round(bac - eac, 2)
+        status = "green" if (cpi >= 0.95 and spi >= 0.95) else ("yellow" if (cpi >= 0.90 and spi >= 0.90) else "red")
+        if status != "red":
+            evm_healthy += 1
+        else:
+            findings.append({
+                "domain": "EIA-748 EVM",
+                "severity": "high",
+                "subject": f"Contract #{e['contract_id']} ({e.get('period')})",
+                "issue": f"CPI={cpi} / SPI={spi} below 0.90 federal threshold (CV=${cv:,.2f}, SV=${sv:,.2f})",
+            })
+        audited_evm.append({
+            "contract_id": e["contract_id"],
+            "period": e.get("period") or "",
+            "bac": round(bac, 2),
+            "pv": round(pv, 2),
+            "ev": round(ev, 2),
+            "ac": round(ac, 2),
+            "cpi": cpi,
+            "spi": spi,
+            "cv": cv,
+            "sv": sv,
+            "eac": eac,
+            "vac": vac,
+            "status": status,
+        })
+
+    # 3. FAR 52.232-22 Limitation of Funds (75% CLIN Funding Alert)
+    audited_clins = []
+    lof_alerts = 0
+    total_ceiling = 0.0
+    total_funded = 0.0
+    for cl in clin_rows:
+        ceil_v = _safe_float(cl.get("ceiling"))
+        fund_v = _safe_float(cl.get("funded"))
+        total_ceiling += ceil_v
+        total_funded += fund_v
+        funded_pct = round((fund_v / ceil_v) * 100.0, 1) if ceil_v > 0 else 0.0
+        lof_alert = (ceil_v > 0) and (funded_pct >= 75.0)
+        if lof_alert:
+            lof_alerts += 1
+            findings.append({
+                "domain": "FAR 52.232-22 Limitation of Funds",
+                "severity": "medium" if funded_pct < 90.0 else "high",
+                "subject": f"Contract #{cl['contract_id']} CLIN {cl.get('clin')}",
+                "issue": f"CLIN funded at {funded_pct}% of ceiling (${fund_v:,.2f} / ${ceil_v:,.2f}) — review 75% CO notification",
+            })
+        audited_clins.append({
+            "contract_id": cl["contract_id"],
+            "clin": cl.get("clin") or "",
+            "description": cl.get("description") or "",
+            "type": cl.get("type") or "",
+            "period": cl.get("period") or "Base",
+            "ceiling": round(ceil_v, 2),
+            "funded": round(fund_v, 2),
+            "funded_pct": funded_pct,
+            "far_52_232_22_alert": lof_alert,
+        })
+
+    # Composite DCAA / EVM Audit Score (0-100)
+    rate_score = round((rates_ok / len(audited_rates)) * 100.0, 1) if audited_rates else 50.0
+    evm_score = round((evm_healthy / len(audited_evm)) * 100.0, 1) if audited_evm else 50.0
+    clin_score = round(((len(audited_clins) - lof_alerts) / len(audited_clins)) * 100.0, 1) if audited_clins else 50.0
+    overall = round((rate_score * 0.35) + (evm_score * 0.40) + (clin_score * 0.25), 1)
+
+    return {
+        "generated_at": now,
+        "contract_id": contract_id,
+        "wrap_ceiling": ceiling_cap,
+        "dcaa_evm_score": overall,
+        "dcaa_evm_grade": _letter_grade(overall),
+        "summary": {
+            "rate_pools_audited": len(audited_rates),
+            "rate_pools_compliant": rates_ok,
+            "evm_snapshots_audited": len(audited_evm),
+            "evm_healthy": evm_healthy,
+            "clins_audited": len(audited_clins),
+            "far_52_232_22_alerts": lof_alerts,
+            "total_clin_ceiling": round(total_ceiling, 2),
+            "total_clin_funded": round(total_funded, 2),
+        },
+        "findings": findings[:50],
+        "indirect_rates": audited_rates[:50],
+        "evm_snapshots": audited_evm[:50],
+        "clins": audited_clins[:100],
+    }
+
+
+def render_evm_dcaa_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    lines = [
+        f"# DCAA Indirect Rate, EIA-748 EVM & CLIN Funding Audit — Grade {rep['dcaa_evm_grade']} ({rep['dcaa_evm_score']}%)",
+        f"- Generated: {rep['generated_at']}",
+        f"- Indirect Rate Pools: {s['rate_pools_compliant']}/{s['rate_pools_audited']} within {rep['wrap_ceiling']}x wrap ceiling",
+        f"- EIA-748 EVM Snapshots: {s['evm_healthy']}/{s['evm_snapshots_audited']} healthy (CPI/SPI >= 0.90)",
+        f"- CLIN Funding (FAR 52.232-22): ${s['total_clin_funded']:,.2f} funded / ${s['total_clin_ceiling']:,.2f} ceiling ({s['far_52_232_22_alerts']} >=75% alerts)",
+    ]
+    if rep["findings"]:
+        lines.extend(["", "## Audit Findings"])
+        for f in rep["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] **{f['domain']}** ({f['subject']}): {f['issue']}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/evm-dcaa-audit")
+def api_contracts_evm_dcaa_audit(request: Request):
+    apiq.authenticate(request, "proposals:read")
+    p = request.query_params
+    cid_raw = str(p.get("contract_id") or "").strip()
+    cid = int(cid_raw) if cid_raw.isdigit() else None
+    try:
+        wrap_cap = float(p.get("wrap_ceiling") or 2.8)
+    except ValueError:
+        wrap_cap = 2.8
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_evm_dcaa_audit(contract_id=cid, wrap_ceiling=wrap_cap)
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_evm_dcaa_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-dcaa-evm-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+# ── v0.85: FAR 15.305 Past Performance / CPARS Proposal Narrative Pack & Vendor Ticket Diagnostics ──
+
+_CPARS_WEIGHTS = {
+    "exceptional": 5.0,
+    "very good": 4.0,
+    "satisfactory": 3.0,
+    "marginal": 2.0,
+    "unsatisfactory": 1.0,
+}
+
+_VENDOR_SLA_HOURS = {
+    "sev1": 4, "critical": 4, "p1": 4, "1": 4,
+    "sev2": 12, "high": 12, "p2": 12, "2": 12,
+    "sev3": 48, "medium": 48, "p3": 48, "3": 48,
+    "sev4": 120, "low": 120, "p4": 120, "4": 120,
+}
+
+
+def _cpars_num(rating: str | None) -> float:
+    return _CPARS_WEIGHTS.get((rating or "").strip().lower(), 3.0)
+
+
+def build_cpars_past_perf_narratives(naics: str = "", min_value: float = 0.0, limit: int = 20) -> dict:
+    """Generate FAR 15.305 Past Performance & CPARS Volume narratives + open CPARS rebuttal alerts."""
+    now = dt.datetime.now(dt.timezone.utc)
+    today = now.date()
+    rows = _safe_rows(
+        "SELECT id, contract_number, title, customer_agency, role, naics, contract_type, total_value, "
+        "pop_start, pop_end, cpars_quality, cpars_schedule, cpars_cost, cpars_management, capabilities, summary, cor_name "
+        "FROM k_past_perf ORDER BY total_value DESC"
+    )
+    open_cpars = _safe_rows(
+        "SELECT id, contract_id, period, due, interim_or_final, rebuttal_deadline, status FROM k_cpars "
+        "WHERE LOWER(COALESCE(status,'Open')) NOT IN ('closed','finalized','complete') ORDER BY due ASC"
+    )
+
+    naics_f = (naics or "").strip()[:12]
+    narratives = []
+    for r in rows:
+        val = _safe_float(r.get("total_value"))
+        if val < float(min_value or 0.0):
+            continue
+        if naics_f and naics_f not in str(r.get("naics") or ""):
+            continue
+        q_s = _cpars_num(r.get("cpars_quality"))
+        sc_s = _cpars_num(r.get("cpars_schedule"))
+        co_s = _cpars_num(r.get("cpars_cost"))
+        mg_s = _cpars_num(r.get("cpars_management"))
+        avg_cpars = round((q_s + sc_s + co_s + mg_s) / 4.0, 2)
+        pop_end_d = _parse_iso_date(r.get("pop_end"))
+        recent = True if (not pop_end_d or (today - pop_end_d).days <= 1095) else False
+        relevance = "Very Relevant" if (recent and avg_cpars >= 4.0 and val >= 1000000.0) else ("Relevant" if recent else "Historical (>3 yrs)")
+        narrative = (
+            f"{r.get('role') or 'Prime'} on {r.get('contract_number')} ({r.get('title')}) for {r.get('customer_agency') or 'Federal Customer'} "
+            f"[NAICS {r.get('naics') or '541512'}, {r.get('contract_type') or 'FFP'}, ${val:,.0f}, PoP {r.get('pop_start') or 'N/A'} to {r.get('pop_end') or 'Present'}]. "
+            f"CPARS: Quality={r.get('cpars_quality')}, Schedule={r.get('cpars_schedule')}, Cost={r.get('cpars_cost')}, Management={r.get('cpars_management')} (avg {avg_cpars}/5.0). "
+            f"{(r.get('summary') or '').strip()}"
+        ).strip()
+        narratives.append({
+            "id": r["id"],
+            "contract_number": r.get("contract_number") or "",
+            "title": r.get("title") or "",
+            "customer_agency": r.get("customer_agency") or "",
+            "role": r.get("role") or "Prime",
+            "naics": r.get("naics") or "",
+            "contract_type": r.get("contract_type") or "",
+            "total_value": round(val, 2),
+            "pop_start": r.get("pop_start") or "",
+            "pop_end": r.get("pop_end") or "",
+            "recent_3yr": recent,
+            "avg_cpars_score": avg_cpars,
+            "far_15_305_relevance": relevance,
+            "cor_name": r.get("cor_name") or "",
+            "narrative": narrative,
+        })
+
+    narratives.sort(key=lambda x: (x["recent_3yr"], x["avg_cpars_score"], x["total_value"]), reverse=True)
+    lim = max(1, min(int(limit or 20), 100))
+    rebuttal_alerts = []
+    for cp in open_cpars:
+        rb = _parse_iso_date(cp.get("rebuttal_deadline") or cp.get("due"))
+        d_left = (rb - today).days if rb else 999
+        if d_left <= 30:
+            rebuttal_alerts.append({
+                "cpars_id": cp["id"],
+                "contract_id": cp["contract_id"],
+                "period": cp.get("period") or "",
+                "rebuttal_deadline": cp.get("rebuttal_deadline") or cp.get("due") or "",
+                "days_left": d_left,
+                "status": cp.get("status") or "Open",
+            })
+
+    avg_portfolio = round(sum(x["avg_cpars_score"] for x in narratives) / len(narratives), 2) if narratives else 0.0
+    return {
+        "generated_at": now.strftime("%Y-%m-%d %H:%M:%S UTC"),
+        "filter_naics": naics_f,
+        "count": len(narratives[:lim]),
+        "total_matching": len(narratives),
+        "portfolio_avg_cpars": avg_portfolio,
+        "open_cpars_rebuttal_alerts": rebuttal_alerts,
+        "narratives": narratives[:lim],
+    }
+
+
+def render_cpars_narratives_markdown(rep: dict) -> str:
+    lines = [
+        f"# FAR 15.305 Past Performance & CPARS Volume Pack (Avg {rep['portfolio_avg_cpars']}/5.0)",
+        f"- Generated: {rep['generated_at']} | Matching References: {rep['total_matching']}",
+        "",
+    ]
+    for n in rep["narratives"]:
+        lines.append(f"## {n['contract_number']} — {n['title']} ({n['far_15_305_relevance']})")
+        lines.append(n["narrative"])
+        lines.append("")
+    if rep["open_cpars_rebuttal_alerts"]:
+        lines.append("## Open CPARS Rebuttal / Due Alerts (<=30d)")
+        for a in rep["open_cpars_rebuttal_alerts"]:
+            lines.append(f"- Contract #{a['contract_id']} ({a['period']}): deadline {a['rebuttal_deadline']} ({a['days_left']}d left)")
+    return "\n".join(lines) + "\n"
+
+
+def _parse_iso_dt(s: str | None) -> dt.datetime | None:
+    if not s:
+        return None
+    raw = str(s).strip().replace("T", " ").replace("Z", "")[:19]
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d"):
+        try:
+            return dt.datetime.strptime(raw[:len(fmt) + 2 if "%Y" in fmt else len(fmt)], fmt).replace(tzinfo=dt.timezone.utc)
+        except ValueError:
+            continue
+    return None
+
+
+def build_vendor_ticket_diagnostics(vendor_name: str = "") -> dict:
+    """Correlate vendor_cases, vendors, entitlements, and tickets for SLA breaches & RMA diagnostics."""
+    now = dt.datetime.now(dt.timezone.utc)
+    today = now.date()
+    vendors = {int(v["id"]): v for v in _safe_rows("SELECT id, name, portal_url, phone, email FROM vendors")}
+    ents_by_asset = {}
+    for e in _safe_rows("SELECT id, vendor_id, asset_id, serial, level, expires FROM entitlements"):
+        if e.get("asset_id") is not None:
+            ents_by_asset.setdefault(int(e["asset_id"]), []).append(e)
+    cases = _safe_rows(
+        "SELECT id, vendor_id, ticket_id, asset_id, case_no, rma_no, contact, severity, status, summary, created, updated "
+        "FROM vendor_cases ORDER BY id DESC LIMIT 200"
+    )
+
+    vf = (vendor_name or "").strip().lower()
+    open_cases = []
+    sla_breaches = []
+    entitlement_gaps = []
+    by_vendor: dict[str, dict] = {}
+    rma_active = 0
+
+    for vc in cases:
+        vinfo = vendors.get(int(vc["vendor_id"])) if vc.get("vendor_id") is not None else None
+        vname = (vinfo or {}).get("name") or f"Vendor #{vc.get('vendor_id') or 0}"
+        if vf and vf not in vname.lower():
+            continue
+        st = str(vc.get("status") or "Open")
+        is_closed = st.lower() in ("closed", "resolved", "cancelled", "complete")
+        sev = str(vc.get("severity") or "Medium").strip()
+        sla_h = _VENDOR_SLA_HOURS.get(sev.lower(), 48)
+        cr_dt = _parse_iso_dt(vc.get("created") or vc.get("updated"))
+        age_h = round(max(0.0, (now - cr_dt).total_seconds() / 3600.0), 1) if cr_dt else 0.0
+        breached = (not is_closed) and (age_h > sla_h)
+
+        # Entitlement check on affected asset
+        ent_status = "unknown"
+        if vc.get("asset_id") is not None:
+            a_ents = ents_by_asset.get(int(vc["asset_id"]), [])
+            if not a_ents:
+                ent_status = "missing"
+            else:
+                valid = False
+                for e in a_ents:
+                    ex = _parse_iso_date(e.get("expires"))
+                    if not ex or ex >= today:
+                        valid = True
+                        break
+                ent_status = "active" if valid else "expired"
+
+        st_bucket = by_vendor.setdefault(vname, {"vendor": vname, "total_cases": 0, "open_cases": 0, "sla_breaches": 0, "rmas": 0})
+        st_bucket["total_cases"] += 1
+        if vc.get("rma_no"):
+            st_bucket["rmas"] += 1
+            if not is_closed:
+                rma_active += 1
+        if not is_closed:
+            st_bucket["open_cases"] += 1
+            item = {
+                "case_id": vc["id"],
+                "case_no": vc.get("case_no") or "",
+                "rma_no": vc.get("rma_no") or "",
+                "vendor": vname,
+                "ticket_id": vc.get("ticket_id"),
+                "asset_id": vc.get("asset_id"),
+                "severity": sev,
+                "status": st,
+                "age_hours": age_h,
+                "sla_target_hours": sla_h,
+                "sla_breached": breached,
+                "entitlement_status": ent_status,
+                "summary": (vc.get("summary") or "")[:200],
+            }
+            open_cases.append(item)
+            if breached:
+                st_bucket["sla_breaches"] += 1
+                sla_breaches.append(item)
+            if ent_status in ("expired", "missing"):
+                entitlement_gaps.append(item)
+
+    open_cases.sort(key=lambda x: (x["sla_breached"], x["age_hours"]), reverse=True)
+    health_score = round(((len(open_cases) - len(sla_breaches)) / len(open_cases)) * 100.0, 1) if open_cases else 100.0
+
+    return {
+        "generated_at": now.strftime("%Y-%m-%d %H:%M:%S UTC"),
+        "vendor_filter": vendor_name,
+        "sla_health_score": health_score,
+        "sla_health_grade": _letter_grade(health_score),
+        "summary": {
+            "open_cases": len(open_cases),
+            "sla_breaches": len(sla_breaches),
+            "active_rmas": rma_active,
+            "entitlement_gaps": len(entitlement_gaps),
+            "vendors_tracked": len(by_vendor),
+        },
+        "vendor_scorecard": sorted(by_vendor.values(), key=lambda x: (x["sla_breaches"], x["open_cases"]), reverse=True),
+        "sla_breaches": sla_breaches[:50],
+        "entitlement_gaps": entitlement_gaps[:50],
+        "open_cases": open_cases[:100],
+    }
+
+
+def render_vendor_diag_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    lines = [
+        f"# Vendor Ticket Diagnostics & SLA Escalation Matrix — Grade {rep['sla_health_grade']} ({rep['sla_health_score']}%)",
+        f"- Generated: {rep['generated_at']}",
+        f"- Open Cases: {s['open_cases']} | SLA Breaches: {s['sla_breaches']} | Active RMAs: {s['active_rmas']} | Entitlement Gaps: {s['entitlement_gaps']}",
+        "",
+        "## Vendor Scorecard",
+    ]
+    for v in rep["vendor_scorecard"]:
+        lines.append(f"- **{v['vendor']}**: {v['open_cases']} open / {v['total_cases']} total, {v['sla_breaches']} SLA breaches, {v['rmas']} RMAs")
+    if rep["sla_breaches"]:
+        lines.extend(["", "## Escalation Queue (SLA Breached)"])
+        for b in rep["sla_breaches"]:
+            lines.append(f"- `{b['case_no'] or b['case_id']}` ({b['vendor']}, {b['severity']}): {b['age_hours']}h vs {b['sla_target_hours']}h SLA — {b['summary']}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/cpars-narratives")
+def api_contracts_cpars_narratives(request: Request):
+    apiq.authenticate(request, "proposals:read")
+    p = request.query_params
+    naics = str(p.get("naics") or "").strip()[:12]
+    try:
+        min_val = float(p.get("min_value") or 0.0)
+    except ValueError:
+        min_val = 0.0
+    try:
+        limit = int(p.get("limit") or 20)
+    except ValueError:
+        limit = 20
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_cpars_past_perf_narratives(naics=naics, min_value=min_val, limit=limit)
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_cpars_narratives_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-cpars-past-performance.md"'},
+        )
+    return JSONResponse(rep)
+
+
+@router.get("/api/v1/ops/vendor-ticket-diagnostics")
+def api_ops_vendor_ticket_diagnostics(request: Request):
+    apiq.authenticate(request, "tickets:read")
+    p = request.query_params
+    vname = str(p.get("vendor") or "").strip()[:80]
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_vendor_ticket_diagnostics(vendor_name=vname)
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_vendor_diag_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-vendor-ticket-diagnostics.md"'},
+        )
+    return JSONResponse(rep)
+
+
+# ── v0.88: Enterprise Bid/No-Bid Gate Scorecard, Win-Rate & B&P Capture ROI Analytics ──
+
+def build_capture_roi_audit(agency: str = "") -> dict:
+    """Compute GovCon B&P ROI, win rate (count & dollars), PTW price variance, and active gate-review gaps."""
+    now = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    ag_f = (agency or "").strip().lower()
+
+    wl_rows = _safe_rows(
+        "SELECT id, opp_id, opp_number, title, customer_agency, outcome, primary_reason, "
+        "our_price, winning_price, bp_cost, winner_name, debrief_type, debrief_date FROM bd_win_loss ORDER BY id DESC"
+    )
+    opp_rows = _safe_rows(
+        "SELECT id, number, name, customer_name, stage, est_value, p_win, due_ts FROM bd_opps ORDER BY est_value DESC"
+    )
+    scored_opps = {
+        int(r["opp_id"])
+        for r in _safe_rows("SELECT DISTINCT opp_id FROM bd_scores")
+        if r.get("opp_id") is not None
+    }
+
+    won_n = 0
+    lost_n = 0
+    won_val = 0.0
+    lost_val = 0.0
+    total_bp = 0.0
+    ptw_deltas = []
+    loss_reasons: dict[str, int] = {}
+    by_agency: dict[str, dict] = {}
+
+    for r in wl_rows:
+        ag = str(r.get("customer_agency") or "Unspecified").strip()
+        if ag_f and ag_f not in ag.lower():
+            continue
+        out = str(r.get("outcome") or "").strip().lower()
+        our_p = _safe_float(r.get("our_price"))
+        win_p = _safe_float(r.get("winning_price"))
+        bp = _safe_float(r.get("bp_cost"))
+        total_bp += bp
+        ab = by_agency.setdefault(ag, {"agency": ag, "won": 0, "lost": 0, "won_value": 0.0, "bp_cost": 0.0})
+        ab["bp_cost"] = round(ab["bp_cost"] + bp, 2)
+        if out == "won":
+            won_n += 1
+            won_val += our_p or win_p
+            ab["won"] += 1
+            ab["won_value"] = round(ab["won_value"] + (our_p or win_p), 2)
+        elif out == "lost":
+            lost_n += 1
+            lost_val += our_p or win_p
+            ab["lost"] += 1
+            rsn = str(r.get("primary_reason") or "Other").strip()
+            loss_reasons[rsn] = loss_reasons.get(rsn, 0) + 1
+        if our_p > 0 and win_p > 0:
+            ptw_deltas.append(round(((our_p - win_p) / win_p) * 100.0, 2))
+
+    decided = won_n + lost_n
+    win_rate_count = round((won_n / decided) * 100.0, 1) if decided > 0 else 0.0
+    win_rate_dollars = round((won_val / (won_val + lost_val)) * 100.0, 1) if (won_val + lost_val) > 0 else 0.0
+    bp_roi_multiple = round(won_val / total_bp, 1) if total_bp > 0 else 0.0
+    avg_ptw_delta = round(sum(ptw_deltas) / len(ptw_deltas), 2) if ptw_deltas else 0.0
+
+    # Active pipeline Bid/No-Bid gate hygiene
+    gate_gaps = []
+    active_opps = 0
+    for o in opp_rows:
+        st = str(o.get("stage") or "").lower()
+        if st in ("won", "lost", "closed", "no-bid"):
+            continue
+        cname = str(o.get("customer_name") or "")
+        if ag_f and ag_f not in cname.lower():
+            continue
+        active_opps += 1
+        val = _safe_float(o.get("est_value"))
+        pw = _safe_float(o.get("p_win"))
+        pw_pct = pw * 100.0 if 0 < pw <= 1.0 else pw
+        oid = int(o["id"])
+        issues = []
+        if val >= 1000000.0 and oid not in scored_opps:
+            issues.append("High-value opportunity (>=$1M) missing Bid/No-Bid gate scorecard")
+        if val >= 1000000.0 and pw_pct < 30.0:
+            issues.append(f"Low Pwin ({pw_pct:.0f}%) on >=$1M bid — review B&P burn / No-Bid gate")
+        if issues:
+            gate_gaps.append({
+                "opp_id": oid,
+                "number": o.get("number") or "",
+                "name": o.get("name") or f"Opp #{oid}",
+                "customer_name": cname,
+                "value": round(val, 2),
+                "pwin_pct": round(pw_pct, 1),
+                "issues": issues,
+            })
+
+    # Composite Capture Effectiveness Score (0-100)
+    score_parts = [
+        min(100.0, win_rate_count * 2.0),  # 50%+ federal win rate = 100
+        min(100.0, bp_roi_multiple * 2.5),  # 40x B&P ROI = 100
+        100.0 if active_opps == 0 else max(0.0, ((active_opps - len(gate_gaps)) / active_opps) * 100.0),
+    ]
+    capture_roi_score = round(sum(score_parts) / len(score_parts), 1)
+
+    return {
+        "generated_at": now,
+        "agency_filter": agency,
+        "capture_roi_score": capture_roi_score,
+        "capture_roi_grade": _letter_grade(capture_roi_score),
+        "summary": {
+            "decided_bids": decided,
+            "won_count": won_n,
+            "lost_count": lost_n,
+            "win_rate_count_pct": win_rate_count,
+            "win_rate_dollars_pct": win_rate_dollars,
+            "won_value": round(won_val, 2),
+            "lost_value": round(lost_val, 2),
+            "total_bp_cost": round(total_bp, 2),
+            "bp_roi_multiple": bp_roi_multiple,
+            "avg_ptw_variance_pct": avg_ptw_delta,
+            "active_opportunities": active_opps,
+            "gate_review_gaps": len(gate_gaps),
+        },
+        "top_loss_reasons": sorted(
+            [{"reason": k, "count": v} for k, v in loss_reasons.items()],
+            key=lambda x: x["count"],
+            reverse=True,
+        ),
+        "agency_breakdown": sorted(by_agency.values(), key=lambda x: x["won_value"], reverse=True),
+        "gate_gaps": gate_gaps[:50],
+    }
+
+
+def render_capture_roi_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    lines = [
+        f"# Enterprise Capture ROI, Win/Loss & Bid-Gate Audit — Grade {rep['capture_roi_grade']} ({rep['capture_roi_score']}%)",
+        f"- Generated: {rep['generated_at']}",
+        f"- Win Rate: **{s['win_rate_count_pct']}%** by count ({s['won_count']}W / {s['lost_count']}L) | **{s['win_rate_dollars_pct']}%** by dollar value (${s['won_value']:,.2f} won)",
+        f"- B&P Capture ROI: **{s['bp_roi_multiple']}x** (${s['total_bp_cost']:,.2f} B&P invested) | Avg PTW Variance: {s['avg_ptw_variance_pct']}%",
+        f"- Active Pipeline Gate Hygiene: {s['gate_review_gaps']} gate gaps across {s['active_opportunities']} active opportunities",
+    ]
+    if rep["top_loss_reasons"]:
+        lines.extend(["", "## Top Loss Reasons (FAR 15.506 Debriefs)"])
+        for lr in rep["top_loss_reasons"]:
+            lines.append(f"- **{lr['reason']}**: {lr['count']}")
+    if rep["gate_gaps"]:
+        lines.extend(["", "## Bid/No-Bid Gate Review Alerts"])
+        for g in rep["gate_gaps"]:
+            lines.append(f"- `{g['number'] or g['opp_id']}` **{g['name']}** (${g['value']:,.0f}, Pwin {g['pwin_pct']}%): {'; '.join(g['issues'])}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/proposals/capture-roi-audit")
+def api_proposals_capture_roi_audit(request: Request):
+    apiq.authenticate(request, "proposals:read")
+    p = request.query_params
+    ag = str(p.get("agency") or "").strip()[:80]
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_capture_roi_audit(agency=ag)
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_capture_roi_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-capture-roi-audit.md"'},
+        )
+    return JSONResponse(rep)

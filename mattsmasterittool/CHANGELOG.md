@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 0.88.0-beta.1 (2026-12-24)
+- Added PKI / TLS Certificate Lifecycle Compliance Auditor (`origin/v086-pki-tls-lifecycle-audit`).
+- Added Multi-Vendor SIEM & Firewall Logging Compliance Auditor (`origin/v087-fw-siem-logging-auditor`).
+- Added Enterprise Bid/No-Bid Gate Scorecard, Win-Rate & B&P Capture ROI Analytics (`GET /api/v1/proposals/capture-roi-audit`).
+
 ## 0.87.0-beta.1 (2026-12-24)
 - Added Teaming Agreement, FAR 52.219-14 Workshare & FAR 9.5 OCI Compliance Auditor (`GET /api/v1/contracts/teaming-oci-audit`, JSON & Markdown) and refreshed Buyer GTM docs through 0.87.
 
