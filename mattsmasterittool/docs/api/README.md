@@ -970,6 +970,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/contracts/ferpa-coppa-edtech-dsa-audit` | `compliance:read` | FERPA (34 CFR Part 99), COPPA (16 CFR Part 312) & Higher-Ed / EdTech Student Data-Sharing Agreement (DSA) & Subprocessor auditor (JSON or Markdown) |
 | `GET /api/v1/contracts/finops-cloud-cost-audit` | `compliance:read` | FinOps FOCUS 1.0 cloud-cost allocation, tagging hygiene, commitment utilization (RI/SP/CUD), idle-waste savings & GovCon CLIN chargeback auditor (JSON or Markdown) |
 | `GET /api/v1/contracts/finops-focus-cloud-spend-audit` | `compliance:read` | FinOps FOCUS v1.1 Multi-Cloud Spend Governance, Tagging Hygiene, Commitment Utilization & Budget-Anomaly auditor (JSON or Markdown) |
+| `GET /api/v1/contracts/gdpr-ccpa-dsar-ropa-dpia-scc-audit` | `compliance:read` | Enterprise GDPR / CCPA-CPRA / US State Privacy DSAR 30-Day SLA, Art. 30 ROPA, Art. 35 DPIA, 72-Hour Supervisory-Authority Breach Notice & Cross-Border SCC/TIA Transfer auditor (JSON or Markdown) |
 | `GET /api/v1/contracts/gdpr-cpra-privacy-dsar-audit` | `compliance:read` | GDPR (EU 2016/679) & US Multi-State Privacy (CCPA/CPRA, CPA, TDPSA) ROPA, DPIA, Cross-Border SCC/TIA & DSAR / 72h Breach SLA auditor (JSON or Markdown) |
 | `GET /api/v1/contracts/genai-shadow-llm-dlp-guardrail-audit` | `compliance:read` | Enterprise Generative AI & Shadow LLM DLP, Prompt Injection Guardrail & Model Card Governance auditor: zero data retention, DLP egress redaction, prompt injection guardrails, RAG access-control trimming, human approval of high-risk actions, signed model cards, unapproved shadow LLM endpoints and red-team evaluation freshness (NIST AI 600-1, OWASP LLM Top 10, EU AI Act Art. 53, ISO/IEC 42001, OMB M-24-10) (JSON or Markdown) |
 | `GET /api/v1/contracts/gfp-property-audit` | `compliance:read` | DFARS 252.245-7003 / FAR Part 45 Government-furnished property (GFP/CAP) accountability, IUID & DCMA PMSA readiness auditor (JSON or Markdown) |
@@ -1271,6 +1272,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/deception-honeypot/audit` | `compliance:read` | Audit Network Deception, Canary Tokens & Internal Honeypot Containment (MITRE Engage / NIST SC-26) |
 | `POST /api/v1/network/detnet-rfc8655-tsn-preof-injection-sec/audit` | `compliance:read` | Enterprise DetNet (RFC 8655) & IEEE 802.1 TSN PREOF Replication/Elimination Frame-Injection & Gate-Timing Guard |
 | `POST /api/v1/network/dhcp-ipam-security/audit` | `compliance:read` | Audit DHCP Snooping, IPAM, DAI, IP Source Guard & IPv6 RA-Guard (NIST SC-7 / RFC 6105) |
+| `POST /api/v1/network/dhcp-leasequery-rfc4388-5007-sec/audit` | `compliance:read` | Audit DHCPv4/v6 Lease-Query RFC 4388/5007 access control & rogue-NAK spoof guard |
 | `POST /api/v1/network/dhcp-relay-ip-helper-rfc3046-sec/audit` | `compliance:read` | Enterprise DHCPv4/v6 Relay-Agent (IP-Helper, RFC 3046 / RFC 8415) Unicast-Spoof, Option-82/18/37 & Rogue-Server Guard |
 | `POST /api/v1/network/dhcp-snooping-arp-ndp-spoof/audit` | `compliance:read` | Audit access VLANs for DHCP Snooping, Dynamic ARP Inspection, IP Source Guard & IPv6 SAVI |
 | `POST /api/v1/network/dhcpv6-pd-ndp-proxy-slaac-sec/audit` | `compliance:read` | Enterprise DHCPv6 Prefix-Delegation (RFC 8415) & ND-Proxy / SLAAC Rogue-Prefix Guard Auditor |
@@ -1360,6 +1362,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/icap-tls-wccp-dlp-proxy-sec/audit` | `compliance:read` | Enterprise Web-Proxy ICAP-over-TLS (RFC 3507) DLP/AV Inspection & WCCPv2 Redirect Hardening Auditor |
 | `POST /api/v1/network/iccp-tase2-iec104-scada-fw-sec/audit` | `compliance:read` | Enterprise Utility ICCP / TASE.2 & IEC 60870-5-104 Inter-Control-Center SCADA Firewall Auditor |
 | `POST /api/v1/network/icmpv6-pmtud-rfc8201-ptb-sec/audit` | `compliance:read` | Enterprise ICMPv6 Path-MTU Discovery (PMTUD, RFC 8201) Packet-Too-Big (PTB) Spoofing & Blackhole Guard |
+| `POST /api/v1/network/icmpv6-renumbering-rfc2894-niq-sec/audit` | `compliance:read` | Audit ICMPv6 Router-Renumbering RFC 2894 & Node-Information Query RFC 4620 perimeter block guard |
 | `POST /api/v1/network/ics-modbus-dnp3-opcua-dpi-fw-sec/audit` | `compliance:read` | ICS/SCADA Industrial Protocol Deep-Packet Firewall (Modbus/TCP, DNP3-SA, OPC-UA & IEC 60870-5-104) Auditor |
 | `POST /api/v1/network/idp-sso-radius-proxy-perimeter/audit` | `compliance:read` | Audit IdP/SSO/RADIUS proxy edges for DMZ WAF rate limits, legacy auth block, RadSec TLS & cert expiry |
 | `POST /api/v1/network/iec62443-purdue-sis-conduit-sec/audit` | `compliance:read` | IEC 62443 Zone/Conduit Segmentation & Safety Instrumented System (SIS / Triconex) Air-Gap Auditor |
@@ -1679,6 +1682,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/ssl-tls-decryption-privacy/audit` | `compliance:read` | Audit NGFW SSL/TLS decryption coverage, HIPAA/PCI privacy bypass, QUIC blocking & CA key strength |
 | `POST /api/v1/network/ssl-vpn-edge/audit` | `compliance:read` | Audit SSL-VPN & Remote-Access Edge Appliance Hardening (CISA ED 24-01 / NIST SP 800-113) |
 | `POST /api/v1/network/sslvpn-gateway-fido2-zeroday-hardening/audit` | `compliance:read` | Audit SSL-VPN/remote-access gateways for FIDO2/WebAuthn + device-cert auth, disabled legacy web-bookmark portals, CISA KEV 24h SLA & SIEM alerts |
+| `POST /api/v1/network/static-null0-sinkhole-floating-ad-sec/audit` | `compliance:read` | Audit IPv4/IPv6 static Null0 summary-sinkhole & floating-static administrative-distance guard |
 | `POST /api/v1/network/storage-san-iscsi-nvmeof-isolation/audit` | `compliance:read` | Audit SAN/iSCSI/NVMe-oF/NFSv4 storage networks for non-routable VRFs, strict WWN zoning/LUN masking, transport auth/crypto & air-gapped vault management |
 | `POST /api/v1/network/swg-egress-proxy/audit` | `compliance:read` | Audit Secure Web Gateway (SWG), egress proxy & CASB URL filtering (NIST SC-7 / CISA TIC 3.0) |
 | `POST /api/v1/network/swg-forward-proxy-rbi-url-cat/audit` | `compliance:read` | Audit Secure Web Gateway (SWG) forward proxies for blocked direct 80/443 egress, NRD<30d/RBI isolation, signed PAC integrity & inline Shadow-SaaS/GenAI DLP |
@@ -1700,6 +1704,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/tls-inspect/audit` | `compliance:read` | Audit multi-vendor firewall TLS/SSL decryption & cipher compliance against NIST SP 800-52r2 |
 | `POST /api/v1/network/tls-ja4-ech-encrypted-inspection/audit` | `compliance:read` | Audit perimeter NGFW/NDR for JA4+ fingerprinting, DoH/DoT blocking, QUIC policy, ECH governance & bad-cert drops |
 | `POST /api/v1/network/tls-revocation-ocsp-crl/audit` | `compliance:read` | Audit firewall/ADC TLS certificate revocation (OCSP stapling, CRL & CA pinning) against NIST SP 800-52r2 |
+| `POST /api/v1/network/tls-session-ticket-stek-rfc5077-sec/audit` | `compliance:read` | Audit TLS Session-Ticket Key (STEK) rotation RFC 5077/8446 & inspection-proxy forward-secrecy guard |
 | `POST /api/v1/network/tls13-ssl-inspect-ja4-hsm-sec/audit` | `compliance:read` | Enterprise TLS 1.3 Inspection, HSM Keyless-SSL, JA4+ Fingerprinting & Certificate-Pinning Bypass Auditor |
 | `POST /api/v1/network/transport-aviation-rail-maritime-ot-sec/audit` | `compliance:read` | Audit Transportation OT perimeters (Aviation ARINC 664, Rail PTC/CBTC, Maritime ECDIS/NMEA) for passenger Wi-Fi air-gapping, hardware data diodes & GNSS anti-spoofing |
 | `POST /api/v1/network/tsn-ieee8021qbv-qci-ot-fw-sec/audit` | `compliance:read` | Enterprise Industrial Time-Sensitive Networking (TSN / IEEE 802.1Qbv/Qci) Deterministic OT Firewall Auditor |

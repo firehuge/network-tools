@@ -647,6 +647,7 @@ def migrate():
         ensure_fedramp_conmon_poam_packages_table()
         c.executescript(PCI_V4_CDE_ENCLAVES_SCHEMA)
         ensure_hipaa_ephi_systems_table()
+        ensure_privacy_ropa_dsar_systems_table()
         ensure_sox_itgc_financial_apps_table()
         ensure_cmmc_cui_enclaves_table()
         ensure_soc2_type2_reports_table()
@@ -44359,5 +44360,348 @@ def api_contracts_sox404_itgc_pcaob_sod_uar_audit(request: Request):
             render_sox404_itgc_pcaob_sod_uar_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-sox404-itgc-pcaob-sod-uar-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+
+# ---------------- v20.90 enterprise GDPR / CCPA-CPRA / US state privacy DSAR 30-day SLA, Art. 30 ROPA, Art. 35 DPIA, 72-hour supervisory-authority breach notice and cross-border SCC/TIA transfer auditor ----------------
+PRIVACY_ROPA_DSAR_SYSTEMS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_privacy_ropa_dsar_systems (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    system_code TEXT NOT NULL,
+    system_name TEXT NOT NULL,
+    jurisdiction_scope TEXT NOT NULL,
+    data_category TEXT NOT NULL,
+    data_subject_records INTEGER NOT NULL DEFAULT 0,
+    ropa_art30_current INTEGER NOT NULL DEFAULT 0,
+    dpia_art35_completed INTEGER NOT NULL DEFAULT 0,
+    scc_tia_transfer_valid INTEGER NOT NULL DEFAULT 0,
+    breach_72h_runbook_tested INTEGER NOT NULL DEFAULT 0,
+    dsar_overdue_30d_count INTEGER NOT NULL DEFAULT 0,
+    dsar_open_pending_count INTEGER NOT NULL DEFAULT 0,
+    retention_purge_automated_pct REAL NOT NULL DEFAULT 0.0,
+    last_dpia_review_date TEXT,
+    dpo_owner TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(org_id, system_code)
+);
+"""
+
+
+PRIVACY_JURISDICTION_SCOPES = ("eu_uk_gdpr", "us_ccpa_cpra", "global_multi_regime", "us_state_privacy", "apac_cross_border")
+
+
+PRIVACY_DATA_CATEGORIES = ("customer_pii", "employee_hr_pii", "special_category_art9", "telemetry_analytics", "b2b_contact_crm")
+
+
+PRIVACY_VERDICTS = ("fail", "warn", "pass")
+
+
+PRIVACY_RETENTION_FAIL_PCT = 85.0
+
+
+PRIVACY_RETENTION_PASS_PCT = 95.0
+
+
+PRIVACY_DSAR_BACKLOG_WARN = 10
+
+
+PRIVACY_DPIA_WARN_DAYS = 330
+
+
+PRIVACY_DPIA_FAIL_DAYS = 365
+
+
+PRIVACY_CROSSWALK = [
+    "GDPR-ART30-ROPA",
+    "GDPR-ART35-DPIA",
+    "GDPR-ART33-72H-BREACH",
+    "GDPR-ART46-SCC-TIA",
+    "GDPR-ART15-17-DSAR",
+    "CCPA-CPRA-1798.105",
+    "US-STATE-PRIVACY-DSAR",
+    "ISO-27701-PIMS",
+]
+
+
+def ensure_privacy_ropa_dsar_systems_table() -> None:
+    """Create k_privacy_ropa_dsar_systems if missing."""
+    try:
+        with conn() as c:
+            c.executescript(PRIVACY_ROPA_DSAR_SYSTEMS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _privacy_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def _privacy_only_filter(v) -> bool:
+    return str(v if v is not None else "").strip().lower() in ("1", "true", "yes")
+
+
+def build_gdpr_ccpa_dsar_ropa_dpia_scc_audit(jurisdiction_scope: str = "", data_category: str = "", status: str = "",
+                                            dsar_overdue_only=None, scc_valid_only=None, dpia_completed_only=None,
+                                            org_id=None) -> dict:
+    """Audit privacy systems for GDPR Art. 30 records of processing, Art. 35 data protection impact assessments, Art. 46 standard contractual clauses and transfer impact assessments, Art. 33 72-hour supervisory-authority breach notice readiness, DSAR 30-day SLA breaches and backlog, retention purge automation and annual DPIA review freshness."""
+    ensure_privacy_ropa_dsar_systems_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    juris_filter = str(jurisdiction_scope or "").strip().lower()
+    if juris_filter not in PRIVACY_JURISDICTION_SCOPES:
+        juris_filter = ""
+    cat_filter = str(data_category or "").strip().lower()
+    if cat_filter not in PRIVACY_DATA_CATEGORIES:
+        cat_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in PRIVACY_VERDICTS:
+        status_filter = ""
+    overdue_filter = _privacy_only_filter(dsar_overdue_only)
+    scc_filter = _privacy_only_filter(scc_valid_only)
+    dpia_filter = _privacy_only_filter(dpia_completed_only)
+    org_filter = None if org_id is None or org_id == "" else str(org_id).strip()
+
+    rows = _safe_rows(
+        "SELECT id, org_id, system_code, system_name, jurisdiction_scope, data_category, data_subject_records, "
+        "ropa_art30_current, dpia_art35_completed, scc_tia_transfer_valid, breach_72h_runbook_tested, "
+        "dsar_overdue_30d_count, dsar_open_pending_count, retention_purge_automated_pct, last_dpia_review_date, "
+        "dpo_owner, notes FROM k_privacy_ropa_dsar_systems ORDER BY system_code, id"
+    )
+
+    systems: list[dict] = []
+    for r in rows:
+        if org_filter is not None and str(r.get("org_id")).strip() != org_filter:
+            continue
+        code = str(r.get("system_code") or "").strip()
+        name = str(r.get("system_name") or "").strip()
+        label = f"{code} {name}".strip()
+        juris = str(r.get("jurisdiction_scope") or "").strip().lower()
+        cat = str(r.get("data_category") or "").strip().lower()
+        subjects = max(0, _ci_int(r.get("data_subject_records"), 0))
+        ropa = 1 if _bcp_flag(r.get("ropa_art30_current"), 0) else 0
+        dpia = 1 if _bcp_flag(r.get("dpia_art35_completed"), 0) else 0
+        scc = 1 if _bcp_flag(r.get("scc_tia_transfer_valid"), 0) else 0
+        breach = 1 if _bcp_flag(r.get("breach_72h_runbook_tested"), 0) else 0
+        overdue = max(0, _ci_int(r.get("dsar_overdue_30d_count"), 0))
+        pending = max(0, _ci_int(r.get("dsar_open_pending_count"), 0))
+        purge = _safe_float(r.get("retention_purge_automated_pct"), 0.0)
+
+        dpia_raw = str(r.get("last_dpia_review_date") or "").strip()
+        dpia_d = _vt_date(dpia_raw)
+        dpia_age = (today - dpia_d).days if dpia_d is not None else None
+
+        fail_gaps: list[str] = []
+        warn_gaps: list[str] = []
+        details: dict[str, str] = {}
+        if not ropa:
+            fail_gaps.append("ropa_art30_missing_or_stale")
+            details["ropa_art30_missing_or_stale"] = f"{label}: the Art. 30 record of processing activities is missing or no longer current"
+        if not dpia:
+            fail_gaps.append("dpia_art35_incomplete")
+            details["dpia_art35_incomplete"] = f"{label}: the Art. 35 data protection impact assessment is not completed"
+        if not scc:
+            fail_gaps.append("cross_border_scc_tia_invalid")
+            details["cross_border_scc_tia_invalid"] = f"{label}: cross-border transfer safeguards (standard contractual clauses and transfer impact assessment) are not valid"
+        if not breach:
+            fail_gaps.append("breach_72h_runbook_untested")
+            details["breach_72h_runbook_untested"] = f"{label}: the 72-hour supervisory-authority breach notification runbook has not been tested"
+        if overdue > 0:
+            fail_gaps.append("dsar_30d_sla_breached")
+            details["dsar_30d_sla_breached"] = f"{label}: {overdue} data subject request(s) are past the 30-day response SLA"
+        if purge < PRIVACY_RETENTION_FAIL_PCT:
+            fail_gaps.append("retention_purge_automation_critical")
+            details["retention_purge_automation_critical"] = f"{label}: automated retention purge is {purge}%, below the 85% critical floor"
+        elif purge < PRIVACY_RETENTION_PASS_PCT:
+            warn_gaps.append("retention_purge_automation_partial")
+            details["retention_purge_automation_partial"] = f"{label}: automated retention purge is {purge}%, below the 95% target"
+        if dpia_age is None:
+            fail_gaps.append("dpia_annual_review_overdue")
+            details["dpia_annual_review_overdue"] = f"{label}: no DPIA review date is recorded"
+        elif dpia_age > PRIVACY_DPIA_FAIL_DAYS:
+            fail_gaps.append("dpia_annual_review_overdue")
+            details["dpia_annual_review_overdue"] = f"{label}: last DPIA review was {dpia_age} day(s) ago, more than 365 days"
+        elif dpia_age > PRIVACY_DPIA_WARN_DAYS:
+            warn_gaps.append("dpia_review_due_soon")
+            details["dpia_review_due_soon"] = f"{label}: last DPIA review was {dpia_age} day(s) ago, more than 330 days"
+        if pending > PRIVACY_DSAR_BACKLOG_WARN:
+            warn_gaps.append("dsar_backlog_elevated")
+            details["dsar_backlog_elevated"] = f"{label}: {pending} open data subject request(s) are pending, more than 10"
+
+        if fail_gaps:
+            verdict = "fail"
+        elif warn_gaps:
+            verdict = "warn"
+        else:
+            verdict = "pass"
+        gaps = fail_gaps + warn_gaps
+        findings = [{"severity": "critical", "code": g, "detail": details[g]} for g in fail_gaps]
+        findings += [{"severity": "medium", "code": g, "detail": details[g]} for g in warn_gaps]
+
+        systems.append({
+            "system_id": int(r["id"]), "org_id": r.get("org_id"),
+            "system_code": code, "system_name": name,
+            "jurisdiction_scope": juris,
+            "data_category": cat,
+            "data_subject_records": subjects,
+            "ropa_art30_current": ropa,
+            "dpia_art35_completed": dpia,
+            "scc_tia_transfer_valid": scc,
+            "breach_72h_runbook_tested": breach,
+            "dsar_overdue_30d_count": overdue,
+            "dsar_open_pending_count": pending,
+            "retention_purge_automated_pct": purge,
+            "last_dpia_review_date": dpia_raw or None,
+            "dpia_age_days": dpia_age,
+            "dpo_owner": str(r.get("dpo_owner") or ""),
+            "status": verdict,
+            "verdict": verdict,
+            "gaps": gaps,
+            "fail_gaps": fail_gaps,
+            "warn_gaps": warn_gaps,
+            "findings": findings,
+            "notes": str(r.get("notes") or ""),
+        })
+
+    if juris_filter:
+        systems = [x for x in systems if x["jurisdiction_scope"] == juris_filter]
+    if cat_filter:
+        systems = [x for x in systems if x["data_category"] == cat_filter]
+    if status_filter:
+        systems = [x for x in systems if x["status"] == status_filter]
+    if overdue_filter:
+        systems = [x for x in systems if x["dsar_overdue_30d_count"] > 0]
+    if scc_filter:
+        systems = [x for x in systems if x["scc_tia_transfer_valid"] == 1]
+    if dpia_filter:
+        systems = [x for x in systems if x["dpia_art35_completed"] == 1]
+
+    n = len(systems)
+    pass_n = sum(1 for x in systems if x["status"] == "pass")
+    warn_n = sum(1 for x in systems if x["status"] == "warn")
+    fail_n = sum(1 for x in systems if x["status"] == "fail")
+    if fail_n:
+        overall = "fail"
+    elif warn_n:
+        overall = "warn"
+    else:
+        overall = "pass"
+    summary = {
+        "total_systems": n,
+        "total_data_subject_records": sum(x["data_subject_records"] for x in systems),
+        "pass_count": pass_n,
+        "warn_count": warn_n,
+        "fail_count": fail_n,
+        "ropa_stale_count": sum(1 for x in systems if x["ropa_art30_current"] != 1),
+        "dpia_incomplete_count": sum(1 for x in systems if x["dpia_art35_completed"] != 1),
+        "scc_invalid_count": sum(1 for x in systems if x["scc_tia_transfer_valid"] != 1),
+        "breach_runbook_gap_count": sum(1 for x in systems if x["breach_72h_runbook_tested"] != 1),
+        "systems_with_overdue_dsar": sum(1 for x in systems if x["dsar_overdue_30d_count"] > 0),
+        "total_dsar_overdue_30d": sum(x["dsar_overdue_30d_count"] for x in systems),
+        "total_dsar_open_pending": sum(x["dsar_open_pending_count"] for x in systems),
+        "avg_retention_purge_pct": round(sum(x["retention_purge_automated_pct"] for x in systems) / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "compliance_crosswalk": list(PRIVACY_CROSSWALK),
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "jurisdiction_scope": juris_filter or None,
+            "data_category": cat_filter or None,
+            "status": status_filter or None,
+            "dsar_overdue_only": True if overdue_filter else None,
+            "scc_valid_only": True if scc_filter else None,
+            "dpia_completed_only": True if dpia_filter else None,
+        },
+        "summary": summary,
+        "systems": systems,
+        "crosswalk": list(PRIVACY_CROSSWALK),
+        "crosswalk_ids": list(PRIVACY_CROSSWALK),
+        "compliance_crosswalk": list(PRIVACY_CROSSWALK),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "status is fail when the Art. 30 record of processing is missing or stale, the Art. 35 DPIA is incomplete, cross-border SCC/TIA safeguards are invalid, the 72-hour breach notification runbook is untested, a data subject request is past the 30-day SLA, automated retention purge is below 85%, or the DPIA review date is missing or more than 365 days old",
+            "status is warn when not fail and more than 10 data subject requests are open, automated retention purge is at least 85% and below 95%, or the DPIA review is more than 330 and at most 365 days old; otherwise pass",
+            "warn gap flags are still recorded on a system whose status is fail",
+            "averages are the unweighted mean across the systems returned",
+            "overall_status is fail when any system fails, warn when none fail and any system warns, otherwise pass",
+            "crosswalk identifiers only; no licensed standard text is stored",
+        ],
+    }
+
+
+def render_gdpr_ccpa_dsar_ropa_dpia_scc_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _privacy_md
+    dv = lambda v: v if v is not None and v != "" else "-"
+    lines = [
+        "# Enterprise GDPR / CCPA-CPRA / US State Privacy DSAR 30-Day SLA, Art. 30 ROPA, Art. 35 DPIA, 72-Hour Supervisory-Authority Breach Notice & Cross-Border SCC/TIA Transfer Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Systems audited: {s['total_systems']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Overall status: {s['overall_status']}",
+        f"- Data subject records: {s['total_data_subject_records']}",
+        f"- Systems with a missing or stale Art. 30 ROPA: {s['ropa_stale_count']}",
+        f"- Systems with an incomplete Art. 35 DPIA: {s['dpia_incomplete_count']}",
+        f"- Systems with invalid cross-border SCC/TIA safeguards: {s['scc_invalid_count']}",
+        f"- Systems with an untested 72-hour breach notification runbook: {s['breach_runbook_gap_count']}",
+        f"- Systems with data subject requests past the 30-day SLA: {s['systems_with_overdue_dsar']}",
+        f"- Data subject requests past the 30-day SLA: {s['total_dsar_overdue_30d']}",
+        f"- Open pending data subject requests: {s['total_dsar_open_pending']}",
+        f"- Average automated retention purge: {s['avg_retention_purge_pct']}%",
+        "",
+        "## Systems",
+        "",
+        "| System | Name | Jurisdiction | Data category | Data subjects | ROPA Art. 30 | DPIA Art. 35 | SCC/TIA | Breach 72h runbook | DSAR overdue 30d | DSAR open | Retention purge % | Last DPIA review | DPIA age (days) | Status | Gaps |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+    for x in rep["systems"]:
+        lines.append(
+            f"| {md(x['system_code'])} | {md(x['system_name'])} | {md(x['jurisdiction_scope'])} | {md(x['data_category'])} | "
+            f"{x['data_subject_records']} | {x['ropa_art30_current']} | {x['dpia_art35_completed']} | {x['scc_tia_transfer_valid']} | "
+            f"{x['breach_72h_runbook_tested']} | {x['dsar_overdue_30d_count']} | {x['dsar_open_pending_count']} | "
+            f"{x['retention_purge_automated_pct']} | {dv(x['last_dpia_review_date'])} | {dv(x['dpia_age_days'])} | {x['status']} | {md(', '.join(x['gaps'])) or '-'} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["systems"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['system_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings. Systems meet the audited Art. 30 ROPA, Art. 35 DPIA, cross-border SCC/TIA transfer, 72-hour breach notification runbook, DSAR 30-day SLA and backlog, retention purge automation and annual DPIA review checks.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/gdpr-ccpa-dsar-ropa-dpia-scc-audit")
+def api_contracts_gdpr_ccpa_dsar_ropa_dpia_scc_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    fmt = str(p.get("format") or "json").strip().lower()
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    rep = build_gdpr_ccpa_dsar_ropa_dpia_scc_audit(
+        jurisdiction_scope=p.get("jurisdiction_scope") or "", data_category=p.get("data_category") or "",
+        status=p.get("status") or "", dsar_overdue_only=p.get("dsar_overdue_only"),
+        scc_valid_only=p.get("scc_valid_only"),
+        dpia_completed_only=p.get("dpia_completed_only"),
+        org_id=org_id,
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_gdpr_ccpa_dsar_ropa_dpia_scc_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-gdpr-ccpa-dsar-ropa-dpia-scc-audit.md"'},
         )
     return JSONResponse(rep)

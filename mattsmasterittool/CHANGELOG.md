@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 21.8.0-beta.1 (2026-12-25) — GDPR / CCPA-CPRA Privacy DSAR/ROPA/DPIA/SCC Audit & FWV108A–D
+
+### Highlights
+- **GDPR / CCPA-CPRA / US State Privacy DSAR 30-Day SLA, Art. 30 ROPA, Art. 35 DPIA & SCC Transfer Auditor (`v2090-gdpr-ccpa-dsar-ropa-dpia-scc-audit`):**
+  - Added `k_privacy_ropa_dsar_systems` + `GET /api/v1/contracts/gdpr-ccpa-dsar-ropa-dpia-scc-audit` (`compliance:read`, JSON + Markdown, 7 filters) with demo-seeded `PRV-01`..`PRV-06`.
+- **Enterprise Firewall Suite `FWV108A`–`FWV108D` (`v2180-fw-null0-dhcp4388-tlsstek-icmp2894-suite`):**
+  - Added IPv4/IPv6 Static Null0 Summary-Sinkhole & Floating-Static AD Guard (`FWV108A`), DHCPv4/v6 Lease-Query (RFC 4388/5007) & Rogue-NAK Guard (`FWV108B`), TLS Session-Ticket Key (STEK) Rotation (RFC 5077/8446) & Forward-Secrecy Guard (`FWV108C`), and ICMPv6 Router-Renumbering (RFC 2894) & Node-Information Query (RFC 4620) Perimeter Guard (`FWV108D`).
+
 ## 21.7.0-beta.1 (2026-12-25) — 100% Server Schema Coverage (747 Server + 100 Network = 847 Combined Posture), SOX 404 ITGC / PCAOB AS 2201 & FWV107A–D
 
 ### Highlights

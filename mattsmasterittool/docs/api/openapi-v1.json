@@ -86447,6 +86447,74 @@
         ]
       }
     },
+    "/api/v1/contracts/gdpr-ccpa-dsar-ropa-dpia-scc-audit": {
+      "get": {
+        "description": "Audits k_privacy_ropa_dsar_systems of privacy systems across EU/UK GDPR, US CCPA/CPRA, global multi-regime, US state privacy and APAC cross-border jurisdictions for Art. 30 records of processing activities, Art. 35 data protection impact assessments, Art. 46 standard contractual clauses and transfer impact assessments, Art. 33 72-hour supervisory-authority breach notification runbook testing, data subject requests past the 30-day SLA and open backlog, automated retention purge and annual DPIA review freshness; stores only framework and crosswalk identifiers, with no licensed standard text; verdict is fail when the Art. 30 ROPA is missing or stale, the Art. 35 DPIA is incomplete, cross-border SCC/TIA safeguards are invalid, the 72-hour breach runbook is untested, a data subject request is past the 30-day SLA, automated retention purge is below 85%, or the DPIA review date is missing or more than 365 days old; verdict is warn when not fail and more than 10 data subject requests are open, automated retention purge is at least 85% and below 95%, or the DPIA review is more than 330 and at most 365 days old; otherwise pass; returns per-system verdict, findings, gap flags, DPIA review age in days, summary rollups and crosswalk identifiers (?jurisdiction_scope=eu_uk_gdpr|us_ccpa_cpra|global_multi_regime|us_state_privacy|apac_cross_border&data_category=customer_pii|employee_hr_pii|special_category_art9|telemetry_analytics|b2b_contact_crm&status=fail|warn|pass&dsar_overdue_only=true|false&scc_valid_only=true|false&dpia_completed_only=true|false&format=md).",
+        "operationId": "getGdprCcpaDsarRopaDpiaSccAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Enterprise GDPR / CCPA-CPRA / US State Privacy DSAR 30-Day SLA, Art. 30 ROPA, Art. 35 DPIA, 72-Hour Supervisory-Authority Breach Notice & Cross-Border SCC/TIA Transfer auditor (JSON or Markdown)",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/gdpr-cpra-privacy-dsar-audit": {
       "get": {
         "description": "Audits k_gdpr_cpra_privacy_programs of enterprise privacy programs against GDPR (EU 2016/679) and US multi-state privacy laws (CCPA/CPRA, CPA, TDPSA) for Art. 30 Records of Processing Activities, Art. 35 DPIAs, Art. 46 cross-border transfer mechanisms (SCC/TIA/DPF), CPRA Global Privacy Control opt-out signals, data subject request SLAs and Art. 33 72 hour breach notification; stores only regulation and crosswalk identifiers, with no licensed text; flags a required DPIA not completed, a cross-border transfer without a valid SCC/TIA/DPF mechanism, a breach notification SLA above 72 hours and an unhonored GPC opt-out signal for US CCPA/CPRA or global dual programs as critical, and flags an unassigned Art. 37 DPO for EU, UK or global dual programs, overdue data subject requests, a ROPA update missing or older than 180 days and subprocessor Art. 28 DPA gaps; returns per-program readiness score (starts at 100 minus finding penalties, floor 0), pass/warn/fail status, findings, days since ROPA update, summary rollups and crosswalk identifiers (?data_jurisdiction=eu_gdpr|us_ccpa_cpra|uk_gdpr|global_dual&status=pass|warn|fail&dpia_required=true|false&cross_border_transfer=true|false&has_overdue_dsar=true|false&q=&format=md).",
@@ -125778,6 +125846,100 @@
         ]
       }
     },
+    "/api/v1/network/dhcp-leasequery-rfc4388-5007-sec/audit": {
+      "post": {
+        "operationId": "auditDhcpLeasequeryRfc43885007Sec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "audited_count": {
+                      "description": "Number of evaluated devices/domains",
+                      "type": "integer"
+                    },
+                    "average_score": {
+                      "description": "Mean compliance score across evaluated items (0-100)",
+                      "type": "number"
+                    },
+                    "failing_count": {
+                      "description": "Number of non-compliant devices/domains (score < 85)",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Per-item compliance scores and failed controls",
+                      "type": "array"
+                    },
+                    "passing_count": {
+                      "description": "Number of compliant devices/domains (score >= 85)",
+                      "type": "integer"
+                    },
+                    "standards": {
+                      "description": "Mapped RFC/IEEE/IEC/NIST standards",
+                      "type": "array"
+                    },
+                    "status": {
+                      "description": "Audit execution status (ok)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit DHCPv4/v6 Lease-Query RFC 4388/5007 access control & rogue-NAK spoof guard",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/dhcp-relay-ip-helper-rfc3046-sec/audit": {
       "post": {
         "operationId": "auditDhcpRelayIpHelperRfc3046",
@@ -134796,6 +134958,100 @@
           }
         ],
         "summary": "Enterprise ICMPv6 Path-MTU Discovery (PMTUD, RFC 8201) Packet-Too-Big (PTB) Spoofing & Blackhole Guard",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/icmpv6-renumbering-rfc2894-niq-sec/audit": {
+      "post": {
+        "operationId": "auditIcmpv6RenumberingRfc2894NiqSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "audited_count": {
+                      "description": "Number of evaluated devices/domains",
+                      "type": "integer"
+                    },
+                    "average_score": {
+                      "description": "Mean compliance score across evaluated items (0-100)",
+                      "type": "number"
+                    },
+                    "failing_count": {
+                      "description": "Number of non-compliant devices/domains (score < 85)",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Per-item compliance scores and failed controls",
+                      "type": "array"
+                    },
+                    "passing_count": {
+                      "description": "Number of compliant devices/domains (score >= 85)",
+                      "type": "integer"
+                    },
+                    "standards": {
+                      "description": "Mapped RFC/IEEE/IEC/NIST standards",
+                      "type": "array"
+                    },
+                    "status": {
+                      "description": "Audit execution status (ok)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit ICMPv6 Router-Renumbering RFC 2894 & Node-Information Query RFC 4620 perimeter block guard",
         "tags": [
           "Firewall"
         ]
@@ -170072,6 +170328,100 @@
         ]
       }
     },
+    "/api/v1/network/static-null0-sinkhole-floating-ad-sec/audit": {
+      "post": {
+        "operationId": "auditStaticNull0SinkholeFloatingAdSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "audited_count": {
+                      "description": "Number of evaluated devices/domains",
+                      "type": "integer"
+                    },
+                    "average_score": {
+                      "description": "Mean compliance score across evaluated items (0-100)",
+                      "type": "number"
+                    },
+                    "failing_count": {
+                      "description": "Number of non-compliant devices/domains (score < 85)",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Per-item compliance scores and failed controls",
+                      "type": "array"
+                    },
+                    "passing_count": {
+                      "description": "Number of compliant devices/domains (score >= 85)",
+                      "type": "integer"
+                    },
+                    "standards": {
+                      "description": "Mapped RFC/IEEE/IEC/NIST standards",
+                      "type": "array"
+                    },
+                    "status": {
+                      "description": "Audit execution status (ok)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit IPv4/IPv6 static Null0 summary-sinkhole & floating-static administrative-distance guard",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/storage-san-iscsi-nvmeof-isolation/audit": {
       "post": {
         "description": "Evaluates enterprise storage fabric isolation and anti-ransomware posture against NIST SP 800-209 and DISA SAN/NAS STIG.",
@@ -172175,6 +172525,100 @@
           }
         ],
         "summary": "Audit firewall/ADC TLS certificate revocation (OCSP stapling, CRL & CA pinning) against NIST SP 800-52r2",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/tls-session-ticket-stek-rfc5077-sec/audit": {
+      "post": {
+        "operationId": "auditTlsSessionTicketStekRfc5077Sec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "audited_count": {
+                      "description": "Number of evaluated devices/domains",
+                      "type": "integer"
+                    },
+                    "average_score": {
+                      "description": "Mean compliance score across evaluated items (0-100)",
+                      "type": "number"
+                    },
+                    "failing_count": {
+                      "description": "Number of non-compliant devices/domains (score < 85)",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Per-item compliance scores and failed controls",
+                      "type": "array"
+                    },
+                    "passing_count": {
+                      "description": "Number of compliant devices/domains (score >= 85)",
+                      "type": "integer"
+                    },
+                    "standards": {
+                      "description": "Mapped RFC/IEEE/IEC/NIST standards",
+                      "type": "array"
+                    },
+                    "status": {
+                      "description": "Audit execution status (ok)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit TLS Session-Ticket Key (STEK) rotation RFC 5077/8446 & inspection-proxy forward-secrecy guard",
         "tags": [
           "Firewall"
         ]
