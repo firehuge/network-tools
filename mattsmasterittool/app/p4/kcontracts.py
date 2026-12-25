@@ -567,6 +567,7 @@ def migrate():
         c.executescript(TISAX_CSMS_SCHEMA)
         c.executescript(SWIFT_CSCF_PAYMENT_SCHEMA)
         c.executescript(NDAA_889_FASC_SCHEMA)
+        c.executescript(ISO22301_BCMS_SCHEMA)
         c.execute("CREATE TABLE IF NOT EXISTS fin_customer_contracts(id INTEGER PRIMARY KEY, org_id INTEGER, opp_id INTEGER, name TEXT, kind TEXT, start TEXT, end_date TEXT, value REAL, status TEXT DEFAULT 'Active', notes TEXT, created TEXT)")
         have = {r[1] for r in c.execute("PRAGMA table_info(fin_customer_contracts)").fetchall()}
         for col, decl in K_COLS:
@@ -25888,6 +25889,30 @@ CREATE TABLE IF NOT EXISTS k_ndaa_889_fasc_vendors (
 );
 """
 
+ISO22301_BCMS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_iso22301_bcms_services (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER,
+    service_code TEXT NOT NULL,
+    service_name TEXT NOT NULL,
+    tier TEXT NOT NULL DEFAULT 'tier3_standard',
+    bia_last_approved_date TEXT,
+    target_rto_hours INTEGER NOT NULL DEFAULT 0,
+    actual_rto_hours INTEGER NOT NULL DEFAULT 0,
+    target_rpo_hours INTEGER NOT NULL DEFAULT 0,
+    actual_rpo_hours INTEGER NOT NULL DEFAULT 0,
+    last_dr_exercise_date TEXT,
+    immutable_backup_verified INTEGER NOT NULL DEFAULT 0,
+    alternate_site_ready INTEGER NOT NULL DEFAULT 0,
+    crisis_comms_tested INTEGER NOT NULL DEFAULT 0,
+    open_capa_count INTEGER NOT NULL DEFAULT 0,
+    owner_name TEXT,
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (org_id, service_code)
+);
+"""
+
 
 CIRCIA_TSA_SECTORS = ("energy_pipeline", "aviation", "rail_transit", "maritime", "water_wastewater", "dib_federal")
 
@@ -27488,5 +27513,325 @@ def api_contracts_ndaa_889_fasc_ict_supply_audit(request: Request):
             render_ndaa_889_fasc_ict_supply_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-ndaa-889-fasc-ict-supply-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+
+
+ISO22301_BCMS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_iso22301_bcms_services (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER,
+    service_code TEXT NOT NULL,
+    service_name TEXT NOT NULL,
+    tier TEXT NOT NULL DEFAULT 'tier3_standard',
+    bia_last_approved_date TEXT,
+    target_rto_hours INTEGER NOT NULL DEFAULT 0,
+    actual_rto_hours INTEGER NOT NULL DEFAULT 0,
+    target_rpo_hours INTEGER NOT NULL DEFAULT 0,
+    actual_rpo_hours INTEGER NOT NULL DEFAULT 0,
+    last_dr_exercise_date TEXT,
+    immutable_backup_verified INTEGER NOT NULL DEFAULT 0,
+    alternate_site_ready INTEGER NOT NULL DEFAULT 0,
+    crisis_comms_tested INTEGER NOT NULL DEFAULT 0,
+    open_capa_count INTEGER NOT NULL DEFAULT 0,
+    owner_name TEXT,
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (org_id, service_code)
+);
+"""
+
+
+ISO22301_BCMS_TIERS = ("tier0_mission", "tier1_critical", "tier2_essential", "tier3_standard")
+
+
+ISO22301_BCMS_STATUSES = ("pass", "warn", "fail")
+
+
+ISO22301_BCMS_CROSSWALK_IDS = [
+    "ISO-22301-2019-BCMS",
+    "ISO-22301-Clause-8.2.2-BIA",
+    "ISO-22301-Clause-8.5-Exercise",
+    "NIST-SP-800-34-CP",
+    "FFIEC-BCM-RTO-RPO",
+]
+
+
+ISO22301_BIA_MAX_DAYS = 365
+ISO22301_EXERCISE_MAX_DAYS_CRITICAL = 365
+ISO22301_EXERCISE_MAX_DAYS_OTHER = 540
+
+
+def ensure_iso22301_bcms_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(ISO22301_BCMS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _iso22301_bcms_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def build_iso22301_bcms_bia_dr_audit(tier: str = "", status: str = "", immutable_backup_verified=None,
+                                     alternate_site_ready=None, has_rto_rpo_breach=None, q: str = "") -> dict:
+    """Audit business services against ISO 22301:2019 business continuity management, the annual business impact analysis, failover RTO and restoration RPO exercise results, immutable backup verification, alternate site readiness, crisis communications testing and open Clause 10.2 corrective actions."""
+    ensure_iso22301_bcms_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    tier_filter = str(tier or "").strip().lower()
+    if tier_filter not in ISO22301_BCMS_TIERS:
+        tier_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in ISO22301_BCMS_STATUSES:
+        status_filter = ""
+    immutable_filter = _vt_bool_filter(immutable_backup_verified)
+    alternate_filter = _vt_bool_filter(alternate_site_ready)
+    breach_filter = _vt_bool_filter(has_rto_rpo_breach)
+    q_filter = str(q or "").strip().lower()
+
+    rows = _safe_rows(
+        "SELECT id, org_id, service_code, service_name, tier, bia_last_approved_date, "
+        "target_rto_hours, actual_rto_hours, target_rpo_hours, actual_rpo_hours, "
+        "last_dr_exercise_date, immutable_backup_verified, alternate_site_ready, "
+        "crisis_comms_tested, open_capa_count, owner_name, notes, created_at "
+        "FROM k_iso22301_bcms_services ORDER BY service_code, id"
+    )
+
+    services: list[dict] = []
+    for r in rows:
+        code = str(r.get("service_code") or "").strip()
+        name = str(r.get("service_name") or "").strip()
+        tier_v = str(r.get("tier") or "").strip().lower()
+        label = f"{code} {name}".strip()
+        found: list[dict] = []
+
+        def add(severity, fcode, crosswalk, penalty, detail):
+            found.append({"severity": severity, "code": fcode, "crosswalk_id": crosswalk, "penalty": penalty, "detail": detail})
+
+        target_rto = max(0, _ci_int(r.get("target_rto_hours"), 0))
+        actual_rto = max(0, _ci_int(r.get("actual_rto_hours"), 0))
+        target_rpo = max(0, _ci_int(r.get("target_rpo_hours"), 0))
+        actual_rpo = max(0, _ci_int(r.get("actual_rpo_hours"), 0))
+        rto_breach = actual_rto > target_rto
+        rpo_breach = actual_rpo > target_rpo
+        if rto_breach:
+            add("critical", "iso22301_failover_rto_exceeds_bia_target", "FFIEC-BCM-RTO-RPO", 30,
+                f"{label}: measured failover RTO exceeds BIA target ({actual_rto}h measured vs {target_rto}h target)")
+        if rpo_breach:
+            add("critical", "iso22301_restoration_rpo_exceeds_bia_target", "FFIEC-BCM-RTO-RPO", 30,
+                f"{label}: measured restoration RPO exceeds BIA target ({actual_rpo}h measured vs {target_rpo}h target)")
+
+        immutable = 1 if _bcp_flag(r.get("immutable_backup_verified"), 0) else 0
+        if immutable == 0:
+            add("critical", "iso22301_immutable_backup_unverified", "NIST-SP-800-34-CP", 25,
+                f"{label}: immutable or air-gapped backup unverified")
+
+        ex_raw = str(r.get("last_dr_exercise_date") or "").strip()
+        ex_d = _vt_date(ex_raw)
+        days_ex = max(0, (today - ex_d).days) if ex_d is not None else None
+        ex_limit = ISO22301_EXERCISE_MAX_DAYS_CRITICAL if tier_v in ("tier0_mission", "tier1_critical") else ISO22301_EXERCISE_MAX_DAYS_OTHER
+        overdue_ex = days_ex is None or days_ex > ex_limit
+        if days_ex is None:
+            add("critical", "iso22301_clause_8_5_failover_exercise_overdue", "ISO-22301-Clause-8.5-Exercise", 25,
+                f"{label}: ISO 22301 Clause 8.5 failover exercise overdue (exercise date missing; limit {ex_limit} days)")
+        elif days_ex > ex_limit:
+            add("critical", "iso22301_clause_8_5_failover_exercise_overdue", "ISO-22301-Clause-8.5-Exercise", 25,
+                f"{label}: ISO 22301 Clause 8.5 failover exercise overdue (last exercise {days_ex} days ago; limit {ex_limit} days)")
+
+        bia_raw = str(r.get("bia_last_approved_date") or "").strip()
+        bia_d = _vt_date(bia_raw)
+        days_bia = max(0, (today - bia_d).days) if bia_d is not None else None
+        overdue_bia = days_bia is None or days_bia > ISO22301_BIA_MAX_DAYS
+        if days_bia is None:
+            add("high", "iso22301_clause_8_2_2_annual_bia_overdue", "ISO-22301-Clause-8.2.2-BIA", 20,
+                f"{label}: ISO 22301 Clause 8.2.2 annual BIA overdue > 365 days (BIA approval date missing)")
+        elif days_bia > ISO22301_BIA_MAX_DAYS:
+            add("high", "iso22301_clause_8_2_2_annual_bia_overdue", "ISO-22301-Clause-8.2.2-BIA", 20,
+                f"{label}: ISO 22301 Clause 8.2.2 annual BIA overdue > 365 days (last approved {days_bia} days ago)")
+
+        alternate = 1 if _bcp_flag(r.get("alternate_site_ready"), 0) else 0
+        if alternate == 0:
+            add("high", "iso22301_alternate_site_unverified", "NIST-SP-800-34-CP", 15,
+                f"{label}: alternate site or region readiness unverified")
+
+        crisis = 1 if _bcp_flag(r.get("crisis_comms_tested"), 0) else 0
+        if crisis == 0:
+            add("medium", "iso22301_crisis_comms_untested", "ISO-22301-2019-BCMS", 10,
+                f"{label}: crisis-communications call tree untested in the past 12 months")
+
+        capa = max(0, _ci_int(r.get("open_capa_count"), 0))
+        if capa > 0:
+            add("high", "iso22301_clause_10_2_open_capa", "ISO-22301-2019-BCMS", 15,
+                f"{label}: open ISO 22301 Clause 10.2 exercise CAPAs unresolved ({capa} open)")
+
+        score = max(0, 100 - sum(f["penalty"] for f in found))
+        crit = sum(1 for f in found if f["severity"] == "critical")
+        high = sum(1 for f in found if f["severity"] == "high")
+        med = sum(1 for f in found if f["severity"] == "medium")
+        if crit > 0 or score < 60:
+            computed = "fail"
+        elif score < 85 or high > 0 or med > 0:
+            computed = "warn"
+        else:
+            computed = "pass"
+
+        services.append({
+            "service_id": int(r["id"]), "org_id": r.get("org_id"),
+            "service_code": code, "service_name": name,
+            "tier": tier_v,
+            "bia_last_approved_date": bia_raw or None,
+            "days_since_bia": days_bia,
+            "overdue_bia": bool(overdue_bia),
+            "target_rto_hours": target_rto,
+            "actual_rto_hours": actual_rto,
+            "rto_breach": bool(rto_breach),
+            "target_rpo_hours": target_rpo,
+            "actual_rpo_hours": actual_rpo,
+            "rpo_breach": bool(rpo_breach),
+            "has_rto_rpo_breach": bool(rto_breach or rpo_breach),
+            "last_dr_exercise_date": ex_raw or None,
+            "days_since_dr_exercise": days_ex,
+            "exercise_limit_days": ex_limit,
+            "overdue_exercise": bool(overdue_ex),
+            "immutable_backup_verified": immutable,
+            "alternate_site_ready": alternate,
+            "crisis_comms_tested": crisis,
+            "open_capa_count": capa,
+            "owner_name": str(r.get("owner_name") or "").strip(),
+            "notes": str(r.get("notes") or ""),
+            "created_at": str(r.get("created_at") or "") or None,
+            "critical_findings": crit, "high_findings": high, "medium_findings": med,
+            "score": score, "status": computed,
+            "findings": found,
+        })
+
+    if tier_filter:
+        services = [x for x in services if x["tier"] == tier_filter]
+    if status_filter:
+        services = [x for x in services if x["status"] == status_filter]
+    if immutable_filter is not None:
+        services = [x for x in services if x["immutable_backup_verified"] == immutable_filter]
+    if alternate_filter is not None:
+        services = [x for x in services if x["alternate_site_ready"] == alternate_filter]
+    if breach_filter is not None:
+        services = [x for x in services if (1 if x["has_rto_rpo_breach"] else 0) == breach_filter]
+    if q_filter:
+        services = [x for x in services if any(
+            q_filter in str(x.get(k) or "").lower()
+            for k in ("service_code", "service_name", "owner_name"))]
+
+    n = len(services)
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "tier": tier_filter or None,
+            "status": status_filter or None,
+            "immutable_backup_verified": None if immutable_filter is None else bool(immutable_filter),
+            "alternate_site_ready": None if alternate_filter is None else bool(alternate_filter),
+            "has_rto_rpo_breach": None if breach_filter is None else bool(breach_filter),
+            "q": q_filter or None,
+        },
+        "summary": {
+            "total_services": n,
+            "pass_count": sum(1 for x in services if x["status"] == "pass"),
+            "warn_count": sum(1 for x in services if x["status"] == "warn"),
+            "fail_count": sum(1 for x in services if x["status"] == "fail"),
+            "rto_breach_count": sum(1 for x in services if x["rto_breach"]),
+            "rpo_breach_count": sum(1 for x in services if x["rpo_breach"]),
+            "immutable_backup_gap_count": sum(1 for x in services if x["immutable_backup_verified"] == 0),
+            "overdue_exercise_count": sum(1 for x in services if x["overdue_exercise"]),
+            "overdue_bia_count": sum(1 for x in services if x["overdue_bia"]),
+            "alternate_site_gap_count": sum(1 for x in services if x["alternate_site_ready"] == 0),
+            "crisis_comms_gap_count": sum(1 for x in services if x["crisis_comms_tested"] == 0),
+            "open_capa_total": sum(x["open_capa_count"] for x in services),
+            "avg_readiness_score": round(sum(x["score"] for x in services) / n, 1) if n else 100.0,
+        },
+        "services": services,
+        "crosswalk_ids": list(ISO22301_BCMS_CROSSWALK_IDS),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "score starts at 100 and subtracts the penalty of each finding, floored at 0",
+            "status is fail when any critical finding exists or score is below 60, warn when score is 60 to 84 or any high or medium finding exists, else pass",
+            "a measured failover RTO above the BIA target, a measured restoration RPO above the BIA target, an unverified immutable or air-gapped backup, and an ISO 22301 Clause 8.5 failover exercise missing or older than 365 days for tier0_mission and tier1_critical or older than 540 days otherwise are critical",
+            "an ISO 22301 Clause 8.2.2 annual BIA missing or older than 365 days, unverified alternate site or region readiness, and open ISO 22301 Clause 10.2 exercise CAPAs are high",
+            "an untested crisis-communications call tree is medium",
+            "rto_breach is true when actual_rto_hours is greater than target_rto_hours, and rpo_breach is true when actual_rpo_hours is greater than target_rpo_hours",
+            "has_rto_rpo_breach matches services with an RTO breach or an RPO breach",
+        ],
+    }
+
+
+def render_iso22301_bcms_bia_dr_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _iso22301_bcms_md
+    lines = [
+        "# ISO 22301:2019 Business Continuity Management (BCMS), BIA & Failover RTO/RPO Exercise Readiness Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Business services audited: {s['total_services']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Average readiness score: {s['avg_readiness_score']} / 100",
+        f"- Services with a failover RTO breach: {s['rto_breach_count']}",
+        f"- Services with a restoration RPO breach: {s['rpo_breach_count']}",
+        f"- Immutable or air-gapped backup gaps: {s['immutable_backup_gap_count']}",
+        f"- Overdue or missing failover exercises: {s['overdue_exercise_count']}",
+        f"- Overdue or missing annual BIA approvals: {s['overdue_bia_count']}",
+        f"- Alternate site or region readiness gaps: {s['alternate_site_gap_count']}",
+        f"- Untested crisis-communications call trees: {s['crisis_comms_gap_count']}",
+        f"- Open Clause 10.2 exercise CAPAs: {s['open_capa_total']}",
+        "",
+        "## Services",
+        "",
+        "| Code | Service | Tier | Score | Status | RTO actual / target | RPO actual / target | Days since BIA | Days since exercise | Immutable backup | Alternate site |",
+        "|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+
+    def dv(v):
+        return md(v) if v is not None else "-"
+
+    for x in rep["services"]:
+        lines.append(
+            f"| {md(x['service_code'])} | {md(x['service_name'])} | {md(x['tier'])} | {x['score']} | {x['status']} | "
+            f"{x['actual_rto_hours']} / {x['target_rto_hours']} | {x['actual_rpo_hours']} / {x['target_rpo_hours']} | "
+            f"{dv(x['days_since_bia'])} | {dv(x['days_since_dr_exercise'])} | {x['immutable_backup_verified']} | {x['alternate_site_ready']} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["services"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['service_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/iso22301-bcms-bia-dr-audit")
+def api_contracts_iso22301_bcms_bia_dr_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_iso22301_bcms_bia_dr_audit(
+        tier=p.get("tier") or "", status=p.get("status") or "",
+        immutable_backup_verified=p.get("immutable_backup_verified"),
+        alternate_site_ready=p.get("alternate_site_ready"),
+        has_rto_rpo_breach=p.get("has_rto_rpo_breach"), q=p.get("q") or "",
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_iso22301_bcms_bia_dr_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-iso22301-bcms-bia-dr-audit.md"'},
         )
     return JSONResponse(rep)

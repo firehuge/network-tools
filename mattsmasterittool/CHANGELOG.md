@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 15.2.0-beta.1 (2026-12-25) — ISO 22301:2019 BCMS/BIA/DR Auditor & NDR/Protective-DNS/VoIP-SBC/Multi-Cloud Egress FW Suite
+
+### Highlights
+- **ISO 22301:2019 BCMS, BIA & Failover RTO/RPO Readiness Auditor (`v1520-iso22301-bcms-bia-dr-audit`):**
+  - Added mission-critical service continuity & RTO/RPO failover readiness auditor (`GET /api/v1/contracts/iso22301-bcms-bia-dr-audit`, `k_iso22301_bcms_services` seeded with 6 mission-critical services).
+- **Enterprise Network & Firewall v15.2.0 Suite (`v1520-fw-ndr-pdns-sbc-cloudegress-suite`):**
+  - NDR Zeek / Suricata JA4+ Beaconing & Encrypted-Traffic Analysis Auditor.
+  - Protective DNS RPZ / DoH Guard & C2 Sinkhole Auditor.
+  - VoIP SIP Session Border Controller (SBC) SRTP / TLS & Toll-Fraud Auditor.
+  - Multi-Cloud Egress FQDN Firewall & NAT-Gateway Filtering Auditor.
+
 ## 15.1.0-beta.1 (2026-12-25) — NDAA Section 889 / FASC ICTS Supply-Chain Auditor & IPv6/Anycast-DDoS/NTS/OOB-5G FW Suite
 
 ### Highlights
