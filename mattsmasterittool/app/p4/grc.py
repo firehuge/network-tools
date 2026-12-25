@@ -2750,6 +2750,16 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("server_catfulfill_dns_zone_verification_and_cred_audit", "DNS Zone Verification, Credentials & DC Read-Only Lock", "Core Services / DNS Zones", "/api/v1/compliance/server-catfulfill-dns-zone-verification-and-cred-audit", lambda: audit_server_catfulfill_dns_zone_verification_and_cred_audit()),
         ("server_catfulfill_pqc_ca_winrm_tls_and_auth_audit", "PQC CA WinRM HTTPS, TLS Verification & Auth Binding", "PKI & Cryptography / Post-Quantum CA", "/api/v1/compliance/server-catfulfill-pqc-ca-winrm-tls-and-auth-audit", lambda: audit_server_catfulfill_pqc_ca_winrm_tls_and_auth_audit()),
         ("server_catfulfill_server_cred_binding_hygiene_audit", "Server Credential Binding Validity & Timestamp Hygiene", "Identity & Access / Credential Vault", "/api/v1/compliance/server-catfulfill-server-cred-binding-hygiene-audit", lambda: audit_server_catfulfill_server_cred_binding_hygiene_audit()),
+        ("server_certauto_profile_cred_and_settings_audit", "CertAuto Profile Credential Binding & Settings Hygiene", "PKI & Cryptography / CertAuto", "/api/v1/compliance/server-certauto-profile-cred-and-settings-audit", lambda: audit_server_certauto_profile_cred_and_settings_audit()),
+        ("server_certauto_push_failure_and_sha256_audit", "CertAuto Certificate Push Failures, Rollbacks & SHA-256", "PKI & Cryptography / CertAuto", "/api/v1/compliance/server-certauto-push-failure-and-sha256-audit", lambda: audit_server_certauto_push_failure_and_sha256_audit()),
+        ("server_certauto_run_verdict_and_change_link_audit", "CertAuto Renewal Run Verdicts & Change-Ticket Linkage", "PKI & Cryptography / CertAuto", "/api/v1/compliance/server-certauto-run-verdict-and-change-link-audit", lambda: audit_server_certauto_run_verdict_and_change_link_audit()),
+        ("server_certauto_signed_chain_and_sha256_audit", "CertAuto Signed Certificate Chain PEM & SHA-256 Integrity", "PKI & Cryptography / CertAuto", "/api/v1/compliance/server-certauto-signed-chain-and-sha256-audit", lambda: audit_server_certauto_signed_chain_and_sha256_audit()),
+        ("server_container_checkin_findings_and_env_scrub_audit", "Container Runtime Check-In Findings & Env-Secret Scrubbing", "Containers & Cloud-Native / Runtime", "/api/v1/compliance/server-container-checkin-findings-and-env-scrub-audit", lambda: audit_server_container_checkin_findings_and_env_scrub_audit()),
+        ("server_container_workload_priv_root_and_digest_audit", "Container Workload Privileged, Root, HostNet & Digest Pinning", "Containers & Cloud-Native / Workloads", "/api/v1/compliance/server-container-workload-priv-root-and-digest-audit", lambda: audit_server_container_workload_priv_root_and_digest_audit()),
+        ("server_falcon_edr_host_containment_and_vulns_audit", "CrowdStrike Falcon EDR Containment, Spotlight Vulns & Sensor", "Endpoint Security / EDR", "/api/v1/compliance/server-falcon-edr-host-containment-and-vulns-audit", lambda: audit_server_falcon_edr_host_containment_and_vulns_audit()),
+        ("server_device_cred_tls_sha1_and_test_health_audit", "Device Credentials TLS Verify, Legacy SHA-1 KEX & Health", "Identity & Access / Device Vault", "/api/v1/compliance/server-device-cred-tls-sha1-and-test-health-audit", lambda: audit_server_device_cred_tls_sha1_and_test_health_audit()),
+        ("server_inbound_webhook_replay_burst_audit", "Inbound Webhook Replay Burst & Duplicate Signature Telemetry", "API & Integration Security / Webhooks", "/api/v1/compliance/server-inbound-webhook-replay-burst-audit", lambda: audit_server_inbound_webhook_replay_burst_audit()),
+        ("server_ipam_dns_audit_drift_and_ptr_mismatch_audit", "IPAM-to-DNS Forward/PTR Drift & Mismatch Audit", "Core Services / IPAM & DNS", "/api/v1/compliance/server-ipam-dns-audit-drift-and-ptr-mismatch-audit", lambda: audit_server_ipam_dns_audit_drift_and_ptr_mismatch_audit()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -3310,7 +3320,7 @@ def audit_dcim_physical_power(max_poll_age_hours: int = 24) -> dict:
             "unlinked_mounts": unlinked_mounts,
             "pdu_poll_errors": pdu_errors,
             "pdu_stale": pdu_stale,
-            "findings_count": len(findings),
+            "findings_total": len(findings),
             "severity_counts": sev_counts,
         },
         "racks": rack_summaries,
@@ -3629,7 +3639,7 @@ def audit_monitoring_availability(
             "backup_jobs_rpo_breached": rpo_breached_jobs,
             "self_backup_failed": sb_failed,
             "self_backup_stale": sb_stale,
-            "findings_count": len(findings),
+            "findings_total": len(findings),
             "severity_counts": sev_counts,
         },
         "findings": findings,
@@ -3950,7 +3960,7 @@ def audit_privacy_training_ato(
             "ato_expiring_soon": ato_expiring_soon,
             "ato_missing_roles": ato_missing_roles,
             "ato_low_coverage": ato_low_coverage,
-            "findings_count": len(findings),
+            "findings_total": len(findings),
             "severity_counts": sev_counts,
         },
         "findings": findings,
@@ -4210,7 +4220,7 @@ def audit_api_token_webhook(
             "webhooks_high_failure": hooks_high_fail,
             "inbound_webhooks_active": len(inbound),
             "inbound_webhooks_unsigned": inbound_unsigned,
-            "findings_count": len(findings),
+            "findings_total": len(findings),
             "severity_counts": sev_counts,
         },
         "findings": findings,
@@ -4416,7 +4426,7 @@ def audit_vuln_scan_hostkey(
             "scan_runs_with_failures": runs_with_failures,
             "ssh_hostkeys_total": len(hostkeys),
             "ssh_hostkeys_weak": weak_hostkeys,
-            "findings_count": len(findings),
+            "findings_total": len(findings),
             "severity_counts": sev_counts,
         },
         "findings": findings,
@@ -4590,7 +4600,7 @@ def audit_siem_syslog_forwarding(
             "last_forwarded_id": last_id,
             "max_audit_id": max_audit_id,
             "lag_rows": lag_rows,
-            "findings_count": len(findings),
+            "findings_total": len(findings),
             "severity_counts": sev_counts,
         },
         "findings": findings,
@@ -14801,5 +14811,400 @@ async def api_server_catfulfill_server_cred_binding_hygiene_audit(request: Reque
     data = audit_server_catfulfill_server_cred_binding_hygiene_audit()
     if (format or "").lower() in ("md", "markdown"):
         return PlainTextResponse(_render_core_ops_md("Server Credential Binding Hygiene Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_certauto_profile_cred_and_settings_audit() -> dict:
+    """Pillar 331: Audit certauto_profiles for missing cred_id, empty settings, or missing creator."""
+    from ..db import q as _q
+    rows = _q("SELECT id, name, kind, settings, cred_id, created_by FROM certauto_profiles")
+    findings = []
+    score = 100
+    for row in rows:
+        pid = row["id"]
+        name = (row["name"] or f"profile-{pid}").strip()
+        if not row["cred_id"]:
+            findings.append({"severity": "high", "code": "CERTAUTO_PROFILE_MISSING_CRED", "resource": f"certauto_profile:{pid}", "detail": f"CertAuto profile {name} ({row['kind']}) has no cred_id bound"})
+            score -= 15
+        if not (row["settings"] or "").strip() or (row["settings"] or "").strip() == "{}":
+            findings.append({"severity": "medium", "code": "CERTAUTO_PROFILE_EMPTY_SETTINGS", "resource": f"certauto_profile:{pid}", "detail": f"CertAuto profile {name} has empty settings JSON"})
+            score -= 10
+        if not (row["created_by"] or "").strip():
+            findings.append({"severity": "low", "code": "CERTAUTO_PROFILE_MISSING_OWNER", "resource": f"certauto_profile:{pid}", "detail": f"CertAuto profile {name} has no created_by owner"})
+            score -= 5
+    score = max(0, score)
+    return {
+        "pillar": "server_certauto_profile_cred_and_settings_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"profiles_total": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+        "standards": ["NIST SP 800-53 SC-12", "CIS v8 3.10"],
+    }
+
+
+@router.get("/api/v1/compliance/server-certauto-profile-cred-and-settings-audit")
+async def api_server_certauto_profile_cred_and_settings_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_certauto_profile_cred_and_settings_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Server CertAuto Profile Credential & Settings Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_certauto_push_failure_and_sha256_audit() -> dict:
+    """Pillar 332: Audit certauto_pushes for failed pushes, rollbacks, missing SHA-256, or unlinked changes."""
+    from ..db import q as _q
+    rows = _q("SELECT id, asset_id, change_id, object_name, sha256, status, rolled_back_ts FROM certauto_pushes")
+    findings = []
+    score = 100
+    for row in rows:
+        pid = row["id"]
+        st = (row["status"] or "").strip().lower()
+        sha = (row["sha256"] or "").strip()
+        if st in ("failed", "error", "aborted"):
+            findings.append({"severity": "high", "code": "CERTAUTO_PUSH_FAILED", "resource": f"certauto_push:{pid}", "detail": f"CertAuto push {pid} ({row['object_name']}) failed with status {st}"})
+            score -= 15
+        if len(sha) != 64:
+            findings.append({"severity": "medium", "code": "CERTAUTO_PUSH_MISSING_SHA256", "resource": f"certauto_push:{pid}", "detail": f"CertAuto push {pid} lacks a valid 64-char SHA-256 fingerprint"})
+            score -= 10
+        if not row["change_id"]:
+            findings.append({"severity": "medium", "code": "CERTAUTO_PUSH_UNLINKED_CHANGE", "resource": f"certauto_push:{pid}", "detail": f"CertAuto push {pid} has no change_id ticket link"})
+            score -= 10
+        if (row["rolled_back_ts"] or "").strip():
+            findings.append({"severity": "low", "code": "CERTAUTO_PUSH_ROLLED_BACK", "resource": f"certauto_push:{pid}", "detail": f"CertAuto push {pid} required rollback at {row['rolled_back_ts']}"})
+            score -= 5
+    score = max(0, score)
+    return {
+        "pillar": "server_certauto_push_failure_and_sha256_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"pushes_total": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+        "standards": ["NIST SP 800-53 CM-3", "NIST SP 800-53 SC-12"],
+    }
+
+
+@router.get("/api/v1/compliance/server-certauto-push-failure-and-sha256-audit")
+async def api_server_certauto_push_failure_and_sha256_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_certauto_push_failure_and_sha256_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Server CertAuto Push Failure & SHA-256 Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_certauto_run_verdict_and_change_link_audit() -> dict:
+    """Pillar 333: Audit certauto_runs for failing verdicts, failed status, or missing change-ticket linkage."""
+    from ..db import q as _q
+    rows = _q("SELECT id, host, port, verdict, status, change_id FROM certauto_runs")
+    findings = []
+    score = 100
+    for row in rows:
+        rid = row["id"]
+        verdict = (row["verdict"] or "").strip().lower()
+        st = (row["status"] or "").strip().lower()
+        if verdict in ("fail", "failed", "error", "deny") or st in ("failed", "error"):
+            findings.append({"severity": "high", "code": "CERTAUTO_RUN_FAILED", "resource": f"certauto_run:{rid}", "detail": f"CertAuto run {rid} ({row['host']}:{row['port']}) ended with verdict={verdict} status={st}"})
+            score -= 15
+        if not row["change_id"]:
+            findings.append({"severity": "medium", "code": "CERTAUTO_RUN_NO_CHANGE_ID", "resource": f"certauto_run:{rid}", "detail": f"CertAuto run {rid} ({row['host']}) is not linked to a change_id"})
+            score -= 10
+    score = max(0, score)
+    return {
+        "pillar": "server_certauto_run_verdict_and_change_link_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"runs_total": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+        "standards": ["NIST SP 800-53 CM-3", "NIST SP 800-53 SC-12"],
+    }
+
+
+@router.get("/api/v1/compliance/server-certauto-run-verdict-and-change-link-audit")
+async def api_server_certauto_run_verdict_and_change_link_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_certauto_run_verdict_and_change_link_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Server CertAuto Run Verdict & Change-Link Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_certauto_signed_chain_and_sha256_audit() -> dict:
+    """Pillar 334: Audit certauto_signed for missing chain PEM, invalid SHA-256, or unattributed signer."""
+    from ..db import q as _q
+    rows = _q("SELECT cert_id, profile_id, method, chain_pem, sha256, who FROM certauto_signed")
+    findings = []
+    score = 100
+    for row in rows:
+        cid = row["cert_id"]
+        chain = (row["chain_pem"] or "").strip()
+        sha = (row["sha256"] or "").strip()
+        if "BEGIN CERTIFICATE" not in chain:
+            findings.append({"severity": "high", "code": "CERTAUTO_SIGNED_MISSING_CHAIN", "resource": f"certauto_signed:{cid}", "detail": f"Signed cert {cid} is missing a valid PEM certificate chain"})
+            score -= 15
+        if len(sha) != 64:
+            findings.append({"severity": "medium", "code": "CERTAUTO_SIGNED_BAD_SHA256", "resource": f"certauto_signed:{cid}", "detail": f"Signed cert {cid} is missing a valid 64-char SHA-256 digest"})
+            score -= 10
+        if not (row["who"] or "").strip():
+            findings.append({"severity": "low", "code": "CERTAUTO_SIGNED_MISSING_ACTOR", "resource": f"certauto_signed:{cid}", "detail": f"Signed cert {cid} has no signing actor recorded"})
+            score -= 5
+    score = max(0, score)
+    return {
+        "pillar": "server_certauto_signed_chain_and_sha256_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"signed_total": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+        "standards": ["NIST SP 800-53 SC-12", "NIST SP 800-53 AU-3"],
+    }
+
+
+@router.get("/api/v1/compliance/server-certauto-signed-chain-and-sha256-audit")
+async def api_server_certauto_signed_chain_and_sha256_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_certauto_signed_chain_and_sha256_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Server CertAuto Signed Chain & SHA-256 Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_container_checkin_findings_and_env_scrub_audit() -> dict:
+    """Pillar 335: Audit container_checkins for high finding counts and scrubbed env secret exposure."""
+    from ..db import q as _q
+    rows = _q("SELECT id, cluster_name, runtime, workloads_count, findings_count, scrubbed_env_count FROM container_checkins")
+    findings = []
+    score = 100
+    for row in rows:
+        cid = row["id"]
+        fc = int(row["findings_count"] or 0)
+        scrub = int(row["scrubbed_env_count"] or 0)
+        if fc >= 10:
+            findings.append({"severity": "high", "code": "CONTAINER_CHECKIN_HIGH_FINDINGS", "resource": f"container_checkin:{cid}", "detail": f"Container check-in {cid} ({row['cluster_name']}/{row['runtime']}) reported {fc} findings"})
+            score -= 15
+        if scrub > 0:
+            findings.append({"severity": "high", "code": "CONTAINER_CHECKIN_SECRET_ENV_DETECTED", "resource": f"container_checkin:{cid}", "detail": f"Container check-in {cid} ({row['cluster_name']}) had {scrub} secret env vars scrubbed"})
+            score -= 15
+    score = max(0, score)
+    return {
+        "pillar": "server_container_checkin_findings_and_env_scrub_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"checkins_total": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+        "standards": ["NIST SP 800-190", "CIS Docker Benchmark", "CIS Kubernetes Benchmark"],
+    }
+
+
+@router.get("/api/v1/compliance/server-container-checkin-findings-and-env-scrub-audit")
+async def api_server_container_checkin_findings_and_env_scrub_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_container_checkin_findings_and_env_scrub_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Server Container Check-In Findings & Env-Scrub Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_container_workload_priv_root_and_digest_audit() -> dict:
+    """Pillar 336: Audit container_workloads for privileged mode, run_as_root, host networking, and unpinned image digests."""
+    from ..db import q as _q
+    rows = _q("SELECT id, namespace, pod_name, container_name, image, image_digest, network_mode, privileged, run_as_root, restart_count FROM container_workloads")
+    findings = []
+    score = 100
+    for row in rows:
+        wid = row["id"]
+        label = f"{row['namespace']}/{row['pod_name'] or row['container_name'] or wid}"
+        if row["privileged"]:
+            findings.append({"severity": "critical", "code": "CONTAINER_WORKLOAD_PRIVILEGED", "resource": f"container_workload:{wid}", "detail": f"Container workload {label} runs in privileged mode"})
+            score -= 25
+        if row["run_as_root"]:
+            findings.append({"severity": "high", "code": "CONTAINER_WORKLOAD_RUN_AS_ROOT", "resource": f"container_workload:{wid}", "detail": f"Container workload {label} runs as UID 0 (root)"})
+            score -= 15
+        if (row["network_mode"] or "").strip().lower() == "host":
+            findings.append({"severity": "high", "code": "CONTAINER_WORKLOAD_HOST_NETWORK", "resource": f"container_workload:{wid}", "detail": f"Container workload {label} uses host network namespace"})
+            score -= 15
+        if not (row["image_digest"] or "").strip().startswith("sha256:"):
+            findings.append({"severity": "medium", "code": "CONTAINER_WORKLOAD_UNPINNED_DIGEST", "resource": f"container_workload:{wid}", "detail": f"Container workload {label} ({row['image']}) is not pinned to a sha256 digest"})
+            score -= 10
+    score = max(0, score)
+    return {
+        "pillar": "server_container_workload_priv_root_and_digest_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"workloads_total": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+        "standards": ["NIST SP 800-190", "CIS Kubernetes Benchmark 5.2", "NSA/CISA K8s Hardening"],
+    }
+
+
+@router.get("/api/v1/compliance/server-container-workload-priv-root-and-digest-audit")
+async def api_server_container_workload_priv_root_and_digest_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_container_workload_priv_root_and_digest_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Server Container Workload Privileged/Root/Digest Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_falcon_edr_host_containment_and_vulns_audit() -> dict:
+    """Pillar 337: Audit falcon_hosts (CrowdStrike Falcon EDR) for contained hosts, high Spotlight vulns, and missing sensor version."""
+    from ..db import q as _q
+    rows = _q("SELECT id, device_id, hostname, sensor_version, containment_status, spotlight_vulns FROM falcon_hosts")
+    findings = []
+    score = 100
+    for row in rows:
+        fid = row["id"]
+        host = (row["hostname"] or row["device_id"] or f"falcon-{fid}").strip()
+        cs = (row["containment_status"] or "normal").strip().lower()
+        vulns = int(row["spotlight_vulns"] or 0)
+        if cs not in ("normal", "lifted"):
+            findings.append({"severity": "critical", "code": "FALCON_HOST_CONTAINED", "resource": f"falcon_host:{fid}", "detail": f"Falcon EDR host {host} is in containment_status={cs}"})
+            score -= 25
+        if vulns >= 10:
+            findings.append({"severity": "high", "code": "FALCON_HOST_HIGH_SPOTLIGHT_VULNS", "resource": f"falcon_host:{fid}", "detail": f"Falcon EDR host {host} has {vulns} open Spotlight vulnerabilities"})
+            score -= 15
+        if not (row["sensor_version"] or "").strip():
+            findings.append({"severity": "medium", "code": "FALCON_HOST_MISSING_SENSOR_VERSION", "resource": f"falcon_host:{fid}", "detail": f"Falcon EDR host {host} is missing sensor_version telemetry"})
+            score -= 10
+    score = max(0, score)
+    return {
+        "pillar": "server_falcon_edr_host_containment_and_vulns_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"hosts_total": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+        "standards": ["NIST SP 800-53 SI-3", "NIST SP 800-53 RA-5", "CIS v8 10.1"],
+    }
+
+
+@router.get("/api/v1/compliance/server-falcon-edr-host-containment-and-vulns-audit")
+async def api_server_falcon_edr_host_containment_and_vulns_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_falcon_edr_host_containment_and_vulns_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Server Falcon EDR Containment & Spotlight Vulns Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_device_cred_tls_sha1_and_test_health_audit() -> dict:
+    """Pillar 338: Audit device_creds for verify_tls=0, legacy_sha1_kex=1, and failed last_ok health checks."""
+    from ..db import q as _q
+    rows = _q("SELECT id, host, method, verify_tls, enabled, last_ok, legacy_sha1_kex FROM device_creds")
+    findings = []
+    score = 100
+    for row in rows:
+        did = row["id"]
+        if not row["enabled"]:
+            continue
+        host = (row["host"] or f"dev-{did}").strip()
+        if not row["verify_tls"]:
+            findings.append({"severity": "high", "code": "DEVICE_CRED_TLS_VERIFY_DISABLED", "resource": f"device_cred:{did}", "detail": f"Enabled device credential {host} ({row['method']}) has verify_tls=0"})
+            score -= 15
+        if row["legacy_sha1_kex"]:
+            findings.append({"severity": "high", "code": "DEVICE_CRED_LEGACY_SHA1_KEX", "resource": f"device_cred:{did}", "detail": f"Enabled device credential {host} allows legacy SSH SHA-1 KEX"})
+            score -= 15
+        if row["last_ok"] == 0:
+            findings.append({"severity": "medium", "code": "DEVICE_CRED_LAST_TEST_FAILED", "resource": f"device_cred:{did}", "detail": f"Enabled device credential {host} failed its last connectivity test"})
+            score -= 10
+    score = max(0, score)
+    return {
+        "pillar": "server_device_cred_tls_sha1_and_test_health_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"creds_total": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+        "standards": ["NIST SP 800-53 SC-8", "NIST SP 800-53 IA-5", "FIPS 140-3"],
+    }
+
+
+@router.get("/api/v1/compliance/server-device-cred-tls-sha1-and-test-health-audit")
+async def api_server_device_cred_tls_sha1_and_test_health_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_device_cred_tls_sha1_and_test_health_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Server Device Credential TLS/SHA-1 & Health Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_inbound_webhook_replay_burst_audit() -> dict:
+    """Pillar 339: Audit inbound_webhook_replays for recent webhook replay bursts or missing idempotency keys."""
+    from ..db import q as _q
+    now_ts = datetime.now(timezone.utc).timestamp()
+    rows = _q("SELECT org_id, sig_hash, idem_key, ts FROM inbound_webhook_replays")
+    findings = []
+    score = 100
+    recent = [r for r in rows if (now_ts - float(r["ts"] or 0.0)) <= 86400]
+    if len(recent) >= 10:
+        findings.append({"severity": "high", "code": "WEBHOOK_REPLAY_BURST_24H", "resource": "inbound_webhook_replays", "detail": f"{len(recent)} inbound webhook replay entries recorded in the last 24h"})
+        score -= 20
+    missing_idem = [r for r in rows if not (r["idem_key"] or "").strip()]
+    if missing_idem:
+        findings.append({"severity": "medium", "code": "WEBHOOK_REPLAY_MISSING_IDEM_KEY", "resource": "inbound_webhook_replays", "detail": f"{len(missing_idem)} webhook replay records lack an idem_key"})
+        score -= 10
+    score = max(0, score)
+    return {
+        "pillar": "server_inbound_webhook_replay_burst_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"replays_total": len(rows), "recent_24h": len(recent), "findings_count": len(findings)},
+        "findings": findings,
+        "standards": ["NIST SP 800-53 SC-23", "OWASP API Security"],
+    }
+
+
+@router.get("/api/v1/compliance/server-inbound-webhook-replay-burst-audit")
+async def api_server_inbound_webhook_replay_burst_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_inbound_webhook_replay_burst_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Server Inbound Webhook Replay Burst Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_ipam_dns_audit_drift_and_ptr_mismatch_audit() -> dict:
+    """Pillar 340: Audit ipam_dns_audit for forward A/AAAA or reverse PTR mismatches and failing status."""
+    from ..db import q as _q
+    rows = _q("SELECT ip_id, fqdn, a_result, ptr_result, status FROM ipam_dns_audit")
+    findings = []
+    score = 100
+    for row in rows:
+        iid = row["ip_id"]
+        fqdn = (row["fqdn"] or f"ip-{iid}").strip()
+        st = (row["status"] or "").strip().lower()
+        ares = (row["a_result"] or "").strip().lower()
+        pres = (row["ptr_result"] or "").strip().lower()
+        if st in ("mismatch", "fail", "failed", "drift", "error"):
+            findings.append({"severity": "high", "code": "IPAM_DNS_AUDIT_DRIFT", "resource": f"ipam_dns:{iid}", "detail": f"IPAM DNS audit for {fqdn} reported status={st} (A={ares}, PTR={pres})"})
+            score -= 15
+        elif "mismatch" in pres or "missing" in pres or "fail" in pres:
+            findings.append({"severity": "medium", "code": "IPAM_DNS_PTR_MISMATCH", "resource": f"ipam_dns:{iid}", "detail": f"IPAM DNS reverse PTR check for {fqdn} reported {pres}"})
+            score -= 10
+    score = max(0, score)
+    return {
+        "pillar": "server_ipam_dns_audit_drift_and_ptr_mismatch_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"records_total": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+        "standards": ["NIST SP 800-53 CM-8", "NIST SP 800-53 SC-20", "CIS v8 1.1"],
+    }
+
+
+@router.get("/api/v1/compliance/server-ipam-dns-audit-drift-and-ptr-mismatch-audit")
+async def api_server_ipam_dns_audit_drift_and_ptr_mismatch_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ipam_dns_audit_drift_and_ptr_mismatch_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Server IPAM-to-DNS Drift & PTR Mismatch Audit", data), media_type="text/markdown")
     return data
 

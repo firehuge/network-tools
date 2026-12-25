@@ -352,6 +352,16 @@ def test_enterprise_server_posture_aggregates_all_12_pillars_and_markdown(monkey
         "server_catfulfill_dns_zone_verification_and_cred_audit",
         "server_catfulfill_pqc_ca_winrm_tls_and_auth_audit",
         "server_catfulfill_server_cred_binding_hygiene_audit",
+        "server_certauto_profile_cred_and_settings_audit",
+        "server_certauto_push_failure_and_sha256_audit",
+        "server_certauto_run_verdict_and_change_link_audit",
+        "server_certauto_signed_chain_and_sha256_audit",
+        "server_container_checkin_findings_and_env_scrub_audit",
+        "server_container_workload_priv_root_and_digest_audit",
+        "server_falcon_edr_host_containment_and_vulns_audit",
+        "server_device_cred_tls_sha1_and_test_health_audit",
+        "server_inbound_webhook_replay_burst_audit",
+        "server_ipam_dns_audit_drift_and_ptr_mismatch_audit",
         } == keys
 
         md = grc._enterprise_server_posture_markdown(rep)

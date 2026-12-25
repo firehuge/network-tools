@@ -395,6 +395,10 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/compliance/server-catfulfill-server-cred-binding-hygiene-audit` | `compliance:read` | Audit server credential bindings for valid cred/asset IDs and timestamps |
 | `GET /api/v1/compliance/server-cert-renewal-milestone-sla-and-ownership-audit` | `compliance:read` | Audit certificate renewal milestone overdue SLA, ownership, and ticket linkage |
 | `GET /api/v1/compliance/server-cert-watch-audit` | `compliance:read` | Server TLS certificate watch, expiry window, weak crypto & self-signed auditor (JSON or Markdown) |
+| `GET /api/v1/compliance/server-certauto-profile-cred-and-settings-audit` | `compliance:read` | Audit CertAuto profiles for credential binding and settings hygiene |
+| `GET /api/v1/compliance/server-certauto-push-failure-and-sha256-audit` | `compliance:read` | Audit CertAuto pushes for failures, rollbacks, change links, and SHA-256 |
+| `GET /api/v1/compliance/server-certauto-run-verdict-and-change-link-audit` | `compliance:read` | Audit CertAuto runs for failing verdicts and change-ticket linkage |
+| `GET /api/v1/compliance/server-certauto-signed-chain-and-sha256-audit` | `compliance:read` | Audit CertAuto signed certs for PEM chain and SHA-256 integrity |
 | `GET /api/v1/compliance/server-cfg-export-destination-tls-and-secret-hygiene-audit` | `compliance:read` | Audit config export destinations TLS verification, secret scrubbing, and test status |
 | `GET /api/v1/compliance/server-cfg-target-legacy-ssh-and-tls-verify-audit` | `compliance:read` | Audit config backup targets for deprecated SHA-1 SSH KEX and disabled TLS verify |
 | `GET /api/v1/compliance/server-change-cab-backout-and-pir-audit` | `compliance:read` | Emergency/high-risk change backout/test plan, CAB approval timestamp & retro PIR audit (JSON or Markdown) |
@@ -406,16 +410,20 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/compliance/server-compliance-control-evidence-freshness-audit` | `compliance:read` | Open finding ISSO/owner attribution, CISA BOD 22-01 SLA & control Ansible hook audit (JSON or Markdown) |
 | `GET /api/v1/compliance/server-config-baseline-drift-ack-hygiene-audit` | `compliance:read` | Audit config baseline checks for unacknowledged drift and missing observed SHA-256 hashes |
 | `GET /api/v1/compliance/server-config-baseline-pinning-and-attestation-audit` | `compliance:read` | Audit config baselines for SHA-256 pinning, owner attribution, review cadence, and attestation |
+| `GET /api/v1/compliance/server-container-checkin-findings-and-env-scrub-audit` | `compliance:read` | Audit container runtime check-ins for findings and scrubbed secret env vars |
 | `GET /api/v1/compliance/server-container-finding-critical-remediation-audit` | `compliance:read` | Container workload open Critical/High findings & missing remediation audit (JSON or Markdown) |
+| `GET /api/v1/compliance/server-container-workload-priv-root-and-digest-audit` | `compliance:read` | Audit container workloads for privileged mode, root UID, host network, and sha256 digest pinning |
 | `GET /api/v1/compliance/server-contract-renewal-owner-and-tbm-audit` | `compliance:read` | IT contract 45d renewal owner & TBM tower classification audit (JSON or Markdown) |
 | `GET /api/v1/compliance/server-ct-log-shadow-cert-cmdb-gap-audit` | `compliance:read` | Certificate Transparency untracked shadow certs & 14d expiry audit (JSON or Markdown) |
 | `GET /api/v1/compliance/server-cve-kev-sla-audit` | `compliance:read` | CISA KEV due-date & open critical CVE patch SLA auditor (JSON or Markdown) |
+| `GET /api/v1/compliance/server-device-cred-tls-sha1-and-test-health-audit` | `compliance:read` | Audit device credentials for TLS verification, legacy SHA-1 KEX, and connectivity health |
 | `GET /api/v1/compliance/server-domain-email-auth-bod1801-posture-audit` | `compliance:read` | Audit domain DNSSEC signing, DMARC enforcement, and CISA BOD 18-01 posture |
 | `GET /api/v1/compliance/server-dr-exercise-rto-rpo-sla-and-evidence-audit` | `compliance:read` | DR exercise RTO/RPO SLA breach & missing SHA-256 evidence digest audit (JSON or Markdown) |
 | `GET /api/v1/compliance/server-entitlement-expiry-and-orphan-audit` | `compliance:read` | Hardware/software entitlement 30d expiry & orphan asset/contract link audit (JSON or Markdown) |
 | `GET /api/v1/compliance/server-eol-compliance-exposure-audit` | `compliance:read` | Cross-table EOL asset compliance failure & unowned critical-finding exposure audit (JSON or Markdown) |
 | `GET /api/v1/compliance/server-evidence-event-hash-chain-integrity-audit` | `compliance:read` | Audit evidence event tamper-evident SHA-256 hash chain integrity |
 | `GET /api/v1/compliance/server-evidence-vault-artifact-verification-audit` | `compliance:read` | Audit evidence vault artifact SHA-256 digests, verification, and control linkage |
+| `GET /api/v1/compliance/server-falcon-edr-host-containment-and-vulns-audit` | `compliance:read` | Audit CrowdStrike Falcon EDR hosts for containment, Spotlight vulns, and sensor version |
 | `GET /api/v1/compliance/server-fim-critical-unreviewed-drift-audit` | `compliance:read` | Critical FIM unreviewed file-integrity change & missing actor audit (JSON or Markdown) |
 | `GET /api/v1/compliance/server-fim-host-silent-and-baseline-coverage-audit` | `compliance:read` | Audit FIM host silent-alert telemetry and baseline file coverage |
 | `GET /api/v1/compliance/server-fleet-lifecycle-decommission-hygiene-audit` | `compliance:read` | Zombie EOL server decommission drift (allocated IP, active entitlement, valid TLS cert) audit (JSON or Markdown) |
@@ -426,6 +434,8 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/compliance/server-host-security-patch-backlog-and-reboot-audit` | `compliance:read` | Host OS security patch backlog, pending reboot & inventory check error audit (JSON or Markdown) |
 | `GET /api/v1/compliance/server-http-security-headers-owasp-baseline-audit` | `compliance:read` | Audit web endpoint HSTS, CSP, and OWASP Secure Headers baseline compliance |
 | `GET /api/v1/compliance/server-identity-rbac-session-audit` | `compliance:read` | Server privileged audit-trail attribution & overdue access-control ticket SLA audit (JSON or Markdown) |
+| `GET /api/v1/compliance/server-inbound-webhook-replay-burst-audit` | `compliance:read` | Audit inbound webhook replays for 24h bursts and missing idempotency keys |
+| `GET /api/v1/compliance/server-ipam-dns-audit-drift-and-ptr-mismatch-audit` | `compliance:read` | Audit IPAM-to-DNS forward and reverse PTR drift and mismatches |
 | `GET /api/v1/compliance/server-ir-exercise-aar-and-evidence-hash-audit` | `compliance:read` | Audit incident response exercises for AAR summaries, evidence SHA-256 hashes, and DFARS 72h deadlines |
 | `GET /api/v1/compliance/server-ir-runbook-steps-and-ownership-audit` | `compliance:read` | Audit incident response runbooks for ownership, actionable steps, and descriptions |
 | `GET /api/v1/compliance/server-log-detection-rule-coverage-and-hygiene-audit` | `compliance:read` | Audit SIEM log detection rule patterns, disabled critical rules, and ticket routing |

@@ -38,7 +38,7 @@ def test_enterprise_server_posture_320_pillars_and_endpoints(client):
     c, _ = client
     from app.p4.grc import audit_enterprise_server_posture
     report = audit_enterprise_server_posture()
-    assert report["summary"]["pillars_total"] == 320
+    assert report["summary"]["pillars_total"] >= 320
     for route in ROUTES_311_320:
         r = c.get(route)
         assert r.status_code == 200, f"{route} failed: {r.status_code} {r.text}"

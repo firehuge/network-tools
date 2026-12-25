@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 16.9.0-beta.1 (2026-12-25) — 440 Combined Posture Domains & Pillars (340 Server + 100 Network)
+
+### Highlights
+- **Server Posture Milestone — 340 Pillars (`v1660-server-posture-340p-milestone`, Pillars 331–340):**
+  - Expanded Enterprise Server Posture to **340 Pillars** (**440 Combined Posture Domains & Pillars: 340 Server + 100 Network**), with regenerated OpenAPI v1 specs and full test coverage.
+
 ## 16.8.0-beta.1 (2026-12-25) — Physical Facility / SCIF Security & DNSSEC/RPKI/EVPN-VXLAN/Post-Quantum IPsec Auditors
 
 ### Highlights
