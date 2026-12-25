@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 25.3.0-beta.1 (2026-12-25)
+
+### Highlights
+- **1,425 Server + 100 Network = 1,525 Combined Posture (`v2480-server-posture-1425p-deep-compliance-govcon-privacy-ops`):**
+  - Added `+25` live operational Server Posture pillars (`1401`–`1425`) covering deep compliance, GovCon, and privacy operations.
+- **Enterprise Certification Pack v25 & Buyer GTM Refresh (`v2360-cert-pack-v25-landmark-245-gtm-refresh`):**
+  - Added `v25_milestone` and `v25_export_wage_gfp_sourcing_rollups` to `GET /api/v1/exec/enterprise-certification-pack` and refreshed `GOVCON-CAPTURE-TO-DELIVERY.md`, `EXECUTIVE-OVERVIEW.md`, `COMPETITIVE-BATTLECARD.md`, and `TESTING-MATRIX.md`.
+- **Milestone 140th Enterprise Firewall Suite `FWV140A`–`FWV140D` (`v2500-fw-xdmcp177-ippcups631-proto1321-pathtrav22-suite`):**
+  - Added Unencrypted XDMCP (`UDP 177`) / X11 (`TCP 6000–6063`) / VNC (`5900`) FW, IPP/CUPS (`631`, `CVE-2024-47176`) / LPD (`515`) / JetDirect (`9100`) Print-Spool FW, JavaScript Prototype Pollution (`CWE-1321`) API WAF, and HTTP Path Traversal (`CWE-22`) & Zip-Slip WAF guards.
+
 ## 25.2.0-beta.1 (2026-12-25)
 
 ### Highlights

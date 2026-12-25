@@ -1,4 +1,5 @@
 """Historic 1,400-Server / 1,500-Combined Enterprise Posture Landmark tests (v2470)."""
+import importlib
 import os
 import sqlite3
 import tempfile
@@ -44,10 +45,13 @@ def test_v2470_server_posture_1400p_1500_combined_landmark():
         os.environ["ITOPS_POLLER"] = "0"
         os.environ["ITOPS_SCANNER"] = "0"
         os.environ["ITOPS_RUNNER"] = "0"
-        from app.main import app
+        import app.db as db_mod
+        import app.main as main_mod
+        importlib.reload(db_mod)
+        importlib.reload(main_mod)
         from app.p4 import grc
 
-        with TestClient(app):
+        with TestClient(main_mod.app):
             con = sqlite3.connect(db)
             # Seed live operational defects across all 14 tables
             con.execute(
@@ -102,9 +106,9 @@ def test_v2470_server_posture_1400p_1500_combined_landmark():
             con.close()
 
             rollup = grc.audit_enterprise_server_posture()
-            assert rollup["summary"]["pillars_total"] == 1400
-            assert rollup["summary"]["pillars_total"] + 100 == 1500
-            assert len(rollup["pillars"]) == 1400
+            assert rollup["summary"]["pillars_total"] == 1425
+            assert rollup["summary"]["pillars_total"] + 100 == 1525
+            assert len(rollup["pillars"]) == 1425
             pillar_map = {p["key"]: p for p in rollup["pillars"]}
             for k in NEW_KEYS:
                 assert k in pillar_map, f"Missing pillar {k}"

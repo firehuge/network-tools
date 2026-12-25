@@ -4283,6 +4283,138 @@ def v24_subcontracting_cpars_evms_nispom_rollups(org_id=None):
     return out
 
 
+V25_MILESTONE = "24.5.0-beta.1"
+V25_FRAMEWORKS_ADDED = [
+    "ITAR 22 CFR 120-130 / EAR 15 CFR 730-774 Export Control, DDTC Registration & TCP",
+    "FAR 52.222-41 SCA / FAR 52.222-6 DBA Prevailing Wage & WH-347 Certified Payroll",
+    "FAR 52.245-1 GFP / DFARS 252.211-7003 IUID & DCMA PMSA Property",
+    "FAR 52.225-1 BAA / FAR 52.225-5 TAA / DFARS 252.225-7012 Berry Domestic Sourcing",
+]
+# Fixed statements per register (table names are never built at runtime). Each entry is
+# (scoped to the caller organization, whole register, value kind). A register that is not provisioned yet counts as zero.
+V25_SQL = {
+    "export_control": {
+        "total_programs": (
+            "SELECT COUNT(*) AS n FROM k_govcon_export_control_programs WHERE org_id = ?",
+            "SELECT COUNT(*) AS n FROM k_govcon_export_control_programs", "int"),
+        "itar_count": (
+            "SELECT COUNT(*) AS n FROM k_govcon_export_control_programs WHERE UPPER(TRIM(regime)) = 'ITAR' AND org_id = ?",
+            "SELECT COUNT(*) AS n FROM k_govcon_export_control_programs WHERE UPPER(TRIM(regime)) = 'ITAR'", "int"),
+        "ear_count": (
+            "SELECT COUNT(*) AS n FROM k_govcon_export_control_programs WHERE UPPER(TRIM(regime)) = 'EAR' AND org_id = ?",
+            "SELECT COUNT(*) AS n FROM k_govcon_export_control_programs WHERE UPPER(TRIM(regime)) = 'EAR'", "int"),
+        "dual_count": (
+            "SELECT COUNT(*) AS n FROM k_govcon_export_control_programs WHERE UPPER(TRIM(regime)) = 'DUAL' AND org_id = ?",
+            "SELECT COUNT(*) AS n FROM k_govcon_export_control_programs WHERE UPPER(TRIM(regime)) = 'DUAL'", "int"),
+        "open_vsd_total": (
+            "SELECT COALESCE(SUM(open_vsd_count), 0) AS n FROM k_govcon_export_control_programs WHERE org_id = ?",
+            "SELECT COALESCE(SUM(open_vsd_count), 0) AS n FROM k_govcon_export_control_programs", "int"),
+        "tcp_gap_count": (
+            "SELECT COUNT(*) AS n FROM k_govcon_export_control_programs WHERE (COALESCE(tcp_approved, 1) = 0 OR tcp_last_review_date IS NULL OR TRIM(tcp_last_review_date) = '' OR julianday('now') - julianday(tcp_last_review_date) > 365) AND org_id = ?",
+            "SELECT COUNT(*) AS n FROM k_govcon_export_control_programs WHERE (COALESCE(tcp_approved, 1) = 0 OR tcp_last_review_date IS NULL OR TRIM(tcp_last_review_date) = '' OR julianday('now') - julianday(tcp_last_review_date) > 365)", "int"),
+    },
+    "prevailing_wage": {
+        "total_contracts": (
+            "SELECT COUNT(*) AS n FROM k_govcon_prevailing_wage_contracts WHERE org_id = ?",
+            "SELECT COUNT(*) AS n FROM k_govcon_prevailing_wage_contracts", "int"),
+        "sca_count": (
+            "SELECT COUNT(*) AS n FROM k_govcon_prevailing_wage_contracts WHERE UPPER(TRIM(statute)) = 'SCA' AND org_id = ?",
+            "SELECT COUNT(*) AS n FROM k_govcon_prevailing_wage_contracts WHERE UPPER(TRIM(statute)) = 'SCA'", "int"),
+        "dba_count": (
+            "SELECT COUNT(*) AS n FROM k_govcon_prevailing_wage_contracts WHERE UPPER(TRIM(statute)) = 'DBA' AND org_id = ?",
+            "SELECT COUNT(*) AS n FROM k_govcon_prevailing_wage_contracts WHERE UPPER(TRIM(statute)) = 'DBA'", "int"),
+        "open_whd_findings_total": (
+            "SELECT COALESCE(SUM(open_whd_findings), 0) AS n FROM k_govcon_prevailing_wage_contracts WHERE org_id = ?",
+            "SELECT COALESCE(SUM(open_whd_findings), 0) AS n FROM k_govcon_prevailing_wage_contracts", "int"),
+        "total_estimated_back_wage_usd": (
+            "SELECT COALESCE(SUM(estimated_back_wage_usd), 0.0) AS n FROM k_govcon_prevailing_wage_contracts WHERE org_id = ?",
+            "SELECT COALESCE(SUM(estimated_back_wage_usd), 0.0) AS n FROM k_govcon_prevailing_wage_contracts", "usd"),
+    },
+    "gfp_property": {
+        "total_records": (
+            "SELECT COUNT(*) AS n FROM k_govcon_gfp_property_records WHERE org_id = ?",
+            "SELECT COUNT(*) AS n FROM k_govcon_gfp_property_records", "int"),
+        "total_acquisition_value_usd": (
+            "SELECT COALESCE(SUM(acquisition_value_usd), 0.0) AS n FROM k_govcon_gfp_property_records WHERE org_id = ?",
+            "SELECT COALESCE(SUM(acquisition_value_usd), 0.0) AS n FROM k_govcon_gfp_property_records", "usd"),
+        "iuid_gap_count": (
+            "SELECT COUNT(*) AS n FROM k_govcon_gfp_property_records WHERE COALESCE(iuid_required, 1) = 1 "
+            "AND COALESCE(iuid_registered_in_registry, 1) = 0 AND org_id = ?",
+            "SELECT COUNT(*) AS n FROM k_govcon_gfp_property_records WHERE COALESCE(iuid_required, 1) = 1 "
+            "AND COALESCE(iuid_registered_in_registry, 1) = 0", "int"),
+        "pmsa_inadequate_count": (
+            "SELECT COUNT(*) AS n FROM k_govcon_gfp_property_records WHERE LOWER(TRIM(dcma_pmsa_rating)) = 'inadequate' AND org_id = ?",
+            "SELECT COUNT(*) AS n FROM k_govcon_gfp_property_records WHERE LOWER(TRIM(dcma_pmsa_rating)) = 'inadequate'", "int"),
+        "open_ltdd_total": (
+            "SELECT COALESCE(SUM(open_ltdd_cases), 0) AS n FROM k_govcon_gfp_property_records WHERE org_id = ?",
+            "SELECT COALESCE(SUM(open_ltdd_cases), 0) AS n FROM k_govcon_gfp_property_records", "int"),
+    },
+    "domestic_sourcing": {
+        "total_items": (
+            "SELECT COUNT(*) AS n FROM k_govcon_domestic_sourcing_items WHERE org_id = ?",
+            "SELECT COUNT(*) AS n FROM k_govcon_domestic_sourcing_items", "int"),
+        "baa_count": (
+            "SELECT COUNT(*) AS n FROM k_govcon_domestic_sourcing_items WHERE UPPER(TRIM(regime)) = 'BAA' AND org_id = ?",
+            "SELECT COUNT(*) AS n FROM k_govcon_domestic_sourcing_items WHERE UPPER(TRIM(regime)) = 'BAA'", "int"),
+        "taa_count": (
+            "SELECT COUNT(*) AS n FROM k_govcon_domestic_sourcing_items WHERE UPPER(TRIM(regime)) = 'TAA' AND org_id = ?",
+            "SELECT COUNT(*) AS n FROM k_govcon_domestic_sourcing_items WHERE UPPER(TRIM(regime)) = 'TAA'", "int"),
+        "berry_count": (
+            "SELECT COUNT(*) AS n FROM k_govcon_domestic_sourcing_items WHERE UPPER(TRIM(regime)) = 'BERRY' AND org_id = ?",
+            "SELECT COUNT(*) AS n FROM k_govcon_domestic_sourcing_items WHERE UPPER(TRIM(regime)) = 'BERRY'", "int"),
+        "total_contract_value_usd": (
+            "SELECT COALESCE(SUM(contract_value_usd), 0.0) AS n FROM k_govcon_domestic_sourcing_items WHERE org_id = ?",
+            "SELECT COALESCE(SUM(contract_value_usd), 0.0) AS n FROM k_govcon_domestic_sourcing_items", "usd"),
+        "cert_gap_count": (
+            "SELECT COUNT(*) AS n FROM k_govcon_domestic_sourcing_items WHERE (COALESCE(bom_origin_cert_on_file, 1) = 0 OR (cert_expiry_date IS NOT NULL AND TRIM(cert_expiry_date) <> '' AND date(cert_expiry_date) < date('now'))) AND org_id = ?",
+            "SELECT COUNT(*) AS n FROM k_govcon_domestic_sourcing_items WHERE (COALESCE(bom_origin_cert_on_file, 1) = 0 OR (cert_expiry_date IS NOT NULL AND TRIM(cert_expiry_date) <> '' AND date(cert_expiry_date) < date('now')))", "int"),
+    },
+}
+V25_TOTAL_KEYS = {
+    "export_control": "total_programs",
+    "prevailing_wage": "total_contracts",
+    "gfp_property": "total_records",
+    "domestic_sourcing": "total_items",
+}
+
+
+def _v25_value(group, key, org):
+    """Run one fixed v25 rollup query; a missing register or any query error counts as zero."""
+    scoped, whole, kind = V25_SQL[group][key]
+    zero = 0 if kind == "int" else 0.0
+    if org is False:
+        return zero
+    try:
+        rows = q(scoped, (org,)) if isinstance(org, int) else q(whole)
+        rows = [dict(r) for r in rows]
+        val = rows[0]["n"] if rows else 0
+        if kind == "int":
+            return int(val or 0)
+        return round(float(val or 0.0), 2)
+    except Exception:
+        return zero
+
+
+def v25_export_wage_gfp_sourcing_rollups(org_id=None):
+    """Live 24.5.0-beta.1 Ed25519-signed landmark rollups for the caller's organization: ITAR / EAR export control programs, open Voluntary Self-Disclosures and Technology Control Plan gaps; SCA / DBA prevailing-wage contracts, open WHD findings and estimated back wages; FAR 52.245-1 GFP records, acquisition value, IUID gaps, inadequate DCMA PMSA ratings and open LTDD cases; and BAA / TAA / Berry domestic sourcing items, contract value and origin certificate gaps. Counts are scoped to the caller organization as an INTEGER; a register that is not provisioned yet counts as zero and is never created here."""
+    org = _v21_org_int(org_id)
+    srv = _server_posture_pillars()
+    net = _network_posture_domains()
+    out = {
+        "signed_landmark_version": V25_MILESTONE,
+        "cert_pack_tier": "v25",
+        "server_posture_pillars": srv,
+        "network_posture_pillars": net,
+        "combined_posture_pillars": srv + net,
+    }
+    for group, keys in V25_SQL.items():
+        out[group] = {key: _v25_value(group, key, org) for key in keys}
+    out["total_v25_audited_records"] = sum(out[g][k] for g, k in V25_TOTAL_KEYS.items())
+    out["frameworks_added"] = list(V25_FRAMEWORKS_ADDED)
+    out["org_id"] = org if isinstance(org, int) else None
+    return out
+
+
 def build_enterprise_certification_pack(org_label=None, org_id=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -4320,6 +4452,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
     v22 = v22_kev_pqc_finops_cscrm_rollups(org_id)
     v23 = v23_shipley_dcaa_ma_ai_rollups(org_id)
     v24 = v24_subcontracting_cpars_evms_nispom_rollups(org_id)
+    v25 = v25_export_wage_gfp_sourcing_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -4380,6 +4513,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v22_milestone": V22_MILESTONE,
         "v23_milestone": V23_MILESTONE,
         "v24_milestone": V24_MILESTONE,
+        "v25_milestone": V25_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -4432,6 +4566,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "total_v22_records": v22["total_v22_records"],
         "v23_shipley_dcaa_ma_ai_rollups": v23,
         "v24_subcontracting_cpars_evms_nispom_rollups": v24,
+        "v25_export_wage_gfp_sourcing_rollups": v25,
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",

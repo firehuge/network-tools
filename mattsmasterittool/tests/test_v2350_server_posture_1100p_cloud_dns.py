@@ -59,8 +59,8 @@ def test_v2350_1100p_cloud_dns_endpoints_and_detection():
             from app.p4 import grc
 
             rollup = grc.audit_enterprise_server_posture()
-            assert rollup["summary"]["pillars_total"] == 1400
-            assert len(rollup["pillars"]) == 1400
+            assert rollup["summary"]["pillars_total"] == 1425
+            assert len(rollup["pillars"]) == 1425
 
             con = sqlite3.connect(db_path)
             con.execute(
