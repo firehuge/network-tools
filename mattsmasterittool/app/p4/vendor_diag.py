@@ -437,3 +437,78 @@ def case_download_diagnostic(cid: int, did: int, u=Depends(user)):
         filename=row["filename"],
         headers={"X-Content-Type-Options": "nosniff"},
     )
+
+
+# ── Pillar 125: Vendor Support Diagnostic Bundle & Integrity Hygiene ──────────
+
+def audit_vendor_diag_bundle_hygiene(*, top_n: int = 25) -> dict:
+    """Audit vendor_case_diag for bundles missing SHA-256 hashes, zero-byte empty bundles, and unattributed bundle creation."""
+    from datetime import datetime, timezone
+    now_iso = datetime.now(timezone.utc).isoformat()
+    try:
+        rows = [dict(r) for r in q("SELECT id, case_id, asset_id, vendor_kind, filename, sha256, size_bytes, created_by FROM vendor_case_diag ORDER BY id DESC LIMIT 500")]
+    except Exception:
+        rows = []
+    no_sha = [r for r in rows if not (r.get("sha256") or "").strip()]
+    empty = [r for r in rows if int(r.get("size_bytes") or 0) <= 0]
+    unattributed = [r for r in rows if not (r.get("created_by") or "").strip()]
+    findings = []
+    for r in no_sha[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "vendor_diag_missing_sha256",
+            "diag_id": r.get("id"),
+            "detail": f"Vendor diagnostic bundle '{r.get('filename')}' (case #{r.get('case_id')}) has no SHA-256 custody hash.",
+        })
+    for r in empty[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "vendor_diag_empty_bundle",
+            "diag_id": r.get("id"),
+            "detail": f"Vendor diagnostic bundle '{r.get('filename')}' (case #{r.get('case_id')}) is empty (size_bytes={r.get('size_bytes')}).",
+        })
+    for r in unattributed[:top_n]:
+        findings.append({
+            "severity": "low",
+            "category": "vendor_diag_unattributed",
+            "diag_id": r.get("id"),
+            "detail": f"Vendor diagnostic bundle '{r.get('filename')}' has no created_by actor recorded.",
+        })
+    score = 100
+    score -= min(45, len(no_sha) * 20)
+    score -= min(30, len(empty) * 15)
+    score -= min(25, len(unattributed) * 10)
+    score = max(0, score)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.compliance.vendor_diag_bundle_hygiene.v1",
+        "generated_at": now_iso,
+        "score": score,
+        "grade": grade,
+        "summary": {
+            "total_bundles": len(rows),
+            "missing_sha256": len(no_sha),
+            "empty_bundles": len(empty),
+            "unattributed_bundles": len(unattributed),
+        },
+        "findings": findings[:top_n],
+        "findings_count": len(findings),
+    }
+
+
+@router.get("/api/v1/compliance/vendor-diag-bundle-hygiene-audit")
+def api_vendor_diag_bundle_hygiene_audit(request: Request, top_n: int = 25, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_vendor_diag_bundle_hygiene(top_n=max(1, min(int(top_n), 200)))
+    if (format or "").lower() == "md":
+        sm = data["summary"]
+        lines = [
+            f"# Vendor Support Diagnostic Bundle & Integrity Hygiene ({data['grade']} / {data['score']})",
+            f"- Bundles: {sm['total_bundles']} | Missing SHA-256: {sm['missing_sha256']} | Empty: {sm['empty_bundles']} | Unattributed: {sm['unattributed_bundles']}",
+        ]
+        for f in data["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return JSONResponse(data)

@@ -1229,3 +1229,79 @@ def api_fti_status(request: Request):
     st = fti_status(int(tok["org_id"]))
     apiq.log_read(tok, "compliance/fti", 1)
     return JSONResponse(st)
+
+
+# ── Pillar 121: Compliance Crosswalk Attestation & Evidence Currency Auditor ──
+
+def audit_crosswalk_attestation_currency(*, top_n: int = 25) -> dict:
+    """Audit crosswalk_attestations for expired attestations, non-compliant/gap statuses, and missing evidence hashes."""
+    from datetime import datetime, timezone
+    now_iso = datetime.now(timezone.utc).isoformat()
+    today = now_iso[:10]
+    try:
+        rows = [dict(r) for r in q("SELECT id, org_id, kind, pack_key, req_id, status, evidence_sha256, expires FROM crosswalk_attestations ORDER BY id DESC LIMIT 500")]
+    except Exception:
+        rows = []
+    expired = [r for r in rows if (r.get("expires") or "").strip() and (r.get("expires") or "")[:10] < today]
+    gaps = [r for r in rows if (r.get("status") or "").lower() in ("gap", "fail", "non_compliant", "not_met")]
+    no_ev = [r for r in rows if (r.get("status") or "").lower() in ("pass", "met", "compliant", "attested") and not (r.get("evidence_sha256") or "").strip()]
+    findings = []
+    for r in expired[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "expired_crosswalk_attestation",
+            "attestation_id": r.get("id"),
+            "detail": f"Crosswalk attestation {r.get('pack_key')}:{r.get('req_id')} expired on {r.get('expires')}.",
+        })
+    for r in gaps[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "crosswalk_requirement_gap",
+            "attestation_id": r.get("id"),
+            "detail": f"Crosswalk requirement {r.get('pack_key')}:{r.get('req_id')} has status '{r.get('status')}'.",
+        })
+    for r in no_ev[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "crosswalk_attestation_missing_evidence_hash",
+            "attestation_id": r.get("id"),
+            "detail": f"Passing crosswalk attestation {r.get('pack_key')}:{r.get('req_id')} has no evidence_sha256 digest.",
+        })
+    score = 100
+    score -= min(40, len(expired) * 15)
+    score -= min(40, len(gaps) * 15)
+    score -= min(20, len(no_ev) * 10)
+    score = max(0, score)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.compliance.crosswalk_attestation_currency.v1",
+        "generated_at": now_iso,
+        "score": score,
+        "grade": grade,
+        "summary": {
+            "total_attestations": len(rows),
+            "expired_attestations": len(expired),
+            "requirement_gaps": len(gaps),
+            "missing_evidence_hash": len(no_ev),
+        },
+        "findings": findings[:top_n],
+        "findings_count": len(findings),
+    }
+
+
+@router.get("/api/v1/compliance/crosswalk-attestation-currency-audit")
+def api_crosswalk_attestation_currency_audit(request: Request, top_n: int = 25, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_crosswalk_attestation_currency(top_n=max(1, min(int(top_n), 200)))
+    if (format or "").lower() == "md":
+        sm = data["summary"]
+        lines = [
+            f"# Compliance Crosswalk Attestation & Evidence Currency ({data['grade']} / {data['score']})",
+            f"- Attestations: {sm['total_attestations']} | Expired: {sm['expired_attestations']} | Gaps: {sm['requirement_gaps']} | Missing Evidence Hash: {sm['missing_evidence_hash']}",
+        ]
+        for f in data["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return JSONResponse(data)

@@ -602,3 +602,94 @@ def ipsec_check(tid: int, u=Depends(user)):
     ex("UPDATE ipsec_tunnels SET last_status=?, last_status_detail=?, last_checked=? WHERE id=?", (st, json.dumps(res), now(), tid))
     audit(u, f"ipsec tunnel #{tid} status checked (read-only): {st}")
     return go(f"/ipsec/{tid}", f"Tunnel status: {st} (read-only check; no device config changed)")
+
+
+# ── Pillar 124: IPsec VPN Tunnel Encryption & Crypto Hygiene Auditor ──────────
+
+def audit_ipsec_tunnel_hygiene(*, top_n: int = 25) -> dict:
+    """Audit ipsec_tunnels for legacy IKEv1, weak ciphers (3DES/DES/AES-128-CBC), weak DH groups (<14), and down/error active tunnels."""
+    from datetime import datetime, timezone
+    now_iso = datetime.now(timezone.utc).isoformat()
+    try:
+        rows = [dict(r) for r in q("SELECT id, name, status, ike_version, phase1_enc, phase1_dh, phase2_enc FROM ipsec_tunnels LIMIT 500")]
+    except Exception:
+        rows = []
+    ikev1 = [r for r in rows if "1" in (r.get("ike_version") or "") and "2" not in (r.get("ike_version") or "")]
+    weak_enc = [r for r in rows if any(w in ((r.get("phase1_enc") or "") + " " + (r.get("phase2_enc") or "")).lower() for w in ("des", "rc4", "null", "md5"))]
+    weak_dh = []
+    for r in rows:
+        try:
+            if int(str(r.get("phase1_dh") or "14").strip()) < 14:
+                weak_dh.append(r)
+        except Exception:
+            pass
+    down = [r for r in rows if (r.get("status") or "").lower() in ("down", "error", "failed")]
+    findings = []
+    for r in ikev1[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "ipsec_legacy_ikev1",
+            "tunnel_id": r.get("id"),
+            "detail": f"IPsec tunnel '{r.get('name')}' uses legacy IKEv1 ({r.get('ike_version')}).",
+        })
+    for r in weak_enc[:top_n]:
+        findings.append({
+            "severity": "critical",
+            "category": "ipsec_weak_cipher",
+            "tunnel_id": r.get("id"),
+            "detail": f"IPsec tunnel '{r.get('name')}' uses weak encryption ({r.get('phase1_enc')} / {r.get('phase2_enc')}).",
+        })
+    for r in weak_dh[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "ipsec_weak_dh_group",
+            "tunnel_id": r.get("id"),
+            "detail": f"IPsec tunnel '{r.get('name')}' uses weak Phase-1 DH group '{r.get('phase1_dh')}' (<14).",
+        })
+    for r in down[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "ipsec_tunnel_down",
+            "tunnel_id": r.get("id"),
+            "detail": f"IPsec tunnel '{r.get('name')}' status is '{r.get('status')}'.",
+        })
+    score = 100
+    score -= min(40, len(weak_enc) * 25)
+    score -= min(25, len(ikev1) * 15)
+    score -= min(20, len(weak_dh) * 15)
+    score -= min(15, len(down) * 10)
+    score = max(0, score)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.compliance.ipsec_tunnel_hygiene.v1",
+        "generated_at": now_iso,
+        "score": score,
+        "grade": grade,
+        "summary": {
+            "total_tunnels": len(rows),
+            "legacy_ikev1_tunnels": len(ikev1),
+            "weak_cipher_tunnels": len(weak_enc),
+            "weak_dh_tunnels": len(weak_dh),
+            "down_tunnels": len(down),
+        },
+        "findings": findings[:top_n],
+        "findings_count": len(findings),
+    }
+
+
+@router.get("/api/v1/compliance/ipsec-tunnel-hygiene-audit")
+def api_ipsec_tunnel_hygiene_audit(request: Request, top_n: int = 25, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_ipsec_tunnel_hygiene(top_n=max(1, min(int(top_n), 200)))
+    if (format or "").lower() == "md":
+        sm = data["summary"]
+        lines = [
+            f"# IPsec VPN Tunnel Encryption & Crypto Hygiene ({data['grade']} / {data['score']})",
+            f"- Tunnels: {sm['total_tunnels']} | Weak Cipher: {sm['weak_cipher_tunnels']} | IKEv1: {sm['legacy_ikev1_tunnels']} | Weak DH: {sm['weak_dh_tunnels']} | Down: {sm['down_tunnels']}",
+        ]
+        for f in data["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return JSONResponse(data)

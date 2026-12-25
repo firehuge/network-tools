@@ -142,6 +142,11 @@ def test_enterprise_server_posture_aggregates_all_12_pillars_and_markdown(monkey
         "poam_dr_plan_currency",
         "ipam_dhcp_dns_hygiene",
         "background_job_reliability",
+        "crosswalk_attestation_currency",
+        "nist_csf_profile_gap",
+        "flow_exporter_hygiene",
+        "ipsec_tunnel_hygiene",
+        "vendor_diag_bundle_hygiene",
         } == keys
 
         md = grc._enterprise_server_posture_markdown(rep)

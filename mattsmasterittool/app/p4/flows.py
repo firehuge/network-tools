@@ -287,3 +287,80 @@ def ifname(u=Depends(user), exporter: str = Form(...), ifindex: int = Form(...),
     if not e: raise HTTPException(404, "Exporter not found")
     if not u.get("is_platform_admin"): _ten().owned_write(u, e["org_id"])
     ex("INSERT OR REPLACE INTO flow_ifnames VALUES(?,?,?)", (exporter, ifindex, name.strip()[:60])); return go(f"/flows?exporter={exporter}&ifindex={ifindex}", "Interface named")
+
+
+# ── Pillar 123: NetFlow / IPFIX Telemetry Exporter & Collector Hygiene ────────
+
+def audit_flow_exporter_hygiene(*, top_n: int = 25) -> dict:
+    """Audit flow_exporters for unlinked shadow exporters (asset_id IS NULL), stale exporters (>24h), and zero-packet exporters."""
+    from datetime import datetime, timedelta, timezone
+    now = datetime.now(timezone.utc)
+    now_iso = now.isoformat()
+    stale_cutoff = (now - timedelta(hours=24)).isoformat()
+    try:
+        rows = [dict(r) for r in q("SELECT ip, kind, last_seen, packets, asset_id FROM flow_exporters LIMIT 500")]
+    except Exception:
+        rows = []
+    unlinked = [r for r in rows if r.get("asset_id") is None]
+    stale = [r for r in rows if not (r.get("last_seen") or "").strip() or (r.get("last_seen") or "") < stale_cutoff]
+    zero_pkts = [r for r in rows if int(r.get("packets") or 0) <= 0]
+    findings = []
+    for r in unlinked[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "unlinked_flow_exporter",
+            "exporter_ip": r.get("ip"),
+            "detail": f"Flow exporter {r.get('ip')} ({r.get('kind')}) is not linked to an inventory asset_id.",
+        })
+    for r in stale[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "stale_flow_exporter",
+            "exporter_ip": r.get("ip"),
+            "detail": f"Flow exporter {r.get('ip')} last_seen '{r.get('last_seen') or 'never'}' is stale (>24h).",
+        })
+    for r in zero_pkts[:top_n]:
+        findings.append({
+            "severity": "low",
+            "category": "zero_packet_flow_exporter",
+            "exporter_ip": r.get("ip"),
+            "detail": f"Flow exporter {r.get('ip')} has recorded zero telemetry packets.",
+        })
+    score = 100
+    score -= min(45, len(stale) * 15)
+    score -= min(35, len(unlinked) * 10)
+    score -= min(20, len(zero_pkts) * 10)
+    score = max(0, score)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.compliance.flow_exporter_hygiene.v1",
+        "generated_at": now_iso,
+        "score": score,
+        "grade": grade,
+        "summary": {
+            "total_exporters": len(rows),
+            "unlinked_exporters": len(unlinked),
+            "stale_exporters": len(stale),
+            "zero_packet_exporters": len(zero_pkts),
+        },
+        "findings": findings[:top_n],
+        "findings_count": len(findings),
+    }
+
+
+@router.get("/api/v1/compliance/flow-exporter-hygiene-audit")
+def api_flow_exporter_hygiene_audit(request: Request, top_n: int = 25, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_flow_exporter_hygiene(top_n=max(1, min(int(top_n), 200)))
+    if (format or "").lower() == "md":
+        sm = data["summary"]
+        lines = [
+            f"# NetFlow / IPFIX Telemetry Exporter & Collector Hygiene ({data['grade']} / {data['score']})",
+            f"- Exporters: {sm['total_exporters']} | Stale (>24h): {sm['stale_exporters']} | Unlinked: {sm['unlinked_exporters']} | Zero-Packet: {sm['zero_packet_exporters']}",
+        ]
+        for f in data["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return JSONResponse(data)

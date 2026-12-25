@@ -579,3 +579,78 @@ def function_page(request: Request, function: str, u=Depends(user)):
 
 try: register_report()
 except Exception: pass
+
+
+# ── Pillar 122: NIST CSF 2.0 Profile Tier Gap & Target Maturity Auditor ───────
+
+def audit_nist_csf_profile_gap(*, top_n: int = 25) -> dict:
+    """Audit csf_profile for subcategories with current_state below target_state, missing target_state, or unattributed updates."""
+    from datetime import datetime, timezone
+    now_iso = datetime.now(timezone.utc).isoformat()
+    try:
+        rows = [dict(r) for r in q("SELECT org_id, csf_id, current_state, target_state, tier, updated_by FROM csf_profile LIMIT 500")]
+    except Exception:
+        rows = []
+    missing_target = [r for r in rows if not (r.get("target_state") or "").strip()]
+    not_met = [r for r in rows if (r.get("target_state") or "").strip() and (r.get("current_state") or "").lower() != (r.get("target_state") or "").lower()]
+    unattributed = [r for r in rows if not (r.get("updated_by") or "").strip()]
+    findings = []
+    for r in not_met[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "csf_profile_below_target",
+            "csf_id": r.get("csf_id"),
+            "detail": f"NIST CSF '{r.get('csf_id')}' current_state='{r.get('current_state')}' lags target_state='{r.get('target_state')}'.",
+        })
+    for r in missing_target[:top_n]:
+        findings.append({
+            "severity": "low",
+            "category": "csf_profile_missing_target",
+            "csf_id": r.get("csf_id"),
+            "detail": f"NIST CSF '{r.get('csf_id')}' has no target_state defined.",
+        })
+    for r in unattributed[:top_n]:
+        findings.append({
+            "severity": "low",
+            "category": "csf_profile_unattributed_update",
+            "csf_id": r.get("csf_id"),
+            "detail": f"NIST CSF '{r.get('csf_id')}' profile entry has no updated_by actor.",
+        })
+    score = 100
+    score -= min(50, len(not_met) * 15)
+    score -= min(25, len(missing_target) * 10)
+    score -= min(25, len(unattributed) * 10)
+    score = max(0, score)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.compliance.nist_csf_profile_gap.v1",
+        "generated_at": now_iso,
+        "score": score,
+        "grade": grade,
+        "summary": {
+            "profile_entries": len(rows),
+            "below_target_entries": len(not_met),
+            "missing_target_entries": len(missing_target),
+            "unattributed_entries": len(unattributed),
+        },
+        "findings": findings[:top_n],
+        "findings_count": len(findings),
+    }
+
+
+@router.get("/api/v1/compliance/nist-csf-profile-gap-audit")
+def api_nist_csf_profile_gap_audit(request: Request, top_n: int = 25, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_nist_csf_profile_gap(top_n=max(1, min(int(top_n), 200)))
+    if (format or "").lower() == "md":
+        sm = data["summary"]
+        lines = [
+            f"# NIST CSF 2.0 Profile Tier Gap & Target Maturity ({data['grade']} / {data['score']})",
+            f"- Entries: {sm['profile_entries']} | Below Target: {sm['below_target_entries']} | Missing Target: {sm['missing_target_entries']} | Unattributed: {sm['unattributed_entries']}",
+        ]
+        for f in data["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return JSONResponse(data)

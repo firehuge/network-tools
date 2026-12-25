@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 9.8.0-beta.1 (2026-12-25)
+
+### Highlights (225 Combined Posture Domains & Pillars — 100 Network + 125 Server)
+- **125-Pillar Enterprise Server Posture Milestone (`v960-server-posture-125p-milestone`, Pillars 121–125):**
+  - Pillar 121 — Crosswalk Attestation Currency (`GET /api/v1/compliance/crosswalk-attestation-currency-audit`).
+  - Pillar 122 — NIST CSF 2.0 Profile Gap (`GET /api/v1/compliance/nist-csf-profile-gap-audit`).
+  - Pillar 123 — NetFlow/IPFIX Exporter Hygiene (`GET /api/v1/compliance/flow-exporter-hygiene-audit`).
+  - Pillar 124 — IPsec Tunnel Crypto Hygiene (`GET /api/v1/compliance/ipsec-tunnel-hygiene-audit`).
+  - Pillar 125 — Vendor Diagnostic Bundle Hygiene (`GET /api/v1/compliance/vendor-diag-bundle-hygiene-audit`).
+- **Firewall & Network Enterprise Suite (`v980-fw-ssh-bms-icap-nat-suite`):**
+  - SSH Certificate Authority & Bastion Perimeter Auditor (`POST /api/v1/network/ssh-certificate-ca-bastion-portfwd/audit` + `.md`).
+  - Smart-Building BMS/BACnet/HVAC & Badge VLAN Isolation Auditor (`POST /api/v1/network/building-bms-bacnet-hvac-badge-vlan/audit` + `.md`).
+  - ICAP/DLP Web Proxy File-Inspection Auditor (`POST /api/v1/network/icap-dlp-web-proxy-file-inspection/audit` + `.md`).
+  - Cloud NAT Gateway Egress & Static IP Reputation Auditor (`POST /api/v1/network/cloud-nat-egress-static-ip-reputation/audit` + `.md`).
+
 ## 9.7.0-beta.1 (2026-12-25)
 - **DORA / Cloud Smart Third-Party Cloud Exit-Strategy & Portability Auditor (`v940-cloud-exit-portability-audit`):** Added cloud exit-strategy, data portability, and egress cost-shock auditor with live SQLite table and seeded demo data.
 - **120-Pillar Enterprise Server Posture Milestone (`v950-server-posture-120p-milestone`):** Expanded `GET /api/v1/compliance/enterprise-server-posture` to 120 pillars (**220 Combined Posture Domains & Pillars: 100 Network + 120 Server**) with 5 new standalone `/api/v1/compliance/*` auditors.

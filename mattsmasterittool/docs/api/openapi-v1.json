@@ -18445,6 +18445,92 @@
         ]
       }
     },
+    "/api/v1/compliance/crosswalk-attestation-currency-audit": {
+      "get": {
+        "operationId": "getCrosswalkAttestationCurrencyAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "top_n",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Compliance crosswalk attestation & evidence currency auditor (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/crosswalks": {
       "get": {
         "description": "Returns all available crosswalk frameworks with per-organization enablement and live NIST 800-53 rollup counts.",
@@ -21839,6 +21925,92 @@
         ]
       }
     },
+    "/api/v1/compliance/flow-exporter-hygiene-audit": {
+      "get": {
+        "operationId": "getFlowExporterHygieneAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "top_n",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "NetFlow / IPFIX telemetry exporter & collector hygiene auditor (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/fti": {
       "get": {
         "description": "Returns data_class, mandatory MFA status, FIPS posture warning, 7-year audit retention compliance, and export marking.",
@@ -22842,6 +23014,92 @@
           }
         ],
         "summary": "Enterprise IPAM DHCP scope & DNS audit hygiene auditor (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/ipsec-tunnel-hygiene-audit": {
+      "get": {
+        "operationId": "getIpsecTunnelHygieneAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "top_n",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "IPsec VPN tunnel encryption & crypto hygiene auditor (JSON or Markdown)",
         "tags": [
           "Compliance"
         ]
@@ -24128,6 +24386,92 @@
           }
         ],
         "summary": "NetBox DCIM/IPAM source-of-truth sync hygiene auditor (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/nist-csf-profile-gap-audit": {
+      "get": {
+        "operationId": "getNistCsfProfileGapAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "top_n",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "NIST CSF 2.0 profile tier gap & target maturity auditor (JSON or Markdown)",
         "tags": [
           "Compliance"
         ]
@@ -31333,6 +31677,92 @@
           }
         ],
         "summary": "Active user session lifetime & revocation hygiene auditor (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/vendor-diag-bundle-hygiene-audit": {
+      "get": {
+        "operationId": "getVendorDiagBundleHygieneAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "top_n",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Vendor support diagnostic bundle & integrity hygiene auditor (JSON or Markdown)",
         "tags": [
           "Compliance"
         ]
@@ -60332,6 +60762,113 @@
         ]
       }
     },
+    "/api/v1/network/bms-bacnet-hvac-badge-vlan/audit": {
+      "post": {
+        "description": "Evaluates building automation VLAN isolation against NIST SP 800-82 and ISA/IEC 62443.",
+        "operationId": "auditBmsBacnetHvacBadgeVlan",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "exposed_poe_mac_pinned": {
+                      "description": "Hallway/ceiling PoE ports enforce 802.1X or strict MAC-pinning",
+                      "type": "boolean"
+                    },
+                    "facility_bms": {
+                      "description": "Building or campus BMS network zone name",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "Identified BMS/HVAC/badge VLAN isolation findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "nonroutable_bms_vlan": {
+                      "description": "BACnet/HVAC/badge controllers isolated on dedicated BMS VLAN",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "rogue_mac_siem_alert": {
+                      "description": "New or swapped MAC addresses on BMS ports alert SIEM",
+                      "type": "boolean"
+                    },
+                    "subsystems": {
+                      "description": "Subsystems (BACnet HVAC, Lenel Badge, Elevator, Lighting)",
+                      "type": "string"
+                    },
+                    "vendor_jit_pam_only": {
+                      "description": "HVAC/elevator vendor remote access strictly via JIT PAM broker",
+                      "type": "boolean"
+                    },
+                    "zero_corp_pci_routing": {
+                      "description": "Firewall blocks all BMS-to-corporate, server and PCI routing",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit smart-building BMS/HVAC/badge networks for non-routable VLAN isolation, JIT PAM vendor access & PoE MAC-pinning",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/bms-pacs-poe-isolation/audit": {
       "post": {
         "description": "Audits Cisco Catalyst/ISE, Aruba CX/ClearPass, Juniper EX/Mist, and FortiSwitch facility configs for dedicated BMS/PACS/CCTV VLAN/VRF isolation, BACnet/SC TLS, PoE 802.1X/MACsec, CCTV egress-deny, and physical tamper SIEM alerts.",
@@ -62121,6 +62658,113 @@
           }
         ],
         "summary": "Audit cloud compute and Kubernetes workloads for IMDSv2 hop-limit=1, pod metadata blocks, WAF SSRF & VPC-endpoint IAM keys",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/cloud-nat-egress-ip-reputation/audit": {
+      "post": {
+        "description": "Evaluates cloud NAT egress IP governance against NIST SI-4 and CIS Cloud Benchmarks.",
+        "operationId": "auditCloudNatEgressIpReputation",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "cloud_region": {
+                      "description": "Cloud/Region (AWS us-east-1, Azure EastUS, On-Prem DC)",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "Identified NAT egress IP governance findings",
+                      "type": "string"
+                    },
+                    "flow_attributed_to_host": {
+                      "description": "NAT translation/Flow Logs map public sessions to private host ID",
+                      "type": "boolean"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "nat_pool": {
+                      "description": "Cloud NAT gateway or static egress IP pool name",
+                      "type": "string"
+                    },
+                    "port_exhaustion_alerted": {
+                      "description": "NAT port-exhaustion and destination-spike alerts active",
+                      "type": "boolean"
+                    },
+                    "prod_dev_nat_separated": {
+                      "description": "Production and dev/sandbox workloads use separate NAT IP pools",
+                      "type": "boolean"
+                    },
+                    "rbl_reputation_monitored": {
+                      "description": "Automated RBL/AbuseIPDB reputation checks run on egress IPs",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "smtp25_mining_blocked": {
+                      "description": "Outbound TCP/25 SMTP and cryptomining pools blocked at NAT",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit cloud NAT egress pools for prod/dev IP separation, RBL reputation monitoring, SMTP/25 blocks & host Flow Log mapping",
         "tags": [
           "Firewall"
         ]
@@ -66337,6 +66981,113 @@
           }
         ],
         "summary": "Audit network hardware Secure-Boot, TPM/TAM root-of-trust & firmware integrity against NIST SP 800-193",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/icap-dlp-web-proxy-inspection/audit": {
+      "post": {
+        "description": "Evaluates ICAP/DLP web proxy egress inspection against NIST SC-7, CMMC 2.0 and GDPR.",
+        "operationId": "auditIcapDlpWebProxyInspection",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "dlp_evidence_to_siem": {
+                      "description": "DLP policy hits and metadata forwarded to SIEM in real time",
+                      "type": "boolean"
+                    },
+                    "encrypted_archive_flagged": {
+                      "description": "Password-protected ZIP/7z exfiltration uploads blocked or flagged",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified ICAP/DLP web proxy findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "icap_fail_closed_sensitive": {
+                      "description": "ICAP DLP configured fail-closed for sensitive/CUI zones",
+                      "type": "boolean"
+                    },
+                    "personal_cloud_uploads_blocked": {
+                      "description": "Unsanctioned personal cloud-storage and file-share uploads blocked",
+                      "type": "boolean"
+                    },
+                    "proxy_cluster": {
+                      "description": "Secure Web Gateway or ICAP DLP cluster name",
+                      "type": "string"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "swg_vendor": {
+                      "description": "Vendor (Zscaler, Netskope, Symantec ProxySG, Squid+ICAP)",
+                      "type": "string"
+                    },
+                    "tls_upload_icap_scanned": {
+                      "description": "TLS-decrypted HTTPS uploads scanned via ICAP DLP for PII/CUI",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit SWG/ICAP DLP egress proxies for TLS upload scanning, personal cloud blocks, archive flags & fail-closed CUI zones",
         "tags": [
           "Firewall"
         ]
@@ -81262,6 +82013,113 @@
           }
         ],
         "summary": "Audit SD-Branch & SASE local-breakout split-tunnel policies against CISA TIC 3.0 & NIST SP 800-46r2",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/ssh-cert-ca-bastion-perimeter/audit": {
+      "post": {
+        "description": "Evaluates SSH certificate authority and bastion perimeter controls against NIST IA-2 and CIS SSH Benchmarks.",
+        "operationId": "auditSshCertCaBastionPerimeter",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "ephemeral_ssh_ca_certs": {
+                      "description": "Short-lived SSH CA certificates (<=8h TTL) replace static keys",
+                      "type": "boolean"
+                    },
+                    "fido2_hardware_mfa": {
+                      "description": "FIDO2/WebAuthn hardware key touch enforced for SSH issuance",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified SSH CA and bastion perimeter findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "port_agent_fwd_disabled": {
+                      "description": "TCP port-forwarding and ssh-agent forwarding disabled on bastions",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "session_recording_to_siem": {
+                      "description": "Full TTY session recordings and exec logs shipped to SIEM",
+                      "type": "boolean"
+                    },
+                    "ssh_domain": {
+                      "description": "SSH bastion or server access domain name",
+                      "type": "string"
+                    },
+                    "ssh_platform": {
+                      "description": "Platform (Teleport, Vault SSH CA, AWS SSM, OpenSSH CA)",
+                      "type": "string"
+                    },
+                    "zero_direct_port22_exposed": {
+                      "description": "Port 22 blocked from internet and corporate user VLANs",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit SSH bastion domains for ephemeral SSH CA certs, disabled port-forwarding, FIDO2 MFA & SIEM TTY recording",
         "tags": [
           "Firewall"
         ]
