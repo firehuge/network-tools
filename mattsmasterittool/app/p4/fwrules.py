@@ -602,3 +602,86 @@ async def fw_change(request: Request, fid: int, u=Depends(user)):
     if f["asset_id"]: ex("INSERT OR IGNORE INTO change_items(change_id,kind,ref_id,label) VALUES(?,?,?,?)", (cid, "asset", f["asset_id"], dev))
     _add_approvals(cid, "Network"); ex("UPDATE fw_analyses SET change_id=? WHERE id=?", (cid, fid))
     audit(u, f"firewall analysis #{fid} -> cleanup change #{cid} ({len(fs)} items)"); return go(f"/changes/{cid}", f"Cleanup change #{cid} drafted with {len(fs)} items")
+
+
+# ── Pillar 137: Firewall Rulebase Analysis & Risk Hygiene Auditor ─────────────
+
+def audit_fw_rulebase_analysis(*, top_n: int = 25) -> dict:
+    """Audit fw_analyses for rulebase snapshots with high/critical findings, zero-rule empty parses, and missing hit-count telemetry."""
+    import json as _json
+    from datetime import datetime, timezone
+    now_iso = datetime.now(timezone.utc).isoformat()
+    try:
+        rows = [dict(r) for r in q("SELECT id, asset_id, fmt, nrules, findings, hits_source FROM fw_analyses ORDER BY id DESC LIMIT 500")]
+    except Exception:
+        rows = []
+    empty_parses = [r for r in rows if int(r.get("nrules") or 0) <= 0]
+    no_hits = [r for r in rows if not (r.get("hits_source") or "").strip()]
+    high_risk = []
+    for r in rows:
+        try:
+            f_list = _json.loads(r.get("findings") or "[]")
+            if isinstance(f_list, list) and any((x.get("severity") or "").lower() in ("critical", "high") for x in f_list if isinstance(x, dict)):
+                high_risk.append(r)
+        except Exception:
+            pass
+    findings = []
+    for r in high_risk[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "fw_rulebase_high_risk_findings",
+            "analysis_id": r.get("id"),
+            "detail": f"Firewall rulebase analysis #{r.get('id')} (asset #{r.get('asset_id')}, {r.get('fmt')}) contains high/critical findings.",
+        })
+    for r in empty_parses[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "fw_rulebase_empty_parse",
+            "analysis_id": r.get("id"),
+            "detail": f"Firewall rulebase analysis #{r.get('id')} (asset #{r.get('asset_id')}) parsed zero rules.",
+        })
+    for r in no_hits[:top_n]:
+        findings.append({
+            "severity": "low",
+            "category": "fw_rulebase_missing_hit_counts",
+            "analysis_id": r.get("id"),
+            "detail": f"Firewall rulebase analysis #{r.get('id')} (asset #{r.get('asset_id')}) has no hit-count telemetry attached.",
+        })
+    score = 100
+    score -= min(45, len(high_risk) * 15)
+    score -= min(30, len(empty_parses) * 15)
+    score -= min(25, len(no_hits) * 5)
+    score = max(0, score)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.compliance.fw_rulebase_analysis.v1",
+        "generated_at": now_iso,
+        "score": score,
+        "grade": grade,
+        "summary": {
+            "total_analyses": len(rows),
+            "high_risk_analyses": len(high_risk),
+            "empty_parse_analyses": len(empty_parses),
+            "missing_hit_counts": len(no_hits),
+        },
+        "findings": findings[:top_n],
+        "findings_count": len(findings),
+    }
+
+
+@router.get("/api/v1/compliance/fw-rulebase-analysis-audit")
+def api_fw_rulebase_analysis_audit(request: Request, top_n: int = 25, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_fw_rulebase_analysis(top_n=max(1, min(int(top_n), 200)))
+    if (format or "").lower() == "md":
+        sm = data["summary"]
+        lines = [
+            f"# Firewall Rulebase Analysis & Risk Hygiene ({data['grade']} / {data['score']})",
+            f"- Analyses: {sm['total_analyses']} | High-Risk: {sm['high_risk_analyses']} | Empty Parses: {sm['empty_parse_analyses']} | Missing Hit-Counts: {sm['missing_hit_counts']}",
+        ]
+        for f in data["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return JSONResponse(data)

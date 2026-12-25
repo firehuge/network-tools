@@ -474,3 +474,75 @@ def setup_checklist(request: Request, u=Depends(user), msg: str = ""):
     prog = checklist_progress(u)
     return render(request, "setup_checklist.html", u, prog=prog, msg=msg)
 
+
+
+# ── Pillar 140: Tenant Onboarding & Org Assignment Governance Hygiene ─────────
+
+def audit_tenant_onboarding_hygiene(*, top_n: int = 25) -> dict:
+    """Audit customer_setup and org_assign_batches for stalled onboarding wizards (>7d) and live org-reassignment batches missing justification notes."""
+    from datetime import datetime, timedelta, timezone
+    now = datetime.now(timezone.utc)
+    now_iso = now.isoformat()
+    stale_cutoff = (now - timedelta(days=7)).isoformat()
+    try:
+        setups = [dict(r) for r in q("SELECT id, actor, step, org_name, updated FROM customer_setup LIMIT 500")]
+    except Exception:
+        setups = []
+    try:
+        batches = [dict(r) for r in q("SELECT id, org_id, actor, note, dry_run, undone FROM org_assign_batches ORDER BY id DESC LIMIT 500")]
+    except Exception:
+        batches = []
+    stalled = [x for x in setups if (x.get("step") or "").lower() not in ("done", "complete", "completed") and (x.get("updated") or "") < stale_cutoff]
+    unnoted_live = [b for b in batches if int(b.get("dry_run") or 0) == 0 and int(b.get("undone") or 0) == 0 and not (b.get("note") or "").strip()]
+    findings = []
+    for x in stalled[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "stalled_tenant_onboarding",
+            "setup_id": x.get("id"),
+            "detail": f"Tenant onboarding wizard #{x.get('id')} ('{x.get('org_name')}') has been stalled at step '{x.get('step')}' since {x.get('updated')}.",
+        })
+    for b in unnoted_live[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "org_reassignment_missing_justification",
+            "batch_id": b.get("id"),
+            "detail": f"Live org assignment batch #{b.get('id')} (org #{b.get('org_id')} by '{b.get('actor')}') has no audit note.",
+        })
+    score = 100
+    score -= min(45, len(stalled) * 15)
+    score -= min(45, len(unnoted_live) * 15)
+    score = max(0, score)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.compliance.tenant_onboarding_hygiene.v1",
+        "generated_at": now_iso,
+        "score": score,
+        "grade": grade,
+        "summary": {
+            "active_onboarding_wizards": len(setups),
+            "stalled_onboarding_wizards": len(stalled),
+            "total_assign_batches": len(batches),
+            "unnoted_live_batches": len(unnoted_live),
+        },
+        "findings": findings[:top_n],
+        "findings_count": len(findings),
+    }
+
+
+@router.get("/api/v1/compliance/tenant-onboarding-hygiene-audit")
+def api_tenant_onboarding_hygiene_audit(request: Request, top_n: int = 25, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_tenant_onboarding_hygiene(top_n=max(1, min(int(top_n), 200)))
+    if (format or "").lower() == "md":
+        sm = data["summary"]
+        lines = [
+            f"# Tenant Onboarding & Org Assignment Governance Hygiene ({data['grade']} / {data['score']})",
+            f"- Wizards: {sm['active_onboarding_wizards']} (stalled {sm['stalled_onboarding_wizards']}) | Assign Batches: {sm['total_assign_batches']} (unnoted live {sm['unnoted_live_batches']})",
+        ]
+        for f in data["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return JSONResponse(data)

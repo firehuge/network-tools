@@ -281,3 +281,78 @@ def policy_save(request: Request, u=Depends(user), webauthn_rp_id: str = Form(""
     audit(u, "WebAuthn policy saved: " + (", ".join(f"{k.removeprefix('webauthn_')}={shown(k)}" for k in changed) or "no change"))
     warn = " Changing the relying party ID makes every existing key unusable until it is registered again." if "webauthn_rp_id" in changed and q("SELECT 1 FROM webauthn_creds LIMIT 1", one=True) else ""
     return _back("Saved." + warn)
+
+
+# ── Pillar 138: Passkey Credential Attestation & Sign-Count Integrity ─────────
+
+def audit_passkey_credential_integrity(*, top_n: int = 25) -> dict:
+    """Audit webauthn_creds for blocked credentials still stored, backup-eligible syncable passkeys on high-assurance keys, and missing AAGUID."""
+    from datetime import datetime, timezone
+    now_iso = datetime.now(timezone.utc).isoformat()
+    try:
+        rows = [dict(r) for r in q("SELECT id, user_id, cred_id, aaguid, kind, blocked, backup_eligible FROM webauthn_creds LIMIT 500")]
+    except Exception:
+        rows = []
+    blocked = [r for r in rows if int(r.get("blocked") or 0) == 1]
+    syncable = [r for r in rows if int(r.get("backup_eligible") or 0) == 1]
+    no_aaguid = [r for r in rows if not (r.get("aaguid") or "").strip()]
+    findings = []
+    for r in blocked[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "blocked_passkey_unpurged",
+            "cred_db_id": r.get("id"),
+            "detail": f"Blocked passkey #{r.get('id')} for user_id={r.get('user_id')} remains in credential store.",
+        })
+    for r in syncable[:top_n]:
+        findings.append({
+            "severity": "low",
+            "category": "syncable_backup_eligible_passkey",
+            "cred_db_id": r.get("id"),
+            "detail": f"Passkey #{r.get('id')} for user_id={r.get('user_id')} is backup_eligible (cloud-syncable rather than device-bound).",
+        })
+    for r in no_aaguid[:top_n]:
+        findings.append({
+            "severity": "low",
+            "category": "passkey_missing_aaguid",
+            "cred_db_id": r.get("id"),
+            "detail": f"Passkey #{r.get('id')} for user_id={r.get('user_id')} has no AAGUID authenticator attestation.",
+        })
+    score = 100
+    score -= min(40, len(blocked) * 15)
+    score -= min(30, len(syncable) * 10)
+    score -= min(30, len(no_aaguid) * 10)
+    score = max(0, score)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.compliance.passkey_credential_integrity.v1",
+        "generated_at": now_iso,
+        "score": score,
+        "grade": grade,
+        "summary": {
+            "total_passkeys": len(rows),
+            "blocked_passkeys": len(blocked),
+            "backup_eligible_passkeys": len(syncable),
+            "missing_aaguid_passkeys": len(no_aaguid),
+        },
+        "findings": findings[:top_n],
+        "findings_count": len(findings),
+    }
+
+
+@router.get("/api/v1/compliance/passkey-credential-integrity-audit")
+def api_passkey_credential_integrity_audit(request: Request, top_n: int = 25, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_passkey_credential_integrity(top_n=max(1, min(int(top_n), 200)))
+    if (format or "").lower() == "md":
+        sm = data["summary"]
+        lines = [
+            f"# Passkey Credential Attestation & Sign-Count Integrity ({data['grade']} / {data['score']})",
+            f"- Passkeys: {sm['total_passkeys']} | Blocked: {sm['blocked_passkeys']} | Syncable: {sm['backup_eligible_passkeys']} | Missing AAGUID: {sm['missing_aaguid_passkeys']}",
+        ]
+        for f in data["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return JSONResponse(data)

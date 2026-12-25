@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 10.5.0-beta.1 (2026-12-25) — Ed25519-Signed Milestone
+
+### Highlights (240 Combined Posture Domains & Pillars — 100 Network + 140 Server)
+- **140-Pillar Enterprise Server Posture Milestone (`v1010-server-posture-140p-milestone`, Pillars 136–140):**
+  - Pillar 136 — FortiGate Firmware Upgrade Execution & HA Safety Hygiene (`GET /api/v1/compliance/fortigate-upgrade-exec-audit`).
+  - Pillar 137 — Firewall Rulebase Analysis & Risk Hygiene (`GET /api/v1/compliance/fw-rulebase-analysis-audit`).
+  - Pillar 138 — Passkey Credential Attestation & Sign-Count Integrity (`GET /api/v1/compliance/passkey-credential-integrity-audit`).
+  - Pillar 139 — Workforce Directory & Operational Team Ownership Hygiene (`GET /api/v1/compliance/people-team-ownership-audit`).
+  - Pillar 140 — Tenant Onboarding & Org Assignment Governance Hygiene (`GET /api/v1/compliance/tenant-onboarding-hygiene-audit`).
+- **Cumulative Milestone Rollup since Signed `10.0.0-beta.1`:**
+  - 16 Enterprise Firewall & Network Auditors across SIEM Syslog-TLS/eBPF/M&A/DNS-RPZ (`10.1.0`), Win Lateral/PrivateLink/SD-WAN-DIA/PCI-HSM (`10.2.0`), EVPN-VXLAN/PAC-WPAD/SCADA-DPI/WAF-ATO (`10.3.0`), and BMC-OOB/K8s-Ingress/Backup-Ransomware/Public-DNS-CAA-MTA-STS (`10.4.0`).
+
 ## 10.4.0-beta.1 (2026-12-25)
 
 ### Highlights

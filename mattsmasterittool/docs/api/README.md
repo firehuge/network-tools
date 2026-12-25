@@ -219,8 +219,10 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/compliance/fedramp-conmon-cadence-audit` | `compliance:read` | Audit FedRAMP ConMon Monthly Package Cadence, 30-Day High/Critical SLA Ceilings & Deviation Request Two-Person SoD (NIST 800-137 / CA-7) |
 | `GET /api/v1/compliance/finding-controls` | `compliance:read` | Finding-to-control map with owners |
 | `GET /api/v1/compliance/flow-exporter-hygiene-audit` | `compliance:read` | NetFlow / IPFIX telemetry exporter & collector hygiene auditor (JSON or Markdown) |
+| `GET /api/v1/compliance/fortigate-upgrade-exec-audit` | `compliance:read` | FortiGate firmware upgrade execution & HA safety hygiene auditor (JSON or Markdown) |
 | `GET /api/v1/compliance/fti` | `compliance:read` | Get IRS Pub 1075 FTI safeguard status for this organization |
 | `GET /api/v1/compliance/fw-retrieval-freshness-audit` | `compliance:read` | Firewall configuration retrieval & backup freshness auditor (JSON or Markdown) |
+| `GET /api/v1/compliance/fw-rulebase-analysis-audit` | `compliance:read` | Firewall rulebase analysis & risk hygiene auditor (JSON or Markdown) |
 | `GET /api/v1/compliance/fw-upgrade-exec-hygiene-audit` | `compliance:read` | Firewall firmware upgrade execution & rollback hygiene auditor (JSON or Markdown) |
 | `GET /api/v1/compliance/hardening-profile-drift-audit` | `compliance:read` | Server hardening profile drift & deviation governance auditor (JSON or Markdown) |
 | `GET /api/v1/compliance/host-port-exposure-audit` | `compliance:read` | Audit CIS Control 4 / NIST CM-7 Host Listening Ports for Cleartext Legacy Protocols & Wildcard-Exposed Databases/Admin Daemons |
@@ -260,9 +262,11 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/compliance/oncall-escalation-readiness-audit` | `compliance:read` | On-call escalation & incident coverage readiness auditor (JSON or Markdown) |
 | `GET /api/v1/compliance/overlays` | `compliance:read` | List FedRAMP Rev 5 and DoD IL4/IL5 OSCAL 1.2.3 overlays |
 | `GET /api/v1/compliance/overlays/{key}` | `compliance:read` | Evaluate one FedRAMP/DoD overlay or export its OSCAL 1.2.3 profile |
+| `GET /api/v1/compliance/passkey-credential-integrity-audit` | `compliance:read` | Passkey credential attestation & sign-count integrity auditor (JSON or Markdown) |
 | `GET /api/v1/compliance/password-policy-hygiene-audit` | `compliance:read` | Audit Password Length, Breached-Password Blocklist, Break-Glass Exemptions & Credential Age Hygiene (NIST 800-63B-4, IA-5(1), CIS) |
 | `GET /api/v1/compliance/password-reset-token-audit` | `compliance:read` | Password reset token expiry & credential recovery hygiene auditor (JSON or Markdown) |
 | `GET /api/v1/compliance/path-trace-spof-resilience-audit` | `compliance:read` | Critical service path-trace SPOF & HA resilience auditor (JSON or Markdown) |
+| `GET /api/v1/compliance/people-team-ownership-audit` | `compliance:read` | Workforce directory & operational team ownership hygiene auditor (JSON or Markdown) |
 | `GET /api/v1/compliance/pia-register` | `compliance:read` | List Privacy Impact Assessments, regulated data inventory, and NIST PT-2/RA-8 summary |
 | `POST /api/v1/compliance/pia-register` | `compliance:write` | Create a Privacy Impact Assessment and regulated data inventory record |
 | `GET /api/v1/compliance/pia-sorn-privacy-audit` | `compliance:read` | Audit E-Gov Act Sec 208 / GDPR Art. 35 Privacy Impact Assessment Encryption, Review Currency, Risk Mitigations & SoD |
@@ -298,6 +302,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/compliance/statuspage-sla-comms-audit` | `compliance:read` | Audit SOC 2 A1.2 / ISO 22301 Status Page Component Health, Open Incident Update Cadence & Upstream Outages |
 | `GET /api/v1/compliance/supply-chain-ndaa-taa-audit` | `compliance:read` | Audit NDAA Section 889 / TAA / NIST SP 800-161 Supply Chain Vendor Reviews, Prohibited Hits & SCRM Waiver SoD |
 | `GET /api/v1/compliance/tenancy-rbac-isolation-audit` | `compliance:read` | Audit Multi-Tenant Organization Isolation, Platform/Tenant Admin Role-Sprawl & API Client Scoping (NIST AC-2/AC-4/AC-6, SOC 2 CC6.1/CC6.3) |
+| `GET /api/v1/compliance/tenant-onboarding-hygiene-audit` | `compliance:read` | Tenant onboarding & org assignment governance hygiene auditor (JSON or Markdown) |
 | `GET /api/v1/compliance/threat-intel-ioc-audit` | `compliance:read` | Audit Threat-Intel Provider Freshness, High-Risk IP Reputation Hits & Active Asset IOC Correlation (NIST SI-4/SI-5, CISA AIS) |
 | `GET /api/v1/compliance/user-session-hygiene-audit` | `compliance:read` | Active user session lifetime & revocation hygiene auditor (JSON or Markdown) |
 | `GET /api/v1/compliance/vendor-diag-bundle-hygiene-audit` | `compliance:read` | Vendor support diagnostic bundle & integrity hygiene auditor (JSON or Markdown) |

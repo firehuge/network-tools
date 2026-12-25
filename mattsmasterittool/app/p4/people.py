@@ -314,3 +314,73 @@ def suggestion_act(sid: int, u=Depends(user), action: str = Form(...)):
     return go("/people", "Suggestion " + ("applied" if action == "apply" else "dismissed"))
 
 JINJA = {"people_queue_members": queue_members}
+
+
+# ── Pillar 139: Workforce Directory & Operational Team Ownership Hygiene ──────
+
+def audit_people_team_ownership(*, top_n: int = 25) -> dict:
+    """Audit people and teams for departed/terminated personnel without offboarding tickets and active operational teams without a lead."""
+    from datetime import datetime, timezone
+    now_iso = datetime.now(timezone.utc).isoformat()
+    try:
+        ppl = [dict(r) for r in q("SELECT id, full_name, status, end_date, it_offboard_ticket_id FROM people LIMIT 500")]
+    except Exception:
+        ppl = []
+    try:
+        tms = [dict(r) for r in q("SELECT id, name, lead_person_id, active FROM teams WHERE active=1 LIMIT 500")]
+    except Exception:
+        tms = []
+    no_offboard = [x for x in ppl if (x.get("status") or "").lower() in ("terminated", "offboarded", "departed", "inactive") and x.get("it_offboard_ticket_id") is None]
+    headless_teams = [t for t in tms if t.get("lead_person_id") is None]
+    findings = []
+    for x in no_offboard[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "departed_person_missing_offboard_ticket",
+            "person_id": x.get("id"),
+            "detail": f"Personnel record '{x.get('full_name')}' (status='{x.get('status')}') has no linked it_offboard_ticket_id.",
+        })
+    for t in headless_teams[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "active_team_missing_lead",
+            "team_id": t.get("id"),
+            "detail": f"Active operational team '{t.get('name')}' has no lead_person_id assigned.",
+        })
+    score = 100
+    score -= min(55, len(no_offboard) * 20)
+    score -= min(35, len(headless_teams) * 15)
+    score = max(0, score)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.compliance.people_team_ownership.v1",
+        "generated_at": now_iso,
+        "score": score,
+        "grade": grade,
+        "summary": {
+            "total_people": len(ppl),
+            "missing_offboard_ticket": len(no_offboard),
+            "active_teams": len(tms),
+            "teams_missing_lead": len(headless_teams),
+        },
+        "findings": findings[:top_n],
+        "findings_count": len(findings),
+    }
+
+
+@router.get("/api/v1/compliance/people-team-ownership-audit")
+def api_people_team_ownership_audit(request: Request, top_n: int = 25, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_people_team_ownership(top_n=max(1, min(int(top_n), 200)))
+    if (format or "").lower() == "md":
+        sm = data["summary"]
+        lines = [
+            f"# Workforce Directory & Operational Team Ownership Hygiene ({data['grade']} / {data['score']})",
+            f"- People: {sm['total_people']} (missing offboard ticket {sm['missing_offboard_ticket']}) | Active Teams: {sm['active_teams']} (missing lead {sm['teams_missing_lead']})",
+        ]
+        for f in data["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return JSONResponse(data)

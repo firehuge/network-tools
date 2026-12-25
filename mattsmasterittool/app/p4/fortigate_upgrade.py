@@ -596,3 +596,78 @@ def exec_json(pid: int, u=Depends(user)):
     return JSONResponse({"plan": pid, "status": e.get("status") or "none", "current_step": e.get("current_step") or "", "direction": e.get("direction") or "",
                          "steps": json.loads(e.get("steps_json") or "[]"), "evidence": json.loads(e.get("evidence_json") or "{}"), "error": e.get("error") or ""},
                         headers={"Cache-Control": "no-store"})
+
+
+# ── Pillar 136: FortiGate Firmware Upgrade Execution & HA Safety Hygiene ──────
+
+def audit_fortigate_upgrade_exec(*, top_n: int = 25) -> dict:
+    """Audit fortigate_patch_exec for disabled TLS verification, failed/aborted runs, and missing preflight evidence."""
+    from datetime import datetime, timezone
+    now_iso = datetime.now(timezone.utc).isoformat()
+    try:
+        rows = [dict(r) for r in q("SELECT id, plan_id, target_version, status, tls_verify, preflight_json FROM fortigate_patch_exec ORDER BY id DESC LIMIT 500")]
+    except Exception:
+        rows = []
+    no_tls = [r for r in rows if int(r.get("tls_verify") or 0) == 0]
+    failed = [r for r in rows if (r.get("status") or "").lower() in ("failed", "error", "aborted", "rolled_back")]
+    no_preflight = [r for r in rows if (r.get("status") or "").lower() not in ("none", "draft") and (r.get("preflight_json") or "").strip() in ("", "{}")]
+    findings = []
+    for r in no_tls[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "fortigate_upgrade_tls_verify_disabled",
+            "exec_id": r.get("id"),
+            "detail": f"FortiGate upgrade exec #{r.get('id')} (plan #{r.get('plan_id')}) has tls_verify=0.",
+        })
+    for r in failed[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "fortigate_upgrade_exec_failed",
+            "exec_id": r.get("id"),
+            "detail": f"FortiGate upgrade exec #{r.get('id')} (-> {r.get('target_version')}) ended with status '{r.get('status')}'.",
+        })
+    for r in no_preflight[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "fortigate_upgrade_missing_preflight",
+            "exec_id": r.get("id"),
+            "detail": f"FortiGate upgrade exec #{r.get('id')} has empty preflight_json.",
+        })
+    score = 100
+    score -= min(40, len(no_tls) * 20)
+    score -= min(35, len(failed) * 15)
+    score -= min(25, len(no_preflight) * 10)
+    score = max(0, score)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.compliance.fortigate_upgrade_exec.v1",
+        "generated_at": now_iso,
+        "score": score,
+        "grade": grade,
+        "summary": {
+            "total_executions": len(rows),
+            "tls_verify_disabled": len(no_tls),
+            "failed_executions": len(failed),
+            "missing_preflight": len(no_preflight),
+        },
+        "findings": findings[:top_n],
+        "findings_count": len(findings),
+    }
+
+
+@router.get("/api/v1/compliance/fortigate-upgrade-exec-audit")
+def api_fortigate_upgrade_exec_audit(request: Request, top_n: int = 25, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_fortigate_upgrade_exec(top_n=max(1, min(int(top_n), 200)))
+    if (format or "").lower() == "md":
+        sm = data["summary"]
+        lines = [
+            f"# FortiGate Firmware Upgrade Execution & HA Safety Hygiene ({data['grade']} / {data['score']})",
+            f"- Executions: {sm['total_executions']} | TLS Unverified: {sm['tls_verify_disabled']} | Failed: {sm['failed_executions']} | Missing Preflight: {sm['missing_preflight']}",
+        ]
+        for f in data["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return JSONResponse(data)

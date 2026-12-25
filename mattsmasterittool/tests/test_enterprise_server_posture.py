@@ -157,6 +157,11 @@ def test_enterprise_server_posture_aggregates_all_12_pillars_and_markdown(monkey
         "meraki_fleet_sync_hygiene",
         "fw_retrieval_freshness",
         "fw_upgrade_exec_hygiene",
+        "fortigate_upgrade_exec",
+        "fw_rulebase_analysis",
+        "passkey_credential_integrity",
+        "people_team_ownership",
+        "tenant_onboarding_hygiene",
         } == keys
 
         md = grc._enterprise_server_posture_markdown(rep)
