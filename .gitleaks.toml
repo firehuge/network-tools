@@ -1,5 +1,6 @@
-# Extends the default gitleaks rules. The only exception: obviously fake passwords in PAAT's and the Physical Upgrade
-# Planner's unit tests (for example "pw-synthetic-1234", "synthetic-pass-123"). Everything else, including the rest of paat/, is scanned.
+# Extends the default gitleaks rules. The only exceptions: obviously fake secrets in unit tests
+# (for example "pw-synthetic-1234", "synthetic-pass-123", CN=EnterpriseCA, or fake PEM strings
+# used to verify diagnostic redaction). Everything else is scanned.
 [extend]
 useDefault = true
 
@@ -7,3 +8,13 @@ useDefault = true
 description = "synthetic test passwords in unit tests"
 targetRules = ["generic-api-key"]
 paths = ['''^paat/tests/.*\.py$''', '''^pan-physical-upgrade/tests/test_core\.mjs$''']
+
+[[allowlists]]
+description = "synthetic CN=EnterpriseCA test fixture in MMIT crypto posture unit test"
+targetRules = ["generic-api-key"]
+paths = ['''^mattsmasterittool/tests/test_crypto_posture_audit\.py$''']
+
+[[allowlists]]
+description = "synthetic fake PEM block in MMIT diagnostic redaction unit test"
+targetRules = ["private-key"]
+paths = ['''^mattsmasterittool/tests/test_vendor_diag\.py$''']
