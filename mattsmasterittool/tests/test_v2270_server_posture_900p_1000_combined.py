@@ -58,7 +58,7 @@ def test_v2270_server_posture_900p_1000_combined(tmp_path, monkeypatch):
             assert "#" in rm.text
 
         rep = grc.audit_enterprise_server_posture(top_n=10)
-        assert len(rep["pillars"]) == 925
+        assert len(rep["pillars"]) == 950
         pkeys = {p["key"] for p in rep["pillars"]}
         for key, _ in XDOM900_PILLARS:
             assert key in pkeys

@@ -837,21 +837,42 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/compliance/server-opp-radar-items-audit` | `compliance:read` | Audit opportunity radar items for negative estimates, out-of-range fit scores, or missing provenance digests. |
 | `GET /api/v1/compliance/server-opp-radar-source-https-and-sync-health-audit` | `compliance:read` | Audit enabled Opportunity Radar sources for HTTPS endpoints and sync errors |
 | `GET /api/v1/compliance/server-opp-radar-watchlists-audit` | `compliance:read` | Audit opportunity radar watchlists for invalid value bounds or out-of-range fit thresholds. |
+| `GET /api/v1/compliance/server-ops-950p-1050-combined-secops-rollup-audit` | `compliance:read` | 950-Server / 1,050-Combined Live-SecOps Executive Meta-Audit. |
 | `GET /api/v1/compliance/server-ops-agent-revoked-or-rotate-pending-audit` | `compliance:read` | Live Server Agent Key-Rotation Pending & Revoked Link Audit. |
 | `GET /api/v1/compliance/server-ops-agent-stale-checkin-audit` | `compliance:read` | Live Server Agent Missing Telemetry Check-In & IP Audit. |
+| `GET /api/v1/compliance/server-ops-alert-delivery-failed-audit` | `compliance:read` | Live Server Critical Alert Outbound Delivery Failure Audit. |
+| `GET /api/v1/compliance/server-ops-alert-storm-repeat-10x-audit` | `compliance:read` | Live Server Repeating Alert Storm (>=10x) Escalation Audit. |
+| `GET /api/v1/compliance/server-ops-alert-unacked-critical-audit` | `compliance:read` | Live Server Unacknowledged Critical/High Alert Ownership Audit. |
 | `GET /api/v1/compliance/server-ops-api-token-no-allow-ip-audit` | `compliance:read` | Live Server API Token IP-Allowlist & Expiry Governance Audit. |
 | `GET /api/v1/compliance/server-ops-api-token-wildcard-scope-audit` | `compliance:read` | Live Server API Token Wildcard/Admin Scope Hygiene Audit. |
+| `GET /api/v1/compliance/server-ops-asset-edge-public-no-owner-audit` | `compliance:read` | Live Server Public-Exposed Edge Device Ownership Audit. |
+| `GET /api/v1/compliance/server-ops-asset-iface-down-critical-audit` | `compliance:read` | Live Server Critical Asset Down-Interface Availability Audit. |
+| `GET /api/v1/compliance/server-ops-asset-virtual-no-parent-audit` | `compliance:read` | Live Server Virtual Machine Hypervisor Parent-Linkage Audit. |
 | `GET /api/v1/compliance/server-ops-cert-auto-renew-disabled-audit` | `compliance:read` | Live Server Certificate Auto-Renewal & Deploy-Hook Audit. |
 | `GET /api/v1/compliance/server-ops-cert-check-error-audit` | `compliance:read` | Live Server Certificate TLS Probe Check-Error Audit. |
+| `GET /api/v1/compliance/server-ops-cert-expiring-30d-no-hook-audit` | `compliance:read` | Live Server TLS Certificate Expiring <=30d Deploy-Hook Audit. |
 | `GET /api/v1/compliance/server-ops-cert-weak-key-or-sha1-audit` | `compliance:read` | Live Server TLS Certificate Weak Key (<2048b) & SHA-1 Audit. |
 | `GET /api/v1/compliance/server-ops-change-missing-backout-plan-audit` | `compliance:read` | Live Server High-Risk Change Backout & Test Plan Audit. |
 | `GET /api/v1/compliance/server-ops-change-retro-unreviewed-audit` | `compliance:read` | Live Server Retroactive & Failed Change PIR Review Audit. |
+| `GET /api/v1/compliance/server-ops-circuit-no-contract-link-audit` | `compliance:read` | Live Server Paid WAN Circuit Contract-Linkage Audit. |
+| `GET /api/v1/compliance/server-ops-circuit-renewal-or-down-audit` | `compliance:read` | Live Server WAN Circuit Renewal Lapse & Degraded Status Audit. |
 | `GET /api/v1/compliance/server-ops-cmdb-critical-asset-drift-audit` | `compliance:read` | Live Server Critical CMDB Asset Serial & OS-Version Drift Audit. |
+| `GET /api/v1/compliance/server-ops-contract-no-tbm-class-audit` | `compliance:read` | Live Server High-Value Contract TBM Tower & FinClass Audit. |
+| `GET /api/v1/compliance/server-ops-contract-renewal-overdue-audit` | `compliance:read` | Live Server IT Contract Renewal Lapse & Ownership Audit. |
 | `GET /api/v1/compliance/server-ops-export-controlled-untagged-audit` | `compliance:read` | Live Server Export-Controlled Asset Site & Owner Custody Audit. |
 | `GET /api/v1/compliance/server-ops-finding-bod-due-overdue-audit` | `compliance:read` | Live Server CISA BOD-Due Finding Ticket & Change Link Audit. |
 | `GET /api/v1/compliance/server-ops-finding-critical-no-owner-audit` | `compliance:read` | Live Server Open Critical/High Finding Ownership Audit. |
+| `GET /api/v1/compliance/server-ops-finding-high-pain-unassigned-audit` | `compliance:read` | Live Server High-Pain (>=70) Finding Ticket & Owner Audit. |
+| `GET /api/v1/compliance/server-ops-finding-isso-pending-high-audit` | `compliance:read` | Live Server Open Critical/High Finding ISSO Review Queue Audit. |
 | `GET /api/v1/compliance/server-ops-finding-unverified-fix-audit` | `compliance:read` | Live Server Remediated Finding Verification Evidence Audit. |
 | `GET /api/v1/compliance/server-ops-hw-os-eol-breach-audit` | `compliance:read` | Live Server Hardware & OS End-of-Life (EOL) Exposure Audit. |
+| `GET /api/v1/compliance/server-ops-maint-window-no-reason-audit` | `compliance:read` | Live Server Maintenance Window Justification & Owner Audit. |
+| `GET /api/v1/compliance/server-ops-maint-window-unscoped-audit` | `compliance:read` | Live Server Maintenance Window Scope & Target-Asset Audit. |
+| `GET /api/v1/compliance/server-ops-org-cui-ai-enabled-guard-audit` | `compliance:read` | Live Server CUI/Restricted Tenant Org AI-Feature Guard Audit. |
+| `GET /api/v1/compliance/server-ops-org-mfa-not-enforced-audit` | `compliance:read` | Live Server Multi-Tenant Org Mandatory MFA Enforcement Audit. |
+| `GET /api/v1/compliance/server-ops-patch-job-failed-no-change-audit` | `compliance:read` | Live Server Failed Patch-Job Change-Ticket Remediation Audit. |
+| `GET /api/v1/compliance/server-ops-patch-job-stuck-pending-audit` | `compliance:read` | Live Server Patch-Job Stuck Pending/Running Completion Audit. |
+| `GET /api/v1/compliance/server-ops-patch-job-unapproved-reboot-audit` | `compliance:read` | Live Server Forced-Reboot Patch-Job Change Approval Audit. |
 | `GET /api/v1/compliance/server-ops-public-exposed-no-note-audit` | `compliance:read` | Live Server Public-Exposure Justification & Ownership Audit. |
 | `GET /api/v1/compliance/server-ops-resource-saturation-90pct-audit` | `compliance:read` | Live Server CPU, Memory & Disk 90% Saturation Guard Audit. |
 | `GET /api/v1/compliance/server-ops-snmp-v2c-downgrade-audit` | `compliance:read` | Live Server SNMPv2c Downgrade & SNMPv3 Auth Failure Audit. |
@@ -860,6 +881,10 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/compliance/server-ops-user-admin-no-mfa-audit` | `compliance:read` | Live Server Platform Admin Phishing-Resistant/TOTP MFA Audit. |
 | `GET /api/v1/compliance/server-ops-user-breakglass-active-login-audit` | `compliance:read` | Live Server Break-Glass Account Usage & Hygiene Audit. |
 | `GET /api/v1/compliance/server-ops-user-must-change-pw-stale-audit` | `compliance:read` | Live Server Stale Password-Reset & Login-Failure Account Audit. |
+| `GET /api/v1/compliance/server-ops-vendor-csl-sanction-hit-audit` | `compliance:read` | Live Server Vendor Consolidated Screening List (CSL) Hit Audit. |
+| `GET /api/v1/compliance/server-ops-vendor-cui-no-fedramp-audit` | `compliance:read` | Live Server CUI-Handling Vendor FedRAMP Authorization Audit. |
+| `GET /api/v1/compliance/server-ops-vendor-high-risk-overdue-review-audit` | `compliance:read` | Live Server High-Risk Vendor Overdue Annual Review Audit. |
+| `GET /api/v1/compliance/server-ops-vendor-unapproved-active-audit` | `compliance:read` | Live Server Unapproved Vendor Risk-Tier & Escalation Audit. |
 | `GET /api/v1/compliance/server-ops-warranty-support-lapsed-audit` | `compliance:read` | Live Server Critical Asset Warranty & Support Lapse Audit. |
 | `GET /api/v1/compliance/server-ops-webhook-plaintext-http-audit` | `compliance:read` | Live Server Outbound Webhook TLS & HMAC Secret Audit. |
 | `GET /api/v1/compliance/server-org-assign-batch-audit-trail-and-note-audit` | `compliance:read` | Audit live multi-tenant bulk reassignment batches for justification notes |
@@ -1561,6 +1586,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/healthcare-iomt-medical-vlan/audit` | `compliance:read` | Audit clinical IoMT VLANs for isolation, HL7/DICOM TLS, inline IPS virtual-patching & zero lateral SMB/RDP |
 | `POST /api/v1/network/host-microseg-illumio-ringfence-sec/audit` | `compliance:read` | Audit host-based microsegmentation (Illumio/Guardicore) for enforced crown-jewel ringfencing, blocked peer RDP/WinRM/SMB, tamper-locked agents & auto-quarantine |
 | `POST /api/v1/network/hsm-kms-transport/audit` | `compliance:read` | Audit Network-Attached HSM & KMS transport configs against FIPS 140-3 L3 & NIST SP 800-57 |
+| `POST /api/v1/network/http-proxy-sec-headers-sec/audit` | `compliance:read` | Audit HTTP reverse-proxy security-header perimeter (Sec-Fetch-*, nosniff, Referrer-Policy, Permissions-Policy) guard |
 | `POST /api/v1/network/http-xff-rfc7239-proxy-spoof-sec/audit` | `compliance:read` | Audit reverse-proxy X-Forwarded-For / Forwarded (RFC 7239) IP-spoofing & trusted-proxy CIDR guard |
 | `POST /api/v1/network/http2-rapid-reset-stream-flood-sec/audit` | `compliance:read` | Audit HTTP/2 Rapid-Reset (CVE-2023-44487) & stream-concurrency / RST_STREAM WAF flood guard |
 | `POST /api/v1/network/http3-quic-udp443-inspection-bypass/audit` | `compliance:read` | Audit egress NGFW/SWG policies for QUIC/UDP-443 decryption or fallback block, DoH/DoQ blocking, ECH governance & scoped UDP exceptions |
@@ -1581,6 +1607,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/igp-ospf-isis-auth-passive/audit` | `compliance:read` | Audit IGP (OSPF/IS-IS) routing domains for HMAC-SHA-256 neighbor auth, passive-interface default, LSA/LSP prefix caps & authenticated BFD |
 | `POST /api/v1/network/igp-ospf-isis-security/audit` | `compliance:read` | Audit OSPF & IS-IS Interior Gateway Protocol (IGP) Routing Security (NIST SP 800-189 / DISA STIG) |
 | `POST /api/v1/network/iiot-opcua-mqtt-broker-historian-dmz/audit` | `compliance:read` | Audit Purdue Level 3.5 IIoT/OT brokers for OPC-UA SignAndEncrypt, MQTT TLS 1.3 mTLS, PLC write-back blocks & dual-FW/data-diode isolation |
+| `POST /api/v1/network/ikev2-mobike-rfc4555-roaming-sec/audit` | `compliance:read` | Audit IKEv2 MOBIKE (RFC 4555) roaming IP-update spoofing & multi-homed tunnel hijack guard |
 | `POST /api/v1/network/ikev2-natt-rfc3948-frag-rfc7383-sec/audit` | `compliance:read` | Audit IPsec IKEv2 NAT-T RFC 3948, IKE Fragmentation RFC 7383 & Dead-Peer-Detection (DPD) guard |
 | `POST /api/v1/network/ikev2-rfc9370-mlkem-pfs-sec/audit` | `compliance:read` | Audit IKEv2 Multiple Key Exchanges (RFC 9370) hybrid ML-KEM PFS & Child-SA rekey guard |
 | `POST /api/v1/network/inline-ips-ids-cve-sig-freshness/audit` | `compliance:read` | Audit inline NGFW/IPS engines for <24h signature freshness, High/Critical CVE blocking mode, TLS-decrypted feeds & clean exclusions |
@@ -1629,6 +1656,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/ipv6-nd-cache-exhaustion-rfc6583-sec/audit` | `compliance:read` | Audit IPv6 Neighbor Discovery cache exhaustion RFC 6583, prefix-sizing & DAD-DoS guard |
 | `POST /api/v1/network/ipv6-nud-rfc7048-rs-flood-sec/audit` | `compliance:read` | Audit IPv6 NUD (RFC 7048) & Router-Solicitation (RS) flood / neighbor-cache exhaustion guard |
 | `POST /api/v1/network/ipv6-only-464xlat-dns64-pref64-sec/audit` | `compliance:read` | Enterprise IPv6-Only 464XLAT (RFC 6877), DNS64 (RFC 6147) & PREF64 (RFC 8781) Firewall Auditor |
+| `POST /api/v1/network/ipv6-ra-amo-slaac-dhcpv6-sec/audit` | `compliance:read` | Audit IPv6 RA A/M/O flag consistency (RFC 4861 / RFC 8415) SLAAC-vs-DHCPv6 drift guard |
 | `POST /api/v1/network/ipv6-ra-guard-ndp-hardening/audit` | `compliance:read` | Audit L2/L3 switches for IPv6 RA-Guard, DHCPv6-Guard, NDP cache rate limits & RH0 extension-header drops |
 | `POST /api/v1/network/ipv6-raguard-dhcpv6-ndp-exhaustion-sec/audit` | `compliance:read` | IPv6 First-Hop Security (RA-Guard, DHCPv6-Guard, NDP Inspection, SAVI & /64 Neighbor-Cache Exhaustion) Auditor |
 | `POST /api/v1/network/ipv6-rfc8305-dualstack-parity-sec/audit` | `compliance:read` | Audit IPv6 Happy-Eyeballs v2 (RFC 8305) dual-stack firewall policy-parity & shadow-allow guard |
@@ -1777,6 +1805,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/ospf-isis-graceful-restart-nsf-sec/audit` | `compliance:read` | Enterprise OSPF/IS-IS Graceful Restart & Non-Stop Forwarding (RFC 3623 / RFC 5306) Helper-Mode Spoofing Guard |
 | `POST /api/v1/network/ospf-nssa-rfc3101-stub-area-sec/audit` | `compliance:read` | Enterprise OSPF NSSA (RFC 3101) Type-7/Type-5 Translator, Stub-Area & Area-0 Backbone-Integrity Guard |
 | `POST /api/v1/network/ospf-sha256-rfc5709-rfc7474-sec/audit` | `compliance:read` | Audit OSPFv2/v3 cryptographic auth SHA-256/512 (RFC 5709 / RFC 7474) & replay-sequence guard |
+| `POST /api/v1/network/ospf-stub-rfc6987-drain-sec/audit` | `compliance:read` | Audit OSPF Stub Router Advertisement (RFC 6987 / RFC 3137 max-metric on-startup) graceful-drain guard |
 | `POST /api/v1/network/ospf-te-rfc3630-isis-te-opaque-sec/audit` | `compliance:read` | Enterprise OSPF-TE (RFC 3630) & IS-IS TE (RFC 5305) Opaque-LSA/TLV Bandwidth, SRLG & Link-Color Hijack Guard |
 | `POST /api/v1/network/ot-ics-purdue-zone/audit` | `compliance:read` | Audit IT/OT firewall conduits against IEC 62443 & NIST SP 800-82r3 Purdue Model IDMZ boundaries |
 | `POST /api/v1/network/ot-ics-purdue/audit` | `compliance:read` | Audit OT/ICS/SCADA Purdue-Model & IEC 62443-3-3 firewall segmentation against NIST SP 800-82r3 |

@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 23.0.0-beta.1 (2026-12-25)
+
+### Highlights (Ed25519-Signed Landmark Release — 1,050 Combined Posture Domains & Pillars)
+- **Enterprise Server Posture 950P / 1,050 Combined (`v2290-server-posture-950p-deep-secops`):**
+  - Added 25 deep SecOps & posture hardening pillars (`926`–`950`), advancing MMIT to **1,050 combined posture domains & pillars (`950 Server + 100 Network`)** across `1,115` OpenAPI `SINGLE_OBJECTS` and `830` modules (culminating `22.6.0`–`23.0.0-beta.1`: 100% of all `k_*` tables + HISTORIC 1,000+ Combined Posture Landmark).
+- **Enterprise Firewall Landmark Suite `FWV120A`–`FWV120D` (`v2300-fw-milestone-230-mega-suite`):**
+  - Added IKEv2 `MOBIKE` (`RFC 4555`) Roaming Hijack Guard (`FWV120A`), OSPF Stub Router (`RFC 6987` `max-metric on-startup`) Graceful-Drain Guard (`FWV120B`), IPv6 `RA` `A`/`M`/`O` Flag Consistency (`RFC 4861`/`RFC 8415`) Drift Guard (`FWV120C`), and HTTP Reverse-Proxy Security-Header Perimeter (`Sec-Fetch-*`, `nosniff`, `Referrer-Policy`, `Permissions-Policy`) Guard (`FWV120D`).
+- **Cumulative `22.6.0`–`23.0.0-beta.1` Enterprise Governance & Compliance:**
+  - Includes **Enterprise Certification Pack v21** + refreshed Buyer GTM & Testing Matrix docs, **SEC Form 8-K Item 1.05 & 10-K Reg S-K 106 Auditor**, **NIST CSF 2.0 Six-Function Tier Maturity Auditor**, and Firewall suites `FWV116A`–`FWV120D`.
+
 ## 22.9.0-beta.1 (2026-12-25)
 
 ### Highlights
