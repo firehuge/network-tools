@@ -78,6 +78,10 @@ from . import fw_enterprise_anycast_dns_bgp_ecmp_health_blackhole_dr_auditor as 
 from . import fw_enterprise_quic_http3_masque_udp443_dpi_evasion_fw_auditor as FWV66B
 from . import fw_enterprise_zero_trust_microseg_illumio_guardicore_host_fw_auditor as FWV66C
 from . import fw_enterprise_wifi_8021x_radsec_eduroam_passpoint_hs20_auditor as FWV66D
+from . import fw_enterprise_dhcp_snooping_dai_ipsg_option82_starvation_auditor as FWV67A
+from . import fw_enterprise_ntp_nts_rfc8915_ptpv2_time_spoof_amplification_auditor as FWV67B
+from . import fw_enterprise_snmpv3_usm_aes256_netconf_gnmi_telemetry_mgmt_auditor as FWV67C
+from . import fw_enterprise_syslog_tls_rfc5425_netflow_ipfix_siem_integrity_auditor as FWV67D
 from . import fw_enterprise_bgp_monitoring_protocol_bmp_rfc7854_route_hijack_auditor as FWV61A
 from . import fw_enterprise_l2vpn_vpls_evpn_vpws_pseudowire_isolation_auditor as FWV61B
 from . import fw_enterprise_healthcare_iomt_dicom_hl7_clinical_vlan_isolation_auditor as FWV61C
@@ -835,6 +839,10 @@ PUBLIC = {
     ("POST", "/api/v1/network/quic-http3-masque-udp443-fw-sec/audit"): _I("auditQuicHttp3MasqueUdp443FwSec", "QUIC / HTTP/3 (RFC 9000) & MASQUE Proxy (RFC 9298) UDP/443 DPI-Evasion & Egress Firewall Auditor", "compliance:read", "Firewall", FWV66B.COLS_QUIC_HTTP3_MASQUE_FW_SEC),
     ("POST", "/api/v1/network/zt-microseg-illumio-guardicore-hostfw-sec/audit"): _I("auditZtMicrosegIllumioGuardicoreHostFwSec", "Host-Based Zero-Trust Microsegmentation (Illumio / Akamai Guardicore / Windows WFP / nftables) Policy Auditor", "compliance:read", "Firewall", FWV66C.COLS_ZT_MICROSEG_HOSTFW_SEC),
     ("POST", "/api/v1/network/wifi-8021x-radsec-passpoint-wips-sec/audit"): _I("auditWifi8021xRadsecPasspointWipsSec", "Enterprise Wi-Fi 802.1X / RadSec (RFC 6614), Passpoint (Hotspot 2.0) & Rogue Evil-Twin WIPS Auditor", "compliance:read", "Firewall", FWV66D.COLS_WIFI_8021X_RADSEC_WIPS_SEC),
+    ("POST", "/api/v1/network/l2-dhcp-snooping-dai-ipsg-sec/audit"): _I("auditL2DhcpSnoopingDaiIpsgSec", "Layer-2 DHCP Snooping, Dynamic ARP Inspection (DAI), IP Source Guard & Option-82 Spoofing Auditor", "compliance:read", "Firewall", FWV67A.COLS_L2_DHCP_SNOOPING_DAI_IPSG_SEC),
+    ("POST", "/api/v1/network/time-sync-nts-ptpv2-spoof-sec/audit"): _I("auditTimeSyncNtsPtpv2SpoofSec", "Enterprise Time-Sync Security (NTS RFC 8915, Symmetric Auth, PTPv2 IEEE 1588v2.1 & NTP Amplification) Auditor", "compliance:read", "Firewall", FWV67B.COLS_TIME_SYNC_NTS_PTPV2_SEC),
+    ("POST", "/api/v1/network/mgmt-snmpv3-netconf-gnmi-mtls-sec/audit"): _I("auditMgmtSnmpv3NetconfGnmiMtlsSec", "Network Management Telemetry Security (SNMPv3 AuthPriv AES-256, NETCONF/SSH, RESTCONF & gNMI mTLS) Auditor", "compliance:read", "Firewall", FWV67C.COLS_MGMT_SNMPV3_NETCONF_GNMI_SEC),
+    ("POST", "/api/v1/network/syslog-tls-rfc5425-ipfix-siem-sec/audit"): _I("auditSyslogTlsRfc5425IpfixSiemSec", "Network Logging & Flow-Telemetry Integrity (Syslog-over-TLS RFC 5425, IPFIX/NetFlow v9 & Tamper-Proof SIEM) Auditor", "compliance:read", "Firewall", FWV67D.COLS_SYSLOG_TLS_IPFIX_SIEM_SEC),
     ("POST", "/api/v1/network/enterprise-posture/audit"): _I("auditEnterpriseNetworkPosture", "Unified 32-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Security Posture Index", "compliance:read", "Firewall", FWEP.COLS_ENTERPRISE_NET_POSTURE, desc="Aggregates up to 27 multi-vendor network and firewall security auditors (Segmentation, FIPS VPN, NAT, Hygiene, HA/DR, SIEM, BGP, PDNS, TLS, L2/NAC, DDoS, SD-WAN, WAF, ZTNA, Cloud VPC/SG, OT/ICS Purdue, Wi-Fi WPA3, IPv6, and Mgmt-Plane) into a single boardroom posture index."),
     ("POST", "/api/v1/network/ssl-vpn-edge/audit"): _I("auditSslVpnEdge", "Audit SSL-VPN & Remote-Access Edge Appliance Hardening (CISA ED 24-01 / NIST SP 800-113)", "compliance:read", "Firewall", FWSSLVPN.COLS_SSL_VPN_EDGE, desc="Audits Palo Alto GlobalProtect, FortiGate SSL-VPN, Cisco AnyConnect, Ivanti, and F5 APM remote-access gateways for phishing-resistant MFA, TLS 1.2/1.3 AEAD ciphers, full-tunnel least-privilege ACLs, HIP/EDR posture, OOB management isolation, and SIEM lockout logging."),
     ("POST", "/api/v1/network/post-quantum-tls-vpn/audit"): _I("auditPostQuantumTlsVpn", "Audit Post-Quantum Cryptography (PQC) Hybrid TLS 1.3, IKEv2 PPK & CNSA 2.0 Readiness (FIPS 203)", "compliance:read", "Firewall", FWPQC.COLS_POST_QUANTUM_TLS_VPN, desc="Audits Palo Alto, FortiGate, Cisco IOS-XE/FTD, and NGINX/Envoy edges for hybrid ML-KEM-768/1024 TLS 1.3 key exchange, IKEv2 PPK (RFC 8784), AES-256-GCM + SHA-384/512 floor, PFS HNDL defense, CBOM crypto-agility, and SIEM logging."),
@@ -2414,6 +2422,10 @@ _EXTRA_TREES = {
     ("POST", "/api/v1/network/quic-http3-masque-udp443-fw-sec/audit"): {c[0]: True for c in FWV66B.COLS_QUIC_HTTP3_MASQUE_FW_SEC},
     ("POST", "/api/v1/network/zt-microseg-illumio-guardicore-hostfw-sec/audit"): {c[0]: True for c in FWV66C.COLS_ZT_MICROSEG_HOSTFW_SEC},
     ("POST", "/api/v1/network/wifi-8021x-radsec-passpoint-wips-sec/audit"): {c[0]: True for c in FWV66D.COLS_WIFI_8021X_RADSEC_WIPS_SEC},
+    ("POST", "/api/v1/network/l2-dhcp-snooping-dai-ipsg-sec/audit"): {c[0]: True for c in FWV67A.COLS_L2_DHCP_SNOOPING_DAI_IPSG_SEC},
+    ("POST", "/api/v1/network/time-sync-nts-ptpv2-spoof-sec/audit"): {c[0]: True for c in FWV67B.COLS_TIME_SYNC_NTS_PTPV2_SEC},
+    ("POST", "/api/v1/network/mgmt-snmpv3-netconf-gnmi-mtls-sec/audit"): {c[0]: True for c in FWV67C.COLS_MGMT_SNMPV3_NETCONF_GNMI_SEC},
+    ("POST", "/api/v1/network/syslog-tls-rfc5425-ipfix-siem-sec/audit"): {c[0]: True for c in FWV67D.COLS_SYSLOG_TLS_IPFIX_SIEM_SEC},
     ("POST", "/api/v1/network/enterprise-posture/audit"): {c[0]: True for c in FWEP.COLS_ENTERPRISE_NET_POSTURE},
     ("POST", "/api/v1/network/ssl-vpn-edge/audit"): {c[0]: True for c in FWSSLVPN.COLS_SSL_VPN_EDGE},
     ("POST", "/api/v1/network/post-quantum-tls-vpn/audit"): {c[0]: True for c in FWPQC.COLS_POST_QUANTUM_TLS_VPN},

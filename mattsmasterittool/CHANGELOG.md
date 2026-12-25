@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 16.6.0-beta.1 (2026-12-25) — L2 DHCP Snooping/DAI, NTS/PTPv2.1 Time-Sync, SNMPv3/gNMI Telemetry & Syslog-TLS/IPFIX SIEM Auditors
+
+### Highlights
+- **4 Enterprise Network Infrastructure & Telemetry Security Auditors (`v1660-fw-dhcp-ntp-snmp-syslog-suite`, `FWV67A`–`FWV67D`):**
+  - **L2 DHCP Snooping, Dynamic ARP Inspection (DAI) & IP Source Guard** auditor.
+  - **Enterprise Time-Sync (NTS RFC 8915 & PTPv2.1)** clock-tampering & stratum integrity auditor.
+  - **Network Management Telemetry (SNMPv3 AuthPriv / NETCONF / gNMI mTLS)** auditor.
+  - **Syslog-over-TLS (RFC 5425) & IPFIX SIEM Integrity** auditor.
+
 ## 16.5.0-beta.1 (2026-12-25) — Ed25519-Signed Milestone: Workforce IAM JML Access Recertification & Anycast DNS / QUIC-MASQUE / Zero-Trust Microseg / Wi-Fi 802.1X-RadSec Auditors
 
 ### Highlights

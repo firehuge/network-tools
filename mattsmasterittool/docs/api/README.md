@@ -893,6 +893,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/k8s-service-mesh-spiffe-mtls-authz/audit` | `compliance:read` | Audit Kubernetes service meshes (Istio/Cilium/Linkerd) for STRICT mTLS, <=24h SPIFFE SVID rotation, default-deny L7 AuthZ & forced egress gateway |
 | `POST /api/v1/network/kafka-event-bus-mtls-isolation/audit` | `compliance:read` | Audit Kafka/event-bus clusters for disabled PLAINTEXT, mTLS/SASL-SHA512, controller isolation & PrivateLink |
 | `POST /api/v1/network/l2-dai-dhcp-snooping-lldp-guard/audit` | `compliance:read` | Audit campus/DC Layer-2 access switches for DHCP Snooping, Dynamic ARP Inspection (DAI), BPDU/Root Guard & untrusted-port LLDP/CDP suppression |
+| `POST /api/v1/network/l2-dhcp-snooping-dai-ipsg-sec/audit` | `compliance:read` | Layer-2 DHCP Snooping, Dynamic ARP Inspection (DAI), IP Source Guard & Option-82 Spoofing Auditor |
 | `POST /api/v1/network/l2-discovery-lldp-cdp-leak-guard-sec/audit` | `compliance:read` | Layer-2 Discovery Protocol (LLDP / CDP / EDP / FDP) Topology-Leak & PoE-Negotiation Guard Auditor |
 | `POST /api/v1/network/l2-nac/audit` | `compliance:read` | Audit multi-vendor L2 switch, 802.1X NAC & VLAN hopping security against DISA STIG L2S |
 | `POST /api/v1/network/l2-stp-pim-storm-control/audit` | `compliance:read` | Audit Layer-2 switches for native VLAN 1, DTP, STP BPDU/Root Guard, storm control & unused ports |
@@ -914,6 +915,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/mgmt-api-snmpv3-netconf-gnmi/audit` | `compliance:read` | Audit network device management APIs for SNMPv3 authPriv (zero v1/v2c), NETCONF SSHv2, RESTCONF/gNMI mTLS 1.3, RO/RW RBAC & OOB VRF isolation |
 | `POST /api/v1/network/mgmt-plane-snmp-netconf/audit` | `compliance:read` | Audit network device management plane (SNMPv3 authPriv, TACACS+/RADIUS AAA, SSHv2 & NETCONF TLS) |
 | `POST /api/v1/network/mgmt-plane/audit` | `compliance:read` | Audit network device management-plane, SNMPv3, NTP auth & OOB hardening against DISA STIG & NIST CM-7/AU-8 |
+| `POST /api/v1/network/mgmt-snmpv3-netconf-gnmi-mtls-sec/audit` | `compliance:read` | Network Management Telemetry Security (SNMPv3 AuthPriv AES-256, NETCONF/SSH, RESTCONF & gNMI mTLS) Auditor |
 | `POST /api/v1/network/microseg-east-west/audit` | `compliance:read` | Audit east-west microsegmentation & zero-trust lateral-movement policy (NIST SP 800-207 / CISA ZTMM) |
 | `POST /api/v1/network/microsegmentation-east-west/audit` | `compliance:read` | Audit DC microsegmentation (NSX-T/Illumio/ACI) for default-deny, flat VLANs & lateral ports |
 | `POST /api/v1/network/microsegmentation-host-firewall/audit` | `compliance:read` | Audit east-west workload microsegmentation & host-firewall policies against NIST 800-207 & CISA ZTMM |
@@ -1080,8 +1082,10 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/swg-forward-proxy-rbi-url-cat/audit` | `compliance:read` | Audit Secure Web Gateway (SWG) forward proxies for blocked direct 80/443 egress, NRD<30d/RBI isolation, signed PAC integrity & inline Shadow-SaaS/GenAI DLP |
 | `POST /api/v1/network/swg-tls-decrypt-dlp-shadow-ai/audit` | `compliance:read` | Audit Secure Web Gateways for selective TLS 1.3 decryption, inline PII/code DLP, shadow-AI upload blocks & newly-registered domain filtering |
 | `POST /api/v1/network/synthetic-probe-sla-visibility/audit` | `compliance:read` | Audit synthetic network probes for multi-region BGP/DNS coverage, <=90d token rotation, <=5m MTTD & SLA tracking |
+| `POST /api/v1/network/syslog-tls-rfc5425-ipfix-siem-sec/audit` | `compliance:read` | Network Logging & Flow-Telemetry Integrity (Syslog-over-TLS RFC 5425, IPFIX/NetFlow v9 & Tamper-Proof SIEM) Auditor |
 | `POST /api/v1/network/telecom-sctp-diameter-gtp-sepp-fw-sec/audit` | `compliance:read` | Telecom & Private-5G Signaling Firewall (SCTP Multi-Homing, Diameter, GTP-U/C & HTTP/2 SEPP Roaming) Auditor |
 | `POST /api/v1/network/threat-intel-edl-security/audit` | `compliance:read` | Audit NGFW External Dynamic Lists (EDL) & Threat-Intel Feed Security (NIST SI-4 / CISA AIS) |
+| `POST /api/v1/network/time-sync-nts-ptpv2-spoof-sec/audit` | `compliance:read` | Enterprise Time-Sync Security (NTS RFC 8915, Symmetric Auth, PTPv2 IEEE 1588v2.1 & NTP Amplification) Auditor |
 | `POST /api/v1/network/tls-decrypt-inspection-bypass-gov/audit` | `compliance:read` | Audit outbound TLS 1.3 SSL-decryption gateways for high-risk category inspection, audited privacy bypass lists, QUIC UDP/443 evasion control & HSM sub-CA |
 | `POST /api/v1/network/tls-inspect/audit` | `compliance:read` | Audit multi-vendor firewall TLS/SSL decryption & cipher compliance against NIST SP 800-52r2 |
 | `POST /api/v1/network/tls-ja4-ech-encrypted-inspection/audit` | `compliance:read` | Audit perimeter NGFW/NDR for JA4+ fingerprinting, DoH/DoT blocking, QUIC policy, ECH governance & bad-cert drops |
