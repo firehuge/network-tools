@@ -3040,6 +3040,16 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("server_note_history", "Server Operational Note History Attribution Audit", "Governance & Risk", "/api/v1/compliance/server-note-history-audit", lambda: audit_server_note_history()),
         ("server_ocr_expectations", "Server Evidence OCR Expectation Rule Audit", "Governance & Risk", "/api/v1/compliance/server-ocr-expectations-audit", lambda: audit_server_ocr_expectations()),
         ("server_ocr_support", "Server Evidence OCR Verification Support Audit", "Governance & Risk", "/api/v1/compliance/server-ocr-support-audit", lambda: audit_server_ocr_support()),
+        ("server_ocr_text", "Server Evidence OCR Text Corpus Integrity Audit", "Governance & Risk", "/api/v1/compliance/server-ocr-text-audit", lambda: audit_server_ocr_text()),
+        ("server_oncall_overrides", "Server On-Call Override Schedule Hygiene Audit", "Infrastructure & Operations", "/api/v1/compliance/server-oncall-overrides-audit", lambda: audit_server_oncall_overrides()),
+        ("server_opp_radar_events", "Server Opportunity Radar Event Audit Trail", "FinOps & Portfolio", "/api/v1/compliance/server-opp-radar-events-audit", lambda: audit_server_opp_radar_events()),
+        ("server_opp_radar_items", "Server Opportunity Radar Ingestion & Scoring Audit", "FinOps & Portfolio", "/api/v1/compliance/server-opp-radar-items-audit", lambda: audit_server_opp_radar_items()),
+        ("server_opp_radar_watchlists", "Server Opportunity Radar Watchlist Governance Audit", "FinOps & Portfolio", "/api/v1/compliance/server-opp-radar-watchlists-audit", lambda: audit_server_opp_radar_watchlists()),
+        ("server_org_assign_items", "Server Tenant Reassignment Ledger Integrity Audit", "Governance & Risk", "/api/v1/compliance/server-org-assign-items-audit", lambda: audit_server_org_assign_items()),
+        ("server_patch_group_members", "Server Patch Group Membership Integrity Audit", "Infrastructure & Operations", "/api/v1/compliance/server-patch-group-members-audit", lambda: audit_server_patch_group_members()),
+        ("server_pathtrace_dns_records", "Server PathTrace DNS Record Integrity Audit", "Infrastructure & Operations", "/api/v1/compliance/server-pathtrace-dns-records-audit", lambda: audit_server_pathtrace_dns_records()),
+        ("server_pathtrace_lb_vips", "Server PathTrace Load Balancer VIP Governance Audit", "Infrastructure & Operations", "/api/v1/compliance/server-pathtrace-lb-vips-audit", lambda: audit_server_pathtrace_lb_vips()),
+        ("server_pathtrace_nat_rules", "Server PathTrace NAT Rule Integrity Audit", "Infrastructure & Operations", "/api/v1/compliance/server-pathtrace-nat-rules-audit", lambda: audit_server_pathtrace_nat_rules()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -25308,4 +25318,338 @@ async def api_server_ocr_support_audit(request: Request, format: str = "json"):
     data = audit_server_ocr_support()
     if format == "md":
         return PlainTextResponse(_render_core_ops_md("Server Evidence OCR Verification Support Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ocr_text() -> dict:
+    """Pillar 621: Audit ocr_text for blank extracted text or non-positive ocr_id."""
+    rows = _q580("SELECT ocr_id, text FROM ocr_text")
+    findings = []
+    for r in rows:
+        oid = r.get("ocr_id")
+        if oid is None or int(oid) <= 0:
+            findings.append({"severity": "high", "code": "OCR_TEXT_INVALID_ID", "resource": f"ocr_text:{oid}",
+                             "detail": f"OCR text record has non-positive ocr_id {oid}."})
+        if not (r.get("text") or "").strip():
+            findings.append({"severity": "medium", "code": "OCR_TEXT_BLANK", "resource": f"ocr_text:{oid}",
+                             "detail": f"OCR text record {oid} contains blank extracted text."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_ocr_text",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_records": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-ocr-text-audit")
+async def api_server_ocr_text_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ocr_text()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Evidence OCR Text Corpus Integrity Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_oncall_overrides() -> dict:
+    """Pillar 622: Audit oncall_overrides for missing user, invalid time window, or missing approver."""
+    rows = _q580("SELECT id, schedule_id, username, start, end, who FROM oncall_overrides")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        st, en = (r.get("start") or "").strip(), (r.get("end") or "").strip()
+        if not (r.get("username") or "").strip() or not st or not en:
+            findings.append({"severity": "high", "code": "ONCALL_OVERRIDE_INCOMPLETE", "resource": f"oncall_override:{rid}",
+                             "detail": f"On-call override {rid} is missing username, start, or end timestamp."})
+        elif en <= st:
+            findings.append({"severity": "high", "code": "ONCALL_OVERRIDE_INVERTED_WINDOW", "resource": f"oncall_override:{rid}",
+                             "detail": f"On-call override {rid} has end ({en}) <= start ({st})."})
+        if not (r.get("who") or "").strip():
+            findings.append({"severity": "medium", "code": "ONCALL_OVERRIDE_NO_ACTOR", "resource": f"oncall_override:{rid}",
+                             "detail": f"On-call override {rid} has no recording actor (who)."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_oncall_overrides",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_overrides": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-oncall-overrides-audit")
+async def api_server_oncall_overrides_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_oncall_overrides()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server On-Call Override Schedule Hygiene Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_opp_radar_events() -> dict:
+    """Pillar 623: Audit opp_radar_events for missing event_type, actor, or created_at."""
+    rows = _q580("SELECT id, org_id, item_id, event_type, actor, created_at FROM opp_radar_events")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        if not (r.get("event_type") or "").strip() or not (r.get("created_at") or "").strip():
+            findings.append({"severity": "high", "code": "OPP_RADAR_EVENT_INCOMPLETE", "resource": f"opp_radar_event:{rid}",
+                             "detail": f"Opportunity radar event {rid} is missing event_type or created_at."})
+        if not (r.get("actor") or "").strip():
+            findings.append({"severity": "medium", "code": "OPP_RADAR_EVENT_NO_ACTOR", "resource": f"opp_radar_event:{rid}",
+                             "detail": f"Opportunity radar event {rid} has blank actor."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_opp_radar_events",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_events": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-opp-radar-events-audit")
+async def api_server_opp_radar_events_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_opp_radar_events()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Opportunity Radar Event Audit Trail", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_opp_radar_items() -> dict:
+    """Pillar 624: Audit opp_radar_items for negative estimates, out-of-range fit_score, or missing raw_sha256."""
+    rows = _q580("SELECT id, title, est_value, fit_score, raw_sha256, bid_decision, decided_by FROM opp_radar_items")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        if (r.get("est_value") or 0) < 0:
+            findings.append({"severity": "high", "code": "OPP_RADAR_NEGATIVE_VALUE", "resource": f"opp_radar_item:{rid}",
+                             "detail": f"Opportunity radar item {rid} has negative est_value."})
+        fs = r.get("fit_score") or 0
+        if fs < 0 or fs > 100:
+            findings.append({"severity": "medium", "code": "OPP_RADAR_FIT_OUT_OF_RANGE", "resource": f"opp_radar_item:{rid}",
+                             "detail": f"Opportunity radar item {rid} has fit_score {fs} outside 0..100."})
+        if not (r.get("raw_sha256") or "").strip():
+            findings.append({"severity": "medium", "code": "OPP_RADAR_NO_RAW_SHA256", "resource": f"opp_radar_item:{rid}",
+                             "detail": f"Opportunity radar item {rid} is missing raw_sha256 provenance digest."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_opp_radar_items",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_items": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-opp-radar-items-audit")
+async def api_server_opp_radar_items_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_opp_radar_items()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Opportunity Radar Ingestion & Scoring Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_opp_radar_watchlists() -> dict:
+    """Pillar 625: Audit opp_radar_watchlists for inverted value bounds, out-of-range min_fit_score, or blank names."""
+    rows = _q580("SELECT id, name, min_value, max_value, min_fit_score, active FROM opp_radar_watchlists")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        if not (r.get("name") or "").strip():
+            findings.append({"severity": "medium", "code": "WATCHLIST_BLANK_NAME", "resource": f"watchlist:{rid}",
+                             "detail": f"Opportunity radar watchlist {rid} has a blank name."})
+        mn, mx = (r.get("min_value") or 0), (r.get("max_value") or 0)
+        if mn < 0 or mx < 0 or (mx > 0 and mn > mx):
+            findings.append({"severity": "high", "code": "WATCHLIST_INVALID_VALUE_RANGE", "resource": f"watchlist:{rid}",
+                             "detail": f"Opportunity radar watchlist {rid} has invalid value bounds ({mn}..{mx})."})
+        mfs = r.get("min_fit_score") or 0
+        if mfs < 0 or mfs > 100:
+            findings.append({"severity": "medium", "code": "WATCHLIST_INVALID_MIN_FIT", "resource": f"watchlist:{rid}",
+                             "detail": f"Opportunity radar watchlist {rid} has min_fit_score {mfs} outside 0..100."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_opp_radar_watchlists",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_watchlists": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-opp-radar-watchlists-audit")
+async def api_server_opp_radar_watchlists_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_opp_radar_watchlists()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Opportunity Radar Watchlist Governance Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_org_assign_items() -> dict:
+    """Pillar 626: Audit org_assign_items for missing table_name/row_pk or invalid new_org_id."""
+    rows = _q580("SELECT id, batch_id, table_name, row_pk, prev_org_id, new_org_id FROM org_assign_items")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        if not (r.get("table_name") or "").strip() or not (r.get("row_pk") or "").strip():
+            findings.append({"severity": "high", "code": "ORG_ASSIGN_MISSING_TARGET", "resource": f"org_assign:{rid}",
+                             "detail": f"Org assignment item {rid} is missing table_name or row_pk."})
+        if r.get("new_org_id") is None or int(r.get("new_org_id")) <= 0:
+            findings.append({"severity": "high", "code": "ORG_ASSIGN_INVALID_NEW_ORG", "resource": f"org_assign:{rid}",
+                             "detail": f"Org assignment item {rid} has invalid new_org_id {r.get('new_org_id')}."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high"))
+    return {
+        "pillar": "server_org_assign_items",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_items": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-org-assign-items-audit")
+async def api_server_org_assign_items_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_org_assign_items()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Tenant Reassignment Ledger Integrity Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_patch_group_members() -> dict:
+    """Pillar 627: Audit patch_group_members for invalid non-positive group_id or asset_id."""
+    rows = _q580("SELECT group_id, asset_id FROM patch_group_members")
+    findings = []
+    for r in rows:
+        gid, aid = r.get("group_id"), r.get("asset_id")
+        if not gid or int(gid) <= 0 or not aid or int(aid) <= 0:
+            findings.append({"severity": "high", "code": "PATCH_GROUP_MEMBER_INVALID_ID", "resource": f"patch_member:{gid}:{aid}",
+                             "detail": f"Patch group membership ({gid}, {aid}) has non-positive group_id or asset_id."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high"))
+    return {
+        "pillar": "server_patch_group_members",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_memberships": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-patch-group-members-audit")
+async def api_server_patch_group_members_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_patch_group_members()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Patch Group Membership Integrity Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_pathtrace_dns_records() -> dict:
+    """Pillar 628: Audit pathtrace_dns_records for blank fqdn/value or unsupported record_type."""
+    rows = _q580("SELECT id, fqdn, record_type, value, provider FROM pathtrace_dns_records")
+    valid_types = {"A", "AAAA", "CNAME", "TXT", "SRV", "MX", "PTR", "NS"}
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        if not (r.get("fqdn") or "").strip() or not (r.get("value") or "").strip():
+            findings.append({"severity": "high", "code": "PATHTRACE_DNS_INCOMPLETE", "resource": f"pt_dns:{rid}",
+                             "detail": f"PathTrace DNS record {rid} is missing fqdn or value."})
+        rtype = (r.get("record_type") or "").strip().upper()
+        if rtype not in valid_types:
+            findings.append({"severity": "medium", "code": "PATHTRACE_DNS_UNSUPPORTED_TYPE", "resource": f"pt_dns:{rid}",
+                             "detail": f"PathTrace DNS record {rid} has unexpected record_type '{rtype}'."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_pathtrace_dns_records",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_records": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-pathtrace-dns-records-audit")
+async def api_server_pathtrace_dns_records_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_pathtrace_dns_records()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server PathTrace DNS Record Integrity Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_pathtrace_lb_vips() -> dict:
+    """Pillar 629: Audit pathtrace_lb_vips for out-of-range ports, invalid members_json, or blank VIP IP."""
+    import json as _json
+    rows = _q580("SELECT id, vip_name, vip_ip, vip_port, protocol, members_json, enabled FROM pathtrace_lb_vips")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        port = r.get("vip_port") or 0
+        if not (r.get("vip_ip") or "").strip() or port < 1 or port > 65535:
+            findings.append({"severity": "high", "code": "PATHTRACE_VIP_INVALID_ENDPOINT", "resource": f"pt_vip:{rid}",
+                             "detail": f"PathTrace LB VIP {rid} has blank vip_ip or out-of-range port {port}."})
+        try:
+            parsed = _json.loads(r.get("members_json") or "[]")
+            if not isinstance(parsed, list):
+                raise ValueError("not list")
+        except Exception:
+            findings.append({"severity": "high", "code": "PATHTRACE_VIP_INVALID_MEMBERS_JSON", "resource": f"pt_vip:{rid}",
+                             "detail": f"PathTrace LB VIP {rid} has invalid members_json payload."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high"))
+    return {
+        "pillar": "server_pathtrace_lb_vips",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_vips": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-pathtrace-lb-vips-audit")
+async def api_server_pathtrace_lb_vips_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_pathtrace_lb_vips()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server PathTrace Load Balancer VIP Governance Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_pathtrace_nat_rules() -> dict:
+    """Pillar 630: Audit pathtrace_nat_rules for blank rule_name, orig_dst, or trans_dst."""
+    rows = _q580("SELECT id, rule_name, orig_dst, trans_dst, protocol, enabled FROM pathtrace_nat_rules")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        if not (r.get("rule_name") or "").strip() or not (r.get("orig_dst") or "").strip() or not (r.get("trans_dst") or "").strip():
+            findings.append({"severity": "high", "code": "PATHTRACE_NAT_INCOMPLETE", "resource": f"pt_nat:{rid}",
+                             "detail": f"PathTrace NAT rule {rid} is missing rule_name, orig_dst, or trans_dst."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high"))
+    return {
+        "pillar": "server_pathtrace_nat_rules",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_rules": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-pathtrace-nat-rules-audit")
+async def api_server_pathtrace_nat_rules_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_pathtrace_nat_rules()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server PathTrace NAT Rule Integrity Audit", data), media_type="text/markdown")
     return JSONResponse(data)

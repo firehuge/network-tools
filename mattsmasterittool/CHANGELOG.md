@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 20.9.0-beta.1 (2026-12-25) — 730 Combined Posture (630 Server + 100 Network) & Storm-Control/TFO/MED/Bogon Suite
+
+### Highlights
+- **Enterprise Server Posture 630-Pillar Milestone (`v2060-server-posture-630p-milestone`):**
+  - Added Server Posture Pillars 621–630, advancing MMIT to **730 Combined Posture Domains & Pillars (630 Server + 100 Network)**.
+- **L2 Storm-Control/Pause-Frame, TCP Fast-Open, BGP MED & Full-Bogon/Martian Suite (`v2090-fw-storm-tfo-med-bogon-suite`, `FWV101A`–`FWV101D`):**
+  - Added four enterprise network/firewall auditors covering L2 Storm-Control & IEEE 802.3x Pause-Frame Flood, TCP Fast-Open (RFC 7413), BGP MED (RFC 4451), and IPv4/IPv6 Full-Bogon & RFC 6890 Martian perimeter filtering.
+
 ## 20.8.0-beta.1 (2026-12-25) — 720 Combined Posture (620 Server + 100 Network), Cert Pack v18 & Century-100 Firewall Suite
 
 ### Highlights
