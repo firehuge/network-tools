@@ -638,3 +638,95 @@ def api_list_auto_evidence(
     payload["summary"] = summary
     hdrs = {k: v for k, v in resp.headers.items() if k.lower() not in ("content-length", "content-type")}
     return JSONResponse(payload, headers=hdrs)
+
+
+# ── Pillar 86: Automated Evidence Collection Freshness & Coverage Auditor ────
+def audit_auto_evidence_freshness(org_id: int | None = None) -> dict:
+    from datetime import datetime, timezone
+    from app import db as _db
+    now = datetime.now(timezone.utc)
+    if org_id is not None:
+        rows = _db.q("SELECT id, event_type, source_id, controls_json, sha256, evidence_artifact_id, created_at FROM auto_evidence_events WHERE org_id=? ORDER BY id DESC LIMIT 500", (org_id,))
+    else:
+        rows = _db.q("SELECT id, event_type, source_id, controls_json, sha256, evidence_artifact_id, created_at FROM auto_evidence_events ORDER BY id DESC LIMIT 500")
+
+    missing_sha = 0
+    unlinked_artifact = 0
+    empty_controls = 0
+    stale_latest = False
+    findings = []
+
+    newest_age_d = None
+    for r in rows:
+        if not (r.get("sha256") or "").strip():
+            missing_sha += 1
+            findings.append({"severity": "high", "control": "NIST AU-9 / CA-7",
+                             "item": f"auto-ev:{r.get('id')}:{r.get('event_type')}",
+                             "issue": "Automated evidence event missing SHA-256 integrity hash"})
+        if not r.get("evidence_artifact_id"):
+            unlinked_artifact += 1
+            findings.append({"severity": "medium", "control": "NIST CA-7 / AU-11",
+                             "item": f"auto-ev:{r.get('id')}:{r.get('event_type')}",
+                             "issue": "Automated evidence event not linked to a vaulted evidence artifact"})
+        cj = (r.get("controls_json") or "").strip()
+        if not cj or cj == "[]":
+            empty_controls += 1
+        ca = (r.get("created_at") or "").strip()
+        if ca:
+            try:
+                dt = datetime.fromisoformat(ca.replace("Z", "+00:00"))
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=timezone.utc)
+                age_d = (now - dt).total_seconds() / 86400.0
+                if newest_age_d is None or age_d < newest_age_d:
+                    newest_age_d = age_d
+            except Exception:
+                pass
+
+    if rows and newest_age_d is not None and newest_age_d > 30:
+        stale_latest = True
+        findings.append({"severity": "high", "control": "NIST CA-7 / FedRAMP ConMon",
+                         "item": "auto-evidence-cadence",
+                         "issue": f"Most recent automated evidence collection is stale ({int(newest_age_d)}d > 30d)"})
+
+    score = max(0, 100 - missing_sha * 18 - min(unlinked_artifact, 5) * 10 - (20 if stale_latest else 0) - min(empty_controls, 5) * 4)
+    grade = "PASS" if score >= 85 else ("WARN" if score >= 65 else "FAIL")
+    return {
+        "pillar": "auto_evidence_freshness",
+        "score": score,
+        "grade": grade,
+        "controls": ["NIST CA-7", "NIST AU-9", "NIST AU-11", "FedRAMP ConMon"],
+        "summary": {
+            "total_events": len(rows),
+            "missing_sha256": missing_sha,
+            "unlinked_artifacts": unlinked_artifact,
+            "empty_control_mappings": empty_controls,
+            "stale_collection": stale_latest,
+        },
+        "findings": findings[:50],
+    }
+
+
+def _auto_evidence_freshness_md(rep: dict) -> str:
+    s = rep["summary"]
+    lines = [
+        f"# Automated Evidence Collection Freshness & Coverage Audit ({rep['grade']} — {rep['score']}/100)",
+        "",
+        f"- Events audited: {s['total_events']} | Missing SHA-256: {s['missing_sha256']}",
+        f"- Unlinked artifacts: {s['unlinked_artifacts']} | Empty control mappings: {s['empty_control_mappings']} | Stale (>30d): {s['stale_collection']}",
+        "",
+    ]
+    for f in rep["findings"][:20]:
+        lines.append(f"- **[{f['severity'].upper()}]** `{f['item']}` ({f['control']}): {f['issue']}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/compliance/auto-evidence-freshness-audit")
+def api_v1_auto_evidence_freshness_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from app.p4 import tenancy as _ten
+    tok = _ten.api_auth(request, "compliance:read")
+    rep = audit_auto_evidence_freshness(org_id=tok.get("org_id"))
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_auto_evidence_freshness_md(rep), media_type="text/markdown")
+    return JSONResponse(rep)

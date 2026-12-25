@@ -643,3 +643,100 @@ async def topo_api(request: Request, x_topo_token: str = Header("")):
     d = await request.json(); a = q("SELECT id FROM assets WHERE lower(name)=lower(?) OR ip=?", (d.get("device", ""), d.get("device", "")), one=True)
     if not a: raise HTTPException(404, "unknown device (asset name or IP)")
     store(a["id"], {k: d.get(k, []) for k in ("lldp", "cdp", "mndp", "arp", "mac", "ifaces", "routes")}, "push"); return {"ok": True, "links": len(q("SELECT id FROM topo_links"))}
+
+
+# ── Pillar 90: Infrastructure Topology Discovery & Asset-Link Integrity Auditor
+def audit_infra_topology_integrity(org_id: int | None = None) -> dict:
+    from datetime import datetime, timezone
+    from app import db as _db
+    now = datetime.now(timezone.utc)
+    srcs = _db.q("SELECT asset_id, source, ts, error FROM topo_src")
+    links = _db.q("SELECT id, a_asset, b_asset, b_name, proto, seen FROM topo_links")
+
+    errored_sources = 0
+    stale_sources = 0
+    unmatched_neighbors = 0
+    stale_links = 0
+    findings = []
+
+    for s in srcs:
+        if (s.get("error") or "").strip():
+            errored_sources += 1
+            findings.append({"severity": "medium", "control": "NIST CM-8 / CIS 1.1",
+                             "item": f"topo-src:asset:{s.get('asset_id')}:{s.get('source')}",
+                             "issue": f"Topology discovery error: {(s.get('error') or '')[:80]}"})
+        ts = (s.get("ts") or "").strip()
+        if ts:
+            try:
+                dt = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=timezone.utc)
+                if (now - dt).total_seconds() > 86400 * 14:
+                    stale_sources += 1
+            except Exception:
+                pass
+
+    for l in links:
+        if l.get("b_asset") is None:
+            unmatched_neighbors += 1
+            findings.append({"severity": "high", "control": "NIST CM-8 / CISA BOD 23-01",
+                             "item": f"topo-link:{l.get('id')}:neighbor:{l.get('b_name') or 'unknown'}",
+                             "issue": "Discovered infrastructure neighbor is not linked to any managed CMDB asset"})
+        seen = (l.get("seen") or "").strip()
+        if seen:
+            try:
+                dt = datetime.fromisoformat(seen.replace("Z", "+00:00"))
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=timezone.utc)
+                if (now - dt).total_seconds() > 86400 * 14:
+                    stale_links += 1
+            except Exception:
+                pass
+
+    if stale_sources > 0:
+        findings.append({"severity": "medium", "control": "NIST CM-8",
+                         "item": "topo-stale-sources",
+                         "issue": f"{stale_sources} topology discovery sources are stale (>14d)"})
+
+    score = max(0, 100 - min(unmatched_neighbors, 5) * 14 - min(errored_sources, 5) * 10 - min(stale_sources, 5) * 6 - min(stale_links, 5) * 3)
+    grade = "PASS" if score >= 85 else ("WARN" if score >= 65 else "FAIL")
+    return {
+        "pillar": "infra_topology_integrity",
+        "score": score,
+        "grade": grade,
+        "controls": ["NIST CM-8", "CISA BOD 23-01", "CIS v8 1.1", "CIS v8 12.1"],
+        "summary": {
+            "total_sources": len(srcs),
+            "errored_sources": errored_sources,
+            "stale_sources": stale_sources,
+            "total_links": len(links),
+            "unmatched_neighbors": unmatched_neighbors,
+            "stale_links": stale_links,
+        },
+        "findings": findings[:50],
+    }
+
+
+def _infra_topology_integrity_md(rep: dict) -> str:
+    s = rep["summary"]
+    lines = [
+        f"# Infrastructure Topology Discovery & Asset-Link Integrity Audit ({rep['grade']} — {rep['score']}/100)",
+        "",
+        f"- Discovery sources: {s['total_sources']} (errored: {s['errored_sources']}, stale >14d: {s['stale_sources']})",
+        f"- Topology links: {s['total_links']} (unmatched CMDB neighbors: {s['unmatched_neighbors']}, stale >14d: {s['stale_links']})",
+        "",
+    ]
+    for f in rep["findings"][:20]:
+        lines.append(f"- **[{f['severity'].upper()}]** `{f['item']}` ({f['control']}): {f['issue']}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/compliance/infra-topology-integrity-audit")
+def api_v1_infra_topology_integrity_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from app.p4 import tenancy as _ten
+    tok = _ten.api_auth(request, "compliance:read")
+    rep = audit_infra_topology_integrity(org_id=tok.get("org_id"))
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_infra_topology_integrity_md(rep), media_type="text/markdown")
+    return JSONResponse(rep)

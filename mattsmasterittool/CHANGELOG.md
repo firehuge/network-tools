@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 8.7.0-beta.1 (2026-12-25)
+- **90-Pillar Enterprise Server Posture Milestone (`v860-server-posture-90p-milestone` — 190 Combined Network + Server Posture Domains & Pillars):** Wired Pillars 86–90 into `GET /api/v1/compliance/enterprise-server-posture` (Automated Compliance Evidence Freshness, Off-Box Config Replication & Immutability, CIS Manual Attestation & Dual-Control Hygiene, Workload Segmentation Matrix Governance, Infrastructure Topology & Graph Integrity).
+
 ## 8.6.0-beta.1 (2026-12-25)
 - **CDN Edge/Bot WAF, GitOps Drift, Guest/BYOD Isolation & 5G/Starlink Failover Suite (`v850-fw-cdn-gitops-guest-5g-suite`):** Added 4 enterprise edge & branch resilience auditors (`fw_cdn_edge_bot_ddos_waf_auditor`, `fw_network_automation_gitops_drift_auditor`, `fw_guest_byod_captive_portal_isolation_auditor`, `fw_branch_cellular_5g_starlink_failover_auditor`).
 

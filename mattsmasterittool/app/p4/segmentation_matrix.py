@@ -858,3 +858,103 @@ def api_post_seg_matrix(request: Request, body: SegMatrixWriteIn):
 
 
 migrate()
+
+
+# ── Pillar 89: Server Workload Micro-Segmentation Matrix Compliance Auditor ──
+def audit_workload_segmentation_matrix(org_id: int | None = None) -> dict:
+    from datetime import datetime, timezone
+    from app import db as _db
+    now = datetime.now(timezone.utc)
+    if org_id is not None:
+        policies = _db.q("SELECT id, src_zone, dst_zone, action, enabled FROM seg_matrix_policies WHERE org_id=?", (org_id,))
+        audits = _db.q("SELECT id, policy_count, violations_count, verdict, report_sha256, created_at FROM seg_matrix_audits WHERE org_id=? ORDER BY id DESC LIMIT 50", (org_id,))
+    else:
+        policies = _db.q("SELECT id, src_zone, dst_zone, action, enabled FROM seg_matrix_policies")
+        audits = _db.q("SELECT id, policy_count, violations_count, verdict, report_sha256, created_at FROM seg_matrix_audits ORDER BY id DESC LIMIT 50")
+
+    enabled_policies = sum(1 for x in policies if int(x.get("enabled") or 0) == 1)
+    disabled_policies = len(policies) - enabled_policies
+    latest_violations = 0
+    latest_failed = False
+    stale_audit = False
+    missing_sha = 0
+    findings = []
+
+    if audits:
+        latest = audits[0]
+        latest_violations = int(latest.get("violations_count") or 0)
+        if latest_violations > 0 or (latest.get("verdict") or "").lower() in ("fail", "failed", "noncompliant"):
+            latest_failed = True
+            findings.append({"severity": "critical", "control": "NIST SC-7 / SP 800-207",
+                             "item": f"seg-audit:{latest.get('id')}",
+                             "issue": f"Latest segmentation matrix audit failed with {latest_violations} zone-policy violations"})
+        ca = (latest.get("created_at") or "").strip()
+        if ca:
+            try:
+                dt = datetime.fromisoformat(ca.replace("Z", "+00:00"))
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=timezone.utc)
+                if (now - dt).total_seconds() > 86400 * 30:
+                    stale_audit = True
+                    findings.append({"severity": "high", "control": "NIST CA-7 / SC-7",
+                                     "item": f"seg-audit:{latest.get('id')}",
+                                     "issue": "Latest segmentation matrix audit is older than 30 days"})
+            except Exception:
+                pass
+        for a in audits:
+            if not (a.get("report_sha256") or "").strip():
+                missing_sha += 1
+    elif enabled_policies > 0:
+        stale_audit = True
+        findings.append({"severity": "high", "control": "NIST SC-7 / CA-7",
+                         "item": "seg-matrix-never-audited",
+                         "issue": f"{enabled_policies} segmentation policies defined with zero executed audits"})
+
+    if disabled_policies > 0:
+        findings.append({"severity": "medium", "control": "NIST SC-7",
+                         "item": "seg-matrix-disabled",
+                         "issue": f"{disabled_policies} segmentation matrix policies are disabled"})
+
+    score = max(0, 100 - (25 if latest_failed else 0) - min(latest_violations, 5) * 8 - (15 if stale_audit else 0) - min(disabled_policies, 5) * 5 - min(missing_sha, 5) * 4)
+    grade = "PASS" if score >= 85 else ("WARN" if score >= 65 else "FAIL")
+    return {
+        "pillar": "workload_segmentation_matrix",
+        "score": score,
+        "grade": grade,
+        "controls": ["NIST SC-7", "NIST SP 800-207", "PCI-DSS 4.0 Req 1.3", "CIS v8 12.2"],
+        "summary": {
+            "total_policies": len(policies),
+            "enabled_policies": enabled_policies,
+            "disabled_policies": disabled_policies,
+            "total_audits": len(audits),
+            "latest_violations": latest_violations,
+            "stale_audit": stale_audit,
+            "missing_report_sha256": missing_sha,
+        },
+        "findings": findings[:50],
+    }
+
+
+def _workload_segmentation_matrix_md(rep: dict) -> str:
+    s = rep["summary"]
+    lines = [
+        f"# Server Workload Micro-Segmentation Matrix Compliance Audit ({rep['grade']} — {rep['score']}/100)",
+        "",
+        f"- Policies: {s['total_policies']} (enabled: {s['enabled_policies']}, disabled: {s['disabled_policies']})",
+        f"- Audits: {s['total_audits']} | Latest violations: {s['latest_violations']} | Stale (>30d): {s['stale_audit']}",
+        "",
+    ]
+    for f in rep["findings"][:20]:
+        lines.append(f"- **[{f['severity'].upper()}]** `{f['item']}` ({f['control']}): {f['issue']}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/compliance/workload-segmentation-matrix-audit")
+def api_v1_workload_segmentation_matrix_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from app.p4 import tenancy as _ten
+    tok = _ten.api_auth(request, "compliance:read")
+    rep = audit_workload_segmentation_matrix(org_id=tok.get("org_id"))
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_workload_segmentation_matrix_md(rep), media_type="text/markdown")
+    return JSONResponse(rep)

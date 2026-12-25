@@ -135,7 +135,7 @@ def test_85_pillar_server_posture_milestone(tmp_path, monkeypatch):
         assert client.get("/api/v1/compliance/server-syslog-hygiene-audit?format=md").status_code == 200
 
         dall = mods["grc"].audit_enterprise_server_posture(top_n=10)
-        assert dall["summary"]["pillars_total"] == 85
+        assert dall["summary"]["pillars_total"] >= 85
         pillar_ids = {p["key"] for p in dall["pillars"]}
         for key in (
             "backup_job_health",

@@ -186,3 +186,92 @@ def r_queue(request: Request, state: str = "proposed", u=Depends(user)):
         sc = ten.scope_for_user(u["username"]); allowed = (sc.get("allowed") or set()) if isinstance(sc, dict) else set()
         rows = [r for r in rows if r.get("org_id") is not None and int(r["org_id"]) in allowed]
     return render(request, "cis_attest.html", u, rows=rows, state=state)
+
+
+# ── Pillar 88: CIS Benchmark Manual Attestation & Evidence Currency Auditor ──
+def audit_cis_manual_attestation(org_id: int | None = None) -> dict:
+    from datetime import datetime, timezone
+    from app import db as _db
+    now = datetime.now(timezone.utc)
+    if org_id is not None:
+        rows = _db.q("SELECT id, asset_id, ctrl_id, status, proposed_by, decided_by, state, evidence_sha, expires FROM cis_attest WHERE tenant_id=? OR tenant_id IS NULL", (org_id,))
+    else:
+        rows = _db.q("SELECT id, asset_id, ctrl_id, status, proposed_by, decided_by, state, evidence_sha, expires FROM cis_attest")
+
+    expired = 0
+    sod_violations = 0
+    missing_evidence_sha = 0
+    pending_proposals = 0
+    findings = []
+
+    for r in rows:
+        ident = f"attest:{r.get('id')}:{r.get('ctrl_id') or 'ctrl'}"
+        exp = (r.get("expires") or "").strip()
+        if exp:
+            try:
+                dt = datetime.fromisoformat(exp.replace("Z", "+00:00"))
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=timezone.utc)
+                if dt < now:
+                    expired += 1
+                    findings.append({"severity": "high", "control": "NIST CA-2 / CIS v8",
+                                     "item": ident,
+                                     "issue": f"CIS manual attestation expired on {exp[:10]}"})
+            except Exception:
+                pass
+        pb = (r.get("proposed_by") or "").strip()
+        db_actor = (r.get("decided_by") or "").strip()
+        if pb and db_actor and pb.lower() == db_actor.lower() and pb.lower() not in ("system", "seed", "builtin"):
+            sod_violations += 1
+            findings.append({"severity": "high", "control": "NIST AC-5 / CA-2",
+                             "item": ident,
+                             "issue": f"Separation-of-duties violation: attestation self-approved by {pb}"})
+        if (r.get("state") or "").lower() == "approved" and not (r.get("evidence_sha") or "").strip():
+            missing_evidence_sha += 1
+            findings.append({"severity": "medium", "control": "NIST AU-9 / CA-2",
+                             "item": ident,
+                             "issue": "Approved manual attestation missing supporting evidence SHA-256"})
+        if (r.get("state") or "").lower() == "proposed":
+            pending_proposals += 1
+
+    score = max(0, 100 - expired * 18 - sod_violations * 20 - min(missing_evidence_sha, 5) * 10 - min(pending_proposals, 5) * 4)
+    grade = "PASS" if score >= 85 else ("WARN" if score >= 65 else "FAIL")
+    return {
+        "pillar": "cis_manual_attestation_hygiene",
+        "score": score,
+        "grade": grade,
+        "controls": ["NIST CA-2", "NIST AC-5", "NIST AU-9", "CIS Benchmarks"],
+        "summary": {
+            "total_attestations": len(rows),
+            "expired_attestations": expired,
+            "sod_violations": sod_violations,
+            "missing_evidence_sha": missing_evidence_sha,
+            "pending_proposals": pending_proposals,
+        },
+        "findings": findings[:50],
+    }
+
+
+def _cis_manual_attestation_md(rep: dict) -> str:
+    s = rep["summary"]
+    lines = [
+        f"# CIS Benchmark Manual Attestation & Evidence Currency Audit ({rep['grade']} — {rep['score']}/100)",
+        "",
+        f"- Attestations: {s['total_attestations']} (expired: {s['expired_attestations']}, pending: {s['pending_proposals']})",
+        f"- SoD self-approvals: {s['sod_violations']} | Approved missing evidence SHA: {s['missing_evidence_sha']}",
+        "",
+    ]
+    for f in rep["findings"][:20]:
+        lines.append(f"- **[{f['severity'].upper()}]** `{f['item']}` ({f['control']}): {f['issue']}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/compliance/cis-manual-attestation-audit")
+def api_v1_cis_manual_attestation_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from app.p4 import tenancy as _ten
+    tok = _ten.api_auth(request, "compliance:read")
+    rep = audit_cis_manual_attestation(org_id=tok.get("org_id"))
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_cis_manual_attestation_md(rep), media_type="text/markdown")
+    return JSONResponse(rep)

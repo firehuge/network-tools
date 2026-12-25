@@ -358,3 +358,90 @@ def copy_retry(request: Request, cid: int, u=Depends(user)):
     from . import fwretrieve
     fwretrieve._same_origin(request)
     aid = retry_copy(cid, u); return go(f"/netcfg/{aid}", f"Copy #{cid} re-queued")
+
+
+# ── Pillar 87: Off-Box Config Replication & Transfer Integrity Auditor ───────
+def audit_offbox_config_replication(org_id: int | None = None) -> dict:
+    from app import db as _db
+    if org_id is not None:
+        dests = _db.q("SELECT id, label, kind, tls_verify, enabled, last_test_ok FROM cfg_destinations WHERE org_id=? OR org_id IS NULL", (org_id,))
+        copies = _db.q("SELECT id, asset_id, dest_id, status, last_error, verified_sha FROM cfg_copies WHERE org_id=? OR org_id IS NULL ORDER BY id DESC LIMIT 500", (org_id,))
+    else:
+        dests = _db.q("SELECT id, label, kind, tls_verify, enabled, last_test_ok FROM cfg_destinations")
+        copies = _db.q("SELECT id, asset_id, dest_id, status, last_error, verified_sha FROM cfg_copies ORDER BY id DESC LIMIT 500")
+
+    insecure_tls_dests = 0
+    failed_test_dests = 0
+    failed_copies = 0
+    unverified_sha_copies = 0
+    findings = []
+
+    for d in dests:
+        if int(d.get("enabled") or 0) == 0:
+            continue
+        if int(d.get("tls_verify") if d.get("tls_verify") is not None else 1) == 0:
+            insecure_tls_dests += 1
+            findings.append({"severity": "high", "control": "NIST SC-8 / CP-9",
+                             "item": f"cfg-dest:{d.get('label') or d.get('id')}",
+                             "issue": "Off-box config replication destination has TLS verification disabled"})
+        if d.get("last_test_ok") is not None and int(d.get("last_test_ok")) == 0:
+            failed_test_dests += 1
+            findings.append({"severity": "high", "control": "NIST CP-9",
+                             "item": f"cfg-dest:{d.get('label') or d.get('id')}",
+                             "issue": "Off-box config replication destination failed last connectivity test"})
+
+    for c in copies:
+        st = (c.get("status") or "").lower()
+        if st in ("failed", "error", "dead") or (c.get("last_error") or "").strip():
+            failed_copies += 1
+            findings.append({"severity": "high", "control": "NIST CP-9 / CM-3",
+                             "item": f"cfg-copy:{c.get('id')}:asset:{c.get('asset_id')}",
+                             "issue": f"Off-box config replication failed ({c.get('status') or 'error'})"})
+        if st in ("ok", "done", "copied", "completed") and not (c.get("verified_sha") or "").strip():
+            unverified_sha_copies += 1
+            findings.append({"severity": "medium", "control": "NIST SI-7 / CP-9",
+                             "item": f"cfg-copy:{c.get('id')}",
+                             "issue": "Completed off-box config copy missing verified SHA checksum"})
+
+    score = max(0, 100 - insecure_tls_dests * 18 - failed_test_dests * 15 - min(failed_copies, 5) * 12 - min(unverified_sha_copies, 5) * 6)
+    grade = "PASS" if score >= 85 else ("WARN" if score >= 65 else "FAIL")
+    return {
+        "pillar": "offbox_config_replication",
+        "score": score,
+        "grade": grade,
+        "controls": ["NIST CP-9", "NIST SC-8", "NIST SI-7", "CIS v8 11.4"],
+        "summary": {
+            "total_destinations": len(dests),
+            "total_copies_checked": len(copies),
+            "insecure_tls_destinations": insecure_tls_dests,
+            "failed_test_destinations": failed_test_dests,
+            "failed_copies": failed_copies,
+            "unverified_sha_copies": unverified_sha_copies,
+        },
+        "findings": findings[:50],
+    }
+
+
+def _offbox_config_replication_md(rep: dict) -> str:
+    s = rep["summary"]
+    lines = [
+        f"# Off-Box Config Replication & Transfer Integrity Audit ({rep['grade']} — {rep['score']}/100)",
+        "",
+        f"- Destinations: {s['total_destinations']} (insecure TLS: {s['insecure_tls_destinations']}, failed test: {s['failed_test_destinations']})",
+        f"- Copies checked: {s['total_copies_checked']} (failed: {s['failed_copies']}, unverified SHA: {s['unverified_sha_copies']})",
+        "",
+    ]
+    for f in rep["findings"][:20]:
+        lines.append(f"- **[{f['severity'].upper()}]** `{f['item']}` ({f['control']}): {f['issue']}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/compliance/offbox-config-replication-audit")
+def api_v1_offbox_config_replication_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from app.p4 import tenancy as _ten
+    tok = _ten.api_auth(request, "compliance:read")
+    rep = audit_offbox_config_replication(org_id=tok.get("org_id"))
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_offbox_config_replication_md(rep), media_type="text/markdown")
+    return JSONResponse(rep)

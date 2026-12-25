@@ -155,6 +155,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/compliance/audit-windows/{wid}/pbc` | `compliance:read` | List provided-by-client (PBC) request checklist items of an assessment window |
 | `POST /api/v1/compliance/audit-windows/{wid}/pbc` | `compliance:write` | Add a provided-by-client (PBC) request to an assessment window |
 | `GET /api/v1/compliance/auto-evidence` | `compliance:read` | List automated SHA-256 compliance evidence events (CM-3, SI-2, CP-9) |
+| `GET /api/v1/compliance/auto-evidence-freshness-audit` | `compliance:read` | Automated evidence collection freshness, SHA-256 integrity & vault-link auditor (JSON or Markdown) |
 | `GET /api/v1/compliance/backup-job-health-audit` | `compliance:read` | Enterprise backup job SLA, RPO breach, TLS verification & run-health auditor (JSON or Markdown) |
 | `GET /api/v1/compliance/backup-restore-resilience-audit` | `compliance:read` | Audit Backup Transport TLS, Job Freshness, Restore Integrity, Audit-Chain Parity & Automated Drill Schedules (NIST CP-9/CP-9(1)/CP-10, ISO 27001 A.8.13, SOC 2 A1.2) |
 | `GET /api/v1/compliance/backup-restore-tests` | `compliance:read` | List NIST CP-9/CP-10 automated backup restore-test compliance evidence |
@@ -170,6 +171,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/compliance/checklists/imported` | `compliance:read` | List org-scoped imported SCSEM and custom agency checklists |
 | `GET /api/v1/compliance/checklists/imported/{cid}` | `compliance:read` | Get one imported agency checklist with items and rollup |
 | `GET /api/v1/compliance/cis-controls-rollup-audit` | `compliance:read` | Audit CIS Critical Security Controls v8 IG1/IG2/IG3 Safeguard Mapping Coverage & Rollup Freshness |
+| `GET /api/v1/compliance/cis-manual-attestation-audit` | `compliance:read` | CIS benchmark manual attestation expiry, SoD self-approval & evidence SHA auditor (JSON or Markdown) |
 | `GET /api/v1/compliance/cloud-posture` | `compliance:read` | List deterministic multi-cloud posture findings across AWS, Azure, and GCP inventory |
 | `GET /api/v1/compliance/cmdb-sync-integrity-audit` | `compliance:read` | Audit CIS Control 1 / ITIL CMDB Reconciliation Run Reliability, Weekly Freshness & Per-Asset Sync Errors |
 | `GET /api/v1/compliance/cmmc-sprs-readiness-audit` | `compliance:read` | Audit 32 CFR Part 170 CMMC 2.0 SSP Presence, SPRS Conditional Score Floor, 180-Day POA&M Closeout & Executive Affirmation SoD |
@@ -207,6 +209,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/compliance/identity-zero-trust-audit` | `compliance:read` | Audit Identity, MFA enforcement, privileged sprawl, and API token TTLs (NIST SP 800-53 AC-2/AC-6/IA-2(1), CISA ZTMM) |
 | `GET /api/v1/compliance/inbound-webhook-security-audit` | `compliance:read` | Audit Inbound HMAC-SHA256 Webhook Secret Rotation, Dormancy, Source Attribution & Replay-Cache Health (NIST IA-3/SC-8/SI-10, OWASP API2) |
 | `GET /api/v1/compliance/incident-sla-audit` | `compliance:read` | Audit Incident Response SLAs, DFARS 7012 / CISA CIRCIA 72-hour reporting compliance, and FedRAMP vulnerability remediation windows |
+| `GET /api/v1/compliance/infra-topology-integrity-audit` | `compliance:read` | Infrastructure topology discovery freshness, error & unmatched CMDB neighbor auditor (JSON or Markdown) |
 | `GET /api/v1/compliance/ir-runbook-readiness-audit` | `compliance:read` | Audit Incident Response Playbook Ownership, Annual Review Freshness, Tabletop Drill Cadence, AAR Evidence & DFARS 72h Clocks (NIST IR-3/IR-4/IR-8, DFARS 7012) |
 | `GET /api/v1/compliance/itil-iso20k` | `compliance:read` | List ITIL 4 practice mappings and ISO/IEC 20000-1:2018 clause crosswalks with org-scoped readiness |
 | `GET /api/v1/compliance/kev-patch-sla-audit` | `compliance:read` | Audit CISA BOD 22-01 Known Exploited Vulnerabilities Patch-SLA, Ransomware Exposure & POA&M Promotion Gaps (NIST RA-5/SI-2/CA-5) |
@@ -218,6 +221,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/compliance/nist-oscal-status` | `compliance:read` | Get NIST SP 800-53 Rev 5 OSCAL catalog status and filterable control browser |
 | `POST /api/v1/compliance/nist-oscal-sync` | `compliance:write` | Sync public-domain NIST SP 800-53 Rev 5 OSCAL JSON catalog |
 | `GET /api/v1/compliance/ntp-time-sync-audit` | `compliance:read` | Audit Server NTP Time-Sync Redundancy, Authoritative Stratum Upstreams & Chrony Daemon Integrity (NIST AU-8/AU-8(1), PCI DSS 10.6, SOC 2 CC7.2) |
+| `GET /api/v1/compliance/offbox-config-replication-audit` | `compliance:read` | Off-box config replication destination TLS, transfer health & SHA verification auditor (JSON or Markdown) |
 | `GET /api/v1/compliance/overlays` | `compliance:read` | List FedRAMP Rev 5 and DoD IL4/IL5 OSCAL 1.2.3 overlays |
 | `GET /api/v1/compliance/overlays/{key}` | `compliance:read` | Evaluate one FedRAMP/DoD overlay or export its OSCAL 1.2.3 profile |
 | `GET /api/v1/compliance/password-policy-hygiene-audit` | `compliance:read` | Audit Password Length, Breached-Password Blocklist, Break-Glass Exemptions & Credential Age Hygiene (NIST 800-63B-4, IA-5(1), CIS) |
@@ -257,6 +261,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/compliance/vendor-risk` | `compliance:write` | Create a third-party vendor risk profile with optional initial attestation |
 | `GET /api/v1/compliance/vendor-risk-attestation-audit` | `compliance:read` | Audit NIST SP 800-161 / SOC 2 CC9.2 Third-Party Vendor SOC 2 / ISO / FedRAMP Attestation Expiration & Review Cadence |
 | `GET /api/v1/compliance/vuln-scan-hostkey-audit` | `compliance:read` | Audit Vulnerability Scanner SLA (CISA KEV, Critical CVSS, High EPSS), Scan Run Coverage & SSH Host-Key Cryptographic Hygiene (NIST RA-5/SI-2/SC-13) |
+| `GET /api/v1/compliance/workload-segmentation-matrix-audit` | `compliance:read` | Server workload micro-segmentation matrix policy violations & audit freshness auditor (JSON or Markdown) |
 | `GET /api/v1/configs` | `configs:read` | List configuration backups |
 | `GET /api/v1/configs/changes` | `configs:read` | List config change checks |
 | `GET /api/v1/configs/{vid}` | `configs:read` | Get one configuration backup |

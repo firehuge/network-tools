@@ -2414,6 +2414,7 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
     from . import snmptraps as _snmp
     from . import chgctl as _chgctl
     from . import cisrollup as _cisr, backups as _bkp, cfgchanges as _cc, certmon as _cm, svcmon as _sm, syslogd as _sl
+    from . import cisrollup as _cisr, backups as _bkp, cfgchanges as _cc, certmon as _cm, svcmon as _sm, syslogd as _sl, auto_evidence as _aev, cfgcopy as _ccopy, cisattest as _cat, segmentation_matrix as _segm, topo as _topo
 
     limit_n = max(5, min(int(top_n or 15), 50))
     now_dt = datetime.now(timezone.utc)
@@ -2504,6 +2505,11 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("server_cert_watch", "Server TLS Certificate Watch & Expiry Hygiene", "NIST SP 800-53 SC-17/SC-8/SC-13 / CIS 3.10", "/api/v1/compliance/server-cert-watch-audit", lambda: _cm.audit_server_cert_watch()),
         ("server_service_watch", "Critical Server Service Availability & Watchlist", "NIST SP 800-53 CP-10/SI-7/SI-4 / CIS 4.8", "/api/v1/compliance/server-service-watch-audit", lambda: _sm.audit_server_service_watch()),
         ("server_syslog_hygiene", "Server Syslog Ingestion & Alert-Rule Hygiene", "NIST SP 800-53 AU-6/AU-3 / OMB M-21-31", "/api/v1/compliance/server-syslog-hygiene-audit", lambda: _sl.audit_server_syslog_hygiene()),
+        ("auto_evidence_freshness", "Automated Evidence Collection Freshness & Coverage", "NIST SP 800-53 CA-7/AU-9 / FedRAMP ConMon", "/api/v1/compliance/auto-evidence-freshness-audit", lambda: _aev.audit_auto_evidence_freshness()),
+        ("offbox_config_replication", "Off-Box Config Replication & Transfer Integrity", "NIST SP 800-53 CP-9/SC-8/SI-7 / CIS 11.4", "/api/v1/compliance/offbox-config-replication-audit", lambda: _ccopy.audit_offbox_config_replication()),
+        ("cis_manual_attestation_hygiene", "CIS Benchmark Manual Attestation & Evidence Currency", "NIST SP 800-53 CA-2/AC-5/AU-9 / CIS", "/api/v1/compliance/cis-manual-attestation-audit", lambda: _cat.audit_cis_manual_attestation()),
+        ("workload_segmentation_matrix", "Server Workload Micro-Segmentation Matrix Compliance", "NIST SP 800-207 / SC-7 / PCI-DSS 4.0", "/api/v1/compliance/workload-segmentation-matrix-audit", lambda: _segm.audit_workload_segmentation_matrix()),
+        ("infra_topology_integrity", "Infrastructure Topology Discovery & Asset-Link Integrity", "NIST SP 800-53 CM-8 / CISA BOD 23-01", "/api/v1/compliance/infra-topology-integrity-audit", lambda: _topo.audit_infra_topology_integrity()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
