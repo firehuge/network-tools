@@ -26,6 +26,7 @@ V7_MILESTONE = "8.0.0-beta.1"
 V8_MILESTONE = "9.5.0-beta.1"
 V9_MILESTONE = "12.0.0-beta.1"
 V10_MILESTONE = "13.0.0-beta.1"
+V11_MILESTONE = "14.0.0-beta.1"
 CERT_PACK_VERSION = "v6"
 DEFAULT_ORG_LABEL = "MMIT Enterprise"
 BT = chr(96)
@@ -2265,6 +2266,179 @@ def v10_global_sector_rollups():
     return out
 
 
+
+V11_TABLES = (
+    "k_dora_ict_tp_arrangements", "k_itar_ear_export_programs", "k_nispom_fcl_foci_facilities",
+    "k_ssdf_eo14028_attestations", "k_gdpr_cpra_privacy_programs",
+)
+V11_ENDPOINTS = (
+    "GET /api/v1/contracts/dora-ict-tlpt-register-audit",
+    "GET /api/v1/contracts/itar-ear-export-control-audit",
+    "GET /api/v1/contracts/nispom-fcl-foci-insider-audit",
+    "GET /api/v1/contracts/ssdf-eo14028-sbom-attest-audit",
+    "GET /api/v1/contracts/gdpr-cpra-privacy-dsar-audit",
+)
+V11_ROLLUP_KEYS = (
+    "dora_ict_tlpt", "itar_ear_export", "nispom_fcl_foci", "ssdf_eo14028_sbom", "gdpr_cpra_privacy",
+)
+_V11_ITAR_REGIMES = ("itar_usml", "dual_itar_ear")
+_V11_SVA_BAD = ("marginal", "unsatisfactory")
+_V11_SBOM_OK = ("cyclonedx", "spdx")
+
+
+def v11_defense_supply_privacy_rollups():
+    """Live 13.4.0-14.0.0 defense, financial resilience, software supply-chain and global privacy rollups: EU DORA ICT third-party RoI / TLPT, ITAR / EAR export control, NISPOM FCL / FOCI / DCSA SVA, CISA SSDF / EO 14028 SBOM attestations and GDPR / CPRA privacy programs."""
+    dora = _static_rows(
+        "SELECT supports_cif, roi_complete, art30_contract_clauses_signed, tlpt_required, last_tlpt_date, "
+        "art19_incident_sla_hours, subcontractor_chain_mapped, rto_hours, rto_target_hours "
+        "FROM k_dora_ict_tp_arrangements"
+    )
+    itar = _static_rows(
+        "SELECT regime, us_person_enclave_enforced, foreign_national_deemed_export_unauth, "
+        "empowered_official_assigned, annual_training_pct, open_vsd_count FROM k_itar_ear_export_programs"
+    )
+    nispom = _static_rows(
+        "SELECT fso_assigned, itpso_assigned, sf328_current, dcsa_sva_rating, open_sva_findings, "
+        "dd254_flowdown_gaps FROM k_nispom_fcl_foci_facilities"
+    )
+    ssdf = _static_rows(
+        "SELECT cisa_form_signed, sbom_format, vex_published, release_signed_crypto, open_cisa_kev_count, "
+        "build_env_isolated FROM k_ssdf_eo14028_attestations"
+    )
+    gdpr = _static_rows(
+        "SELECT dpo_appointed, dpia_required, dpia_completed, cross_border_transfer, scc_tia_valid, "
+        "overdue_dsar_count, breach_notify_sla_hours, subprocessor_dpa_gaps FROM k_gdpr_cpra_privacy_programs"
+    )
+
+    def dora_roi(r):
+        return _flag(r.get("roi_complete"), 0) == 0
+
+    def dora_art30(r):
+        return _flag(r.get("supports_cif"), 0) == 1 and _flag(r.get("art30_contract_clauses_signed"), 0) == 0
+
+    def dora_art19(r):
+        return _f(r.get("art19_incident_sla_hours")) > 4
+
+    def dora_gap(r):
+        return (dora_roi(r) or dora_art30(r) or dora_art19(r)
+                or (_flag(r.get("supports_cif"), 0) == 1 and _flag(r.get("subcontractor_chain_mapped"), 0) == 0)
+                or _f(r.get("rto_hours")) > _f(r.get("rto_target_hours")))
+
+    def itar_deemed(r):
+        return _f(r.get("foreign_national_deemed_export_unauth")) > 0
+
+    def itar_enclave(r):
+        return _s(r.get("regime")) in _V11_ITAR_REGIMES and _flag(r.get("us_person_enclave_enforced"), 0) == 0
+
+    def itar_vsd(r):
+        return _f(r.get("open_vsd_count")) > 0
+
+    def itar_gap(r):
+        return (itar_deemed(r) or itar_enclave(r) or itar_vsd(r)
+                or (_s(r.get("regime")) in _V11_ITAR_REGIMES and _flag(r.get("empowered_official_assigned"), 0) == 0)
+                or _f(r.get("annual_training_pct")) < 85)
+
+    def ni_fso(r):
+        return _flag(r.get("fso_assigned"), 0) == 0
+
+    def ni_itpso(r):
+        return _flag(r.get("itpso_assigned"), 0) == 0
+
+    def ni_sf328(r):
+        return _flag(r.get("sf328_current"), 0) == 0
+
+    def ni_sva(r):
+        return _s(r.get("dcsa_sva_rating")) in _V11_SVA_BAD
+
+    def ni_gap(r):
+        return (ni_fso(r) or ni_itpso(r) or ni_sf328(r) or ni_sva(r)
+                or _f(r.get("open_sva_findings")) > 0 or _f(r.get("dd254_flowdown_gaps")) > 0)
+
+    def ss_unsigned(r):
+        return _flag(r.get("cisa_form_signed"), 0) == 0
+
+    def ss_sbom(r):
+        return _s(r.get("sbom_format")).replace("-", "") not in _V11_SBOM_OK
+
+    def ss_kev(r):
+        return _f(r.get("open_cisa_kev_count")) > 0
+
+    def ss_build(r):
+        return _flag(r.get("build_env_isolated"), 0) == 0
+
+    def ss_gap(r):
+        return (ss_unsigned(r) or ss_sbom(r) or ss_kev(r) or ss_build(r)
+                or _flag(r.get("release_signed_crypto"), 0) == 0)
+
+    def gd_dpia(r):
+        return _flag(r.get("dpia_required"), 0) == 1 and _flag(r.get("dpia_completed"), 0) == 0
+
+    def gd_xborder(r):
+        return _flag(r.get("cross_border_transfer"), 0) == 1 and _flag(r.get("scc_tia_valid"), 0) == 0
+
+    def gd_breach(r):
+        return _f(r.get("breach_notify_sla_hours")) > 72
+
+    def gd_dsar(r):
+        return _f(r.get("overdue_dsar_count")) > 0
+
+    def gd_gap(r):
+        return gd_dpia(r) or gd_xborder(r) or gd_breach(r) or gd_dsar(r) or _f(r.get("subprocessor_dpa_gaps")) > 0
+
+    def n(rows, fn):
+        return sum(1 for r in rows if fn(r))
+
+    entries = [
+        {"total": len(dora), "arrangements_missing_roi": n(dora, dora_roi),
+         "cif_arrangements_missing_art30_clauses": n(dora, dora_art30),
+         "arrangements_breaching_art19_4h_sla": n(dora, dora_art19), "gaps": n(dora, dora_gap)},
+        {"total": len(itar), "programs_with_unauthorized_deemed_exports": n(itar, itar_deemed),
+         "itar_programs_without_us_person_enclave": n(itar, itar_enclave),
+         "programs_with_open_voluntary_disclosures": n(itar, itar_vsd), "gaps": n(itar, itar_gap)},
+        {"total": len(nispom), "facilities_without_fso": n(nispom, ni_fso),
+         "facilities_without_itpso": n(nispom, ni_itpso), "facilities_with_stale_sf328": n(nispom, ni_sf328),
+         "facilities_with_marginal_or_unsatisfactory_sva": n(nispom, ni_sva), "gaps": n(nispom, ni_gap)},
+        {"total": len(ssdf), "products_with_unsigned_cisa_attestation": n(ssdf, ss_unsigned),
+         "products_without_sbom": n(ssdf, ss_sbom), "products_with_open_cisa_kev": n(ssdf, ss_kev),
+         "products_with_build_env_not_isolated": n(ssdf, ss_build), "gaps": n(ssdf, ss_gap)},
+        {"total": len(gdpr), "programs_missing_required_dpia": n(gdpr, gd_dpia),
+         "programs_with_invalid_cross_border_transfer": n(gdpr, gd_xborder),
+         "programs_breaching_72h_breach_sla": n(gdpr, gd_breach),
+         "programs_with_overdue_dsars": n(gdpr, gd_dsar), "gaps": n(gdpr, gd_gap)},
+    ]
+    labels = (
+        "EU DORA (Regulation 2022/2554) ICT Third-Party Register of Information, TLPT & Major ICT Incident Readiness",
+        "ITAR (22 CFR Parts 120-130) & EAR (15 CFR Parts 730-774) Export Control & Deemed-Export Programs",
+        "NISPOM (32 CFR Part 117) Facility Clearance, FOCI Mitigation, Insider Threat & DCSA SVA Facilities",
+        "CISA Secure Software Development Attestation (EO 14028 / OMB M-22-18 / NIST SP 800-218 SSDF), SBOM / VEX & SLSA",
+        "GDPR (EU 2016/679) & US Multi-State Privacy (CCPA / CPRA) ROPA, DPIA, Cross-Border SCC / TIA & DSAR Programs",
+    )
+    present = [_table_present(t) for t in V11_TABLES]
+    out = {}
+    for i, key in enumerate(V11_ROLLUP_KEYS):
+        e = dict(entries[i])
+        e.update({"domain": labels[i], "table": V11_TABLES[i], "endpoint": V11_ENDPOINTS[i],
+                  "table_present": present[i]})
+        out[key] = e
+    net = _network_posture_domains()
+    srv = _server_posture_pillars()
+    out.update({
+        "v11_milestone": V11_MILESTONE,
+        "cert_pack_version": "v11",
+        "auditors_total": len(V11_ROLLUP_KEYS),
+        "tables_present_count": sum(1 for p in present if p),
+        "auditors_with_records": sum(1 for e in entries if e["total"] > 0),
+        "records_total": sum(e["total"] for e in entries),
+        "gaps_total": sum(e["gaps"] for e in entries),
+        "network_posture_domains": net,
+        "server_posture_pillars": srv,
+        "combined_posture_domains_and_pillars": net + srv,
+        "posture_scale_label": f"{net + srv} Combined Posture Domains & Pillars ({net} Network + {srv} Server)",
+        "milestone_posture_target": "340+ Combined Posture Domains & Pillars (100 Network + 240+ Server)",
+    })
+    return out
+
+
 def build_enterprise_certification_pack(org_label=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -2288,6 +2462,7 @@ def build_enterprise_certification_pack(org_label=None):
     v8 = v8_milestone_metrics()
     v9 = v9_regulated_enterprise_rollups()
     v10 = v10_global_sector_rollups()
+    v11 = v11_defense_supply_privacy_rollups()
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -2334,6 +2509,7 @@ def build_enterprise_certification_pack(org_label=None):
         "v8_milestone": V8_MILESTONE,
         "v9_milestone": V9_MILESTONE,
         "v10_milestone": V10_MILESTONE,
+        "v11_milestone": V11_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -2360,6 +2536,7 @@ def build_enterprise_certification_pack(org_label=None):
         "v8_milestone_metrics": v8,
         "v9_regulated_enterprise_rollups": v9,
         "v10_global_sector_rollups": v10,
+        "v11_defense_supply_privacy_rollups": v11,
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",
@@ -2431,6 +2608,7 @@ def render_certification_pack_markdown(rep):
         f"**Certification Pack v8 Milestone:** {rep.get('v8_milestone', V8_MILESTONE)} (Ed25519-Signed Milestone 9.5.0-beta.1)",
         f"**Certification Pack v9 Milestone:** {rep.get('v9_milestone', V9_MILESTONE)} (Ed25519-Signed Milestone 12.0.0-beta.1)",
         f"**Certification Pack v10 Milestone:** {rep.get('v10_milestone', V10_MILESTONE)} (Ed25519-Signed Milestone 13.0.0-beta.1, 300+ Combined Posture Domains & Pillars)",
+        f"**Certification Pack v11 Milestone:** {rep.get('v11_milestone', V11_MILESTONE)} (Ed25519-Signed Milestone 14.0.0-beta.1, 340+ Combined Posture Domains & Pillars)",
         "",
         f"Pillars: {s['pillars_total']} | Certified ready: {s['certified_ready']} | Remediation required: {s['remediation_required']} | "
         f"Critical blockers: {s['critical_blocker']} | Evidence records: {s['evidence_total']}",
@@ -2656,6 +2834,50 @@ def render_certification_pack_markdown(rep):
                   f"| Network & firewall posture index domains (live, v10) | {v10.get('network_posture_domains', 0)} |",
                   f"| Server & infrastructure posture index pillars (live, v10) | {v10.get('server_posture_pillars', 0)} |",
                   f"| Combined posture domains & pillars (live, v10) | {v10.get('combined_posture_domains_and_pillars', 0)} |"]
+    v11 = rep.get("v11_defense_supply_privacy_rollups") or {}
+    if v11:
+        def _v11_note(key):
+            e = v11.get(key) or {}
+            return "live" if e.get("table_present") else "not yet provisioned"
+        do = v11.get("dora_ict_tlpt") or {}
+        it = v11.get("itar_ear_export") or {}
+        ns = v11.get("nispom_fcl_foci") or {}
+        sd = v11.get("ssdf_eo14028_sbom") or {}
+        gp = v11.get("gdpr_cpra_privacy") or {}
+        lines += ["", f"## Milestone {rep.get('v11_milestone', V11_MILESTONE)} (Cert Pack v11) Defense, Supply-Chain & Global Privacy Rollup", "",
+                  f"Target milestone: **{v11.get('milestone_posture_target', '340+ Combined Posture Domains & Pillars')}**. "
+                  f"Live posture scale: **{v11.get('posture_scale_label', '')}**.", "",
+                  "| Metric | Live Value |", "|---|---|",
+                  f"| EU DORA ICT third-party arrangements ({BT}k_dora_ict_tp_arrangements{BT}, {_v11_note('dora_ict_tlpt')}) | {do.get('total', 0)} |",
+                  f"| Arrangements missing the Art. 28(3) Register of Information | {do.get('arrangements_missing_roi', 0)} |",
+                  f"| CIF arrangements missing signed Art. 30 contract clauses | {do.get('cif_arrangements_missing_art30_clauses', 0)} |",
+                  f"| Arrangements with an Art. 19 notification SLA above 4 hours | {do.get('arrangements_breaching_art19_4h_sla', 0)} |",
+                  f"| ITAR / EAR export control programs ({BT}k_itar_ear_export_programs{BT}, {_v11_note('itar_ear_export')}) | {it.get('total', 0)} |",
+                  f"| Programs with unauthorized foreign-national deemed exports | {it.get('programs_with_unauthorized_deemed_exports', 0)} |",
+                  f"| ITAR programs without an enforced US-person enclave | {it.get('itar_programs_without_us_person_enclave', 0)} |",
+                  f"| Programs with open voluntary disclosures | {it.get('programs_with_open_voluntary_disclosures', 0)} |",
+                  f"| NISPOM FCL / FOCI facilities ({BT}k_nispom_fcl_foci_facilities{BT}, {_v11_note('nispom_fcl_foci')}) | {ns.get('total', 0)} |",
+                  f"| Facilities without an assigned FSO | {ns.get('facilities_without_fso', 0)} |",
+                  f"| Facilities without an assigned ITPSO | {ns.get('facilities_without_itpso', 0)} |",
+                  f"| Facilities with a stale or incomplete SF 328 | {ns.get('facilities_with_stale_sf328', 0)} |",
+                  f"| Facilities with a Marginal or Unsatisfactory DCSA SVA rating | {ns.get('facilities_with_marginal_or_unsatisfactory_sva', 0)} |",
+                  f"| CISA SSDF / EO 14028 software attestations ({BT}k_ssdf_eo14028_attestations{BT}, {_v11_note('ssdf_eo14028_sbom')}) | {sd.get('total', 0)} |",
+                  f"| Products with an unsigned CISA self-attestation | {sd.get('products_with_unsigned_cisa_attestation', 0)} |",
+                  f"| Products without a CycloneDX or SPDX SBOM | {sd.get('products_without_sbom', 0)} |",
+                  f"| Products with open CISA KEV vulnerabilities | {sd.get('products_with_open_cisa_kev', 0)} |",
+                  f"| Products with a build environment that is not isolated | {sd.get('products_with_build_env_not_isolated', 0)} |",
+                  f"| GDPR / CPRA privacy programs ({BT}k_gdpr_cpra_privacy_programs{BT}, {_v11_note('gdpr_cpra_privacy')}) | {gp.get('total', 0)} |",
+                  f"| Programs missing a required DPIA | {gp.get('programs_missing_required_dpia', 0)} |",
+                  f"| Programs with an invalid cross-border transfer mechanism | {gp.get('programs_with_invalid_cross_border_transfer', 0)} |",
+                  f"| Programs with a breach notification SLA above 72 hours | {gp.get('programs_breaching_72h_breach_sla', 0)} |",
+                  f"| Programs with overdue DSARs | {gp.get('programs_with_overdue_dsars', 0)} |",
+                  f"| Defense, supply-chain & global privacy auditors (v11) | {v11.get('auditors_total', 0)} |",
+                  f"| Defense, supply-chain & global privacy tables present (v11) | {v11.get('tables_present_count', 0)} |",
+                  f"| Defense, supply-chain & global privacy records (v11) | {v11.get('records_total', 0)} |",
+                  f"| Defense, supply-chain & global privacy gaps (v11) | {v11.get('gaps_total', 0)} |",
+                  f"| Network & firewall posture index domains (live, v11) | {v11.get('network_posture_domains', 0)} |",
+                  f"| Server & infrastructure posture index pillars (live, v11) | {v11.get('server_posture_pillars', 0)} |",
+                  f"| Combined posture domains & pillars (live, v11) | {v11.get('combined_posture_domains_and_pillars', 0)} |"]
     lines += ["", "## Attestation Manifest", "", "| Evidence Endpoint | Domain | Frameworks |", "|---|---|---|"]
     for a in rep["attestation_manifest"]:
         lines.append(f"| {BT}{a['endpoint']}{BT} | {_md(a['domain'])} | {_md(', '.join(a['frameworks']))} |")

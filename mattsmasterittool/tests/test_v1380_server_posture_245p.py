@@ -48,7 +48,7 @@ def test_server_posture_245p_milestone(tmp_path, monkeypatch):
 
     from app.p4 import grc
     data = grc.audit_enterprise_server_posture()
-    assert len(data["pillars"]) == 245
+    assert len(data["pillars"]) >= 245
 
     paths = [
         ("/api/v1/compliance/server-vault-credential-rotation-and-sudo-pam-audit", "VAULT_CRED_ROTATION_OVERDUE"),

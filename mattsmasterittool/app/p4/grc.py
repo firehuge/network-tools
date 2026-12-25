@@ -1336,7 +1336,7 @@ def audit_identity_zero_trust(max_token_days: int = 90) -> dict:
             "broad_api_clients": len(broad_clients),
             "long_lived_tokens": long_lived_tokens,
             "expired_tokens": expired_tokens,
-            "findings_count": len(findings),
+            "finding_count": len(findings),
         },
         "findings": findings,
     }
@@ -1601,7 +1601,7 @@ def audit_change_control_cm3() -> dict:
             "failed_automation_jobs": len(failed_jobs),
             "unlinked_live_jobs": len(unlinked_live_jobs),
             "automation_success_pct": job_success_pct,
-            "findings_count": len(findings),
+            "finding_count": len(findings),
         },
         "findings": findings,
     }
@@ -1891,7 +1891,7 @@ def audit_log_retention_au11(min_active_days: int = 365, fti_years: int = 7) -> 
             "hours_since_last_event": hours_since_last,
             "fti_org_count": len(fti_orgs),
             "required_retention_days": required_retention_days,
-            "findings_count": len(findings),
+            "finding_count": len(findings),
         },
         "findings": findings,
     }
@@ -2665,6 +2665,11 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("server_agent_script_job_approval_and_failure_audit", "Remote Agent Script Dual-Control Approval & Exit Status", "NIST CM-3 / Privileged Automation Control", "/api/v1/compliance/server-agent-script-job-approval-and-failure-audit", lambda: audit_server_agent_script_job_approval_and_failure_audit()),
         ("server_host_security_patch_backlog_and_reboot_audit", "Host OS Security Patch Backlog, Reboot Pending & Errors", "CIS 7 / NIST SI-2 Flaw Remediation", "/api/v1/compliance/server-host-security-patch-backlog-and-reboot-audit", lambda: audit_server_host_security_patch_backlog_and_reboot_audit()),
         ("server_access_review_campaign_overdue_and_attestation_audit", "Access Review Overdue Campaigns & SHA-256 Attestation", "SOC 2 CC6.2 / NIST AC-2(3) Access Reviews", "/api/v1/compliance/server-access-review-campaign-overdue-and-attestation-audit", lambda: audit_server_access_review_campaign_overdue_and_attestation_audit()),
+        ("server_agent_exposed_wildcard_listeners_audit", "Endpoint Risky Wildcard Listening Ports & Unattributed Sockets", "CIS 4 / NIST CM-7 Least Functionality", "/api/v1/compliance/server-agent-exposed-wildcard-listeners-audit", lambda: audit_server_agent_exposed_wildcard_listeners_audit()),
+        ("server_agent_endpoint_hygiene_critical_findings_audit", "Endpoint Host Hygiene Critical & High Findings", "CIS 5 / NIST CM-6 Endpoint Hardening", "/api/v1/compliance/server-agent-endpoint-hygiene-critical-findings-audit", lambda: audit_server_agent_endpoint_hygiene_critical_findings_audit()),
+        ("server_ssp_control_narrative_evidence_and_poam_audit", "SSP Control Narrative Completeness, Evidence & POA&M Links", "FedRAMP SSP / NIST PL-2 System Security Plan", "/api/v1/compliance/server-ssp-control-narrative-evidence-and-poam-audit", lambda: audit_server_ssp_control_narrative_evidence_and_poam_audit()),
+        ("server_ad_directory_ldaps_tls_and_ca_pinning_audit", "Active Directory LDAPS Transport Security & CA Pinning", "NIST SC-8 / Directory Bind Hardening", "/api/v1/compliance/server-ad-directory-ldaps-tls-and-ca-pinning-audit", lambda: audit_server_ad_directory_ldaps_tls_and_ca_pinning_audit()),
+        ("server_aws_cloud_posture_critical_findings_audit", "AWS Cloud Posture Critical & High Failed Checks", "CIS AWS Foundations / NIST CM-6 Cloud Posture", "/api/v1/compliance/server-aws-cloud-posture-critical-findings-audit", lambda: audit_server_aws_cloud_posture_critical_findings_audit()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -4676,7 +4681,7 @@ def audit_ipam_switchport_hygiene() -> dict:
             "undescribed_up_ports": len(undescribed_up_ports),
         },
         "findings": findings,
-        "findings_count": len(findings),
+        "finding_count": len(findings),
     }
 
 
@@ -4791,7 +4796,7 @@ def audit_circuit_entitlement_vendor_case() -> dict:
             "untracked_vendor_cases": len(untracked_cases),
         },
         "findings": findings,
-        "findings_count": len(findings),
+        "finding_count": len(findings),
     }
 
 
@@ -4890,7 +4895,7 @@ def audit_server_tls_cert_inventory() -> dict:
             "expiring_30d_manual": len(expiring_soon),
         },
         "findings": findings,
-        "findings_count": len(findings),
+        "finding_count": len(findings),
     }
 
 
@@ -4985,7 +4990,7 @@ def audit_server_cve_kev_sla() -> dict:
             "open_high_cves": len(open_high),
         },
         "findings": findings,
-        "findings_count": len(findings),
+        "finding_count": len(findings),
     }
 
 
@@ -5081,7 +5086,7 @@ def audit_cmdb_eol_resource_saturation() -> dict:
             "unowned_assets": len(unowned),
         },
         "findings": findings,
-        "findings_count": len(findings),
+        "finding_count": len(findings),
     }
 
 
@@ -5172,7 +5177,7 @@ def audit_multicloud_account_finops() -> dict:
             "unowned_accounts": len(unowned_accts),
         },
         "findings": findings,
-        "findings_count": len(findings),
+        "finding_count": len(findings),
     }
 
 
@@ -5279,7 +5284,7 @@ def audit_core_platform_auth_ticket() -> dict:
             "unattributed_audit_rows": len(unattributed_audit),
         },
         "findings": findings,
-        "findings_count": len(findings),
+        "finding_count": len(findings),
     }
 
 
@@ -9448,6 +9453,335 @@ async def api_server_access_review_campaign_overdue_and_attestation_audit(reques
     if isinstance(err, JSONResponse):
         return err
     data = audit_server_access_review_campaign_overdue_and_attestation_audit()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(data)
+
+
+def audit_server_agent_exposed_wildcard_listeners_audit() -> dict:
+    """Pillar 246: Audit agent_listeners for risky cleartext/DB/admin ports bound to wildcard interfaces and unattributed sockets."""
+    from ..db import q as _q
+    risky_ports = {21, 23, 69, 111, 445, 2375, 3306, 5432, 6379, 9200, 11211, 27017}
+    rows = _q(
+        "SELECT id, asset_id, proto, bind_addr, port, process_name, unit_name, state "
+        "FROM agent_listeners ORDER BY id DESC LIMIT 2000"
+    )
+    findings = []
+    risky_wildcard = unattributed = 0
+    for r in rows:
+        ba = (r["bind_addr"] or "").strip()
+        port = int(r["port"] or 0)
+        proc = (r["process_name"] or "").strip()
+        res = f"asset-{r['asset_id']}:{r['proto']}/{ba}:{port}"
+        if ba in ("0.0.0.0", "::", "*") and port in risky_ports:
+            risky_wildcard += 1
+            findings.append({
+                "severity": "critical" if port in (23, 2375, 6379, 11211, 27017) else "high",
+                "code": "AGENT_RISKY_WILDCARD_LISTENER",
+                "resource": res,
+                "detail": f"Risky service port {port} ({proc or 'unknown'}) bound to wildcard {ba} on asset-{r['asset_id']}",
+                "remediation": "Bind administrative/datastore sockets to loopback or a restricted management VLAN interface.",
+            })
+        if not proc:
+            unattributed += 1
+            findings.append({
+                "severity": "medium",
+                "code": "AGENT_UNATTRIBUTED_LISTENER",
+                "resource": res,
+                "detail": f"Listening socket {res} has no attributed process_name",
+                "remediation": "Inspect socket ownership on the host and ensure agent telemetry captures process metadata.",
+            })
+    penalty = risky_wildcard * 20 + unattributed * 6
+    score = max(0, 100 - min(100, penalty))
+    status = "pass" if score >= 85 and risky_wildcard == 0 else ("warn" if score >= 60 else "fail")
+    return {
+        "pillar": "server_agent_exposed_wildcard_listeners_audit",
+        "title": "Endpoint Risky Wildcard Listening Ports & Unattributed Sockets",
+        "framework": "CIS 4 / NIST CM-7 Least Functionality",
+        "score": score,
+        "status": status,
+        "summary": {
+            "total_listeners": len(rows),
+            "risky_wildcard_listeners": risky_wildcard,
+            "unattributed_listeners": unattributed,
+            "findings_count": len(findings),
+        },
+        "findings": findings[:50],
+    }
+
+
+def audit_server_agent_endpoint_hygiene_critical_findings_audit() -> dict:
+    """Pillar 247: Audit agent_hygiene for critical and high endpoint host-hygiene findings."""
+    from ..db import q as _q
+    rows = _q(
+        "SELECT id, asset_id, kind, principal, detail, severity "
+        "FROM agent_hygiene ORDER BY id DESC LIMIT 2000"
+    )
+    findings = []
+    crit = high = 0
+    for r in rows:
+        sev = (r["severity"] or "").strip().lower()
+        res = f"asset-{r['asset_id']}:{r['kind']}:{r['principal'] or 'host'}"
+        if sev in ("critical", "crit"):
+            crit += 1
+            findings.append({
+                "severity": "critical",
+                "code": "AGENT_HYGIENE_CRITICAL_FINDING",
+                "resource": res,
+                "detail": f"Critical endpoint hygiene finding on {res}: {(r['detail'] or '')[:140]}",
+                "remediation": "Remediate the critical host hygiene defect and re-verify via endpoint agent scan.",
+            })
+        elif sev == "high":
+            high += 1
+            findings.append({
+                "severity": "high",
+                "code": "AGENT_HYGIENE_HIGH_FINDING",
+                "resource": res,
+                "detail": f"High endpoint hygiene finding on {res}: {(r['detail'] or '')[:140]}",
+                "remediation": "Resolve the high-severity host configuration drift within SLA.",
+            })
+    penalty = crit * 20 + high * 12
+    score = max(0, 100 - min(100, penalty))
+    status = "pass" if score >= 85 and crit == 0 else ("warn" if score >= 60 else "fail")
+    return {
+        "pillar": "server_agent_endpoint_hygiene_critical_findings_audit",
+        "title": "Endpoint Host Hygiene Critical & High Findings",
+        "framework": "CIS 5 / NIST CM-6 Endpoint Hardening",
+        "score": score,
+        "status": status,
+        "summary": {
+            "total_hygiene_records": len(rows),
+            "critical_findings": crit,
+            "high_findings": high,
+            "findings_count": len(findings),
+        },
+        "findings": findings[:50],
+    }
+
+
+def audit_server_ssp_control_narrative_evidence_and_poam_audit() -> dict:
+    """Pillar 248: Audit ssp_control_narratives for implemented controls missing narrative/evidence and planned/partial controls missing POA&M."""
+    from ..db import q as _q
+    rows = _q(
+        "SELECT id, control_id, framework, implementation_status, narrative_text, linked_evidence_ids, linked_poam_ids "
+        "FROM ssp_control_narratives ORDER BY id DESC LIMIT 2000"
+    )
+    findings = []
+    missing_narr = missing_ev = missing_poam = 0
+    for r in rows:
+        res = f"{r['framework']}:{r['control_id']}"
+        st = (r["implementation_status"] or "").strip().lower()
+        narr = (r["narrative_text"] or "").strip()
+        ev = (r["linked_evidence_ids"] or "").strip()
+        poam = (r["linked_poam_ids"] or "").strip()
+        if st == "implemented":
+            if not narr:
+                missing_narr += 1
+                findings.append({
+                    "severity": "high",
+                    "code": "SSP_IMPLEMENTED_MISSING_NARRATIVE",
+                    "resource": res,
+                    "detail": f"SSP control {res} is marked implemented but has an empty narrative_text",
+                    "remediation": "Document the control implementation statement and responsible roles in the SSP.",
+                })
+            if ev in ("", "[]"):
+                missing_ev += 1
+                findings.append({
+                    "severity": "medium",
+                    "code": "SSP_IMPLEMENTED_MISSING_EVIDENCE",
+                    "resource": res,
+                    "detail": f"SSP control {res} is marked implemented with no linked_evidence_ids",
+                    "remediation": "Attach automated or attested evidence artifacts to the SSP control.",
+                })
+        elif st in ("planned", "partially_implemented", "partial"):
+            if poam in ("", "[]"):
+                missing_poam += 1
+                findings.append({
+                    "severity": "high",
+                    "code": "SSP_PLANNED_MISSING_POAM",
+                    "resource": res,
+                    "detail": f"SSP control {res} (status={st}) has no linked POA&M item",
+                    "remediation": "Link an active POA&M milestone item to track remediation to completion.",
+                })
+    penalty = missing_narr * 15 + missing_poam * 15 + missing_ev * 8
+    score = max(0, 100 - min(100, penalty))
+    status = "pass" if score >= 85 and missing_narr == 0 and missing_poam == 0 else ("warn" if score >= 60 else "fail")
+    return {
+        "pillar": "server_ssp_control_narrative_evidence_and_poam_audit",
+        "title": "SSP Control Narrative Completeness, Evidence & POA&M Links",
+        "framework": "FedRAMP SSP / NIST PL-2 System Security Plan",
+        "score": score,
+        "status": status,
+        "summary": {
+            "total_ssp_controls": len(rows),
+            "missing_narrative": missing_narr,
+            "missing_evidence": missing_ev,
+            "missing_poam": missing_poam,
+            "findings_count": len(findings),
+        },
+        "findings": findings[:50],
+    }
+
+
+def audit_server_ad_directory_ldaps_tls_and_ca_pinning_audit() -> dict:
+    """Pillar 249: Audit ad_dirs for cleartext ldap:// binds and ldaps:// binds missing a pinned CA bundle."""
+    from ..db import q as _q
+    rows = _q("SELECT id, name, url, ca_file FROM ad_dirs ORDER BY id DESC LIMIT 500")
+    findings = []
+    cleartext = unpinned_ca = 0
+    for r in rows:
+        res = f"ad-{r['id']}:{r['name']}"
+        url = (r["url"] or "").strip()
+        ca = (r["ca_file"] or "").strip()
+        if url.lower().startswith("ldap://"):
+            cleartext += 1
+            findings.append({
+                "severity": "critical",
+                "code": "AD_DIRECTORY_CLEARTEXT_LDAP",
+                "resource": res,
+                "detail": f"Directory connector {res} uses cleartext LDAP URL ({url[:80]})",
+                "remediation": "Switch directory connector to ldaps:// (TCP 636) with TLS 1.2+ and pinned enterprise CA.",
+            })
+        elif url.lower().startswith("ldaps://") and not ca:
+            unpinned_ca += 1
+            findings.append({
+                "severity": "medium",
+                "code": "AD_DIRECTORY_LDAPS_UNPINNED_CA",
+                "resource": res,
+                "detail": f"LDAPS directory connector {res} does not pin a dedicated ca_file",
+                "remediation": "Configure ca_file with the enterprise Active Directory root/issuing CA certificate.",
+            })
+    penalty = cleartext * 25 + unpinned_ca * 8
+    score = max(0, 100 - min(100, penalty))
+    status = "pass" if score >= 85 and cleartext == 0 else ("warn" if score >= 60 else "fail")
+    return {
+        "pillar": "server_ad_directory_ldaps_tls_and_ca_pinning_audit",
+        "title": "Active Directory LDAPS Transport Security & CA Pinning",
+        "framework": "NIST SC-8 / Directory Bind Hardening",
+        "score": score,
+        "status": status,
+        "summary": {
+            "total_directories": len(rows),
+            "cleartext_ldap": cleartext,
+            "unpinned_ldaps_ca": unpinned_ca,
+            "findings_count": len(findings),
+        },
+        "findings": findings[:50],
+    }
+
+
+def audit_server_aws_cloud_posture_critical_findings_audit() -> dict:
+    """Pillar 250: Audit aws_posture_findings for failed critical and high cloud security posture checks."""
+    from ..db import q as _q
+    rows = _q(
+        "SELECT id, service, check_id, title, resource_id, status, severity, remediation "
+        "FROM aws_posture_findings ORDER BY id DESC LIMIT 2000"
+    )
+    findings = []
+    crit_fail = high_fail = 0
+    for r in rows:
+        st = (r["status"] or "").strip().lower()
+        sev = (r["severity"] or "").strip().lower()
+        if st not in ("fail", "failed", "non_compliant", "open"):
+            continue
+        res = f"aws:{r['service']}:{r['check_id']}:{r['resource_id']}"
+        if sev in ("critical", "crit"):
+            crit_fail += 1
+            findings.append({
+                "severity": "critical",
+                "code": "AWS_POSTURE_CRITICAL_FAIL",
+                "resource": res,
+                "detail": f"Critical AWS posture failure on {res}: {(r['title'] or '')[:120]}",
+                "remediation": (r["remediation"] or "Apply AWS security baseline remediation immediately.")[:160],
+            })
+        elif sev == "high":
+            high_fail += 1
+            findings.append({
+                "severity": "high",
+                "code": "AWS_POSTURE_HIGH_FAIL",
+                "resource": res,
+                "detail": f"High AWS posture failure on {res}: {(r['title'] or '')[:120]}",
+                "remediation": (r["remediation"] or "Remediate the AWS cloud posture misconfiguration within SLA.")[:160],
+            })
+    penalty = crit_fail * 20 + high_fail * 12
+    score = max(0, 100 - min(100, penalty))
+    status = "pass" if score >= 85 and crit_fail == 0 else ("warn" if score >= 60 else "fail")
+    return {
+        "pillar": "server_aws_cloud_posture_critical_findings_audit",
+        "title": "AWS Cloud Posture Critical & High Failed Checks",
+        "framework": "CIS AWS Foundations / NIST CM-6 Cloud Posture",
+        "score": score,
+        "status": status,
+        "summary": {
+            "total_aws_checks": len(rows),
+            "critical_failures": crit_fail,
+            "high_failures": high_fail,
+            "findings_count": len(findings),
+        },
+        "findings": findings[:50],
+    }
+
+
+@router.get("/api/v1/compliance/server-agent-exposed-wildcard-listeners-audit")
+async def api_server_agent_exposed_wildcard_listeners_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    err = _ten.api_auth(request, "compliance:read")
+    if isinstance(err, JSONResponse):
+        return err
+    data = audit_server_agent_exposed_wildcard_listeners_audit()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(data)
+
+
+@router.get("/api/v1/compliance/server-agent-endpoint-hygiene-critical-findings-audit")
+async def api_server_agent_endpoint_hygiene_critical_findings_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    err = _ten.api_auth(request, "compliance:read")
+    if isinstance(err, JSONResponse):
+        return err
+    data = audit_server_agent_endpoint_hygiene_critical_findings_audit()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(data)
+
+
+@router.get("/api/v1/compliance/server-ssp-control-narrative-evidence-and-poam-audit")
+async def api_server_ssp_control_narrative_evidence_and_poam_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    err = _ten.api_auth(request, "compliance:read")
+    if isinstance(err, JSONResponse):
+        return err
+    data = audit_server_ssp_control_narrative_evidence_and_poam_audit()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(data)
+
+
+@router.get("/api/v1/compliance/server-ad-directory-ldaps-tls-and-ca-pinning-audit")
+async def api_server_ad_directory_ldaps_tls_and_ca_pinning_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    err = _ten.api_auth(request, "compliance:read")
+    if isinstance(err, JSONResponse):
+        return err
+    data = audit_server_ad_directory_ldaps_tls_and_ca_pinning_audit()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(data)
+
+
+@router.get("/api/v1/compliance/server-aws-cloud-posture-critical-findings-audit")
+async def api_server_aws_cloud_posture_critical_findings_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    err = _ten.api_auth(request, "compliance:read")
+    if isinstance(err, JSONResponse):
+        return err
+    data = audit_server_aws_cloud_posture_critical_findings_audit()
     if format.lower() in ("md", "markdown"):
         return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
     return JSONResponse(data)

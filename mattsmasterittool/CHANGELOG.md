@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 14.1.0-beta.1 (2026-12-25) — 350 Combined Posture Domains & Pillars (250 Server + 100 Network) & Enterprise Certification Pack v11 GTM Refresh
+
+### Highlights
+- **250-Pillar Enterprise Server Posture Milestone (`v1390-server-posture-250p-milestone`):**
+  - Added Pillars 246–250 (Listeners, Hygiene, SSP, LDAPS, AWS Posture), bringing MMIT to **350 Combined Posture Domains & Pillars** (100 Network + 250 Server).
+- **Enterprise Certification Pack v11 & Buyer GTM / Testing Matrix Refresh (`v1400-cert-pack-v11-gtm-refresh`):**
+  - Extended `GET /api/v1/exec/enterprise-certification-pack` with `v11_defense_supply_privacy_rollups` across EU DORA, ITAR/EAR, NISPOM FCL/FOCI, CISA SSDF/EO 14028, and GDPR/CPRA (`JSON` + `?format=md`), and refreshed all 4 buyer GTM & Testing Matrix docs.
+
 ## 14.0.0-beta.1 (2026-12-25) — Ed25519-Signed Milestone (345 Combined Posture Domains & Pillars: 245 Server + 100 Network + Milestone 14.0 FW Mega-Suite)
 
 ### Highlights
