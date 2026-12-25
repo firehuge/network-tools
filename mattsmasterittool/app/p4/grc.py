@@ -2388,7 +2388,7 @@ def _extract_pillar_metrics(raw: dict) -> tuple[int, list[dict]]:
 
 
 def audit_enterprise_server_posture(top_n: int = 15) -> dict:
-    """Unified 12-Pillar Enterprise Server & Compliance Executive Posture Scorecard
+    """Unified 20-Pillar Enterprise Server & Compliance Executive Posture Scorecard
     aggregating Fleet Drift, PKI/TLS, Containers 800-190, Zero Trust Identity,
     Change Control, Incident/Vuln SLA, Vendor SCRM, Audit-Log Retention,
     Cryptographic Posture, DR RTO/RPO, OS Hardening Baseline, and Access Review/Policy/CAPA."""
@@ -2410,6 +2410,14 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("dr_readiness", "Disaster Recovery & RTO/RPO", "CP-2 / CP-4 / CP-10", "/api/v1/compliance/dr-readiness-audit", lambda: audit_dr_readiness_cp4()),
         ("os_hardening", "OS Hardening & Attack Surface", "CM-2 / CM-6 / CM-7", "/api/v1/sbom/os-hardening-baseline-audit", lambda: _sbom.audit_os_hardening_baseline_cm6()),
         ("access_review_policy", "Access Reviews, Policies & CAPA", "AC-2(3) / CA-5 / PL-1", "/api/v1/compliance/access-review-policy-audit", lambda: audit_access_review_policy_ac2()),
+        ("software_license_cmdb", "Software License (SAM) & CMDB Lifecycle", "CM-8 / SA-22 / ISO 19770", "/api/v1/sbom/software-license-cmdb-audit", lambda: _sbom.audit_software_license_cmdb_cm8()),
+        ("dcim_physical_power", "DCIM Physical, Rack Power & Thermal", "PE-2 / PE-9 / PE-14", "/api/v1/compliance/dcim-physical-power-audit", lambda: audit_dcim_physical_power()),
+        ("fim_hostfw_patching", "FIM, Host Firewall & Enterprise Patching", "SI-2 / SI-7 / SC-7(12)", "/api/v1/sbom/fim-hostfw-patching-audit", lambda: _sbom.audit_fim_hostfw_patching()),
+        ("monitoring_availability", "Monitoring, Alert Routing & Backup RPO", "SI-4 / AU-6 / CP-9", "/api/v1/compliance/monitoring-availability-audit", lambda: audit_monitoring_availability()),
+        ("pam_waiver_poam", "PAM Checkouts, Risk Waivers & POA&M SLA", "AC-6(2) / CA-5 / RA-3", "/api/v1/sbom/pam-waiver-poam-audit", lambda: _sbom.audit_pam_waiver_poam()),
+        ("privacy_training_ato", "Privacy (PIA), Security Training & ATO", "AT-2 / PT-2 / CA-6", "/api/v1/compliance/privacy-training-ato-audit", lambda: audit_privacy_training_ato()),
+        ("endpoint_agent_hygiene", "Endpoint Agent Hygiene, Listeners & Certs", "CM-6 / CM-7 / SC-12", "/api/v1/sbom/endpoint-agent-hygiene-audit", lambda: _sbom.audit_endpoint_agent_hygiene()),
+        ("api_token_webhook", "API Token Lifecycle & Webhook Signing", "IA-5 / SC-8 / SC-23", "/api/v1/compliance/api-token-webhook-audit", lambda: audit_api_token_webhook()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -2490,7 +2498,7 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
 def _enterprise_server_posture_markdown(report: dict) -> str:
     s = report["summary"]
     lines = [
-        "# 12-Pillar Enterprise Server & Compliance Executive Posture Scorecard",
+        "# 20-Pillar Enterprise Server & Compliance Executive Posture Scorecard",
         "",
         f"- **Audited At:** {report['audited_at']}",
         f"- **Overall Enterprise Score:** {s['overall_score']}/100 (Grade {s['overall_grade']})",

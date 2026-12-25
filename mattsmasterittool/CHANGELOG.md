@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 2.4.0-beta.1 (2026-12-25)
+- Added VoIP, SIP, SRTP & Session Border Controller (SBC) Security Auditor (`v230-fw-voip-sip-sbc-auditor`).
+- Added 20-Pillar Enterprise Server & Governance Posture Index (`v230-server-enterprise-posture-20p`).
+
 ## 2.3.0-beta.1 (2026-12-25)
 - Added Firewall & Network Pre-Change Blast-Radius, Regression & CAB Risk Gate (`POST /api/v1/network/change-blast-radius/audit` & `.md`, NIST CM-3/CM-4 & PCI-DSS 4.0).
 - Added Network Config Backup, Golden-Baseline Drift & Ransomware Recovery Auditor (`POST /api/v1/network/config-backup-dr/audit` & `.md`, NIST CP-9/CM-2).
