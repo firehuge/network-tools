@@ -1507,3 +1507,113 @@ def api_list_cloud_resources(request: Request, provider: str = ""):
                 (json.dumps(allowed),),
             )
     return apiq.listing_py(request, tok, "connectors/cloud/resources", rows, COLS_CLOUD_RESOURCES, tuple(c[0] for c in COLS_CLOUD_RESOURCES))
+
+
+# ── Pillar 95: Enterprise EDR, Ansible & Cloud Connector Health Auditor ───────
+
+def audit_enterprise_connector_health(*, top_n: int = 25) -> dict:
+    """Audit Falcon EDR connectors/hosts, cloud inventory connectors, and Ansible runner runs for sync failures, stale >48h syncs, and failed runs."""
+    from datetime import datetime, timezone, timedelta
+    now_dt = datetime.now(timezone.utc)
+    stale_cut = (now_dt - timedelta(hours=48)).isoformat()
+    try:
+        falcon = [dict(r) for r in q("SELECT id, org_id, enabled, last_sync_at, last_status, last_message FROM falcon_connectors WHERE enabled=1 LIMIT 200")]
+    except Exception:
+        falcon = []
+    try:
+        cloud_c = [dict(r) for r in q("SELECT id, org_id, provider, label, enabled, last_sync_at, last_status, last_message FROM cloud_inv_connectors WHERE enabled=1 LIMIT 200")]
+    except Exception:
+        cloud_c = []
+    try:
+        ans_runs = [dict(r) for r in q("SELECT id, org_id, playbook, status, rc, finished_at FROM ansible_runner_runs ORDER BY id DESC LIMIT 500")]
+    except Exception:
+        ans_runs = []
+    try:
+        contained = [dict(r) for r in q("SELECT id, hostname, containment_status, spotlight_vulns FROM falcon_hosts WHERE lower(containment_status) != 'normal' OR spotlight_vulns >= 10 LIMIT 500")]
+    except Exception:
+        contained = []
+    failed_conns = []
+    stale_conns = []
+    for c in falcon:
+        st = (c.get("last_status") or "").lower()
+        if st in ("error", "failed"):
+            failed_conns.append(("falcon", c.get("id"), c.get("last_message") or st))
+        elif not (c.get("last_sync_at") or "").strip() or (c.get("last_sync_at") or "") < stale_cut:
+            stale_conns.append(("falcon", c.get("id"), c.get("last_sync_at") or "never"))
+    for c in cloud_c:
+        st = (c.get("last_status") or "").lower()
+        if st in ("error", "failed"):
+            failed_conns.append((c.get("provider") or "cloud", c.get("id"), c.get("last_message") or st))
+        elif not (c.get("last_sync_at") or "").strip() or (c.get("last_sync_at") or "") < stale_cut:
+            stale_conns.append((c.get("provider") or "cloud", c.get("id"), c.get("last_sync_at") or "never"))
+    failed_ans = [r for r in ans_runs if (r.get("status") or "").lower() in ("failed", "error") or (r.get("rc") is not None and int(r.get("rc") or 0) != 0)]
+    findings = []
+    for kind, cid, msg in failed_conns[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "enterprise_connector_sync_error",
+            "connector": f"{kind}#{cid}",
+            "detail": f"Enabled {kind} connector #{cid} failed last sync: {msg}.",
+        })
+    for kind, cid, ts in stale_conns[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "enterprise_connector_stale_sync",
+            "connector": f"{kind}#{cid}",
+            "detail": f"Enabled {kind} connector #{cid} has stale or missing sync (>48h, last_sync_at={ts}).",
+        })
+    for r in failed_ans[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "failed_ansible_runner_run",
+            "run_id": r.get("id"),
+            "detail": f"Ansible runner run #{r.get('id')} ({r.get('playbook')}) failed (status={r.get('status')}, rc={r.get('rc')}).",
+        })
+    for h in contained[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "edr_contained_or_high_vuln_host",
+            "host_id": h.get("id"),
+            "detail": f"EDR host '{h.get('hostname') or h.get('id')}' containment={h.get('containment_status')} spotlight_vulns={h.get('spotlight_vulns')}.",
+        })
+    score = 100
+    score -= min(35, len(failed_conns) * 15)
+    score -= min(25, len(stale_conns) * 10)
+    score -= min(20, len(failed_ans) * 10)
+    score -= min(20, len(contained) * 10)
+    score = max(0, score)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.compliance.enterprise_connector_health.v1",
+        "generated_at": now_dt.isoformat(),
+        "score": score,
+        "grade": grade,
+        "summary": {
+            "enabled_falcon_connectors": len(falcon),
+            "enabled_cloud_connectors": len(cloud_c),
+            "failed_connectors": len(failed_conns),
+            "stale_connectors": len(stale_conns),
+            "ansible_runs": len(ans_runs),
+            "failed_ansible_runs": len(failed_ans),
+            "edr_flagged_hosts": len(contained),
+        },
+        "findings": findings[:top_n],
+        "findings_count": len(findings),
+    }
+
+
+@router.get("/api/v1/compliance/enterprise-connector-health-audit")
+def api_enterprise_connector_health_audit(request: Request, top_n: int = 25, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    ten.api_auth(request, "compliance:read")
+    data = audit_enterprise_connector_health(top_n=max(1, min(int(top_n), 200)))
+    if (format or "").lower() == "md":
+        sm = data["summary"]
+        lines = [
+            f"# Enterprise EDR, Ansible & Cloud Connector Health ({data['grade']} / {data['score']})",
+            f"- Enabled Connectors: {sm['enabled_falcon_connectors'] + sm['enabled_cloud_connectors']} (failed {sm['failed_connectors']}, stale {sm['stale_connectors']}) | Failed Ansible Runs: {sm['failed_ansible_runs']} | EDR Flagged Hosts: {sm['edr_flagged_hosts']}",
+        ]
+        for f in data["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return JSONResponse(data)

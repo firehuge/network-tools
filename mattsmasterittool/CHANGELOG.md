@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 9.0.0-beta.1 (2026-12-25) — Ed25519-Signed Milestone
+- **95-Pillar Enterprise Server Posture Milestone (`v880-server-posture-95p-milestone`):** Expanded `GET /api/v1/compliance/enterprise-server-posture` to 95 pillars (**195 Combined Posture Domains & Pillars: 100 Network + 95 Server**) with 5 new standalone `/api/v1/compliance/*` auditors: Cryptographic Audit Log Anchoring & Chain Integrity (Pillar 91), Automated Certificate Lifecycle & Push Hygiene (Pillar 92), Container Runtime Workload & Finding Security (Pillar 93), Data Center PDU Telemetry & Power Capacity Hygiene (Pillar 94), and Enterprise EDR/Ansible/Cloud Connector Health (Pillar 95).
+- **Ed25519-Signed GitHub Prerelease (`mmit-v9.0.0-beta.1`):** Consolidates all `8.6.0-beta.1` through `9.0.0-beta.1` enterprise additions (Enterprise Cert Pack v7, 16 new network/perimeter/FinOps/IoMT/SaaS/H2 auditors, and Server Posture Pillars 86–95) into a signed CycloneDX SBOM + tarball/wheel/installer prerelease.
+
 ## 8.9.0-beta.1 (2026-12-25)
 - **Enterprise Certification Pack v7 & GTM Docs Refresh (`v820-cert-pack-v7-gtm-refresh`):** Upgraded `GET /api/v1/exec/enterprise-certification-pack` with `v7_milestone` and live rollups for SCRM Flow-Down, Sovereign Cloud IL4-IL6, FITARA Tech-Debt, DoD 8140 Workforce, and Zero Trust M-22-09 Governance; refreshed GovCon, Executive Overview, Competitive Battlecard, and Testing Matrix docs to 190+ Combined Posture Domains & Pillars.
 - **MFT/SFTP/AS2, Serverless VPC Egress, Branch Physical-Security VLAN & Synthetic BGP Probe Suite (`v880-fw-mft-svls-psec-synp-suite`):** Added 4 enterprise network/perimeter auditors (`fw_managed_file_transfer_sftp_as2_gateway_auditor`, `fw_cloud_serverless_vpc_connector_egress_auditor`, `fw_branch_sd_branch_poe_cam_physsec_auditor`, `fw_network_synthetic_probe_bgp_looking_glass_auditor`).

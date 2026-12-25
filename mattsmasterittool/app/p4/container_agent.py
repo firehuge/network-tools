@@ -780,3 +780,96 @@ def ui_container_detail(cid: int, request: Request, u=Depends(user)):
     )
     workload = _format_workload_row(dict(row), include_detail=True, findings=[dict(x) for x in f_rows])
     return render(request, "container_detail.html", u, w=workload)
+
+
+# ── Pillar 93: Container Runtime Workload & Finding Security Auditor ──────────
+
+def audit_container_workload_security(*, top_n: int = 25) -> dict:
+    """Audit container_workloads, container_findings, and container_checkins for privileged/root workloads, open high/critical findings, and stale check-ins."""
+    from datetime import datetime, timezone, timedelta
+    now_dt = datetime.now(timezone.utc)
+    stale_cut = (now_dt - timedelta(hours=24)).isoformat()
+    try:
+        workloads = [dict(r) for r in q("SELECT id, cluster_name, namespace, container_name, runtime, state, privileged, run_as_root, last_seen FROM container_workloads ORDER BY id DESC LIMIT 1000")]
+    except Exception:
+        workloads = []
+    try:
+        open_findings = [dict(r) for r in q("SELECT id, workload_id, rule_id, severity, title, status FROM container_findings WHERE lower(status)='open' ORDER BY id DESC LIMIT 1000")]
+    except Exception:
+        open_findings = []
+    try:
+        checkins = [dict(r) for r in q("SELECT id, cluster_name, runtime, ts FROM container_checkins ORDER BY id DESC LIMIT 500")]
+    except Exception:
+        checkins = []
+    priv = [w for w in workloads if int(w.get("privileged") or 0) == 1]
+    root_w = [w for w in workloads if int(w.get("run_as_root") or 0) == 1]
+    high_crit = [f for f in open_findings if (f.get("severity") or "").lower() in ("critical", "high")]
+    stale_chk = [c for c in checkins if (c.get("ts") or "") < stale_cut]
+    findings = []
+    for w in priv[:top_n]:
+        findings.append({
+            "severity": "critical",
+            "category": "privileged_container_workload",
+            "workload_id": w.get("id"),
+            "detail": f"Container '{w.get('container_name') or w.get('id')}' ({w.get('runtime')}) runs in privileged mode.",
+        })
+    for f in high_crit[:top_n]:
+        findings.append({
+            "severity": (f.get("severity") or "high").lower(),
+            "category": "open_container_security_finding",
+            "finding_id": f.get("id"),
+            "detail": f"Open {f.get('severity')} container finding {f.get('rule_id')}: {f.get('title')}.",
+        })
+    for w in root_w[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "root_container_workload",
+            "workload_id": w.get("id"),
+            "detail": f"Container '{w.get('container_name') or w.get('id')}' runs as root (UID 0).",
+        })
+    if stale_chk and len(stale_chk) == len(checkins):
+        findings.append({
+            "severity": "medium",
+            "category": "stale_container_checkins",
+            "detail": f"All {len(stale_chk)} recorded container agent check-ins are older than 24 hours.",
+        })
+    score = 100
+    score -= min(40, len(priv) * 20)
+    score -= min(30, len(high_crit) * 10)
+    score -= min(20, len(root_w) * 5)
+    score -= 10 if (stale_chk and len(stale_chk) == len(checkins)) else 0
+    score = max(0, score)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.compliance.container_workload_security.v1",
+        "generated_at": now_dt.isoformat(),
+        "score": score,
+        "grade": grade,
+        "summary": {
+            "total_workloads": len(workloads),
+            "privileged_workloads": len(priv),
+            "root_workloads": len(root_w),
+            "open_high_critical_findings": len(high_crit),
+            "total_checkins": len(checkins),
+            "stale_checkins": len(stale_chk),
+        },
+        "findings": findings[:top_n],
+        "findings_count": len(findings),
+    }
+
+
+@router.get("/api/v1/compliance/container-workload-security-audit")
+def api_container_workload_security_audit(request: Request, top_n: int = 25, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    ten.api_auth(request, "compliance:read")
+    data = audit_container_workload_security(top_n=max(1, min(int(top_n), 200)))
+    if (format or "").lower() == "md":
+        sm = data["summary"]
+        lines = [
+            f"# Container Runtime Workload & Finding Security ({data['grade']} / {data['score']})",
+            f"- Workloads: {sm['total_workloads']} | Privileged: {sm['privileged_workloads']} | Root: {sm['root_workloads']} | Open High/Crit Findings: {sm['open_high_critical_findings']}",
+        ]
+        for f in data["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return JSONResponse(data)

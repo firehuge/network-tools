@@ -621,3 +621,88 @@ def rollback(pid: int, u=Depends(user)):
     audit(u, f"certauto rollback push #{pid} {p['object_name']} asset {a['id']}: read-back {'GONE' if res['verified_gone'] else 'STILL PRESENT'}; removed CAs {res['removed_cas']}")
     ex("UPDATE certs SET status=? WHERE id=?", (f"Rolled back from {a['name']}", p["cert_id"]))
     return go("/certauto", f"Rolled back {p['object_name']} on {a['name']}: read-back confirms it is gone." if res["verified_gone"] else f"Rollback ran but read-back still sees {p['object_name']} or its CA on {a['name']}; check the device.")
+
+
+# ── Pillar 92: Automated Certificate Lifecycle & Push Hygiene Auditor ─────────
+
+def audit_cert_auto_lifecycle(*, top_n: int = 25) -> dict:
+    """Audit certauto_runs, certauto_pushes, and certauto_signed for failed runs, failed/rolled-back pushes, and missing SHA-256."""
+    from datetime import datetime, timezone
+    now_dt = datetime.now(timezone.utc)
+    try:
+        runs = [dict(r) for r in q("SELECT id, host, kind, verdict, status, ts FROM certauto_runs ORDER BY id DESC LIMIT 500")]
+    except Exception:
+        runs = []
+    try:
+        pushes = [dict(r) for r in q("SELECT id, asset_id, kind, object_name, sha256, status, rolled_back_by, ts FROM certauto_pushes ORDER BY id DESC LIMIT 500")]
+    except Exception:
+        pushes = []
+    try:
+        signed = [dict(r) for r in q("SELECT cert_id, method, sha256, ts FROM certauto_signed ORDER BY cert_id DESC LIMIT 500")]
+    except Exception:
+        signed = []
+    failed_runs = [r for r in runs if (r.get("status") or "").lower() in ("failed", "error") or (r.get("verdict") or "").upper() in ("FAIL", "ERROR")]
+    failed_pushes = [x for x in pushes if (x.get("status") or "").lower() in ("failed", "error", "leftover", "rolled_back") or bool((x.get("rolled_back_by") or "").strip())]
+    unsigned_sha = [x for x in signed if not (x.get("sha256") or "").strip()]
+    findings = []
+    for x in failed_pushes[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "failed_or_rolled_back_cert_push",
+            "push_id": x.get("id"),
+            "detail": f"Cert push #{x.get('id')} ({x.get('object_name') or x.get('kind')}) ended in status '{x.get('status') or 'rolled_back'}'.",
+        })
+    for r in failed_runs[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "failed_certauto_run",
+            "run_id": r.get("id"),
+            "detail": f"Cert automation run #{r.get('id')} on {r.get('host') or 'host'} failed (status={r.get('status')}, verdict={r.get('verdict')}).",
+        })
+    for x in unsigned_sha[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "missing_signed_cert_sha256",
+            "cert_id": x.get("cert_id"),
+            "detail": f"Signed cert bundle #{x.get('cert_id')} ({x.get('method') or 'ca'}) has no SHA-256 digest recorded.",
+        })
+    score = 100
+    score -= min(40, len(failed_pushes) * 15)
+    score -= min(30, len(failed_runs) * 10)
+    score -= min(30, len(unsigned_sha) * 10)
+    score = max(0, score)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.compliance.cert_auto_lifecycle.v1",
+        "generated_at": now_dt.isoformat(),
+        "score": score,
+        "grade": grade,
+        "summary": {
+            "total_runs": len(runs),
+            "failed_runs": len(failed_runs),
+            "total_pushes": len(pushes),
+            "failed_or_rolled_back_pushes": len(failed_pushes),
+            "signed_bundles": len(signed),
+            "missing_sha256_bundles": len(unsigned_sha),
+        },
+        "findings": findings[:top_n],
+        "findings_count": len(findings),
+    }
+
+
+@router.get("/api/v1/compliance/cert-auto-lifecycle-audit")
+def api_cert_auto_lifecycle_audit(request: Request, top_n: int = 25, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_cert_auto_lifecycle(top_n=max(1, min(int(top_n), 200)))
+    if (format or "").lower() == "md":
+        sm = data["summary"]
+        lines = [
+            f"# Automated Certificate Lifecycle & Push Hygiene ({data['grade']} / {data['score']})",
+            f"- Runs: {sm['total_runs']} (failed {sm['failed_runs']}) | Pushes: {sm['total_pushes']} (failed/rolled back {sm['failed_or_rolled_back_pushes']}) | Missing SHA-256: {sm['missing_sha256_bundles']}",
+        ]
+        for f in data["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return JSONResponse(data)

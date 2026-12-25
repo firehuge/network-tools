@@ -335,3 +335,81 @@ def audit_forwarding_test(u=Depends(user)):
     from . import auditfwd
     ok, msg = auditfwd.send_test(u)
     return go("/audit", ("Test event delivered" if ok else "Test event failed: " + msg))
+
+
+# ── Pillar 91: Cryptographic Audit Log Anchoring & Chain Integrity Auditor ────
+
+def audit_audit_log_chain(*, top_n: int = 25) -> dict:
+    """Audit tamper-evident audit_anchors for missing, stale (>24h), unsigned, or hashless chain anchors."""
+    from datetime import datetime, timezone, timedelta
+    now_dt = datetime.now(timezone.utc)
+    stale_cut = (now_dt - timedelta(hours=24)).isoformat()
+    try:
+        anchors = [dict(r) for r in q("SELECT id, ts, last_id, head_hash, sig FROM audit_anchors ORDER BY id DESC LIMIT 500")]
+    except Exception:
+        anchors = []
+    total_anchors = len(anchors)
+    unsigned_anchors = [a for a in anchors if not (a.get("sig") or "").strip()]
+    missing_hash = [a for a in anchors if not (a.get("head_hash") or "").strip()]
+    latest_ts = (anchors[0].get("ts") or "") if anchors else ""
+    stale_chain = bool(anchors and latest_ts and latest_ts < stale_cut)
+    findings = []
+    for a in unsigned_anchors[:top_n]:
+        findings.append({
+            "severity": "critical",
+            "category": "unsigned_audit_anchor",
+            "anchor_id": a.get("id"),
+            "detail": f"Audit chain anchor #{a.get('id')} is missing an Ed25519 signature.",
+        })
+    for a in missing_hash[:top_n]:
+        findings.append({
+            "severity": "critical",
+            "category": "missing_anchor_head_hash",
+            "anchor_id": a.get("id"),
+            "detail": f"Audit chain anchor #{a.get('id')} has no SHA-256 head hash.",
+        })
+    if stale_chain:
+        findings.append({
+            "severity": "high",
+            "category": "stale_audit_anchor",
+            "anchor_id": anchors[0].get("id"),
+            "detail": f"Latest audit chain anchor ({latest_ts}) is older than 24 hours.",
+        })
+    score = 100
+    score -= min(40, len(unsigned_anchors) * 20)
+    score -= min(40, len(missing_hash) * 20)
+    score -= 20 if stale_chain else 0
+    score = max(0, score)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.compliance.audit_log_chain.v1",
+        "generated_at": now_dt.isoformat(),
+        "score": score,
+        "grade": grade,
+        "summary": {
+            "total_anchors": total_anchors,
+            "unsigned_anchors": len(unsigned_anchors),
+            "missing_hash_anchors": len(missing_hash),
+            "stale_chain": stale_chain,
+            "latest_anchor_ts": latest_ts,
+        },
+        "findings": findings[:top_n],
+        "findings_count": len(findings),
+    }
+
+
+@router.get("/api/v1/compliance/audit-log-chain-audit")
+def api_audit_log_chain_audit(request: Request, top_n: int = 25, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    ten.api_auth(request, "compliance:read")
+    data = audit_audit_log_chain(top_n=max(1, min(int(top_n), 200)))
+    if (format or "").lower() == "md":
+        sm = data["summary"]
+        lines = [
+            f"# Cryptographic Audit Log Anchoring & Chain Integrity ({data['grade']} / {data['score']})",
+            f"- Anchors: {sm['total_anchors']} | Unsigned: {sm['unsigned_anchors']} | Missing Hash: {sm['missing_hash_anchors']} | Stale (>24h): {sm['stale_chain']}",
+        ]
+        for f in data["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return JSONResponse(data)

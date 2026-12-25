@@ -708,3 +708,85 @@ def pdu_settings(u=Depends(user), minutes: int = Form(5)):
 
 
 JINJA = {"dcim_models": models}
+
+
+# ── Pillar 94: Data Center PDU Telemetry & Power Capacity Hygiene Auditor ─────
+
+def audit_dcim_pdu_telemetry(*, top_n: int = 25) -> dict:
+    """Audit dcim_pdu_poll for poll errors, high/critical power/thermal alert levels, stale >24h polls, and disabled PDUs."""
+    from datetime import datetime, timezone, timedelta
+    now_dt = datetime.now(timezone.utc)
+    stale_cut = (now_dt - timedelta(hours=24)).isoformat()
+    try:
+        pdus = [dict(r) for r in q("SELECT pdu_id, ip, vendor, enabled, last_poll, last_w, error, alert_level FROM dcim_pdu_poll ORDER BY pdu_id LIMIT 500")]
+    except Exception:
+        pdus = []
+    enabled_pdus = [x for x in pdus if int(x.get("enabled") or 0) == 1]
+    disabled_pdus = [x for x in pdus if int(x.get("enabled") or 0) == 0]
+    err_pdus = [x for x in enabled_pdus if (x.get("error") or "").strip()]
+    alert_pdus = [x for x in enabled_pdus if int(x.get("alert_level") or 0) >= 1]
+    stale_pdus = [x for x in enabled_pdus if not (x.get("last_poll") or "").strip() or (x.get("last_poll") or "") < stale_cut]
+    findings = []
+    for x in alert_pdus[:top_n]:
+        sev = "critical" if int(x.get("alert_level") or 0) >= 2 else "high"
+        findings.append({
+            "severity": sev,
+            "category": "pdu_power_or_thermal_alert",
+            "pdu_id": x.get("pdu_id"),
+            "detail": f"PDU #{x.get('pdu_id')} ({x.get('vendor') or 'pdu'} {x.get('ip') or ''}) is in alert_level={x.get('alert_level')} ({x.get('last_w')}W).",
+        })
+    for x in err_pdus[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "pdu_poll_error",
+            "pdu_id": x.get("pdu_id"),
+            "detail": f"PDU #{x.get('pdu_id')} ({x.get('ip') or 'pdu'}) poll error: {x.get('error')}.",
+        })
+    for x in stale_pdus[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "stale_pdu_telemetry",
+            "pdu_id": x.get("pdu_id"),
+            "detail": f"Enabled PDU #{x.get('pdu_id')} has stale or missing telemetry (last_poll={x.get('last_poll') or 'never'}).",
+        })
+    score = 100
+    score -= min(40, len(alert_pdus) * 20)
+    score -= min(30, len(err_pdus) * 15)
+    score -= min(20, len(stale_pdus) * 10)
+    score -= min(10, len(disabled_pdus) * 5)
+    score = max(0, score)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.compliance.dcim_pdu_telemetry.v1",
+        "generated_at": now_dt.isoformat(),
+        "score": score,
+        "grade": grade,
+        "summary": {
+            "total_pdus": len(pdus),
+            "enabled_pdus": len(enabled_pdus),
+            "disabled_pdus": len(disabled_pdus),
+            "alerting_pdus": len(alert_pdus),
+            "error_pdus": len(err_pdus),
+            "stale_pdus": len(stale_pdus),
+        },
+        "findings": findings[:top_n],
+        "findings_count": len(findings),
+    }
+
+
+@router.get("/api/v1/compliance/dcim-pdu-telemetry-audit")
+def api_dcim_pdu_telemetry_audit(request: Request, top_n: int = 25, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_dcim_pdu_telemetry(top_n=max(1, min(int(top_n), 200)))
+    if (format or "").lower() == "md":
+        sm = data["summary"]
+        lines = [
+            f"# Data Center PDU Telemetry & Power Capacity Hygiene ({data['grade']} / {data['score']})",
+            f"- PDUs: {sm['total_pdus']} (enabled {sm['enabled_pdus']}) | Alerting: {sm['alerting_pdus']} | Errors: {sm['error_pdus']} | Stale (>24h): {sm['stale_pdus']}",
+        ]
+        for f in data["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return JSONResponse(data)

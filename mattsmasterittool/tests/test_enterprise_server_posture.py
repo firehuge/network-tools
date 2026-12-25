@@ -112,6 +112,11 @@ def test_enterprise_server_posture_aggregates_all_12_pillars_and_markdown(monkey
             "cis_manual_attestation_hygiene",
             "workload_segmentation_matrix",
             "infra_topology_integrity",
+        "audit_log_chain",
+        "cert_auto_lifecycle",
+        "container_workload_security",
+        "dcim_pdu_telemetry",
+        "enterprise_connector_health",
         } == keys
 
         md = grc._enterprise_server_posture_markdown(rep)
