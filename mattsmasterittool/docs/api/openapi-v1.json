@@ -84567,6 +84567,74 @@
         ]
       }
     },
+    "/api/v1/contracts/soc2-type2-tsc-bridge-cuec-audit": {
+      "get": {
+        "description": "Audits k_soc2_type2_reports of SOC 2 Type II reports for first-party platforms, SaaS vendors, IaaS subservice organizations, managed security providers and payment processors for opinion type, observation-window length, report period age, bridge letter continuity, complementary user entity control (CUEC) mapping and subservice organization carve-out and complementary subservice organization control (CSOC) review, open test exceptions and control effectiveness; stores only framework and crosswalk identifiers, with no licensed text; status is fail when the opinion is not unqualified, the observation window is under 180 days, the period end date is missing or more than 365 days old, the period ended more than 90 and at most 365 days ago without a current bridge letter, CUECs are unverified, the subservice carve-out is unreviewed, or controls tested effective are below 90%; status is warn when not fail and test exceptions are open, controls tested effective are at least 90% and below 98%, or the period ended more than 300 and at most 365 days ago; otherwise pass; scoped to the token organization; returns per-report status, gap flags, findings, period age in days, summary rollups and crosswalk identifiers (?entity_role=first_party_platform|saas_vendor|iaas_subservice|managed_security_provider|payment_processor&opinion_type=unqualified|qualified|adverse|disclaimer&tsc_criterion=<criterion>&status=fail|warn|pass&bridge_letter_only=1|true|yes&exceptions_only=1|true|yes&format=md).",
+        "operationId": "getSoc2Type2TscBridgeCuecAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Enterprise SOC 2 Type II Trust Services Criteria (TSC), Observation-Window Continuity, Bridge Letter, Qualified Opinion & Subservice-Org CUEC/CSOC auditor (JSON or Markdown)",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/sovereign-cloud-il5-boundary-audit": {
       "get": {
         "description": "Audits k_sovereign_cloud_enclaves against the DoD Cloud Computing Security Requirements Guide (CC SRG) IL4-IL6, the FedRAMP High baseline and NIST SP 800-53 SC-7 boundary protection, ITAR 22 CFR Parts 120-130 US-person technical data controls and FIPS 140-3 Level 3 customer-managed HSM key custody; flags high-impact or ITAR workloads placed outside a verified sovereign cloud partition or in commercial cloud, non-US-person administrative access on ITAR or IL4-IL6 enclaves, unapproved cross-region or non-sovereign egress data flows, expired DoD CC SRG Provisional Authorizations or FedRAMP ATO records, missing BYOK/HYOK FIPS 140-3 Level 3 HSM key custody, DoD Cloud Access Point / BCAP egress mediation not enforced on IL4-IL6 enclaves, authorizations expiring within 60 days, annual enclave penetration tests missing or older than 365 days, authorization renewals approaching within 120 days and enclaves in active boundary remediation; returns per-enclave days to authorization expiry, days since penetration test, compliance score and PASS/WARN/FAIL risk grade, summary KPIs, overall grade and prioritized remediation (?cloud_provider=aws_govcloud|azure_gov|gcp_assured|oci_gov|eu_sovereign|commercial_cloud&impact_level=dod_il6|dod_il5|dod_il4|fedramp_high|fedramp_moderate|eu_sovereign&status=active|remediation|quarantined|decommissioned&itar_only=1|true|0|false&boundary_drift_only=1|true|0|false&contract_id=&format=md).",

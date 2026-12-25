@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 21.3.0-beta.1 (2026-12-25) — SOC 2 Type II TSC, Bridge-Letter & Subservice CUEC/CSOC Audit
+
+### Highlights
+- **SOC 2 Type II Trust Services Criteria (TSC), Observation-Window Continuity, Bridge-Letter & Subservice CUEC/CSOC Auditor (`v2050-soc2-type2-tsc-bridge-cuec-audit`):**
+  - Added `k_soc2_type2_reports` + `GET /api/v1/contracts/soc2-type2-tsc-bridge-cuec-audit` (`compliance:read`, JSON + Markdown, 7 filters) with demo-seeded `SOC-01`..`SOC-06`.
+
 ## 21.2.0-beta.1 (2026-12-25) — 770 Combined Posture (670 Server + 100 Network) & ISO/IEC 27001:2022 ISMS/SoA/CAPA Audit
 
 ### Highlights

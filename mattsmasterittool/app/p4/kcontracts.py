@@ -647,6 +647,7 @@ def migrate():
         ensure_fedramp_conmon_poam_packages_table()
         c.executescript(PCI_V4_CDE_ENCLAVES_SCHEMA)
         ensure_hipaa_ephi_systems_table()
+        ensure_soc2_type2_reports_table()
         ensure_iso27001_isms_scopes_table()
 
 
@@ -43296,5 +43297,363 @@ def api_contracts_iso27001_2022_isms_soa_capa_audit(request: Request):
             render_iso27001_2022_isms_soa_capa_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-iso27001-2022-isms-soa-capa-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+
+
+# ---------------- v20.50 enterprise SOC 2 Type II trust services criteria, observation-window continuity, bridge letter, qualified opinion and subservice-org CUEC/CSOC auditor ----------------
+SOC2_TYPE2_REPORTS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_soc2_type2_reports (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    report_code TEXT NOT NULL,
+    service_name TEXT NOT NULL,
+    entity_role TEXT NOT NULL,
+    opinion_type TEXT NOT NULL,
+    in_scope_tsc TEXT NOT NULL,
+    observation_window_days INTEGER NOT NULL DEFAULT 365,
+    period_end_date TEXT,
+    bridge_letter_current INTEGER NOT NULL DEFAULT 0,
+    cuec_mapped_verified INTEGER NOT NULL DEFAULT 0,
+    subservice_carveout_reviewed INTEGER NOT NULL DEFAULT 0,
+    open_exceptions INTEGER NOT NULL DEFAULT 0,
+    controls_tested_effective_pct REAL NOT NULL DEFAULT 0.0,
+    cpa_firm_name TEXT NOT NULL DEFAULT '',
+    owner_team TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(org_id, report_code)
+);
+"""
+
+
+SOC2_TYPE2_ENTITY_ROLES = ("first_party_platform", "saas_vendor", "iaas_subservice", "managed_security_provider", "payment_processor")
+
+
+SOC2_TYPE2_OPINION_TYPES = ("unqualified", "qualified", "adverse", "disclaimer")
+
+
+SOC2_TYPE2_VERDICTS = ("fail", "warn", "pass")
+
+
+SOC2_TYPE2_WINDOW_MIN_DAYS = 180
+
+
+SOC2_TYPE2_BRIDGE_AFTER_DAYS = 90
+
+
+SOC2_TYPE2_PERIOD_MAX_DAYS = 365
+
+
+SOC2_TYPE2_RENEWAL_AFTER_DAYS = 300
+
+
+SOC2_TYPE2_EFFECTIVE_FAIL_PCT = 90.0
+
+
+SOC2_TYPE2_EFFECTIVE_PASS_PCT = 98.0
+
+
+SOC2_TYPE2_CROSSWALK = [
+    "AICPA-TSC-CC1-9",
+    "AICPA-TSC-AVAILABILITY",
+    "AICPA-TSC-CONFIDENTIALITY",
+    "AICPA-TSC-PROCESSING-INT",
+    "AICPA-TSC-PRIVACY",
+    "AICPA-SSAE18-AT-C-205",
+    "AICPA-SOC2-CUEC-CSOC",
+    "AICPA-SOC2-BRIDGE-LETTER",
+]
+
+
+def ensure_soc2_type2_reports_table() -> None:
+    """Create k_soc2_type2_reports if missing."""
+    try:
+        with conn() as c:
+            c.executescript(SOC2_TYPE2_REPORTS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _soc2_type2_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def _soc2_type2_float(v, default: float = 0.0) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def _soc2_type2_only_filter(v) -> bool:
+    return str(v if v is not None else "").strip().lower() in ("1", "true", "yes")
+
+
+def _soc2_type2_tsc_tokens(v) -> list[str]:
+    return [t.strip().lower() for t in str(v or "").replace(";", ",").split(",") if t.strip()]
+
+
+def build_soc2_type2_tsc_bridge_cuec_audit(entity_role: str = "", opinion_type: str = "", tsc_criterion: str = "",
+                                          status: str = "", bridge_letter_only=None, exceptions_only=None,
+                                          org_id=None) -> dict:
+    """Audit SOC 2 Type II reports for first-party platforms, SaaS vendors, IaaS subservice organizations, managed security providers and payment processors: opinion type, observation-window length, report period age, bridge letter continuity, complementary user entity control (CUEC) mapping, subservice organization complementary subservice organization control (CSOC) carve-out review, open test exceptions and control effectiveness."""
+    ensure_soc2_type2_reports_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    role_filter = str(entity_role or "").strip().lower()
+    if role_filter not in SOC2_TYPE2_ENTITY_ROLES:
+        role_filter = ""
+    opinion_filter = str(opinion_type or "").strip().lower()
+    if opinion_filter not in SOC2_TYPE2_OPINION_TYPES:
+        opinion_filter = ""
+    tsc_filter = str(tsc_criterion or "").strip().lower()
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in SOC2_TYPE2_VERDICTS:
+        status_filter = ""
+    bridge_filter = _soc2_type2_only_filter(bridge_letter_only)
+    exceptions_filter = _soc2_type2_only_filter(exceptions_only)
+    org_filter = None if org_id is None or org_id == "" else str(org_id).strip()
+
+    rows = _safe_rows(
+        "SELECT id, org_id, report_code, service_name, entity_role, opinion_type, in_scope_tsc, observation_window_days, "
+        "period_end_date, bridge_letter_current, cuec_mapped_verified, subservice_carveout_reviewed, open_exceptions, "
+        "controls_tested_effective_pct, cpa_firm_name, owner_team, notes "
+        "FROM k_soc2_type2_reports ORDER BY report_code, id"
+    )
+
+    reports: list[dict] = []
+    for r in rows:
+        if org_filter is not None and str(r.get("org_id")).strip() != org_filter:
+            continue
+        code = str(r.get("report_code") or "").strip()
+        name = str(r.get("service_name") or "").strip()
+        label = f"{code} {name}".strip()
+        role = str(r.get("entity_role") or "").strip().lower()
+        opinion = str(r.get("opinion_type") or "").strip().lower()
+        tsc_raw = str(r.get("in_scope_tsc") or "").strip()
+        tsc_tokens = _soc2_type2_tsc_tokens(tsc_raw)
+        window = max(0, _ci_int(r.get("observation_window_days"), 365))
+        bridge = 1 if _bcp_flag(r.get("bridge_letter_current"), 0) else 0
+        cuec = 1 if _bcp_flag(r.get("cuec_mapped_verified"), 0) else 0
+        csoc = 1 if _bcp_flag(r.get("subservice_carveout_reviewed"), 0) else 0
+        exceptions = max(0, _ci_int(r.get("open_exceptions"), 0))
+        effective = _soc2_type2_float(r.get("controls_tested_effective_pct"), 0.0)
+
+        period_raw = str(r.get("period_end_date") or "").strip()
+        period_d = _vt_date(period_raw)
+        period_age = (today - period_d).days if period_d is not None else None
+
+        fail_gaps: list[str] = []
+        warn_gaps: list[str] = []
+        details: dict[str, str] = {}
+        if opinion != "unqualified":
+            fail_gaps.append("opinion_not_unqualified")
+            details["opinion_not_unqualified"] = f"{label}: the SOC 2 Type II opinion is {opinion or 'missing'}, not unqualified"
+        if window < SOC2_TYPE2_WINDOW_MIN_DAYS:
+            fail_gaps.append("observation_window_under_6m")
+            details["observation_window_under_6m"] = f"{label}: the observation window is {window} day(s), under the 180-day minimum"
+        if period_age is None:
+            fail_gaps.append("report_period_expired")
+            details["report_period_expired"] = f"{label}: no valid report period end date is recorded"
+        elif period_age > SOC2_TYPE2_PERIOD_MAX_DAYS:
+            fail_gaps.append("report_period_expired")
+            details["report_period_expired"] = f"{label}: the report period ended {period_age} day(s) ago, more than 365 days"
+        if (period_age is not None and SOC2_TYPE2_BRIDGE_AFTER_DAYS < period_age <= SOC2_TYPE2_PERIOD_MAX_DAYS
+                and not bridge):
+            fail_gaps.append("bridge_letter_missing")
+            details["bridge_letter_missing"] = f"{label}: the report period ended {period_age} day(s) ago and no current bridge letter is on file"
+        if not cuec:
+            fail_gaps.append("cuec_unverified")
+            details["cuec_unverified"] = f"{label}: complementary user entity controls (CUECs) have not been mapped and verified"
+        if not csoc:
+            fail_gaps.append("subservice_csoc_unreviewed")
+            details["subservice_csoc_unreviewed"] = f"{label}: the subservice organization carve-out and CSOCs have not been reviewed"
+        if effective < SOC2_TYPE2_EFFECTIVE_FAIL_PCT:
+            fail_gaps.append("control_effectiveness_critical")
+            details["control_effectiveness_critical"] = f"{label}: controls tested effective {effective}% is below 90%"
+        elif effective < SOC2_TYPE2_EFFECTIVE_PASS_PCT:
+            warn_gaps.append("control_effectiveness_partial")
+            details["control_effectiveness_partial"] = f"{label}: controls tested effective {effective}% is below 98%"
+        if exceptions > 0:
+            warn_gaps.append("open_test_exceptions")
+            details["open_test_exceptions"] = f"{label}: {exceptions} test exception(s) remain open"
+        if period_age is not None and SOC2_TYPE2_RENEWAL_AFTER_DAYS < period_age <= SOC2_TYPE2_PERIOD_MAX_DAYS:
+            warn_gaps.append("report_renewal_imminent")
+            details["report_renewal_imminent"] = f"{label}: the report period ended {period_age} day(s) ago, more than 300 days"
+
+        if fail_gaps:
+            verdict = "fail"
+        elif warn_gaps:
+            verdict = "warn"
+        else:
+            verdict = "pass"
+        gaps = fail_gaps + warn_gaps
+        findings = [{"severity": "critical", "code": g, "detail": details[g]} for g in fail_gaps]
+        findings += [{"severity": "medium", "code": g, "detail": details[g]} for g in warn_gaps]
+
+        reports.append({
+            "report_id": int(r["id"]), "org_id": r.get("org_id"),
+            "report_code": code, "service_name": name,
+            "entity_role": role,
+            "opinion_type": opinion,
+            "in_scope_tsc": tsc_raw,
+            "tsc_criteria": tsc_tokens,
+            "observation_window_days": window,
+            "period_end_date": period_raw or None,
+            "period_age_days": period_age,
+            "bridge_letter_current": bridge,
+            "cuec_mapped_verified": cuec,
+            "subservice_carveout_reviewed": csoc,
+            "open_exceptions": exceptions,
+            "controls_tested_effective_pct": effective,
+            "cpa_firm_name": str(r.get("cpa_firm_name") or ""),
+            "owner_team": str(r.get("owner_team") or ""),
+            "status": verdict,
+            "verdict": verdict,
+            "gaps": gaps,
+            "fail_gaps": fail_gaps,
+            "warn_gaps": warn_gaps,
+            "findings": findings,
+            "notes": str(r.get("notes") or ""),
+        })
+
+    if role_filter:
+        reports = [x for x in reports if x["entity_role"] == role_filter]
+    if opinion_filter:
+        reports = [x for x in reports if x["opinion_type"] == opinion_filter]
+    if tsc_filter:
+        reports = [x for x in reports if tsc_filter in x["tsc_criteria"] or tsc_filter in x["in_scope_tsc"].lower()]
+    if status_filter:
+        reports = [x for x in reports if x["status"] == status_filter]
+    if bridge_filter:
+        reports = [x for x in reports if x["bridge_letter_current"] == 1]
+    if exceptions_filter:
+        reports = [x for x in reports if x["open_exceptions"] > 0]
+
+    n = len(reports)
+    pass_n = sum(1 for x in reports if x["status"] == "pass")
+    warn_n = sum(1 for x in reports if x["status"] == "warn")
+    fail_n = sum(1 for x in reports if x["status"] == "fail")
+    if fail_n:
+        overall = "fail"
+    elif warn_n:
+        overall = "warn"
+    else:
+        overall = "pass"
+    summary = {
+        "total_reports": n,
+        "pass_count": pass_n,
+        "warn_count": warn_n,
+        "fail_count": fail_n,
+        "non_unqualified_count": sum(1 for x in reports if x["opinion_type"] != "unqualified"),
+        "expired_report_count": sum(1 for x in reports if "report_period_expired" in x["gaps"]),
+        "bridge_letter_missing_count": sum(1 for x in reports if "bridge_letter_missing" in x["gaps"]),
+        "cuec_unverified_count": sum(1 for x in reports if x["cuec_mapped_verified"] != 1),
+        "subservice_unreviewed_count": sum(1 for x in reports if x["subservice_carveout_reviewed"] != 1),
+        "reports_with_exceptions": sum(1 for x in reports if x["open_exceptions"] > 0),
+        "total_open_exceptions": sum(x["open_exceptions"] for x in reports),
+        "avg_controls_effective_pct": round(sum(x["controls_tested_effective_pct"] for x in reports) / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "compliance_crosswalk": list(SOC2_TYPE2_CROSSWALK),
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "entity_role": role_filter or None,
+            "opinion_type": opinion_filter or None,
+            "tsc_criterion": tsc_filter or None,
+            "status": status_filter or None,
+            "bridge_letter_only": True if bridge_filter else None,
+            "exceptions_only": True if exceptions_filter else None,
+        },
+        "summary": summary,
+        "reports": reports,
+        "crosswalk": list(SOC2_TYPE2_CROSSWALK),
+        "crosswalk_ids": list(SOC2_TYPE2_CROSSWALK),
+        "compliance_crosswalk": list(SOC2_TYPE2_CROSSWALK),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "status is fail when the opinion is not unqualified, the observation window is under 180 days, the period end date is missing or more than 365 days old, the period ended more than 90 and at most 365 days ago without a current bridge letter, CUECs are unverified, the subservice carve-out is unreviewed, or controls tested effective are below 90%",
+            "status is warn when not fail and test exceptions are open, controls tested effective are at least 90% and below 98%, or the period ended more than 300 and at most 365 days ago; otherwise pass",
+            "warn gap flags are still recorded on a report whose status is fail",
+            "averages are the unweighted mean across the reports returned",
+            "overall_status is fail when any report fails, warn when none fail and any report warns, otherwise pass",
+            "crosswalk identifiers only; no licensed standard text is stored",
+        ],
+    }
+
+
+def render_soc2_type2_tsc_bridge_cuec_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _soc2_type2_md
+    dv = lambda v: v if v is not None and v != "" else "-"
+    lines = [
+        "# Enterprise SOC 2 Type II Trust Services Criteria, Observation-Window Continuity, Bridge Letter, Qualified Opinion & Subservice-Org CUEC/CSOC Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Reports audited: {s['total_reports']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Overall status: {s['overall_status']}",
+        f"- Reports with an opinion other than unqualified: {s['non_unqualified_count']}",
+        f"- Reports with an expired or missing report period: {s['expired_report_count']}",
+        f"- Reports missing a required bridge letter: {s['bridge_letter_missing_count']}",
+        f"- Reports with unverified CUECs: {s['cuec_unverified_count']}",
+        f"- Reports with an unreviewed subservice carve-out: {s['subservice_unreviewed_count']}",
+        f"- Reports with open test exceptions: {s['reports_with_exceptions']}",
+        f"- Total open test exceptions: {s['total_open_exceptions']}",
+        f"- Average controls tested effective: {s['avg_controls_effective_pct']}%",
+        "",
+        "## Reports",
+        "",
+        "| Report | Service | Entity role | Opinion | In-scope TSC | Window (days) | Period end | Period age (days) | Bridge letter | CUEC verified | Subservice reviewed | Open exceptions | Effective % | Status | Gaps |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+    for x in rep["reports"]:
+        lines.append(
+            f"| {md(x['report_code'])} | {md(x['service_name'])} | {md(x['entity_role'])} | {md(x['opinion_type'])} | "
+            f"{md(x['in_scope_tsc'])} | {x['observation_window_days']} | {dv(x['period_end_date'])} | {dv(x['period_age_days'])} | "
+            f"{x['bridge_letter_current']} | {x['cuec_mapped_verified']} | {x['subservice_carveout_reviewed']} | "
+            f"{x['open_exceptions']} | {x['controls_tested_effective_pct']} | {x['status']} | {md(', '.join(x['gaps'])) or '-'} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["reports"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['report_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings. Reports meet the audited opinion, observation window, report period, bridge letter, CUEC, subservice carve-out, test exception and control effectiveness checks.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/soc2-type2-tsc-bridge-cuec-audit")
+def api_contracts_soc2_type2_tsc_bridge_cuec_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    fmt = str(p.get("format") or "json").strip().lower()
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    rep = build_soc2_type2_tsc_bridge_cuec_audit(
+        entity_role=p.get("entity_role") or "", opinion_type=p.get("opinion_type") or "",
+        tsc_criterion=p.get("tsc_criterion") or "", status=p.get("status") or "",
+        bridge_letter_only=p.get("bridge_letter_only"),
+        exceptions_only=p.get("exceptions_only"),
+        org_id=org_id,
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_soc2_type2_tsc_bridge_cuec_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-soc2-type2-tsc-bridge-cuec-audit.md"'},
         )
     return JSONResponse(rep)
