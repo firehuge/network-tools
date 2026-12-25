@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 20.7.0-beta.1 (2026-12-25) — BGP Add-Path/PIC, MPLS PHP/Explicit-Null, BGP ORF/Route-Refresh & MT-ISIS Suite
+
+### Highlights
+- **BGP Add-Path/PIC, MPLS PHP/Explicit-Null, BGP ORF & Multi-Topology IS-IS Suite (`v2070-fw-addpath-php-orf-mtisis-suite`, `FWV99A`–`FWV99D`):**
+  - Added four enterprise network/firewall auditors covering BGP Add-Path (RFC 7911) / BGP-PIC Edge, MPLS PHP & Explicit-Null (RFC 3032), BGP ORF (RFC 5291) & Enhanced Route-Refresh (RFC 7313), and Multi-Topology IS-IS (RFC 5120).
+
 ## 20.6.0-beta.1 (2026-12-25) — EU DORA / NYDFS / FFIEC ICT Operational Resilience & SRLG/SACK-Panic/Proxy-ARP/EEM Suite
 
 ### Highlights

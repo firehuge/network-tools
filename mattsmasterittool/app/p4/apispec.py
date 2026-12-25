@@ -70,6 +70,10 @@ from . import fw_ipv6_dualstack as FWV6
 from . import fw_mgmt_plane as FWMGMT
 from . import fw_k8s_netpol_mesh as FWK8S
 from . import fw_enterprise_posture_v2 as FWEP
+from . import fw_enterprise_bgp_addpath_rfc7911_pic_path_id_fw_auditor as FWV99A
+from . import fw_enterprise_mpls_php_explicit_null_rfc3032_exp_fw_auditor as FWV99B
+from . import fw_enterprise_bgp_orf_rfc5291_route_refresh_dos_fw_auditor as FWV99C
+from . import fw_enterprise_isis_mt_rfc5120_ipv4_ipv6_topology_parity_fw_auditor as FWV99D
 from . import fw_enterprise_mpls_te_srlg_ero_path_diversity_fw_auditor as FWV98A
 from . import fw_enterprise_tcp_syn_cookie_rfc4987_sack_panic_fw_auditor as FWV98B
 from . import fw_enterprise_proxy_arp_rfc1027_garp_poison_guard_fw_auditor as FWV98C
@@ -2385,6 +2389,10 @@ PUBLIC = {
     ("POST", "/api/v1/network/tcp-syn-cookie-rfc4987-sack-sec/audit"): _I("auditTcpSynCookieRfc4987Sack", "Enterprise TCP SYN-Cookies (RFC 4987), SACK-Panic / Low-MSS Exhaustion & TCP-Reset Spoofing Perimeter Guard", "compliance:read", "Firewall", FWV98B.COLS_TCP_SYN_COOKIE_RFC4987_SACK_SEC),
     ("POST", "/api/v1/network/proxy-arp-rfc1027-garp-poison-sec/audit"): _I("auditProxyArpRfc1027GarpPoison", "Enterprise Proxy-ARP (RFC 1027) Disablement & Gratuitous-ARP (GARP) Flood / Cache-Poisoning Guard", "compliance:read", "Firewall", FWV98C.COLS_PROXY_ARP_RFC1027_GARP_POISON_SEC),
     ("POST", "/api/v1/network/netops-eem-event-script-rbac-sec/audit"): _I("auditNetopsEemEventScriptRbac", "Enterprise Network-Device Automation (EEM / Junos Event-Scripts / PAN-OS XML-API) Least-Privilege RBAC & Commit-Guard", "compliance:read", "Firewall", FWV98D.COLS_NETOPS_EEM_EVENT_SCRIPT_RBAC_SEC),
+    ("POST", "/api/v1/network/bgp-addpath-rfc7911-pic-sec/audit"): _I("auditBgpAddpathRfc7911Pic", "Enterprise BGP Add-Path (RFC 7911) & BGP-PIC Edge Path-ID Isolation & RIB-Exhaustion Guard", "compliance:read", "Firewall", FWV99A.COLS_BGP_ADDPATH_RFC7911_PIC_SEC),
+    ("POST", "/api/v1/network/mpls-php-explicit-null-rfc3032-sec/audit"): _I("auditMplsPhpExplicitNullRfc3032", "Enterprise MPLS Penultimate Hop Popping (PHP) & Explicit-Null (RFC 3032) Label-0 Spoof & QoS-EXP Integrity Guard", "compliance:read", "Firewall", FWV99B.COLS_MPLS_PHP_EXPLICIT_NULL_RFC3032_SEC),
+    ("POST", "/api/v1/network/bgp-orf-rfc5291-route-refresh-sec/audit"): _I("auditBgpOrfRfc5291RouteRefresh", "Enterprise BGP Outbound Route Filtering (ORF, RFC 5291) & Enhanced Route-Refresh (RFC 7313) Churn-DoS Guard", "compliance:read", "Firewall", FWV99C.COLS_BGP_ORF_RFC5291_ROUTE_REFRESH_SEC),
+    ("POST", "/api/v1/network/isis-mt-rfc5120-topology-parity-sec/audit"): _I("auditIsisMtRfc5120TopologyParity", "Enterprise Multi-Topology IS-IS (MT-ISIS, RFC 5120) IPv4/IPv6 Topology-Divergence & Firewall-Bypass Guard", "compliance:read", "Firewall", FWV99D.COLS_ISIS_MT_RFC5120_TOPOLOGY_PARITY_SEC),
     ("GET", "/api/v1/network/intel/edl"): dict(id="exportNetworkIntelEdl", kind="doc", media_type="text/plain", summary="Export vendor-native Firewall External Dynamic List (EDL) or CLI blocklist", scope="compliance:read", tag="Firewall", desc="Exports cached IOC indicators as plain-text PAN-OS EDL, FortiGate External Threat Feed, pfBlockerNG list, MikroTik address-list, VyOS address-group, or Cisco IOS-XE object-group."),
     ("GET", "/api/v1/network/intel/cloud-edl"): dict(id="exportNetworkCloudEgressEdl", kind="doc", media_type="text/plain", summary="Export vendor-native Official Cloud Egress Allowlist EDL (AWS, GCP, Cloudflare, GitHub)", scope="compliance:read", tag="Firewall", desc="Exports cached official cloud provider IP ranges (?provider=aws|gcp|cloudflare|github&service=&ip_version=4&fmt=panos) as plain-text PAN-OS EDL, FortiGate External Threat Feed, pfBlockerNG list, MikroTik address-list, VyOS network-group, or Cisco IOS-XE object-group."),
     ("GET", "/api/v1/network/intel/ipinfo"): _I("lookupNetworkIpinfo", "Look up IP geolocation, ASN, and anycast status via IPinfo", "compliance:read", "Firewall", NINT.COLS_IPINFO, desc="Offline-first SQLite-cached IP geolocation, ASN, and anycast enrichment via IPinfo (uses IPINFO_API_TOKEN env var when set)."),
@@ -4056,6 +4064,10 @@ _EXTRA_TREES = {
     ("POST", "/api/v1/network/tcp-syn-cookie-rfc4987-sack-sec/audit"): {c[0]: True for c in FWV98B.COLS_TCP_SYN_COOKIE_RFC4987_SACK_SEC},
     ("POST", "/api/v1/network/proxy-arp-rfc1027-garp-poison-sec/audit"): {c[0]: True for c in FWV98C.COLS_PROXY_ARP_RFC1027_GARP_POISON_SEC},
     ("POST", "/api/v1/network/netops-eem-event-script-rbac-sec/audit"): {c[0]: True for c in FWV98D.COLS_NETOPS_EEM_EVENT_SCRIPT_RBAC_SEC},
+    ("POST", "/api/v1/network/bgp-addpath-rfc7911-pic-sec/audit"): {c[0]: True for c in FWV99A.COLS_BGP_ADDPATH_RFC7911_PIC_SEC},
+    ("POST", "/api/v1/network/mpls-php-explicit-null-rfc3032-sec/audit"): {c[0]: True for c in FWV99B.COLS_MPLS_PHP_EXPLICIT_NULL_RFC3032_SEC},
+    ("POST", "/api/v1/network/bgp-orf-rfc5291-route-refresh-sec/audit"): {c[0]: True for c in FWV99C.COLS_BGP_ORF_RFC5291_ROUTE_REFRESH_SEC},
+    ("POST", "/api/v1/network/isis-mt-rfc5120-topology-parity-sec/audit"): {c[0]: True for c in FWV99D.COLS_ISIS_MT_RFC5120_TOPOLOGY_PARITY_SEC},
     ("GET", "/api/v1/network/intel/ipinfo"): {**{c[0]: True for c in NINT.COLS_IPINFO}},
     ("POST", "/api/v1/network/policy-diff"): {
         **{c[0]: True for c in PDIFF.COLS_POLICY_DIFF},

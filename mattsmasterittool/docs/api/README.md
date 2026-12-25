@@ -1020,12 +1020,14 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/bastion-jumpbox-pam-session/audit` | `compliance:read` | Audit PAM bastions for zero direct SSH/RDP, JIT ephemeral creds, immutable recording & break-glass |
 | `POST /api/v1/network/bastion-ssh-ca-session-rec-audit/audit` | `compliance:read` | Audit network bastions/jump-hosts for <=8h ephemeral SSH-CA certs, FIDO2 MFA+JIT approval, immutable session recording & zero direct prod SSH/RDP |
 | `POST /api/v1/network/bcp38-urpf-antispoof-sec/audit` | `compliance:read` | Enterprise BCP 38 / Strict uRPF (RFC 3704 / RFC 8704 EFP-uRPF) Anti-Spoofing Edge Firewall Auditor |
+| `POST /api/v1/network/bgp-addpath-rfc7911-pic-sec/audit` | `compliance:read` | Enterprise BGP Add-Path (RFC 7911) & BGP-PIC Edge Path-ID Isolation & RIB-Exhaustion Guard |
 | `POST /api/v1/network/bgp-bmp-rfc7854-adjribin-hijack-sec/audit` | `compliance:read` | Audit BGP Monitoring Protocol (BMP / RFC 7854 & RFC 8671) pre-policy Adj-RIB-In streaming, encrypted OOB collector transport & real-time route-hijack alerting |
 | `POST /api/v1/network/bgp-flowspec-rtbh-ddos-edge-sec/audit` | `compliance:read` | Audit BGP border routers for RFC 8955 FlowSpec & RFC 7999 RTBH filtering, origin-validation + TCAM caps, ingress uRPF/BCP38 anti-spoofing & automated <15s telemetry mitigation |
 | `POST /api/v1/network/bgp-flowspec-rtbh-ddos/audit` | `compliance:read` | Audit BGP FlowSpec, RFC 7999 RTBH & volumetric DDoS scrubbing edges against RFC 8955 & CISA DDoS guidance |
 | `POST /api/v1/network/bgp-llgr-send-hold-dos-sec/audit` | `compliance:read` | Enterprise BGP Long-Lived Graceful Restart (RFC 9494 LLGR) & Send-Hold-Timer DoS Resilience Auditor |
 | `POST /api/v1/network/bgp-lu-rfc8277-interas-optionc-label-sec/audit` | `compliance:read` | Enterprise BGP Labeled-Unicast (RFC 8277) Inter-AS Option-C Label-Spoofing & ASBR Boundary Guard |
 | `POST /api/v1/network/bgp-mvpn-rfc6514-pmsi-tenant-leak-sec/audit` | `compliance:read` | Enterprise Next-Gen BGP MVPN (RFC 6513/6514) PMSI Tunnel, Route-Type 1-7 & Multicast-VRF Leak Guard |
+| `POST /api/v1/network/bgp-orf-rfc5291-route-refresh-sec/audit` | `compliance:read` | Enterprise BGP Outbound Route Filtering (ORF, RFC 5291) & Enhanced Route-Refresh (RFC 7313) Churn-DoS Guard |
 | `POST /api/v1/network/bgp-peering-irr-rpki-flowspec-guard/audit` | `compliance:read` | Audit edge BGP peering for RPKI ROV invalid drops, automated IRR/max-prefix filters, GTSM/TCP-AO auth, Flowspec guardrails & BMP alerts |
 | `POST /api/v1/network/bgp-route-leak-rpki-guard/audit` | `compliance:read` | Audit eBGP peer inventories for RPKI ROV, IRR prefix filters, max-prefix limits & MANRS compliance |
 | `POST /api/v1/network/bgp-routing/audit` | `compliance:read` | Audit multi-vendor BGP & routing security against RFC 7454, NIST SP 800-189 & MANRS |
@@ -1250,6 +1252,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/ipv6-savi-fcfs-source-validation-sec/audit` | `compliance:read` | Enterprise IPv6 SAVI (RFC 7039 / RFC 6620 FCFS-SAVI) First-Hop Source-Address Validation & ND Binding-Table Guard |
 | `POST /api/v1/network/ipv6-teredo-6to4-isatap-block-sec/audit` | `compliance:read` | Enterprise Legacy IPv6 Transition Tunnel Block (Teredo / 6to4 RFC 3056 / ISATAP Bypass-Prevention) Auditor |
 | `POST /api/v1/network/ipv6-transition-tunnel/audit` | `compliance:read` | Audit IPv6 transition tunneling (6to4/Teredo/ISATAP) & extension-header filtering against RFC 6169/9098 |
+| `POST /api/v1/network/isis-mt-rfc5120-topology-parity-sec/audit` | `compliance:read` | Enterprise Multi-Topology IS-IS (MT-ISIS, RFC 5120) IPv4/IPv6 Topology-Divergence & Firewall-Bypass Guard |
 | `POST /api/v1/network/ixp-route-server-addpath-rpki-sec/audit` | `compliance:read` | Enterprise IXP Route-Server, BGP Add-Path & RPKI-Invalid Drop Policy Firewall Auditor |
 | `GET /api/v1/network/junos/certs` | `inventory:read` | Junos PKI certificates |
 | `GET /api/v1/network/junos/eol` | `inventory:read` | Junos software end-of-support status |
@@ -1309,6 +1312,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/mpls-l3vpn-vrf-rt-leak-isolation/audit` | `compliance:read` | Audit MPLS L3VPN/carrier VRF backbones for strict Route-Target leak guards, authenticated PE-CE peering, RFC 4381 label-spoof filters & IPsec/GETVPN overlay crypto |
 | `POST /api/v1/network/mpls-ldp-targeted-session-auth-sec/audit` | `compliance:read` | Enterprise MPLS LDP (RFC 5036) & Targeted-LDP TCP-AO/MD5 Auth, GTSM & Label-Space Boundary Guard |
 | `POST /api/v1/network/mpls-oam-lsp-ping-bfd-sec/audit` | `compliance:read` | Enterprise MPLS OAM LSP-Ping (RFC 8029) & MPLS-BFD (RFC 5884) Control-Plane Anti-Spoofing Auditor |
+| `POST /api/v1/network/mpls-php-explicit-null-rfc3032-sec/audit` | `compliance:read` | Enterprise MPLS Penultimate Hop Popping (PHP) & Explicit-Null (RFC 3032) Label-0 Spoof & QoS-EXP Integrity Guard |
 | `POST /api/v1/network/mpls-te-srlg-ero-diversity-sec/audit` | `compliance:read` | Enterprise MPLS-TE SRLG (Shared Risk Link Group, RFC 4202/4203) & Explicit-Path (ERO) Diversity & Hijack Guard |
 | `POST /api/v1/network/mpls-tp-g8113-oam-gach-sec/audit` | `compliance:read` | Enterprise MPLS-TP (RFC 5960 / ITU-T G.8113.1) G-ACh OAM Channel, Linear Protection & Label-Spoof Guard |
 | `POST /api/v1/network/mpls-vrf-l3vpn-rt-isolation/audit` | `compliance:read` | Audit MPLS L3VPN & VRF-Lite backbones for strict Route-Target tenant isolation, firewall-inspected inter-VRF leaks & LDP/RSVP TCP-AO auth |
