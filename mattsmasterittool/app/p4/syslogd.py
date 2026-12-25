@@ -275,3 +275,88 @@ def _fromjson(s):
     try: return json.loads(s)
     except Exception: return {}
 JINJA = {"cef_json": _fromjson, "asset_logs": asset_logs, "syslog_sevs": SEVS}
+
+
+# ── Pillar 85: Server Syslog Ingestion, Alert-Rule & Log-Tamper Hygiene Auditor
+def audit_server_syslog_hygiene(org_id: int | None = None) -> dict:
+    from app import db as _db
+    rules = _db.q("SELECT id, name, min_sev, alert_sev, enabled, fired FROM log_rules")
+    recent_logs = _db.q("SELECT id, ts, host, severity, app FROM logs ORDER BY id DESC LIMIT 1000")
+
+    enabled_rules = 0
+    disabled_rules = 0
+    critical_events = 0
+    unmatched_hosts = 0
+    findings = []
+
+    for r in rules:
+        if int(r.get("enabled") or 0) == 1:
+            enabled_rules += 1
+        else:
+            disabled_rules += 1
+            findings.append({"severity": "medium", "control": "NIST AU-6 / OMB M-21-31",
+                             "item": f"log-rule:{r.get('name') or r.get('id')}",
+                             "issue": "Syslog detection rule is disabled"})
+
+    for l in recent_logs:
+        sev = int(l.get("severity") if l.get("severity") is not None else 6)
+        if sev <= 2:  # RFC 5424 Emergency(0), Alert(1), Critical(2)
+            critical_events += 1
+        if not (l.get("host") or "").strip():
+            unmatched_hosts += 1
+
+    if len(recent_logs) > 0 and enabled_rules == 0:
+        findings.append({"severity": "high", "control": "NIST AU-6 / CIS 8.11",
+                         "item": "syslog-rules",
+                         "issue": "Syslog events are ingesting with zero enabled alert rules"})
+    if critical_events >= 10:
+        findings.append({"severity": "high", "control": "NIST SI-4 / AU-6",
+                         "item": "syslog-critical-burst",
+                         "issue": f"High volume of RFC 5424 critical/alert/emerg syslog events ({critical_events})"})
+    if unmatched_hosts > 0:
+        findings.append({"severity": "medium", "control": "NIST AU-3 / OMB M-21-31",
+                         "item": "syslog-unattributed",
+                         "issue": f"{unmatched_hosts} syslog events missing source hostname attribution"})
+
+    score = max(0, 100 - disabled_rules * 10 - (20 if (len(recent_logs) > 0 and enabled_rules == 0) else 0) - (15 if critical_events >= 10 else 0) - min(unmatched_hosts, 5) * 4)
+    grade = "PASS" if score >= 85 else ("WARN" if score >= 65 else "FAIL")
+    return {
+        "pillar": "server_syslog_hygiene",
+        "score": score,
+        "grade": grade,
+        "controls": ["NIST AU-6", "NIST AU-3", "OMB M-21-31", "CIS v8 8.11"],
+        "summary": {
+            "total_rules": len(rules),
+            "enabled_rules": enabled_rules,
+            "disabled_rules": disabled_rules,
+            "recent_logs_checked": len(recent_logs),
+            "critical_severity_events": critical_events,
+            "unattributed_host_events": unmatched_hosts,
+        },
+        "findings": findings[:50],
+    }
+
+
+def _server_syslog_hygiene_md(rep: dict) -> str:
+    s = rep["summary"]
+    lines = [
+        f"# Server Syslog Ingestion & Alert-Rule Hygiene Audit ({rep['grade']} — {rep['score']}/100)",
+        "",
+        f"- Alert rules: {s['total_rules']} (enabled: {s['enabled_rules']}, disabled: {s['disabled_rules']})",
+        f"- Recent logs checked: {s['recent_logs_checked']} (RFC 5424 crit/alert/emerg: {s['critical_severity_events']}, missing host: {s['unattributed_host_events']})",
+        "",
+    ]
+    for f in rep["findings"][:20]:
+        lines.append(f"- **[{f['severity'].upper()}]** `{f['item']}` ({f['control']}): {f['issue']}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/compliance/server-syslog-hygiene-audit")
+def api_v1_server_syslog_hygiene_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from app.p4 import tenancy as _ten
+    tok = _ten.api_auth(request, "compliance:read")
+    rep = audit_server_syslog_hygiene(org_id=tok.get("org_id"))
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_server_syslog_hygiene_md(rep), media_type="text/markdown")
+    return JSONResponse(rep)

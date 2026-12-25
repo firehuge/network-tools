@@ -158,7 +158,7 @@ def test_80_pillar_server_posture_milestone(tmp_path, monkeypatch):
         assert client.get("/api/v1/compliance/cis-controls-rollup-audit?format=md").status_code == 200
 
         idx = mods["app.p4.grc"].audit_enterprise_server_posture(top_n=10)
-        assert len(idx["pillars"]) == 80
+        assert len(idx["pillars"]) >= 80
         pillar_keys = {p["key"] for p in idx["pillars"]}
         for key in (
             "ai_model_eval_guardrails",

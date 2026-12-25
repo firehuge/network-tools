@@ -2413,7 +2413,7 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
     from . import catfulfill_server as _catfs
     from . import snmptraps as _snmp
     from . import chgctl as _chgctl
-    from . import cisrollup as _cisr
+    from . import cisrollup as _cisr, backups as _bkp, cfgchanges as _cc, certmon as _cm, svcmon as _sm, syslogd as _sl
 
     limit_n = max(5, min(int(top_n or 15), 50))
     now_dt = datetime.now(timezone.utc)
@@ -2499,6 +2499,11 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("snmp_trap_ingestion_security", "SNMPv3 Trap Ingestion Security & Drop Rate", "NIST SP 800-53 SC-8/AU-9 / DISA STIG", "/api/v1/compliance/snmp-trap-security-audit", lambda: _snmp.audit_snmp_trap_security()),
         ("change_freeze_cab_discipline", "Change Freeze Governance, Standard Models & CAB", "ITIL v4 / SOC 2 CC8.1 / NIST CM-3", "/api/v1/compliance/change-freeze-cab-audit", lambda: _chgctl.audit_change_freeze_cab()),
         ("cis_controls_v8_rollup", "CIS Controls v8 IG1-IG3 Mapping & Rollup Freshness", "CIS Controls v8 / NIST CSF 2.0", "/api/v1/compliance/cis-controls-rollup-audit", lambda: _cisr.audit_cis_controls_rollup()),
+        ("backup_job_health", "Enterprise Backup Job SLA & Run-Health", "NIST SP 800-53 CP-9/SC-8 / CIS 11.2", "/api/v1/compliance/backup-job-health-audit", lambda: _bkp.audit_backup_job_health()),
+        ("cfg_change_integrity", "Configuration Change Integrity & Drift-Check", "NIST SP 800-53 CM-3/CM-6/AC-5 / CIS 4.1", "/api/v1/compliance/cfg-change-integrity-audit", lambda: _cc.audit_cfg_change_integrity()),
+        ("server_cert_watch", "Server TLS Certificate Watch & Expiry Hygiene", "NIST SP 800-53 SC-17/SC-8/SC-13 / CIS 3.10", "/api/v1/compliance/server-cert-watch-audit", lambda: _cm.audit_server_cert_watch()),
+        ("server_service_watch", "Critical Server Service Availability & Watchlist", "NIST SP 800-53 CP-10/SI-7/SI-4 / CIS 4.8", "/api/v1/compliance/server-service-watch-audit", lambda: _sm.audit_server_service_watch()),
+        ("server_syslog_hygiene", "Server Syslog Ingestion & Alert-Rule Hygiene", "NIST SP 800-53 AU-6/AU-3 / OMB M-21-31", "/api/v1/compliance/server-syslog-hygiene-audit", lambda: _sl.audit_server_syslog_hygiene()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}

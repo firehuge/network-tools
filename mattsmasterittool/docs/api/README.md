@@ -155,12 +155,14 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/compliance/audit-windows/{wid}/pbc` | `compliance:read` | List provided-by-client (PBC) request checklist items of an assessment window |
 | `POST /api/v1/compliance/audit-windows/{wid}/pbc` | `compliance:write` | Add a provided-by-client (PBC) request to an assessment window |
 | `GET /api/v1/compliance/auto-evidence` | `compliance:read` | List automated SHA-256 compliance evidence events (CM-3, SI-2, CP-9) |
+| `GET /api/v1/compliance/backup-job-health-audit` | `compliance:read` | Enterprise backup job SLA, RPO breach, TLS verification & run-health auditor (JSON or Markdown) |
 | `GET /api/v1/compliance/backup-restore-resilience-audit` | `compliance:read` | Audit Backup Transport TLS, Job Freshness, Restore Integrity, Audit-Chain Parity & Automated Drill Schedules (NIST CP-9/CP-9(1)/CP-10, ISO 27001 A.8.13, SOC 2 A1.2) |
 | `GET /api/v1/compliance/backup-restore-tests` | `compliance:read` | List NIST CP-9/CP-10 automated backup restore-test compliance evidence |
 | `POST /api/v1/compliance/backup-restore-tests` | `compliance:write` | Run automated NIST CP-9/CP-10 SQLite backup restore-verification test |
 | `GET /api/v1/compliance/bod2602-edge-eos-audit` | `compliance:read` | Audit CISA BOD 26-02 End-of-Support Edge Device Decommission Deadlines, Reporting Attestations & Active EoS Appliances (SA-22/CM-8) |
 | `GET /api/v1/compliance/bod2604-ssvc-sla-audit` | `compliance:read` | Audit CISA BOD 26-04 SSVC Vulnerability Remediation SLA Compliance & Repeated Due-Date Pushback Governance (RA-5/SI-2) |
 | `GET /api/v1/compliance/cert-ct-radar-audit` | `compliance:read` | Audit NIST SC-17 / CA/B Forum Certificate Transparency Shadow Certificates, Expired CT Discoveries & Overdue Renewal Milestones |
+| `GET /api/v1/compliance/cfg-change-integrity-audit` | `compliance:read` | Configuration change integrity, unapproved drift, SoD & SHA digest auditor (JSON or Markdown) |
 | `GET /api/v1/compliance/change-control-audit` | `compliance:read` | Audit Change Management, CAB linkage, rollback plans, and Ansible automation governance (NIST CM-3/CM-4/CM-5, SOC 2 CC8.1) |
 | `GET /api/v1/compliance/change-freeze-cab-audit` | `compliance:read` | Audit ITIL v4 / SOC 2 CC8.1 Change Model Backout/Test Discipline, CAB SoD & Change-Caused Incident Rate |
 | `GET /api/v1/compliance/chatops-itsm-delivery-audit` | `compliance:read` | Audit NIST IR-6 / SOC 2 ChatOps & ITSM Incident Escalation Target Signing, Routing Coverage & Delivery Failures |
@@ -234,7 +236,10 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/compliance/security-training-audit` | `compliance:read` | Audit NIST AT-2/AT-3 & FedRAMP Annual Security Awareness Training Course Coverage & Expired Completions |
 | `GET /api/v1/compliance/self-backup-resilience-audit` | `compliance:read` | Audit Platform Self-Backup Schedule, Snapshot Retention, Artifact Size & Recent Failure Telemetry (NIST CP-9/CP-9(1), SOC 2 A1.2, ISO 27001 A.8.13) |
 | `GET /api/v1/compliance/server-catalog-provisioning-audit` | `compliance:read` | Audit NIST CM-2 / AC-2 / IA-5 Self-Service Server Provisioning, CA/PQC TLS Security & Access Grant Expiry/SoD |
+| `GET /api/v1/compliance/server-cert-watch-audit` | `compliance:read` | Server TLS certificate watch, expiry window, weak crypto & self-signed auditor (JSON or Markdown) |
 | `GET /api/v1/compliance/server-readiness-bundle` | `compliance:read` | Unified 5-pillar CISO/ISSO server & infrastructure audit readiness bundle (Fleet, PKI/TLS, Containers 800-190, Zero Trust Identity, CP-9 Backups) |
+| `GET /api/v1/compliance/server-service-watch-audit` | `compliance:read` | Critical server service availability, watchlist health & telemetry freshness auditor (JSON or Markdown) |
+| `GET /api/v1/compliance/server-syslog-hygiene-audit` | `compliance:read` | Server syslog ingestion, disabled alert-rule, RFC 5424 critical burst & host attribution auditor (JSON or Markdown) |
 | `GET /api/v1/compliance/service-dependency-spof-audit` | `compliance:read` | Audit Service Dependency Single Points of Failure (SPOF), Circular Recovery Deadlocks & Unbacked Critical Nodes (NIST CP-2/CP-10, ISO 22301) |
 | `GET /api/v1/compliance/service-restarter-sod-audit` | `compliance:read` | Audit Service Restarter Two-Person Separation-of-Duties, Critical-Service Allowlists & Change Ticket Coverage (NIST AC-5/CM-3, SOC 2 CC8.1) |
 | `GET /api/v1/compliance/servicenow-sync-audit` | `compliance:read` | Audit NIST CM-8 / IR-6 / ITIL ServiceNow CMDB & Incident Integration Transport, Auth & Sync Reliability |

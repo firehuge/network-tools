@@ -98,3 +98,100 @@ def save_watch(aid: int, u=Depends(user), names: str = Form("")):
     ex("INSERT INTO asset_watch_services(asset_id,names) VALUES(?,?) ON CONFLICT(asset_id) DO UPDATE SET names=excluded.names", (aid, ",".join(vals)))
     audit(u, f"asset {aid}: watched Windows services set to {', '.join(vals) or '(defaults only)'}")
     return go(f"/assets/{aid}#services", "Watched services saved; the agent picks them up on its next check-in (about a minute)")
+
+
+# ── Pillar 84: Critical Server Service Availability & Watchlist Auditor ──────
+def audit_server_service_watch(org_id: int | None = None) -> dict:
+    from datetime import datetime, timezone
+    from app import db as _db
+    now = datetime.now(timezone.utc)
+    svcs = _db.q("SELECT asset_id, name, display, status, start_type, last_seen, alert_id FROM asset_services")
+    watches = _db.q("SELECT asset_id, names FROM asset_watch_services")
+    watch_map = {}
+    for w in watches:
+        aid = w.get("asset_id")
+        names = {n.strip().lower() for n in (w.get("names") or "").replace(";", ",").split(",") if n.strip()}
+        watch_map[aid] = names
+
+    watched_down = 0
+    auto_stopped = 0
+    stale_telemetry = 0
+    findings = []
+
+    for s in svcs:
+        aid = s.get("asset_id")
+        nm = (s.get("name") or "").strip()
+        st = (s.get("status") or "").strip().lower()
+        start_t = (s.get("start_type") or "").strip().lower()
+        is_watched = nm.lower() in watch_map.get(aid, set())
+        is_down = st in ("stopped", "failed", "inactive", "dead", "down", "error")
+        if is_watched and is_down:
+            watched_down += 1
+            findings.append({"severity": "critical", "control": "NIST CP-10 / SI-7",
+                             "item": f"asset:{aid}:svc:{nm}",
+                             "issue": f"Watched critical service is down ({st})"})
+        elif is_down and start_t in ("auto", "automatic", "enabled"):
+            auto_stopped += 1
+            findings.append({"severity": "medium", "control": "NIST CM-7 / CP-10",
+                             "item": f"asset:{aid}:svc:{nm}",
+                             "issue": f"Auto-start service is stopped ({st})"})
+        ls = (s.get("last_seen") or "").strip()
+        if ls:
+            try:
+                dt = datetime.fromisoformat(ls.replace("Z", "+00:00"))
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=timezone.utc)
+                if (now - dt).total_seconds() > 86400 * 7:
+                    stale_telemetry += 1
+            except Exception:
+                pass
+
+    if stale_telemetry > 0:
+        findings.append({"severity": "medium", "control": "NIST SI-4 / AU-6",
+                         "item": "service-telemetry",
+                         "issue": f"{stale_telemetry} service records have stale telemetry (>7d)"})
+
+    score = max(0, 100 - watched_down * 25 - auto_stopped * 10 - min(stale_telemetry, 5) * 4)
+    grade = "PASS" if score >= 85 else ("WARN" if score >= 65 else "FAIL")
+    return {
+        "pillar": "server_service_watch",
+        "score": score,
+        "grade": grade,
+        "controls": ["NIST CP-10", "NIST SI-7", "NIST SI-4", "CIS v8 4.8"],
+        "summary": {
+            "total_services": len(svcs),
+            "watched_assets": len(watches),
+            "watched_services_down": watched_down,
+            "auto_start_stopped": auto_stopped,
+            "stale_telemetry_records": stale_telemetry,
+        },
+        "findings": findings[:50],
+    }
+
+
+def _server_service_watch_md(rep: dict) -> str:
+    s = rep["summary"]
+    lines = [
+        f"# Critical Server Service Availability & Watchlist Audit ({rep['grade']} — {rep['score']}/100)",
+        "",
+        f"- Tracked services: {s['total_services']} | Watched assets: {s['watched_assets']}",
+        f"- Watched services down: {s['watched_services_down']} | Auto-start stopped: {s['auto_start_stopped']}",
+        f"- Stale telemetry records (>7d): {s['stale_telemetry_records']}",
+        "",
+    ]
+    for f in rep["findings"][:20]:
+        lines.append(f"- **[{f['severity'].upper()}]** `{f['item']}` ({f['control']}): {f['issue']}")
+    return "\n".join(lines) + "\n"
+
+
+from fastapi import Request
+
+@router.get("/api/v1/compliance/server-service-watch-audit")
+def api_v1_server_service_watch_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from app.p4 import tenancy as _ten
+    tok = _ten.api_auth(request, "compliance:read")
+    rep = audit_server_service_watch(org_id=tok.get("org_id"))
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_server_service_watch_md(rep), media_type="text/markdown")
+    return JSONResponse(rep)

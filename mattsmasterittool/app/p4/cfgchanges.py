@@ -237,3 +237,86 @@ def for_version(vid):
                 JOIN cfg_versions v ON v.id=k.version_id AND v.asset_id=k.asset_id WHERE k.version_id=?
                 AND (k.version_sha=v.sha OR (k.version_sha IS NULL AND k.window_to IS v.ts)) ORDER BY k.id DESC LIMIT 1""", (vid,), one=True) if vid else None
 JINJA = {"cfgchange_for_version": for_version, "cfgchange_labels": STATUS_LABEL}
+
+
+# ── Pillar 82: Configuration Change Integrity & Drift-Check Auditor ──────────
+def audit_cfg_change_integrity(org_id: int | None = None) -> dict:
+    from app import db as _db
+    if org_id is not None:
+        rows = _db.q("SELECT id, asset_id, status, change_id, who, decided_by, version_sha, prev_sha, ts FROM cfg_change_checks WHERE org_id=? OR org_id IS NULL ORDER BY id DESC LIMIT 500", (org_id,))
+    else:
+        rows = _db.q("SELECT id, asset_id, status, change_id, who, decided_by, version_sha, prev_sha, ts FROM cfg_change_checks ORDER BY id DESC LIMIT 500")
+
+    unapproved = 0
+    missing_change_ticket = 0
+    sod_self_decided = 0
+    missing_sha = 0
+    findings = []
+
+    for r in rows:
+        st = (r.get("status") or "").strip()
+        if st == "Unapproved":
+            unapproved += 1
+            findings.append({"severity": "high", "control": "NIST CM-3 / CIS 4.1",
+                             "item": f"cfg-check:{r.get('id')}:asset:{r.get('asset_id')}",
+                             "issue": "Unapproved configuration change detected without authorization"})
+        if st == "Authorized" and not r.get("change_id"):
+            missing_change_ticket += 1
+            findings.append({"severity": "medium", "control": "NIST CM-3",
+                             "item": f"cfg-check:{r.get('id')}:asset:{r.get('asset_id')}",
+                             "issue": "Authorized configuration change missing linked change ticket ID"})
+        who = (r.get("who") or "").strip()
+        dec = (r.get("decided_by") or "").strip()
+        if who and dec and who.lower() == dec.lower() and who.lower() not in ("system", "seed", "builtin"):
+            sod_self_decided += 1
+            findings.append({"severity": "high", "control": "NIST AC-5 / CM-3",
+                             "item": f"cfg-check:{r.get('id')}",
+                             "issue": f"Separation-of-duties violation: change decided by same actor ({who})"})
+        if not (r.get("version_sha") or "").strip():
+            missing_sha += 1
+            findings.append({"severity": "medium", "control": "NIST CM-6 / SI-7",
+                             "item": f"cfg-check:{r.get('id')}",
+                             "issue": "Configuration check missing cryptographic version SHA digest"})
+
+    score = max(0, 100 - unapproved * 18 - sod_self_decided * 15 - missing_change_ticket * 10 - min(missing_sha, 5) * 6)
+    grade = "PASS" if score >= 85 else ("WARN" if score >= 65 else "FAIL")
+    return {
+        "pillar": "cfg_change_integrity",
+        "score": score,
+        "grade": grade,
+        "controls": ["NIST CM-3", "NIST CM-6", "NIST AC-5", "CIS v8 4.1"],
+        "summary": {
+            "total_checks": len(rows),
+            "unapproved_changes": unapproved,
+            "missing_change_tickets": missing_change_ticket,
+            "sod_violations": sod_self_decided,
+            "missing_sha_digests": missing_sha,
+        },
+        "findings": findings[:50],
+    }
+
+
+def _cfg_change_integrity_md(rep: dict) -> str:
+    s = rep["summary"]
+    lines = [
+        f"# Configuration Change Integrity & Drift-Check Audit ({rep['grade']} — {rep['score']}/100)",
+        "",
+        f"- Checks audited: {s['total_checks']}",
+        f"- Unapproved changes: {s['unapproved_changes']} | Missing change tickets: {s['missing_change_tickets']}",
+        f"- SoD violations: {s['sod_violations']} | Missing SHA digests: {s['missing_sha_digests']}",
+        "",
+    ]
+    for f in rep["findings"][:20]:
+        lines.append(f"- **[{f['severity'].upper()}]** `{f['item']}` ({f['control']}): {f['issue']}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/compliance/cfg-change-integrity-audit")
+def api_v1_cfg_change_integrity_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from app.p4 import tenancy as _ten
+    tok = _ten.api_auth(request, "compliance:read")
+    rep = audit_cfg_change_integrity(org_id=tok.get("org_id"))
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_cfg_change_integrity_md(rep), media_type="text/markdown")
+    return JSONResponse(rep)

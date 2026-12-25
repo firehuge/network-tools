@@ -279,3 +279,111 @@ async def b_push(request: Request, x_backup_token: str = Header("")):
         ex("UPDATE backup_sources SET last_poll=? WHERE id=?", (now(), sid))
         evaluate()
     return {"ok": True, "jobs": n}
+
+
+# ── Pillar 81: Enterprise Backup Job SLA & Run-Health Auditor ──────────────────
+def audit_backup_job_health(org_id: int | None = None) -> dict:
+    from datetime import datetime, timezone
+    from app import db as _db
+    now = datetime.now(timezone.utc)
+    if org_id is not None:
+        sources = _db.q("SELECT id, name, vendor, url, verify_tls, enabled, last_poll, last_error FROM backup_sources WHERE org_id=? OR org_id IS NULL", (org_id,))
+        jobs = _db.q("SELECT id, source_id, name, target, status, last_run, last_success, rpo_hours, failing_since FROM backup_jobs WHERE org_id=? OR org_id IS NULL", (org_id,))
+    else:
+        sources = _db.q("SELECT id, name, vendor, url, verify_tls, enabled, last_poll, last_error FROM backup_sources")
+        jobs = _db.q("SELECT id, source_id, name, target, status, last_run, last_success, rpo_hours, failing_since FROM backup_jobs")
+    runs = _db.q("SELECT id, job_id, ts, status FROM backup_runs ORDER BY id DESC LIMIT 500")
+
+    insecure_tls_sources = 0
+    errored_sources = 0
+    failing_jobs = 0
+    rpo_breach_jobs = 0
+    failed_runs = 0
+    findings = []
+
+    for s in sources:
+        if int(s.get("enabled") or 0) == 0:
+            continue
+        if int(s.get("verify_tls") if s.get("verify_tls") is not None else 1) == 0:
+            insecure_tls_sources += 1
+            findings.append({"severity": "high", "control": "NIST SC-8 / CIS 11.2",
+                             "item": f"backup-source:{s.get('name') or s.get('id')}",
+                             "issue": "Backup source has TLS certificate verification disabled"})
+        if (s.get("last_error") or "").strip():
+            errored_sources += 1
+            findings.append({"severity": "medium", "control": "NIST CP-9",
+                             "item": f"backup-source:{s.get('name') or s.get('id')}",
+                             "issue": f"Backup source poll error: {(s.get('last_error') or '')[:80]}"})
+
+    for j in jobs:
+        st = (j.get("status") or "").lower()
+        if st in ("fail", "failed", "error", "critical") or (j.get("failing_since") or "").strip():
+            failing_jobs += 1
+            findings.append({"severity": "critical", "control": "NIST CP-9 / CIS 11.2",
+                             "item": f"backup-job:{j.get('name') or j.get('id')}",
+                             "issue": f"Backup job in failing state ({j.get('status') or 'failing'})"})
+        rpo_h = int(j.get("rpo_hours") or 26)
+        ls = (j.get("last_success") or "").strip()
+        if ls:
+            try:
+                dt = datetime.fromisoformat(ls.replace("Z", "+00:00"))
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=timezone.utc)
+                age_h = (now - dt).total_seconds() / 3600.0
+                if age_h > rpo_h:
+                    rpo_breach_jobs += 1
+                    findings.append({"severity": "high", "control": "NIST CP-9 / ISO A.8.13",
+                                     "item": f"backup-job:{j.get('name') or j.get('id')}",
+                                     "issue": f"Backup job breached RPO ({int(age_h)}h > {rpo_h}h)"})
+            except Exception:
+                pass
+
+    for r in runs:
+        if (r.get("status") or "").lower() in ("fail", "failed", "error"):
+            failed_runs += 1
+
+    score = max(0, 100 - failing_jobs * 20 - rpo_breach_jobs * 15 - insecure_tls_sources * 15 - errored_sources * 10 - min(failed_runs, 5) * 3)
+    grade = "PASS" if score >= 85 else ("WARN" if score >= 65 else "FAIL")
+    return {
+        "pillar": "backup_job_health",
+        "score": score,
+        "grade": grade,
+        "controls": ["NIST CP-9", "NIST SC-8", "CIS v8 11.2", "ISO 27001 A.8.13"],
+        "summary": {
+            "total_sources": len(sources),
+            "total_jobs": len(jobs),
+            "total_runs_checked": len(runs),
+            "insecure_tls_sources": insecure_tls_sources,
+            "errored_sources": errored_sources,
+            "failing_jobs": failing_jobs,
+            "rpo_breach_jobs": rpo_breach_jobs,
+            "failed_runs": failed_runs,
+        },
+        "findings": findings[:50],
+    }
+
+
+def _backup_job_health_md(rep: dict) -> str:
+    s = rep["summary"]
+    lines = [
+        f"# Enterprise Backup Job SLA & Run-Health Audit ({rep['grade']} — {rep['score']}/100)",
+        "",
+        f"- Sources: {s['total_sources']} (insecure TLS: {s['insecure_tls_sources']}, errors: {s['errored_sources']})",
+        f"- Jobs: {s['total_jobs']} (failing: {s['failing_jobs']}, RPO breaches: {s['rpo_breach_jobs']})",
+        f"- Failed recent runs: {s['failed_runs']} / {s['total_runs_checked']}",
+        "",
+    ]
+    for f in rep["findings"][:20]:
+        lines.append(f"- **[{f['severity'].upper()}]** `{f['item']}` ({f['control']}): {f['issue']}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/compliance/backup-job-health-audit")
+def api_v1_backup_job_health_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from app.p4 import tenancy as _ten
+    tok = _ten.api_auth(request, "compliance:read")
+    rep = audit_backup_job_health(org_id=tok.get("org_id"))
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_backup_job_health_md(rep), media_type="text/markdown")
+    return JSONResponse(rep)

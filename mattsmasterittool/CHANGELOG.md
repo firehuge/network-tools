@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 8.4.0-beta.1 (2026-12-25)
+- **85-Pillar Enterprise Server Posture Milestone (`v830-server-posture-85p-milestone` — 185 Combined Network + Server Posture Domains & Pillars):** Wired Pillars 81–85 into `GET /api/v1/compliance/enterprise-server-posture` (Enterprise Backup Job SLA & Run-Health, Config Change Integrity & Drift-Check, Server TLS Cert Watch & Expiry Hygiene, Critical Server Service Availability Watchlist, Server Syslog Ingestion & Alert-Rule Hygiene).
+
 ## 8.3.0-beta.1 (2026-12-25)
 - **Enterprise Comms, Edge & Fabric Security Suite (`v830-fw-comms-edge-fabric-suite`):** Added Email Gateway SMTP TLS/DMARC (`fw_email_gateway_smtp_tls_dmarc_auditor`), VoIP SIP-TLS/SRTP SBC (`fw_voip_sip_tls_srtp_sbc_auditor`), Bastion/Jumpbox PAM Session (`fw_bastion_jumpbox_pam_session_auditor`), and WAN MPLS/MACsec Link Encryption (`fw_wan_mpls_macsec_link_encryption_auditor`).
 

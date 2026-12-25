@@ -632,3 +632,99 @@ def expiring_check(u=Depends(user)):
     n = expiry_check()   # request scope: only this user's tenants' certificates are re-checked
     audit(u, "certmon expiry check: " + ", ".join(f"{k}={v}" for k, v in n.items()))
     return go("/certmon/expiring", f"Checked. Expired {n['expired']}, critical {n['critical']}, warning {n['warning']}, healthy {n['healthy']}. Alerts are raised once per certificate and close by themselves after renewal.")
+
+
+# ── Pillar 83: Server TLS Certificate Watch & Expiry Hygiene Auditor ─────────
+def audit_server_cert_watch(org_id: int | None = None) -> dict:
+    from datetime import datetime, timezone
+    from app import db as _db
+    now = datetime.now(timezone.utc)
+    watches = _db.q("SELECT asset_id, ports, paths FROM asset_cert_watch")
+    certs = _db.q("SELECT id, name, host, port, subject, issuer, key_type, key_size, sig_alg, not_after, status FROM certs WHERE COALESCE(status,'') NOT LIKE '%staged%'")
+
+    expired = 0
+    expiring_30d = 0
+    weak_crypto = 0
+    self_signed = 0
+    findings = []
+
+    for c in certs:
+        ident = f"{c.get('host') or c.get('name') or c.get('id')}:{c.get('port') or 443}"
+        na = (c.get("not_after") or "").strip()
+        if na:
+            try:
+                dt = datetime.fromisoformat(na.replace("Z", "+00:00"))
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=timezone.utc)
+                days_left = (dt - now).total_seconds() / 86400.0
+                if days_left <= 0:
+                    expired += 1
+                    findings.append({"severity": "critical", "control": "NIST SC-17 / SC-8",
+                                     "item": f"cert:{ident}",
+                                     "issue": f"Server TLS certificate expired ({int(abs(days_left))}d ago)"})
+                elif days_left <= 30:
+                    expiring_30d += 1
+                    findings.append({"severity": "high", "control": "NIST SC-17",
+                                     "item": f"cert:{ident}",
+                                     "issue": f"Server TLS certificate expires within {int(days_left)}d"})
+            except Exception:
+                pass
+        kt = (c.get("key_type") or "").upper()
+        ks = int(c.get("key_size") or 0)
+        sa = (c.get("sig_alg") or "").lower()
+        if (kt == "RSA" and 0 < ks < 2048) or "sha1" in sa or "md5" in sa:
+            weak_crypto += 1
+            findings.append({"severity": "high", "control": "NIST SC-13 / FIPS 140-3",
+                             "item": f"cert:{ident}",
+                             "issue": f"Weak TLS certificate crypto ({kt} {ks}-bit / {sa or 'unknown'})"})
+        subj = (c.get("subject") or "").strip()
+        iss = (c.get("issuer") or "").strip()
+        if subj and iss and subj == iss:
+            self_signed += 1
+            findings.append({"severity": "medium", "control": "NIST SC-17",
+                             "item": f"cert:{ident}",
+                             "issue": "Self-signed server TLS certificate detected"})
+
+    score = max(0, 100 - expired * 25 - expiring_30d * 12 - weak_crypto * 18 - self_signed * 8)
+    grade = "PASS" if score >= 85 else ("WARN" if score >= 65 else "FAIL")
+    return {
+        "pillar": "server_cert_watch",
+        "score": score,
+        "grade": grade,
+        "controls": ["NIST SC-17", "NIST SC-8", "NIST SC-13", "CIS v8 3.10"],
+        "summary": {
+            "watched_assets": len(watches),
+            "total_certs": len(certs),
+            "expired_certs": expired,
+            "expiring_within_30d": expiring_30d,
+            "weak_crypto_certs": weak_crypto,
+            "self_signed_certs": self_signed,
+        },
+        "findings": findings[:50],
+    }
+
+
+def _server_cert_watch_md(rep: dict) -> str:
+    s = rep["summary"]
+    lines = [
+        f"# Server TLS Certificate Watch & Expiry Hygiene Audit ({rep['grade']} — {rep['score']}/100)",
+        "",
+        f"- Watched assets: {s['watched_assets']} | Tracked certs: {s['total_certs']}",
+        f"- Expired: {s['expired_certs']} | Expiring <=30d: {s['expiring_within_30d']}",
+        f"- Weak crypto: {s['weak_crypto_certs']} | Self-signed: {s['self_signed_certs']}",
+        "",
+    ]
+    for f in rep["findings"][:20]:
+        lines.append(f"- **[{f['severity'].upper()}]** `{f['item']}` ({f['control']}): {f['issue']}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/compliance/server-cert-watch-audit")
+def api_v1_server_cert_watch_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from app.p4 import tenancy as _ten
+    tok = _ten.api_auth(request, "compliance:read")
+    rep = audit_server_cert_watch(org_id=tok.get("org_id"))
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_server_cert_watch_md(rep), media_type="text/markdown")
+    return JSONResponse(rep)

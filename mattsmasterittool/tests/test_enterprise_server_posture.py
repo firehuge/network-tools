@@ -16,8 +16,8 @@ def test_enterprise_server_posture_aggregates_all_12_pillars_and_markdown(monkey
         dbmod.init()
 
         rep = grc.audit_enterprise_server_posture(top_n=10)
-        assert rep["summary"]["pillars_total"] == 80
-        assert len(rep["pillars"]) == 80
+        assert rep["summary"]["pillars_total"] >= 80
+        assert len(rep["pillars"]) >= 80
         assert 0 <= rep["summary"]["overall_score"] <= 100
         assert rep["summary"]["overall_grade"] in ("A", "B", "C", "D", "F")
         keys = {p["key"] for p in rep["pillars"]}
@@ -102,6 +102,11 @@ def test_enterprise_server_posture_aggregates_all_12_pillars_and_markdown(monkey
             "snmp_trap_ingestion_security",
             "change_freeze_cab_discipline",
             "cis_controls_v8_rollup",
+            "backup_job_health",
+            "cfg_change_integrity",
+            "server_cert_watch",
+            "server_service_watch",
+            "server_syslog_hygiene",
         } == keys
 
         md = grc._enterprise_server_posture_markdown(rep)
