@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 23.1.0-beta.1 (2026-12-25)
+
+### Highlights
+- **Enterprise Server Posture 975P / 1,075 Combined (`v2300-server-posture-975p-compliance-automation`):**
+  - Added 25 compliance-automation & operational posture pillars (`951`–`975`), advancing MMIT to **1,075 combined posture domains & pillars (`975 Server + 100 Network`)**.
+- **Enterprise CISA KEV / BOD 22-01 CVE Remediation SLA Auditor (`v2170-cisa-kev-bod2201-cve-sla-remediation-audit`):**
+  - Added CISA Known Exploited Vulnerabilities (KEV) / BOD 22-01 & ransomware-linked CVE remediation SLA, compensating-control, and patch-exception auditor (`k_cisa_kev_remediation_sla`, demo-seeded `KEV-01`..`KEV-06`, JSON + Markdown).
+- **Enterprise Firewall Suite `FWV121A`–`FWV121D` (`v2310-fw-tcp5482-icmp6633-dnslame-bgpsoftreconfig-suite`):**
+  - Added TCP `USER_TIMEOUT` (`RFC 5482`) & `FIN-WAIT`/`RST` State-Leak Guard (`FWV121A`), ICMPv4 Source-Quench (`RFC 6633`) & Timestamp/Address-Mask (`RFC 792`) Info-Leak Drop Guard (`FWV121B`), DNS Lame-Delegation (`RFC 1034`) & Zone-Apex `CNAME`/`ANAME` Hijack Guard (`FWV121C`), and BGP `soft-reconfiguration inbound` vs. `RFC 2918` Route-Refresh Guard (`FWV121D`).
+
 ## 23.0.0-beta.1 (2026-12-25)
 
 ### Highlights (Ed25519-Signed Landmark Release — 1,050 Combined Posture Domains & Pillars)

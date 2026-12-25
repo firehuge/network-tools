@@ -647,6 +647,7 @@ def migrate():
         ensure_fedramp_conmon_poam_packages_table()
         c.executescript(PCI_V4_CDE_ENCLAVES_SCHEMA)
         ensure_hipaa_ephi_systems_table()
+        ensure_cisa_kev_remediation_sla_table()
         ensure_nist_csf2_function_profiles_table()
         ensure_ssdf_slsa_software_releases_table()
         ensure_zero_trust_ztmm_domains_table()
@@ -46347,3 +46348,266 @@ def api_contracts_nist_csf2_six_function_tier_maturity_audit(request: Request):
     tok = apiq.authenticate(request, "compliance:read")
     org_id = tok.get("org_id") if isinstance(tok, dict) else None
     return JSONResponse(build_nist_csf2_six_function_tier_maturity_audit(org_id=org_id))
+
+# ---------------- v21.70 enterprise CISA KEV / BOD 22-01 ransomware-linked CVE remediation SLA, compensating-control and patch-exception auditor ----------------
+CISA_KEV_REMEDIATION_SLA_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_cisa_kev_remediation_sla (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    kev_code TEXT NOT NULL,
+    cve_id TEXT NOT NULL,
+    vendor_product TEXT NOT NULL,
+    affected_system TEXT NOT NULL,
+    internet_facing INTEGER DEFAULT 0,
+    known_ransomware_campaign INTEGER DEFAULT 0,
+    kev_date_added TEXT DEFAULT '',
+    bod_due_date TEXT DEFAULT '',
+    remediation_status TEXT NOT NULL,
+    remediation_verified_date TEXT DEFAULT '',
+    scanner_retest_passed INTEGER DEFAULT 0,
+    compensating_control_verified INTEGER DEFAULT 0,
+    ciso_exception_signed INTEGER DEFAULT 0,
+    exception_expiry_date TEXT DEFAULT '',
+    affected_asset_count INTEGER DEFAULT 1,
+    notes TEXT DEFAULT '',
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(org_id, kev_code)
+);
+"""
+
+
+CISA_KEV_STATUSES = ("patched", "mitigated", "open", "risk_accepted")
+
+
+CISA_KEV_DUE_SOON_DAYS = 7
+
+
+CISA_KEV_EXCEPTION_SOON_DAYS = 14
+
+
+CISA_KEV_FRAMEWORK_REFS = [
+    "CISA BOD 22-01 (Reducing Significant Risk of Known Exploited Vulnerabilities)",
+    "CISA KEV Catalog",
+    "FedRAMP Vulnerability Scanning & 15/30-Day SLA",
+    "NIST SP 800-40 Rev. 4 Enterprise Patch Management",
+    "OMB M-22-09 / CISA CDM",
+]
+
+
+def ensure_cisa_kev_remediation_sla_table() -> None:
+    """Create k_cisa_kev_remediation_sla if missing."""
+    try:
+        with conn() as c:
+            c.executescript(CISA_KEV_REMEDIATION_SLA_SCHEMA)
+    except Exception:
+        pass
+
+
+def _kev_org_int(org_id):
+    if org_id is None or str(org_id).strip() == "":
+        return None
+    try:
+        return int(str(org_id).strip())
+    except (TypeError, ValueError):
+        return -1
+
+
+def _kev_flag(v) -> int:
+    return 1 if _ci_int(v, 0) == 1 else 0
+
+
+def build_cisa_kev_bod2201_cve_sla_remediation_audit(org_id=None) -> dict:
+    """Audit CISA Known Exploited Vulnerabilities (KEV) catalog entries under BOD 22-01 for remediation SLA adherence, ransomware-linked and internet-facing exposure, verified compensating controls for mitigations, scanner retest confirmation for patches, and signed, unexpired CISO patch exceptions."""
+    ensure_cisa_kev_remediation_sla_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _kev_org_int(org_id)
+    if org_filter is None:
+        rows = []
+    else:
+        rows = _safe_rows(
+            "SELECT id, org_id, kev_code, cve_id, vendor_product, affected_system, internet_facing, "
+            "known_ransomware_campaign, kev_date_added, bod_due_date, remediation_status, "
+            "remediation_verified_date, scanner_retest_passed, compensating_control_verified, "
+            "ciso_exception_signed, exception_expiry_date, affected_asset_count, notes, created_at "
+            "FROM k_cisa_kev_remediation_sla WHERE org_id = ? ORDER BY kev_code, id",
+            (org_filter,),
+        )
+
+    items: list[dict] = []
+    flat: list[dict] = []
+    for r in rows:
+        code = str(r.get("kev_code") or "").strip()
+        cve = str(r.get("cve_id") or "").strip()
+        product = str(r.get("vendor_product") or "").strip()
+        label = f"{code} {cve} {product}".strip()
+        status_raw = str(r.get("remediation_status") or "").strip().lower()
+        internet = _kev_flag(r.get("internet_facing"))
+        ransom = _kev_flag(r.get("known_ransomware_campaign"))
+        retest = _kev_flag(r.get("scanner_retest_passed"))
+        comp = _kev_flag(r.get("compensating_control_verified"))
+        signed = _kev_flag(r.get("ciso_exception_signed"))
+        due_raw = str(r.get("bod_due_date") or "").strip()
+        due_d = _vt_date(due_raw)
+        verified_raw = str(r.get("remediation_verified_date") or "").strip()
+        expiry_raw = str(r.get("exception_expiry_date") or "").strip()
+        expiry_d = _vt_date(expiry_raw)
+        days_past_due = (today - due_d).days if due_d is not None and due_d < today else 0
+        days_until_due = (due_d - today).days if due_d is not None else None
+        days_until_expiry = (expiry_d - today).days if expiry_d is not None else None
+        overdue = due_d is not None and due_d < today
+        exception_expired = expiry_d is None or expiry_d < today
+        found: list[dict] = []
+
+        def add(rule_id, severity, message, ref):
+            found.append({"kev_code": code, "cve_id": cve, "rule_id": rule_id, "severity": severity,
+                          "message": message, "directive_ref": ref})
+
+        if status_raw not in CISA_KEV_STATUSES:
+            add("KEV-MED-UNKNOWN-STATUS", "medium",
+                f"{label}: remediation status '{status_raw}' is not one of patched, mitigated, open or risk_accepted",
+                "CISA BOD 22-01 (Reducing Significant Risk of Known Exploited Vulnerabilities)")
+        if status_raw == "open" and (overdue or ransom == 1 or internet == 1):
+            reasons = []
+            if overdue:
+                reasons.append(f"BOD 22-01 due date {due_raw} passed {days_past_due} day(s) ago")
+            if ransom == 1:
+                reasons.append("linked to a known ransomware campaign")
+            if internet == 1:
+                reasons.append("internet-facing exposure")
+            add("KEV-CRIT-OPEN", "critical",
+                f"{label}: open KEV with " + "; ".join(reasons),
+                "CISA BOD 22-01 (Reducing Significant Risk of Known Exploited Vulnerabilities)")
+        if status_raw == "risk_accepted" and (signed != 1 or exception_expired):
+            reasons = []
+            if signed != 1:
+                reasons.append("CISO exception is not signed")
+            if not expiry_raw:
+                reasons.append("exception expiry date is missing")
+            elif expiry_d is None:
+                reasons.append("exception expiry date is not a valid date")
+            elif expiry_d < today:
+                reasons.append(f"exception expired on {expiry_raw}")
+            add("KEV-CRIT-EXCEPTION", "critical",
+                f"{label}: risk acceptance with " + "; ".join(reasons),
+                "NIST SP 800-40 Rev. 4 Enterprise Patch Management")
+        if status_raw == "mitigated" and comp != 1:
+            add("KEV-HIGH-COMPENSATING-UNVERIFIED", "high",
+                f"{label}: mitigated KEV without a verified compensating control",
+                "CISA KEV Catalog")
+        if status_raw == "patched" and retest != 1:
+            add("KEV-HIGH-SCANNER-RETEST", "high",
+                f"{label}: patched KEV without a passing vulnerability scanner retest",
+                "FedRAMP Vulnerability Scanning & 15/30-Day SLA")
+        if status_raw == "risk_accepted" and ransom == 1 and internet == 1:
+            add("KEV-HIGH-RANSOM-INTERNET-EXCEPTION", "high",
+                f"{label}: risk-accepted KEV is ransomware-linked and internet-facing, an elevated exposure even with a signed exception",
+                "CISA KEV Catalog")
+        if status_raw == "open" and days_until_due is not None and 0 <= days_until_due <= CISA_KEV_DUE_SOON_DAYS:
+            add("KEV-MED-DUE-SOON", "medium",
+                f"{label}: open KEV with BOD 22-01 due date {due_raw} in {days_until_due} day(s)",
+                "CISA BOD 22-01 (Reducing Significant Risk of Known Exploited Vulnerabilities)")
+        if status_raw == "patched" and not verified_raw:
+            add("KEV-MED-VERIFIED-DATE-MISSING", "medium",
+                f"{label}: patched KEV has no remediation verified date recorded",
+                "NIST SP 800-40 Rev. 4 Enterprise Patch Management")
+        if (status_raw == "risk_accepted" and days_until_expiry is not None
+                and 0 <= days_until_expiry <= CISA_KEV_EXCEPTION_SOON_DAYS):
+            add("KEV-MED-EXCEPTION-EXPIRING", "medium",
+                f"{label}: risk-acceptance exception expires on {expiry_raw} in {days_until_expiry} day(s)",
+                "NIST SP 800-40 Rev. 4 Enterprise Patch Management")
+
+        sev_rank = {"critical": 3, "high": 2, "medium": 1}
+        severity = max((f["severity"] for f in found), key=lambda s: sev_rank[s]) if found else "none"
+        status = "fail" if severity == "critical" else ("warn" if found else "pass")
+        if status_raw == "open":
+            sla_met = not overdue
+        elif status_raw == "patched":
+            vd = _vt_date(verified_raw)
+            sla_met = retest == 1 and (due_d is None or (vd is not None and vd <= due_d))
+        elif status_raw == "mitigated":
+            sla_met = comp == 1
+        elif status_raw == "risk_accepted":
+            sla_met = signed == 1 and not exception_expired
+        else:
+            sla_met = False
+        flat.extend(found)
+        items.append({
+            "kev_id": int(r["id"]),
+            "org_id": _kev_org_int(r.get("org_id")),
+            "kev_code": code,
+            "cve_id": cve,
+            "vendor_product": product,
+            "affected_system": str(r.get("affected_system") or "").strip(),
+            "internet_facing": internet,
+            "known_ransomware_campaign": ransom,
+            "kev_date_added": str(r.get("kev_date_added") or "").strip(),
+            "bod_due_date": due_raw,
+            "remediation_status": status_raw,
+            "remediation_verified_date": verified_raw,
+            "scanner_retest_passed": retest,
+            "compensating_control_verified": comp,
+            "ciso_exception_signed": signed,
+            "exception_expiry_date": expiry_raw,
+            "affected_asset_count": max(0, _ci_int(r.get("affected_asset_count"), 1)),
+            "days_past_due": days_past_due,
+            "days_until_due": days_until_due,
+            "overdue": overdue,
+            "sla_met": sla_met,
+            "findings": found,
+            "severity": severity,
+            "status": status,
+            "notes": str(r.get("notes") or ""),
+        })
+
+    n = len(items)
+    crit_n = sum(1 for f in flat if f["severity"] == "critical")
+    high_n = sum(1 for f in flat if f["severity"] == "high")
+    med_n = sum(1 for f in flat if f["severity"] == "medium")
+    if crit_n:
+        overall = "fail"
+    elif high_n or med_n:
+        overall = "warn"
+    else:
+        overall = "pass"
+    sla_met_n = sum(1 for it in items if it["sla_met"])
+    summary = {
+        "total_kev_items": n,
+        "critical_findings": crit_n,
+        "high_findings": high_n,
+        "medium_findings": med_n,
+        "compliant_items": sum(1 for it in items if it["status"] == "pass"),
+        "overdue_open_kev": sum(1 for it in items if it["remediation_status"] == "open" and it["overdue"]),
+        "ransomware_open_kev": sum(1 for it in items if it["remediation_status"] == "open" and it["known_ransomware_campaign"] == 1),
+        "internet_facing_open_kev": sum(1 for it in items if it["remediation_status"] == "open" and it["internet_facing"] == 1),
+        "expired_or_unsigned_exceptions": sum(
+            1 for it in items if it["remediation_status"] == "risk_accepted"
+            and any(f["rule_id"] == "KEV-CRIT-EXCEPTION" for f in it["findings"])),
+        "unverified_remediations": sum(
+            1 for it in items
+            if (it["remediation_status"] == "patched" and (it["scanner_retest_passed"] != 1 or not it["remediation_verified_date"]))
+            or (it["remediation_status"] == "mitigated" and it["compensating_control_verified"] != 1)),
+        "bod_sla_compliance_pct": round(sla_met_n / n * 100.0, 2) if n else 0.0,
+        "overall_status": overall,
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "org_id": org_filter,
+        "summary": summary,
+        "kev_items": items,
+        "findings": flat,
+        "framework_refs": list(CISA_KEV_FRAMEWORK_REFS),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "days_past_due is the number of days the BOD 22-01 due date is before today, or 0 when not past due",
+            "bod_sla_compliance_pct is the share of KEV items whose remediation met the BOD 22-01 SLA, as a percentage",
+        ],
+    }
+
+
+@router.get("/api/v1/contracts/cisa-kev-bod2201-cve-sla-remediation-audit")
+def api_contracts_cisa_kev_bod2201_cve_sla_remediation_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    return JSONResponse(build_cisa_kev_bod2201_cve_sla_remediation_audit(org_id=org_id))
