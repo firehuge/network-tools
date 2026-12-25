@@ -63075,6 +63075,113 @@
         ]
       }
     },
+    "/api/v1/network/aaa-tacacs-radsec-device-admin/audit": {
+      "post": {
+        "description": "Evaluates enterprise network infrastructure AAA controls against NIST SP 800-53 AC-2/AU-2/IA-2 and DISA STIG.",
+        "operationId": "auditAaaTacacsRadsecDeviceAdmin",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "aaa_stack": {
+                      "description": "AAA Stack (Cisco ISE TACACS+, ClearPass, FreeRADIUS RADSEC + IdP MFA)",
+                      "type": "string"
+                    },
+                    "breakglass_vaulted_rotated": {
+                      "description": "Emergency local break-glass credentials vaulted in PAM with auto-rotation",
+                      "type": "boolean"
+                    },
+                    "central_tacacs_radsec_enforced": {
+                      "description": "All admin logins authenticate via centralized TACACS+ or RADSEC (no shared local)",
+                      "type": "boolean"
+                    },
+                    "cmd_authz_accounting_siem": {
+                      "description": "Per-command authorization & full CLI/GUI command accounting streamed to SIEM",
+                      "type": "boolean"
+                    },
+                    "device_group": {
+                      "description": "Network infrastructure device group or management tier",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "Identified network device AAA & command-accounting findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "mfa_privileged_admin_active": {
+                      "description": "Phishing-resistant or push MFA required for all privileged CLI/GUI logins",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "sshv2_tls13_mgmt_only": {
+                      "description": "Management plane enforces SSHv2/TLS 1.3 only (Telnet, HTTP and SNMPv1/2c disabled)",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit network device AAA for centralized TACACS+/RADSEC, MFA admin logins, per-command accounting, SSHv2/TLS 1.3 & vaulted break-glass",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/ad-ldaps-kerberos-perimeter/audit": {
       "post": {
         "description": "Evaluates Active Directory network perimeter hardening against CISA AD Hardening and DISA AD STIG.",
@@ -70512,6 +70619,113 @@
         ]
       }
     },
+    "/api/v1/network/dnssec-axfr-tsig-dangling-cname/audit": {
+      "post": {
+        "description": "Evaluates authoritative DNSSEC, zone-transfer and takeover controls against NIST SP 800-81-2, CISA BOD 18-01 and RFC 8624.",
+        "operationId": "auditDnssecAxfrTsigDanglingCname",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "axfr_disabled_or_tsig_locked": {
+                      "description": "AXFR/IXFR disabled publicly or restricted to explicit secondary IPs + TSIG",
+                      "type": "boolean"
+                    },
+                    "dangling_cname_takeover_scanned": {
+                      "description": "Automated daily scan detects dangling CNAME/A records to decommissioned cloud hosts",
+                      "type": "boolean"
+                    },
+                    "dns_provider": {
+                      "description": "Provider (AWS Route 53, Cloudflare DNS, Infoblox DDI, BIND 9)",
+                      "type": "string"
+                    },
+                    "dns_zone": {
+                      "description": "Authoritative external DNS zone name",
+                      "type": "string"
+                    },
+                    "dns_zone_changes_siem": {
+                      "description": "Authoritative record mutations and DNSSEC key rollovers streamed to SIEM",
+                      "type": "boolean"
+                    },
+                    "dnssec_ecdsa_signed_ds_valid": {
+                      "description": "DNSSEC active with ECDSA P-256 (Alg 13) and validated parent DS record",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified authoritative DNSSEC, AXFR & dangling-CNAME findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "registrar_lock_and_caa_set": {
+                      "description": "Registrar transfer-lock enabled with MFA and strict CAA issuance records",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit external authoritative DNS zones for ECDSA DNSSEC signing, AXFR/TSIG lockdown, dangling-CNAME takeover scans & registrar lock/CAA",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/dnssec-zone-security/audit": {
       "post": {
         "description": "Audits BIND 9, Infoblox NIOS, Windows DNS, Route 53, Cloudflare DNS, and PowerDNS for modern DNSSEC signing, TSIG-restricted AXFR/IXFR transfers, open-resolver prevention, Response Rate Limiting (RRL), version hiding, and dnstap/SIEM logging.",
@@ -71525,6 +71739,113 @@
           }
         ],
         "summary": "Audit perimeter email gateways for DMARC p=reject, MTA-STS, DANE, DKIM-2048 & open-relay blocking",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/email-perimeter-dmarc-mtasts-dane/audit": {
+      "post": {
+        "description": "Evaluates enterprise email perimeter cryptography and anti-spoofing controls against CISA BOD 18-01, RFC 7489, RFC 8461 and RFC 7672.",
+        "operationId": "auditEmailPerimeterDmarcMtastsDane",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "bec_lookalike_impersonation_on": {
+                      "description": "Inline SEG blocks executive impersonation, lookalike domains & malicious links",
+                      "type": "boolean"
+                    },
+                    "dane_tlsa_dnssec_mx": {
+                      "description": "DANE TLSA records published over DNSSEC-signed MX hostnames",
+                      "type": "boolean"
+                    },
+                    "dmarc_reject_dkim_spf_strict": {
+                      "description": "DMARC p=reject (100%), aligned 2048-bit DKIM and strict SPF -all (<=10 lookups)",
+                      "type": "boolean"
+                    },
+                    "dmarc_tlsrpt_ingested_siem": {
+                      "description": "DMARC aggregate/forensic reports and TLS-RPT downgrade alerts sent to SIEM",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified email perimeter DMARC, MTA-STS & DANE findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "mail_domain": {
+                      "description": "Enterprise sending/receiving mail domain",
+                      "type": "string"
+                    },
+                    "mta_sts_enforce_tlsrpt": {
+                      "description": "MTA-STS policy published in enforce mode with active TLS-RPT reporting",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "seg_platform": {
+                      "description": "Mail Gateway (Proofpoint, Mimecast, Microsoft EOP, Google Workspace)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit external mail perimeters for DMARC p=reject, aligned 2048-bit DKIM, strict SPF, MTA-STS enforce, DANE TLSA & BEC impersonation defense",
         "tags": [
           "Firewall"
         ]
@@ -81867,6 +82188,113 @@
         ]
       }
     },
+    "/api/v1/network/net-config-backup-drift-baseline/audit": {
+      "post": {
+        "description": "Evaluates enterprise network config backup and drift governance against NIST SP 800-53 CM-2/CM-3/CP-9 and CIS Controls v8.",
+        "operationId": "auditNetConfigBackupDriftBaseline",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "backup_platform": {
+                      "description": "Platform (Oxidized + Encrypted Git, Panorama, FortiManager, NetBox)",
+                      "type": "string"
+                    },
+                    "change_ticket_diff_gate": {
+                      "description": "Production config commits require peer-reviewed diff and linked change ticket",
+                      "type": "boolean"
+                    },
+                    "config_diffs_streamed_siem": {
+                      "description": "Every network config commit, diff and backup failure streamed to SIEM",
+                      "type": "boolean"
+                    },
+                    "daily_backup_100pct_fleet": {
+                      "description": "Automated daily running-config backups succeed across 100% of firewalls/switches",
+                      "type": "boolean"
+                    },
+                    "encrypted_immutable_vault": {
+                      "description": "Backups stored encrypted-at-rest with immutable retention (no plaintext TFTP/SMB)",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified network config backup & golden-baseline drift findings",
+                      "type": "string"
+                    },
+                    "fleet_scope": {
+                      "description": "Network device fleet or site config-management scope",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "realtime_stig_drift_alerts": {
+                      "description": "Real-time drift alerts fire when running config diverges from golden STIG baseline",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit network device config backups for 100% daily coverage, encrypted immutable vaulting, real-time STIG drift alerts & diff approval gates",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/net-dr-golden-rollback/audit": {
       "post": {
         "description": "Audits Cisco IOS-XE, Juniper Junos, PAN-OS Panorama, FortiGate, and Arista EOS for commit-confirmed revert timers, encrypted SCP/SFTP/HTTPS off-box backups, SHA-256 golden-baseline drift attestation, DR restore drills, and SIEM logging.",
@@ -83735,6 +84163,113 @@
           }
         ],
         "summary": "Audit Network Packet Broker (NPB), Passive TAP/SPAN & Visibility Fabric (NIST SI-4 / TIC 3.0)",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/pam-bastion-ssh-rdp-session-rec/audit": {
+      "post": {
+        "description": "Evaluates enterprise PAM bastion and zero-standing-privilege controls against NIST AC-2/AC-6/AU-12 and PCI-DSS v4.0.1 Req 8.",
+        "operationId": "auditPamBastionSshRdpSessionRec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "bastion_sessions_siem": {
+                      "description": "Session starts, command transcripts and denied escalations streamed to SIEM",
+                      "type": "boolean"
+                    },
+                    "bastion_zone": {
+                      "description": "Production PAM bastion or jump-host access zone",
+                      "type": "string"
+                    },
+                    "ephemeral_ssh_certs_no_static": {
+                      "description": "Short-lived CA-signed SSH certs enforced (zero static authorized_keys)",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified PAM bastion, SSH/RDP & session-recording findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "jit_approval_privileged_roles": {
+                      "description": "Just-in-time ticket/peer approval required for root or Domain Admin elevation",
+                      "type": "boolean"
+                    },
+                    "pam_platform": {
+                      "description": "Platform (Teleport, CyberArk PSM, AWS SSM Session Mgr, Boundary)",
+                      "type": "string"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "worm_session_recording_on": {
+                      "description": "Full SSH keystroke & RDP video session recordings stored in WORM archive",
+                      "type": "boolean"
+                    },
+                    "zero_direct_ssh_rdp_prod": {
+                      "description": "Firewalls block direct SSH/RDP from corp LAN; 100% brokered via bastion",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit PAM bastion/jump-host zones for 100% brokered SSH/RDP, ephemeral CA-signed SSH certs, WORM session recording & JIT privilege elevation",
         "tags": [
           "Firewall"
         ]
@@ -91954,6 +92489,113 @@
         ]
       }
     },
+    "/api/v1/network/swg-tls-decrypt-dlp-shadow-ai/audit": {
+      "post": {
+        "description": "Evaluates enterprise SWG TLS decryption, DLP and shadow-AI egress controls against NIST SC-7/AC-4 and CISA ZTMM v2.0.",
+        "operationId": "auditSwgTlsDecryptDlpShadowAi",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "findings": {
+                      "description": "Identified SWG TLS decryption, DLP & shadow-AI egress findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "inline_dlp_pii_code_blocked": {
+                      "description": "Inline SWG DLP blocks outbound PII, PCI, secrets and proprietary source uploads",
+                      "type": "boolean"
+                    },
+                    "nrd_parked_domains_blocked": {
+                      "description": "Newly Registered Domains (<30d), parked and uncategorized domains blocked",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "shadow_ai_fileshare_governed": {
+                      "description": "Unsanctioned GenAI chatbots and personal cloud file-shares blocked/read-only",
+                      "type": "boolean"
+                    },
+                    "swg_dlp_blocks_streamed_siem": {
+                      "description": "SWG DLP blocks, TLS decrypt errors and malware downloads streamed to SIEM",
+                      "type": "boolean"
+                    },
+                    "swg_tenant": {
+                      "description": "Enterprise Secure Web Gateway tenant or egress proxy policy group",
+                      "type": "string"
+                    },
+                    "swg_vendor": {
+                      "description": "Vendor (Zscaler ZIA, Netskope SWG, Prisma Access, Cisco Umbrella)",
+                      "type": "string"
+                    },
+                    "tls13_inspect_with_privacy_bypass": {
+                      "description": "TLS 1.3 inspection active on risky/general web with HIPAA/banking bypasses",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Secure Web Gateways for selective TLS 1.3 decryption, inline PII/code DLP, shadow-AI upload blocks & newly-registered domain filtering",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/synthetic-probe-sla-visibility/audit": {
       "post": {
         "description": "Evaluates synthetic path visibility and SLA alerting against NIST AU-6 and SI-4.",
@@ -93897,6 +94539,113 @@
         ]
       }
     },
+    "/api/v1/network/waf-owasp-crs-virtual-patching-sla/audit": {
+      "post": {
+        "description": "Evaluates enterprise WAF blocking and virtual-patching readiness against PCI-DSS v4.0.1 Req 6.4.2, OWASP CRS v4 and CISA BOD 22-01.",
+        "operationId": "auditWafOwaspCrsVirtualPatchingSla",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "findings": {
+                      "description": "Identified WAF OWASP CRS & virtual-patching findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "json_xml_body_inspection_on": {
+                      "description": "Full JSON/XML/multipart body parsing enabled with strict payload-size caps",
+                      "type": "boolean"
+                    },
+                    "kev_virtual_patch_24h_sla": {
+                      "description": "Emergency virtual-patching rules deployed within 24h for CISA KEV web CVEs",
+                      "type": "boolean"
+                    },
+                    "no_stale_bypass_exclusions": {
+                      "description": "Temporary WAF exclusions carry expiration dates; zero stale global bypasses",
+                      "type": "boolean"
+                    },
+                    "owasp_crs_blocking_mode": {
+                      "description": "OWASP CRS SQLi/XSS/RCE/SSRF rules enforced in Blocking mode (not Detect-only)",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "waf_block_events_siem": {
+                      "description": "WAF block/challenge events and rule-change audits streamed to SOC SIEM",
+                      "type": "boolean"
+                    },
+                    "waf_policy": {
+                      "description": "Enterprise WAF policy or protected public application group",
+                      "type": "string"
+                    },
+                    "waf_vendor": {
+                      "description": "WAF Vendor (Cloudflare WAF, AWS WAF v2, F5 AWAF, Imperva, Akamai)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit enterprise WAF fleets for OWASP CRS blocking mode, <24h CISA KEV virtual-patching SLA, JSON/XML body parsing & clean exclusions",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/wan-cloud-interconnect/audit": {
       "post": {
         "description": "Audits AWS Direct Connect, Azure ExpressRoute, GCP Cloud Interconnect, and MPLS WAN edges for 802.1AE MACsec/IPsec encryption, BGP TCP-AO/MD5 auth + BFD + max-prefix, strict route filtering, diverse dual-circuit redundancy, VRF isolation, and SIEM telemetry.",
@@ -94086,6 +94835,113 @@
           }
         ],
         "summary": "Audit WAN MPLS, dark-fiber & DCI circuits for MACsec/IPsec GCM-256, <=24h rekey & carrier diversity",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/wan-optical-l1-encrypt-diversity/audit": {
+      "post": {
+        "description": "Evaluates long-haul carrier WAN encryption, physical diversity and fiber-tap alerting against NIST SC-8/CP-8 and IEEE 802.1AE.",
+        "operationId": "auditWanOpticalL1EncryptDiversity",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "bgp_tcp_ao_md5_auth": {
+                      "description": "BGP peering over WAN enforces TCP-AO or rotated MD5 session authentication",
+                      "type": "boolean"
+                    },
+                    "circuit_pair": {
+                      "description": "Long-haul WAN / DWDM / cloud-interconnect circuit pair",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "Identified carrier WAN optical encryption & diversity findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "l1_optical_or_macsec_aes256": {
+                      "description": "Wire-rate L1 OTN AES-256 or L2 IEEE 802.1AE MACsec encryption active",
+                      "type": "boolean"
+                    },
+                    "optical_rx_tamper_siem": {
+                      "description": "Optical RX dBm drops (fiber-tap indicator) and BFD flaps streamed to SIEM",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "subsecond_bfd_failover_tested": {
+                      "description": "Sub-second BFD failover configured and live-failover tested within 90 days",
+                      "type": "boolean"
+                    },
+                    "transport_type": {
+                      "description": "Transport (100G DWDM OTN, AWS Direct Connect MACsec, Azure ExpressRoute)",
+                      "type": "string"
+                    },
+                    "verified_physical_path_diverse": {
+                      "description": "KMZ-verified carrier, conduit & building-entry physical diversity (no SPOF)",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit carrier WAN & DWDM circuits for L1 OTN AES-256 / MACsec encryption, KMZ-verified physical path diversity, sub-second BFD & BGP auth",
         "tags": [
           "Firewall"
         ]

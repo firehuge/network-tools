@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 11.8.0-beta.1 (2026-12-25) — Double-Suite Network & Firewall Sweep (8 Enterprise Auditors)
+
+### Highlights
+- **Network Device AAA, DNSSEC, WAF OWASP CRS & Config Drift Suite (`v1170-fw-aaa-dnssec-waf-drift-suite`):**
+  - Network Device AAA (TACACS+ / RADSEC / Command Accounting) Auditor.
+  - Authoritative DNSSEC, AXFR-TSIG & Dangling-CNAME Auditor.
+  - WAF OWASP CRS Virtual-Patching SLA Auditor.
+  - Network Config Backup, Encrypted Vault & STIG Drift Auditor.
+- **SWG Shadow-AI, PAM Bastion, Email Perimeter & Optical WAN Suite (`v1180-fw-swg-pam-email-wan-suite`):**
+  - SWG TLS-Decrypt, DLP & Shadow-AI Egress Auditor.
+  - PAM Bastion SSH / RDP Session-Recording Auditor.
+  - Email Perimeter DMARC, MTA-STS, DANE & TLS-RPT Auditor.
+  - Carrier WAN Optical L1 / MACsec & Physical Diversity Auditor.
+
 ## 11.7.0-beta.1 (2026-12-25) — Double-Bot Sweep (CMMC 2.0 SPRS CUI Enclave + SASE/NetFlow/CNI/TLS1.3 Suite)
 
 ### Highlights
