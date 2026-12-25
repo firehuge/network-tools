@@ -59,8 +59,8 @@ def test_v2380_1175p_scap_patch_poam_endpoints_and_detection():
             from app.p4 import grc
 
             rollup = grc.audit_enterprise_server_posture()
-            assert rollup["summary"]["pillars_total"] == 1275
-            assert len(rollup["pillars"]) == 1275
+            assert rollup["summary"]["pillars_total"] == 1300
+            assert len(rollup["pillars"]) == 1300
 
             con = sqlite3.connect(db_path)
             con.execute(

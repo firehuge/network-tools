@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 24.5.0-beta.1 (2026-12-25)
+
+### Highlights (Ed25519-Signed Landmark Release — 1,400 Combined Posture)
+- **HISTORIC 1,300 Server / 1,400 Combined Posture Landmark (`v2430-server-posture-1300p-1400-combined-landmark`):**
+  - Added Server Posture pillars `1276`–`1300`, reaching **1,400 combined posture domains & pillars (`1,300 Server + 100 Network`)**.
+- **GovCon NISPOM (32 CFR Part 117), FCL/DCSA SVA & SCIF Safeguarding Auditor (`v2300-govcon-nispom-fcl-dcsa-clearance-scif-audit`):**
+  - Added FCL/DCSA security vulnerability assessment, Continuous Vetting, and SCIF safeguarding auditor (`k_govcon_nispom_facilities`, `GET /api/v1/contracts/govcon-nispom-fcl-dcsa-clearance-scif-audit`).
+- **Enterprise Firewall Suite `FWV133A`–`FWV133D` (`v2430-fw-copp6192-isn6528-frag8900-cors6454-suite`):**
+  - Added CoPP Receive-Path ACL & Punt-Policing (`RFC 6192`), TCP ISN Randomization (`RFC 6528`) & Blind-Reset (`RFC 5961`), IP Fragmentation Tiny/Overlap Evasion (`RFC 8900`), and HTTP CORS Preflight/Null-Origin (`RFC 6454`) WAF guards.
+
 ## 24.4.0-beta.1 (2026-12-25)
 
 ### Highlights

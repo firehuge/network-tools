@@ -3695,6 +3695,31 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("server_ops_api_token_wildcard_ip_or_no_exp", "Live Server Active API-Token Expiry & IP-Allowlist Audit", "Identity & Privileged Access", "/api/v1/compliance/server-ops-api-token-wildcard-ip-or-no-exp-audit", lambda: audit_server_ops_api_token_wildcard_ip_or_no_exp()),
         ("server_ops_ticket_major_no_commander_or_sla", "Live Server Open Major-Incident Commander & SLA-Policy Audit", "Incident & SLA Governance", "/api/v1/compliance/server-ops-ticket-major-no-commander-or-sla-audit", lambda: audit_server_ops_ticket_major_no_commander_or_sla()),
         ("server_ops_1275p_1375_combined_full_schema_cross_table_rollup", "1,275-Server / 1,375-Combined 100%-Schema & Cross-Table Operational Meta-Audit", "Executive Posture Rollup", "/api/v1/compliance/server-ops-1275p-1375-combined-full-schema-cross-table-rollup-audit", lambda: audit_server_ops_1275p_1375_combined_full_schema_cross_table_rollup()),
+        ("server_ops_alert_critical_unacked_or_no_ticket", "Live Server Open Critical/High Alert Acknowledgement & Ticket Audit", "Alerting & Incident Response", "/api/v1/compliance/server-ops-alert-critical-unacked-or-no-ticket-audit", lambda: audit_server_ops_alert_critical_unacked_or_no_ticket()),
+        ("server_ops_alert_flapping_high_repeat_count", "Live Server Flapping Alert Repeat-Count & Delivery-Failure Audit", "Alerting & Incident Response", "/api/v1/compliance/server-ops-alert-flapping-high-repeat-count-audit", lambda: audit_server_ops_alert_flapping_high_repeat_count()),
+        ("server_ops_problem_critical_no_root_cause_or_owner", "Live Server Open Critical/High Problem Owner & Root-Cause Audit", "Problem & Reliability Management", "/api/v1/compliance/server-ops-problem-critical-no-root-cause-or-owner-audit", lambda: audit_server_ops_problem_critical_no_root_cause_or_owner()),
+        ("server_ops_problem_resolved_no_kb_or_fix_change", "Live Server Resolved Problem KB-Article & Fix-Change Linkage Audit", "Problem & Reliability Management", "/api/v1/compliance/server-ops-problem-resolved-no-kb-or-fix-change-audit", lambda: audit_server_ops_problem_resolved_no_kb_or_fix_change()),
+        ("server_ops_circuit_active_no_contract_or_support", "Live Server Active WAN-Circuit Contract, Renewal & Carrier-Support Audit", "WAN & Telecom Governance", "/api/v1/compliance/server-ops-circuit-active-no-contract-or-support-audit", lambda: audit_server_ops_circuit_active_no_contract_or_support()),
+        ("server_ops_circuit_orphan_asset_or_sites", "Live Server Active WAN-Circuit Endpoint-Site & CMDB-Asset Audit", "WAN & Telecom Governance", "/api/v1/compliance/server-ops-circuit-orphan-asset-or-sites-audit", lambda: audit_server_ops_circuit_orphan_asset_or_sites()),
+        ("server_ops_contract_missing_owner_or_renewal", "Live Server IT-Contract Owner, Renewal-Date & TBM-Tower Audit", "FinOps & Vendor Contracts", "/api/v1/compliance/server-ops-contract-missing-owner-or-renewal-audit", lambda: audit_server_ops_contract_missing_owner_or_renewal()),
+        ("server_ops_contract_zero_cost_or_missing_fin_class", "Live Server IT-Contract FinOps Cost-Basis & Financial-Class Audit", "FinOps & Vendor Contracts", "/api/v1/compliance/server-ops-contract-zero-cost-or-missing-fin-class-audit", lambda: audit_server_ops_contract_zero_cost_or_missing_fin_class()),
+        ("server_ops_patch_job_failed_or_nonzero_exit", "Live Server Patch-Job Failure & Non-Zero Exit-Code Audit", "Vulnerability & Patch Governance", "/api/v1/compliance/server-ops-patch-job-failed-or-nonzero-exit-audit", lambda: audit_server_ops_patch_job_failed_or_nonzero_exit()),
+        ("server_ops_patch_job_reboot_no_change_id", "Live Server Auto-Reboot Patch-Job Change-Record Authorization Audit", "Change & Release Governance", "/api/v1/compliance/server-ops-patch-job-reboot-no-change-id-audit", lambda: audit_server_ops_patch_job_reboot_no_change_id()),
+        ("server_ops_maint_window_no_reason_or_inverted_time", "Live Server Enabled Maintenance-Window Justification & Time-Bound Audit", "Change & Release Governance", "/api/v1/compliance/server-ops-maint-window-no-reason-or-inverted-time-audit", lambda: audit_server_ops_maint_window_no_reason_or_inverted_time()),
+        ("server_ops_vendor_cui_no_fedramp_or_equiv", "Live Server CUI-Handling Vendor FedRAMP / Equivalency Attestation Audit", "Federal & GovCon Governance", "/api/v1/compliance/server-ops-vendor-cui-no-fedramp-or-equiv-audit", lambda: audit_server_ops_vendor_cui_no_fedramp_or_equiv()),
+        ("server_ops_vendor_csl_sanctions_hit", "Live Server Vendor Consolidated-Screening-List (CSL) Sanctions & Approval Audit", "Third-Party & Supply-Chain Risk", "/api/v1/compliance/server-ops-vendor-csl-sanctions-hit-audit", lambda: audit_server_ops_vendor_csl_sanctions_hit()),
+        ("server_ops_vendor_missing_24x7_or_escalation", "Live Server Critical Vendor 24x7 Support, Escalation & Review-Date Audit", "Third-Party & Supply-Chain Risk", "/api/v1/compliance/server-ops-vendor-missing-24x7-or-escalation-audit", lambda: audit_server_ops_vendor_missing_24x7_or_escalation()),
+        ("server_ops_subnet_missing_vlan_or_gateway", "Live Server IPAM Subnet VLAN, Gateway & Site-Attribution Audit", "IPAM & Network Architecture", "/api/v1/compliance/server-ops-subnet-missing-vlan-or-gateway-audit", lambda: audit_server_ops_subnet_missing_vlan_or_gateway()),
+        ("server_ops_subnet_missing_vrf_or_cidr", "Live Server IPAM Subnet VRF-Segmentation & CIDR-Syntax Audit", "IPAM & Network Architecture", "/api/v1/compliance/server-ops-subnet-missing-vrf-or-cidr-audit", lambda: audit_server_ops_subnet_missing_vrf_or_cidr()),
+        ("server_ops_cloud_account_error_or_no_owner", "Live Server Cloud-Account Sync-Health & Owner-Group Attribution Audit", "Multi-Cloud Governance", "/api/v1/compliance/server-ops-cloud-account-error-or-no-owner-audit", lambda: audit_server_ops_cloud_account_error_or_no_owner()),
+        ("server_ops_cloud_account_no_creds_or_never_synced", "Live Server Cloud-Account Credential-Binding & Last-Sync Freshness Audit", "Multi-Cloud Governance", "/api/v1/compliance/server-ops-cloud-account-no-creds-or-never-synced-audit", lambda: audit_server_ops_cloud_account_no_creds_or_never_synced()),
+        ("server_ops_asset_eol_or_warranty_expired", "Live Server Critical Asset HW/OS End-of-Life Verification-Timestamp Audit", "Lifecycle & Tech-Debt Governance", "/api/v1/compliance/server-ops-asset-eol-or-warranty-expired-audit", lambda: audit_server_ops_asset_eol_or_warranty_expired()),
+        ("server_ops_asset_high_resource_saturation", "Live Server Asset CPU/Memory/Disk >= 90% Capacity-Saturation Audit", "Capacity & Performance Operations", "/api/v1/compliance/server-ops-asset-high-resource-saturation-audit", lambda: audit_server_ops_asset_high_resource_saturation()),
+        ("server_ops_asset_interface_down_on_critical", "Live Server Critical Asset Down-Interface Redundancy-Loss Audit", "Network & Infrastructure Hygiene", "/api/v1/compliance/server-ops-asset-interface-down-on-critical-audit", lambda: audit_server_ops_asset_interface_down_on_critical()),
+        ("server_ops_cert_weak_key_or_sha1_sig", "Live Server TLS-Certificate Weak-RSA-Key (<2048) & SHA-1/MD5 Signature Audit", "Cryptography & PKI Governance", "/api/v1/compliance/server-ops-cert-weak-key-or-sha1-sig-audit", lambda: audit_server_ops_cert_weak_key_or_sha1_sig()),
+        ("server_ops_user_failed_logins_or_expired_active", "Live Server Active User Brute-Force Failure-Count & Local PW-Rotation Audit", "Identity & Privileged Access", "/api/v1/compliance/server-ops-user-failed-logins-or-expired-active-audit", lambda: audit_server_ops_user_failed_logins_or_expired_active()),
+        ("server_ops_ticket_sla_unresponded_critical", "Live Server Open Critical/P1 Ticket Unresponded SLA-Breach Risk Audit", "Incident & SLA Governance", "/api/v1/compliance/server-ops-ticket-sla-unresponded-critical-audit", lambda: audit_server_ops_ticket_sla_unresponded_critical()),
+        ("server_ops_1300p_1400_combined_landmark_rollup", "HISTORIC 1,300-Server / 1,400-Combined Enterprise Posture Landmark Meta-Audit", "Executive Posture Rollup", "/api/v1/compliance/server-ops-1300p-1400-combined-landmark-rollup-audit", lambda: audit_server_ops_1300p_1400_combined_landmark_rollup()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -40464,4 +40489,507 @@ async def api_server_ops_1275p_1375_combined_full_schema_cross_table_rollup_audi
     data = audit_server_ops_1275p_1375_combined_full_schema_cross_table_rollup()
     if format == "md":
         return PlainTextResponse(_render_core_ops_md("1,275-Server / 1,375-Combined 100%-Schema & Cross-Table Operational Meta-Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+# ── HISTORIC 1,300-Pillar Server / 1,400-Combined Landmark Wave (Pillars 1276-1300) ──
+
+def audit_server_ops_alert_critical_unacked_or_no_ticket() -> dict:
+    """Pillar 1276: Live Server Open Critical/High Alert Acknowledgement & Ticket Audit."""
+    rows = _q580("SELECT id, COALESCE(kind, dedupe_key, CAST(id AS TEXT)) AS rid FROM alerts WHERE COALESCE(resolved_ts,'') = '' AND LOWER(COALESCE(severity,'')) IN ('critical','high','p1') AND (COALESCE(acked_by,'') = '' OR ticket_id IS NULL)")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_ALRT_UNACK", "resource": f"server_ops_alert_critical_unacked_or_no_ticket:{rid}",
+                         "detail": f"Live Server Open Critical/High Alert Acknowledgement & Ticket Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_alert_critical_unacked_or_no_ticket", "landmark_1300p_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-alert-critical-unacked-or-no-ticket-audit")
+async def api_server_ops_alert_critical_unacked_or_no_ticket_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_alert_critical_unacked_or_no_ticket()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Open Critical/High Alert Acknowledgement & Ticket Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_alert_flapping_high_repeat_count() -> dict:
+    """Pillar 1277: Live Server Flapping Alert Repeat-Count & Delivery-Failure Audit."""
+    rows = _q580("SELECT id, COALESCE(kind, CAST(id AS TEXT)) AS rid FROM alerts WHERE COALESCE(resolved_ts,'') = '' AND (COALESCE(repeat_count,0) >= 10 OR COALESCE(delivered,1) = 0)")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_ALRT_FLAP", "resource": f"server_ops_alert_flapping_high_repeat_count:{rid}",
+                         "detail": f"Live Server Flapping Alert Repeat-Count & Delivery-Failure Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_alert_flapping_high_repeat_count", "landmark_1300p_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-alert-flapping-high-repeat-count-audit")
+async def api_server_ops_alert_flapping_high_repeat_count_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_alert_flapping_high_repeat_count()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Flapping Alert Repeat-Count & Delivery-Failure Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_problem_critical_no_root_cause_or_owner() -> dict:
+    """Pillar 1278: Live Server Open Critical/High Problem Owner & Root-Cause Audit."""
+    rows = _q580("SELECT id, COALESCE(problem_key, title) AS rid FROM problems WHERE LOWER(COALESCE(status,'open')) NOT IN ('closed','resolved') AND LOWER(COALESCE(priority,'')) IN ('critical','high','p1') AND (COALESCE(owner,'') = '' OR COALESCE(root_cause,'') = '' OR COALESCE(workaround,'') = '')")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_PRB_NO_RCA", "resource": f"server_ops_problem_critical_no_root_cause_or_owner:{rid}",
+                         "detail": f"Live Server Open Critical/High Problem Owner & Root-Cause Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_problem_critical_no_root_cause_or_owner", "landmark_1300p_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-problem-critical-no-root-cause-or-owner-audit")
+async def api_server_ops_problem_critical_no_root_cause_or_owner_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_problem_critical_no_root_cause_or_owner()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Open Critical/High Problem Owner & Root-Cause Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_problem_resolved_no_kb_or_fix_change() -> dict:
+    """Pillar 1279: Live Server Resolved Problem KB-Article & Fix-Change Linkage Audit."""
+    rows = _q580("SELECT id, COALESCE(problem_key, title) AS rid FROM problems WHERE LOWER(COALESCE(status,'')) IN ('closed','resolved') AND kb_article_id IS NULL AND fix_change_id IS NULL")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_PRB_NO_FIX", "resource": f"server_ops_problem_resolved_no_kb_or_fix_change:{rid}",
+                         "detail": f"Live Server Resolved Problem KB-Article & Fix-Change Linkage Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_problem_resolved_no_kb_or_fix_change", "landmark_1300p_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-problem-resolved-no-kb-or-fix-change-audit")
+async def api_server_ops_problem_resolved_no_kb_or_fix_change_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_problem_resolved_no_kb_or_fix_change()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Resolved Problem KB-Article & Fix-Change Linkage Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_circuit_active_no_contract_or_support() -> dict:
+    """Pillar 1280: Live Server Active WAN-Circuit Contract, Renewal & Carrier-Support Audit."""
+    rows = _q580("SELECT id, COALESCE(circuit_id, carrier) AS rid FROM circuits WHERE LOWER(COALESCE(status,'active')) NOT IN ('decommissioned','retired') AND (contract_id IS NULL OR COALESCE(renewal_date,'') = '' OR (COALESCE(support_phone,'') = '' AND COALESCE(support_email,'') = ''))")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_CIR_NO_CONT", "resource": f"server_ops_circuit_active_no_contract_or_support:{rid}",
+                         "detail": f"Live Server Active WAN-Circuit Contract, Renewal & Carrier-Support Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_circuit_active_no_contract_or_support", "landmark_1300p_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-circuit-active-no-contract-or-support-audit")
+async def api_server_ops_circuit_active_no_contract_or_support_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_circuit_active_no_contract_or_support()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Active WAN-Circuit Contract, Renewal & Carrier-Support Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_circuit_orphan_asset_or_sites() -> dict:
+    """Pillar 1281: Live Server Active WAN-Circuit Endpoint-Site & CMDB-Asset Audit."""
+    rows = _q580("SELECT id, COALESCE(circuit_id, carrier) AS rid FROM circuits WHERE LOWER(COALESCE(status,'active')) NOT IN ('decommissioned','retired') AND (COALESCE(a_site,'') = '' OR COALESCE(z_site,'') = '' OR (asset_id IS NOT NULL AND asset_id NOT IN (SELECT id FROM assets)))")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_CIR_ORPHAN", "resource": f"server_ops_circuit_orphan_asset_or_sites:{rid}",
+                         "detail": f"Live Server Active WAN-Circuit Endpoint-Site & CMDB-Asset Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_circuit_orphan_asset_or_sites", "landmark_1300p_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-circuit-orphan-asset-or-sites-audit")
+async def api_server_ops_circuit_orphan_asset_or_sites_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_circuit_orphan_asset_or_sites()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Active WAN-Circuit Endpoint-Site & CMDB-Asset Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_contract_missing_owner_or_renewal() -> dict:
+    """Pillar 1282: Live Server IT-Contract Owner, Renewal-Date & TBM-Tower Audit."""
+    rows = _q580("SELECT id, name AS rid FROM contracts WHERE COALESCE(owner,'') = '' OR COALESCE(renewal_date,'') = '' OR COALESCE(tbm_tower,'') = ''")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_CTR_NO_OWN", "resource": f"server_ops_contract_missing_owner_or_renewal:{rid}",
+                         "detail": f"Live Server IT-Contract Owner, Renewal-Date & TBM-Tower Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_contract_missing_owner_or_renewal", "landmark_1300p_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-contract-missing-owner-or-renewal-audit")
+async def api_server_ops_contract_missing_owner_or_renewal_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_contract_missing_owner_or_renewal()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server IT-Contract Owner, Renewal-Date & TBM-Tower Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_contract_zero_cost_or_missing_fin_class() -> dict:
+    """Pillar 1283: Live Server IT-Contract FinOps Cost-Basis & Financial-Class Audit."""
+    rows = _q580("SELECT id, name AS rid FROM contracts WHERE COALESCE(cost,0) <= 0 OR COALESCE(fin_class,'') = '' OR charge_code_id IS NULL")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_CTR_NO_FIN", "resource": f"server_ops_contract_zero_cost_or_missing_fin_class:{rid}",
+                         "detail": f"Live Server IT-Contract FinOps Cost-Basis & Financial-Class Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_contract_zero_cost_or_missing_fin_class", "landmark_1300p_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-contract-zero-cost-or-missing-fin-class-audit")
+async def api_server_ops_contract_zero_cost_or_missing_fin_class_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_contract_zero_cost_or_missing_fin_class()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server IT-Contract FinOps Cost-Basis & Financial-Class Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_patch_job_failed_or_nonzero_exit() -> dict:
+    """Pillar 1284: Live Server Patch-Job Failure & Non-Zero Exit-Code Audit."""
+    rows = _q580("SELECT id, COALESCE(kind, CAST(asset_id AS TEXT)) AS rid FROM patch_jobs WHERE LOWER(COALESCE(status,'')) IN ('failed','error') OR (exit_code IS NOT NULL AND exit_code != 0)")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_PTCH_FAIL", "resource": f"server_ops_patch_job_failed_or_nonzero_exit:{rid}",
+                         "detail": f"Live Server Patch-Job Failure & Non-Zero Exit-Code Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_patch_job_failed_or_nonzero_exit", "landmark_1300p_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-patch-job-failed-or-nonzero-exit-audit")
+async def api_server_ops_patch_job_failed_or_nonzero_exit_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_patch_job_failed_or_nonzero_exit()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Patch-Job Failure & Non-Zero Exit-Code Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_patch_job_reboot_no_change_id() -> dict:
+    """Pillar 1285: Live Server Auto-Reboot Patch-Job Change-Record Authorization Audit."""
+    rows = _q580("SELECT id, COALESCE(kind, CAST(asset_id AS TEXT)) AS rid FROM patch_jobs WHERE LOWER(COALESCE(reboot_policy,'')) IN ('always','auto','immediate') AND change_id IS NULL")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_PTCH_NO_CHG", "resource": f"server_ops_patch_job_reboot_no_change_id:{rid}",
+                         "detail": f"Live Server Auto-Reboot Patch-Job Change-Record Authorization Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_patch_job_reboot_no_change_id", "landmark_1300p_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-patch-job-reboot-no-change-id-audit")
+async def api_server_ops_patch_job_reboot_no_change_id_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_patch_job_reboot_no_change_id()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Auto-Reboot Patch-Job Change-Record Authorization Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_maint_window_no_reason_or_inverted_time() -> dict:
+    """Pillar 1286: Live Server Enabled Maintenance-Window Justification & Time-Bound Audit."""
+    rows = _q580("SELECT id, name AS rid FROM maint_windows WHERE COALESCE(enabled,1) = 1 AND (COALESCE(reason,'') = '' OR COALESCE(who,'') = '' OR COALESCE(end,'') <= COALESCE(start,''))")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_MNT_WIN_BAD", "resource": f"server_ops_maint_window_no_reason_or_inverted_time:{rid}",
+                         "detail": f"Live Server Enabled Maintenance-Window Justification & Time-Bound Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_maint_window_no_reason_or_inverted_time", "landmark_1300p_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-maint-window-no-reason-or-inverted-time-audit")
+async def api_server_ops_maint_window_no_reason_or_inverted_time_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_maint_window_no_reason_or_inverted_time()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Enabled Maintenance-Window Justification & Time-Bound Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_vendor_cui_no_fedramp_or_equiv() -> dict:
+    """Pillar 1287: Live Server CUI-Handling Vendor FedRAMP / Equivalency Attestation Audit."""
+    rows = _q580("SELECT id, name AS rid FROM vendors WHERE COALESCE(holds_cui,0) = 1 AND (COALESCE(fedramp_status,'') = '' OR (COALESCE(fedramp_package_id,'') = '' AND COALESCE(fedramp_equiv_ref,'') = ''))")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_VND_CUI_NOFED", "resource": f"server_ops_vendor_cui_no_fedramp_or_equiv:{rid}",
+                         "detail": f"Live Server CUI-Handling Vendor FedRAMP / Equivalency Attestation Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_vendor_cui_no_fedramp_or_equiv", "landmark_1300p_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-vendor-cui-no-fedramp-or-equiv-audit")
+async def api_server_ops_vendor_cui_no_fedramp_or_equiv_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_vendor_cui_no_fedramp_or_equiv()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server CUI-Handling Vendor FedRAMP / Equivalency Attestation Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_vendor_csl_sanctions_hit() -> dict:
+    """Pillar 1288: Live Server Vendor Consolidated-Screening-List (CSL) Sanctions & Approval Audit."""
+    rows = _q580("SELECT id, name AS rid FROM vendors WHERE COALESCE(csl_hit,0) = 1 OR (COALESCE(approved,0) = 0 AND LOWER(COALESCE(risk_tier,'')) IN ('critical','high'))")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_VND_CSL_HIT", "resource": f"server_ops_vendor_csl_sanctions_hit:{rid}",
+                         "detail": f"Live Server Vendor Consolidated-Screening-List (CSL) Sanctions & Approval Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_vendor_csl_sanctions_hit", "landmark_1300p_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-vendor-csl-sanctions-hit-audit")
+async def api_server_ops_vendor_csl_sanctions_hit_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_vendor_csl_sanctions_hit()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Vendor Consolidated-Screening-List (CSL) Sanctions & Approval Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_vendor_missing_24x7_or_escalation() -> dict:
+    """Pillar 1289: Live Server Critical Vendor 24x7 Support, Escalation & Review-Date Audit."""
+    rows = _q580("SELECT id, name AS rid FROM vendors WHERE LOWER(COALESCE(risk_tier,'')) IN ('critical','high') AND (COALESCE(support_phone_24x7,'') = '' OR COALESCE(escalation_contact,'') = '' OR COALESCE(next_review,'') = '')")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_VND_NO_24X7", "resource": f"server_ops_vendor_missing_24x7_or_escalation:{rid}",
+                         "detail": f"Live Server Critical Vendor 24x7 Support, Escalation & Review-Date Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_vendor_missing_24x7_or_escalation", "landmark_1300p_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-vendor-missing-24x7-or-escalation-audit")
+async def api_server_ops_vendor_missing_24x7_or_escalation_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_vendor_missing_24x7_or_escalation()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Critical Vendor 24x7 Support, Escalation & Review-Date Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_subnet_missing_vlan_or_gateway() -> dict:
+    """Pillar 1290: Live Server IPAM Subnet VLAN, Gateway & Site-Attribution Audit."""
+    rows = _q580("SELECT id, COALESCE(cidr, vlan_name) AS rid FROM subnets WHERE vlan_id IS NULL OR COALESCE(gateway,'') = '' OR COALESCE(site,'') = ''")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_SUB_NO_GW", "resource": f"server_ops_subnet_missing_vlan_or_gateway:{rid}",
+                         "detail": f"Live Server IPAM Subnet VLAN, Gateway & Site-Attribution Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_subnet_missing_vlan_or_gateway", "landmark_1300p_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-subnet-missing-vlan-or-gateway-audit")
+async def api_server_ops_subnet_missing_vlan_or_gateway_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_subnet_missing_vlan_or_gateway()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server IPAM Subnet VLAN, Gateway & Site-Attribution Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_subnet_missing_vrf_or_cidr() -> dict:
+    """Pillar 1291: Live Server IPAM Subnet VRF-Segmentation & CIDR-Syntax Audit."""
+    rows = _q580("SELECT id, COALESCE(cidr, CAST(id AS TEXT)) AS rid FROM subnets WHERE COALESCE(vrf,'') = '' OR COALESCE(cidr,'') NOT LIKE '%/%'")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_SUB_NO_VRF", "resource": f"server_ops_subnet_missing_vrf_or_cidr:{rid}",
+                         "detail": f"Live Server IPAM Subnet VRF-Segmentation & CIDR-Syntax Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_subnet_missing_vrf_or_cidr", "landmark_1300p_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-subnet-missing-vrf-or-cidr-audit")
+async def api_server_ops_subnet_missing_vrf_or_cidr_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_subnet_missing_vrf_or_cidr()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server IPAM Subnet VRF-Segmentation & CIDR-Syntax Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_cloud_account_error_or_no_owner() -> dict:
+    """Pillar 1292: Live Server Cloud-Account Sync-Health & Owner-Group Attribution Audit."""
+    rows = _q580("SELECT id, name AS rid FROM cloud_accounts WHERE LOWER(COALESCE(status,'')) IN ('error','failed','disabled') OR COALESCE(owner_group,'') = ''")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_CLD_ACC_ERR", "resource": f"server_ops_cloud_account_error_or_no_owner:{rid}",
+                         "detail": f"Live Server Cloud-Account Sync-Health & Owner-Group Attribution Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_cloud_account_error_or_no_owner", "landmark_1300p_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-cloud-account-error-or-no-owner-audit")
+async def api_server_ops_cloud_account_error_or_no_owner_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_cloud_account_error_or_no_owner()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Cloud-Account Sync-Health & Owner-Group Attribution Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_cloud_account_no_creds_or_never_synced() -> dict:
+    """Pillar 1293: Live Server Cloud-Account Credential-Binding & Last-Sync Freshness Audit."""
+    rows = _q580("SELECT id, name AS rid FROM cloud_accounts WHERE COALESCE(creds_enc,'') = '' OR COALESCE(last_sync,'') = ''")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_CLD_ACC_NOSYNC", "resource": f"server_ops_cloud_account_no_creds_or_never_synced:{rid}",
+                         "detail": f"Live Server Cloud-Account Credential-Binding & Last-Sync Freshness Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_cloud_account_no_creds_or_never_synced", "landmark_1300p_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-cloud-account-no-creds-or-never-synced-audit")
+async def api_server_ops_cloud_account_no_creds_or_never_synced_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_cloud_account_no_creds_or_never_synced()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Cloud-Account Credential-Binding & Last-Sync Freshness Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_asset_eol_or_warranty_expired() -> dict:
+    """Pillar 1294: Live Server Critical Asset HW/OS End-of-Life Verification-Timestamp Audit."""
+    rows = _q580("SELECT id, name AS rid FROM assets WHERE LOWER(COALESCE(criticality,'')) IN ('critical','high') AND (COALESCE(hw_eol_checked_at,'') = '' OR COALESCE(os_eol_checked_at,'') = '')")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_AST_NO_EOLCHK", "resource": f"server_ops_asset_eol_or_warranty_expired:{rid}",
+                         "detail": f"Live Server Critical Asset HW/OS End-of-Life Verification-Timestamp Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_asset_eol_or_warranty_expired", "landmark_1300p_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-asset-eol-or-warranty-expired-audit")
+async def api_server_ops_asset_eol_or_warranty_expired_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_asset_eol_or_warranty_expired()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Critical Asset HW/OS End-of-Life Verification-Timestamp Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_asset_high_resource_saturation() -> dict:
+    """Pillar 1295: Live Server Asset CPU/Memory/Disk >= 90% Capacity-Saturation Audit."""
+    rows = _q580("SELECT id, name AS rid FROM assets WHERE COALESCE(cpu,0) >= 90 OR COALESCE(mem,0) >= 90 OR COALESCE(disk,0) >= 90")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_AST_SAT90", "resource": f"server_ops_asset_high_resource_saturation:{rid}",
+                         "detail": f"Live Server Asset CPU/Memory/Disk >= 90% Capacity-Saturation Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_asset_high_resource_saturation", "landmark_1300p_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-asset-high-resource-saturation-audit")
+async def api_server_ops_asset_high_resource_saturation_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_asset_high_resource_saturation()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Asset CPU/Memory/Disk >= 90% Capacity-Saturation Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_asset_interface_down_on_critical() -> dict:
+    """Pillar 1296: Live Server Critical Asset Down-Interface Redundancy-Loss Audit."""
+    rows = _q580("SELECT id, name AS rid FROM assets WHERE LOWER(COALESCE(criticality,'')) IN ('critical','high') AND COALESCE(iface_down,0) > 0")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_AST_IF_DOWN", "resource": f"server_ops_asset_interface_down_on_critical:{rid}",
+                         "detail": f"Live Server Critical Asset Down-Interface Redundancy-Loss Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_asset_interface_down_on_critical", "landmark_1300p_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-asset-interface-down-on-critical-audit")
+async def api_server_ops_asset_interface_down_on_critical_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_asset_interface_down_on_critical()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Critical Asset Down-Interface Redundancy-Loss Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_cert_weak_key_or_sha1_sig() -> dict:
+    """Pillar 1297: Live Server TLS-Certificate Weak-RSA-Key (<2048) & SHA-1/MD5 Signature Audit."""
+    rows = _q580("SELECT id, COALESCE(host, name) AS rid FROM certs WHERE LOWER(COALESCE(status,'active')) NOT IN ('retired','revoked') AND ((LOWER(COALESCE(key_type,'')) = 'rsa' AND COALESCE(key_size,0) > 0 AND COALESCE(key_size,0) < 2048) OR LOWER(COALESCE(sig_alg,'')) LIKE '%sha1%' OR LOWER(COALESCE(sig_alg,'')) LIKE '%md5%')")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_CERT_WEAK_ALG", "resource": f"server_ops_cert_weak_key_or_sha1_sig:{rid}",
+                         "detail": f"Live Server TLS-Certificate Weak-RSA-Key (<2048) & SHA-1/MD5 Signature Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_cert_weak_key_or_sha1_sig", "landmark_1300p_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-cert-weak-key-or-sha1-sig-audit")
+async def api_server_ops_cert_weak_key_or_sha1_sig_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_cert_weak_key_or_sha1_sig()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server TLS-Certificate Weak-RSA-Key (<2048) & SHA-1/MD5 Signature Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_user_failed_logins_or_expired_active() -> dict:
+    """Pillar 1298: Live Server Active User Brute-Force Failure-Count & Local PW-Rotation Audit."""
+    rows = _q580("SELECT id, username AS rid FROM users WHERE COALESCE(active,1) = 1 AND (COALESCE(prev_login_fails,0) >= 5 OR (LOWER(COALESCE(source,'local')) = 'local' AND COALESCE(pw_changed_ts,'') = ''))")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_USR_AUTH_HYG", "resource": f"server_ops_user_failed_logins_or_expired_active:{rid}",
+                         "detail": f"Live Server Active User Brute-Force Failure-Count & Local PW-Rotation Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_user_failed_logins_or_expired_active", "landmark_1300p_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-user-failed-logins-or-expired-active-audit")
+async def api_server_ops_user_failed_logins_or_expired_active_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_user_failed_logins_or_expired_active()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Active User Brute-Force Failure-Count & Local PW-Rotation Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_ticket_sla_unresponded_critical() -> dict:
+    """Pillar 1299: Live Server Open Critical/P1 Ticket Unresponded SLA-Breach Risk Audit."""
+    rows = _q580("SELECT id, COALESCE(ticket_key, title) AS rid FROM tickets WHERE LOWER(COALESCE(status,'open')) NOT IN ('closed','resolved') AND LOWER(COALESCE(priority,'')) IN ('critical','p1') AND COALESCE(response_due,'') != '' AND COALESCE(responded_ts,'') = ''")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_TKT_NO_RESP", "resource": f"server_ops_ticket_sla_unresponded_critical:{rid}",
+                         "detail": f"Live Server Open Critical/P1 Ticket Unresponded SLA-Breach Risk Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_ticket_sla_unresponded_critical", "landmark_1300p_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-ticket-sla-unresponded-critical-audit")
+async def api_server_ops_ticket_sla_unresponded_critical_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_ticket_sla_unresponded_critical()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Open Critical/P1 Ticket Unresponded SLA-Breach Risk Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_1300p_1400_combined_landmark_rollup() -> dict:
+    """Pillar 1300: HISTORIC 1,300-Server / 1,400-Combined Enterprise Posture Landmark Meta-Audit."""
+    rows = _q580("SELECT id, name AS rid FROM vendors WHERE COALESCE(csl_hit,0) = 1 UNION ALL SELECT id, COALESCE(host, name) AS rid FROM certs WHERE LOWER(COALESCE(sig_alg,'')) LIKE '%sha1%' UNION ALL SELECT id, COALESCE(kind, CAST(id AS TEXT)) AS rid FROM alerts WHERE COALESCE(resolved_ts,'') = '' AND LOWER(COALESCE(severity,'')) = 'critical' AND COALESCE(acked_by,'') = ''")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_1300P_LANDMARK", "resource": f"server_ops_1300p_1400_combined_landmark_rollup:{rid}",
+                         "detail": f"HISTORIC 1,300-Server / 1,400-Combined Enterprise Posture Landmark Meta-Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_1300p_1400_combined_landmark_rollup", "landmark_1300p_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-1300p-1400-combined-landmark-rollup-audit")
+async def api_server_ops_1300p_1400_combined_landmark_rollup_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_1300p_1400_combined_landmark_rollup()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("HISTORIC 1,300-Server / 1,400-Combined Enterprise Posture Landmark Meta-Audit", data), media_type="text/markdown")
     return JSONResponse(data)

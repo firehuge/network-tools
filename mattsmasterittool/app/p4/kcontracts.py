@@ -647,6 +647,7 @@ def migrate():
         ensure_fedramp_conmon_poam_packages_table()
         c.executescript(PCI_V4_CDE_ENCLAVES_SCHEMA)
         ensure_hipaa_ephi_systems_table()
+        ensure_govcon_nispom_facilities_table()
         ensure_govcon_evms_programs_table()
         ensure_govcon_cpars_evaluations_table()
         ensure_govcon_subcontracting_plans_table()
@@ -49229,3 +49230,260 @@ def api_contracts_govcon_evms_eia748_cpi_spi_ibr_audit(request: Request):
     tok = apiq.authenticate(request, "compliance:read")
     org_id = tok.get("org_id") if isinstance(tok, dict) else None
     return JSONResponse(build_govcon_evms_eia748_cpi_spi_ibr_audit(org_id=org_id))
+
+
+
+# ---------------- v23.00 enterprise GovCon facility security clearance (FCL / NISPOM 32 CFR Part 117 / DCSA DISS), personnel clearance reinvestigation, continuous vetting and SCIF safeguarding auditor ----------------
+GOVCON_NISPOM_FACILITIES_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_nispom_facilities (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    facility_code TEXT NOT NULL,
+    cage_code TEXT NOT NULL,
+    facility_name TEXT NOT NULL,
+    fcl_level TEXT NOT NULL,
+    safeguarding_authorized INTEGER NOT NULL DEFAULT 0,
+    cleared_personnel_count INTEGER NOT NULL DEFAULT 0,
+    overdue_reinvestigations INTEGER NOT NULL DEFAULT 0,
+    cv_enrolled_pct REAL NOT NULL DEFAULT 100.0,
+    dcsa_sva_rating TEXT NOT NULL,
+    dcsa_last_audit_date TEXT NOT NULL DEFAULT '',
+    fso_certified INTEGER NOT NULL DEFAULT 1,
+    insider_threat_program_ok INTEGER NOT NULL DEFAULT 1,
+    kmp_list_current INTEGER NOT NULL DEFAULT 1,
+    scif_accreditation_current INTEGER NOT NULL DEFAULT 1,
+    unreported_foreign_travel_incidents INTEGER NOT NULL DEFAULT 0,
+    self_inspection_completed INTEGER NOT NULL DEFAULT 1,
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT DEFAULT (datetime('now'))
+);
+"""
+
+
+GOVCON_NISPOM_FCL_LEVELS = ("top_secret", "secret", "confidential", "unclassified")
+
+
+GOVCON_NISPOM_CLEARED_LEVELS = ("top_secret", "secret", "confidential")
+
+
+GOVCON_NISPOM_SVA_RATINGS = ("superior", "commendable", "satisfactory", "marginal", "unsatisfactory")
+
+
+GOVCON_NISPOM_SVA_STALE_DAYS = 730
+
+
+GOVCON_NISPOM_CV_MIN_PCT = 95.0
+
+
+GOVCON_NISPOM_SEVERITY_ORDER = {"critical": 0, "high": 1, "medium": 2}
+
+
+GOVCON_NISPOM_FRAMEWORKS = [
+    "32 CFR Part 117 NISPOM Facility Security Clearance (FCL)",
+    "DCSA Security Vulnerability Assessment (SVA) & NISS Reporting",
+    "SEAD 3 Foreign Travel/Contact & DISS Continuous Vetting (CV)",
+    "ICD 705 SCIF / Closed-Area Classified Safeguarding",
+]
+
+
+def ensure_govcon_nispom_facilities_table() -> None:
+    """Create k_govcon_nispom_facilities if missing."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_NISPOM_FACILITIES_SCHEMA)
+    except Exception:
+        pass
+
+
+def _nispom_fcl_org_int(org_id):
+    if org_id is None or str(org_id).strip() == "":
+        return None
+    try:
+        return int(str(org_id).strip())
+    except (TypeError, ValueError):
+        return -1
+
+
+def _nispom_fcl_flag(v, default: int = 0) -> int:
+    return 1 if _ci_int(v, default) == 1 else 0
+
+
+def _nispom_fcl_int(v, default: int = 0) -> int:
+    return _ci_int(v, default)
+
+
+def _nispom_fcl_float(v, default: float = 0.0) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def _nispom_fcl_iso_date(v):
+    """Parse a strict YYYY-MM-DD date string; return None when empty or invalid."""
+    s = str(v or "").strip()
+    if len(s) != 10 or s[4] != "-" or s[7] != "-":
+        return None
+    try:
+        d = dt.date.fromisoformat(s)
+    except ValueError:
+        return None
+    return d if d.isoformat() == s else None
+
+
+def build_govcon_nispom_fcl_dcsa_clearance_scif_audit(org_id=None) -> dict:
+    """Audit GovCon cleared facilities for Unsatisfactory DCSA Security Vulnerability Assessments, lapsed SCIF / closed-area safeguarding accreditation, noncompliant Insider Threat programs, missing FSO certification, overdue personnel clearance reinvestigations, unreported foreign travel, stale Key Management Personnel lists, Continuous Vetting enrollment gaps, missed annual self-inspections and Marginal or stale DCSA assessments (32 CFR Part 117 NISPOM, DCSA SVA, SEAD 3, ICD 705)."""
+    ensure_govcon_nispom_facilities_table()
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _nispom_fcl_org_int(org_id)
+    if org_filter is None:
+        rows = []
+    else:
+        rows = _safe_rows(
+            "SELECT id, org_id, facility_code, cage_code, facility_name, fcl_level, safeguarding_authorized, "
+            "cleared_personnel_count, overdue_reinvestigations, cv_enrolled_pct, dcsa_sva_rating, "
+            "dcsa_last_audit_date, fso_certified, insider_threat_program_ok, kmp_list_current, "
+            "scif_accreditation_current, unreported_foreign_travel_incidents, self_inspection_completed, "
+            "notes, created_at "
+            "FROM k_govcon_nispom_facilities WHERE org_id = ? ORDER BY facility_code, id",
+            (org_filter,),
+        )
+
+    facilities: list[dict] = []
+    findings: list[dict] = []
+    for r in rows:
+        code = str(r.get("facility_code") or "").strip()
+        name = str(r.get("facility_name") or "").strip()
+        label = f"{code} {name}".strip()
+        level = str(r.get("fcl_level") or "").strip().lower()
+        cleared = level != "unclassified"
+        safeguarding = _nispom_fcl_flag(r.get("safeguarding_authorized"), 0)
+        personnel = _nispom_fcl_int(r.get("cleared_personnel_count"), 0)
+        overdue = _nispom_fcl_int(r.get("overdue_reinvestigations"), 0)
+        cv_pct = _nispom_fcl_float(r.get("cv_enrolled_pct"), 100.0)
+        sva = str(r.get("dcsa_sva_rating") or "").strip().lower()
+        audit_raw = str(r.get("dcsa_last_audit_date") or "").strip()
+        audit_d = _nispom_fcl_iso_date(audit_raw)
+        fso = _nispom_fcl_flag(r.get("fso_certified"), 1)
+        insider = _nispom_fcl_flag(r.get("insider_threat_program_ok"), 1)
+        kmp = _nispom_fcl_flag(r.get("kmp_list_current"), 1)
+        scif = _nispom_fcl_flag(r.get("scif_accreditation_current"), 1)
+        travel = _nispom_fcl_int(r.get("unreported_foreign_travel_incidents"), 0)
+        self_insp = _nispom_fcl_flag(r.get("self_inspection_completed"), 1)
+        audit_stale = (not audit_raw) or (audit_d is not None and (today - audit_d).days > GOVCON_NISPOM_SVA_STALE_DAYS)
+
+        found: list[dict] = []
+
+        def add(rule_code, severity, message, remediation):
+            found.append({"code": rule_code, "severity": severity, "facility_code": code, "facility_name": name,
+                          "message": message, "remediation": remediation})
+
+        if cleared and sva == "unsatisfactory":
+            add("DCSA_SVA_UNSATISFACTORY", "critical",
+                f"{label}: Unsatisfactory DCSA Security Vulnerability Assessment; FCL suspension or invalidation risk",
+                "Submit a corrective action plan to the DCSA Industrial Security Representative, remediate every cited vulnerability and request a follow-up assessment.")
+        if safeguarding == 1 and scif == 0:
+            add("SCIF_SAFEGUARDING_ACCREDITATION_LAPSED", "critical",
+                f"{label}: classified safeguarding / SCIF closed-area accreditation has lapsed under 32 CFR 117.15",
+                "Suspend classified storage and processing in the affected area, complete the ICD 705 re-accreditation package and obtain written approval from the accrediting official.")
+        if cleared and insider == 0:
+            add("INSIDER_THREAT_PROGRAM_NONCOMPLIANT", "critical",
+                f"{label}: cleared facility lacks a compliant NISPOM 32 CFR 117.12 Insider Threat Program",
+                "Appoint an Insider Threat Program Senior Official, complete required training and establish monitoring, analysis and reporting procedures.")
+        if cleared and fso == 0:
+            add("FSO_CERTIFICATION_MISSING", "high",
+                f"{label}: Facility Security Officer lacks the required CDSE/DCSA FSO certification",
+                "Enroll the FSO in the CDSE FSO Program Management course and record certification completion in NISS.")
+        if overdue > 0:
+            add("PCL_REINVESTIGATIONS_OVERDUE", "high",
+                f"{label}: {overdue} cleared personnel with overdue SF-86 / Periodic Reinvestigation in DISS",
+                "Initiate overdue SF-86 submissions in DISS, track completion and restrict access where eligibility can no longer be confirmed.")
+        if travel > 0:
+            add("UNREPORTED_FOREIGN_TRAVEL_VIOLATION", "high",
+                f"{label}: {travel} unreported foreign travel or foreign contact incident(s) under SEAD 3",
+                "Report the incidents to the FSO and DCSA, document the circumstances and retrain cleared personnel on SEAD 3 reporting duties.")
+        if cleared and kmp == 0:
+            add("KMP_CHANGE_CONDITIONS_STALE", "high",
+                f"{label}: Key Management Personnel list / changed-condition report is stale in NISS",
+                "Update the KMP list and submit the changed-condition report in NISS, including clearance actions for new KMPs.")
+        if personnel > 0 and cv_pct < GOVCON_NISPOM_CV_MIN_PCT:
+            add("CONTINUOUS_VETTING_GAP", "medium",
+                f"{label}: Continuous Vetting enrollment is {cv_pct:.1f}% of cleared personnel, below 95%",
+                "Enroll the remaining cleared personnel in Continuous Vetting through DISS and verify enrollment monthly.")
+        if cleared and self_insp == 0:
+            add("ANNUAL_SELF_INSPECTION_OVERDUE", "medium",
+                f"{label}: mandatory NISPOM 32 CFR 117.7(h) annual self-inspection not completed",
+                "Complete the annual self-inspection, have senior management certify the results and retain the certification for DCSA review.")
+        if cleared and (sva == "marginal" or audit_stale):
+            add("DCSA_SVA_MARGINAL_OR_STALE", "medium",
+                f"{label}: Marginal DCSA SVA rating or more than 24 months since the last DCSA assessment",
+                "Close Marginal assessment findings and coordinate the next DCSA Security Vulnerability Assessment with the Industrial Security Representative.")
+
+        findings.extend(found)
+        facilities.append({
+            "id": int(r["id"]),
+            "org_id": _nispom_fcl_org_int(r.get("org_id")),
+            "facility_code": code,
+            "cage_code": str(r.get("cage_code") or ""),
+            "facility_name": name,
+            "fcl_level": level,
+            "safeguarding_authorized": safeguarding,
+            "cleared_personnel_count": personnel,
+            "overdue_reinvestigations": overdue,
+            "cv_enrolled_pct": cv_pct,
+            "dcsa_sva_rating": sva,
+            "dcsa_last_audit_date": audit_raw,
+            "fso_certified": fso,
+            "insider_threat_program_ok": insider,
+            "kmp_list_current": kmp,
+            "scif_accreditation_current": scif,
+            "unreported_foreign_travel_incidents": travel,
+            "self_inspection_completed": self_insp,
+            "notes": str(r.get("notes") or ""),
+            "created_at": r.get("created_at"),
+            "finding_count": len(found),
+            "status": "at_risk" if found else "compliant",
+        })
+
+    findings.sort(key=lambda f: (GOVCON_NISPOM_SEVERITY_ORDER.get(f["severity"], 9), f["facility_code"], f["code"]))
+    crit_n = sum(1 for f in findings if f["severity"] == "critical")
+    high_n = sum(1 for f in findings if f["severity"] == "high")
+    med_n = sum(1 for f in findings if f["severity"] == "medium")
+    compliant = sum(1 for f in facilities if f["finding_count"] == 0)
+    n = len(facilities)
+    summary = {
+        "total_facilities": n,
+        "cleared_facilities": sum(1 for f in facilities if f["fcl_level"] in GOVCON_NISPOM_CLEARED_LEVELS),
+        "compliant_facilities": compliant,
+        "at_risk_facilities": n - compliant,
+        "total_cleared_personnel": sum(f["cleared_personnel_count"] for f in facilities),
+        "total_overdue_reinvestigations": sum(f["overdue_reinvestigations"] for f in facilities),
+        "safeguarding_facilities": sum(1 for f in facilities if f["safeguarding_authorized"] == 1),
+        "lapsed_scif_facilities": sum(
+            1 for f in facilities if f["safeguarding_authorized"] == 1 and f["scif_accreditation_current"] == 0),
+        "unsatisfactory_sva_facilities": sum(1 for f in facilities if f["dcsa_sva_rating"] == "unsatisfactory"),
+        "total_unreported_foreign_travel": sum(f["unreported_foreign_travel_incidents"] for f in facilities),
+        "critical_findings": crit_n,
+        "high_findings": high_n,
+        "medium_findings": med_n,
+        "total_findings": len(findings),
+        "nispom_readiness_score": max(0, 100 - 18 * crit_n - 10 * high_n - 5 * med_n),
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "summary": summary,
+        "facilities": facilities,
+        "findings": findings,
+        "frameworks": list(GOVCON_NISPOM_FRAMEWORKS),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-nispom-fcl-dcsa-clearance-scif-audit")
+def api_contracts_govcon_nispom_fcl_dcsa_clearance_scif_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    return JSONResponse(build_govcon_nispom_fcl_dcsa_clearance_scif_audit(org_id=org_id))
