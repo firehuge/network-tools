@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 1.7.0-beta.1 (2026-12-24)
+- Added Load Balancer, ADC & Reverse-Proxy Security Auditor (`POST /api/v1/network/adc-loadbalancer/audit` & `.md`, NIST SP 800-52r2 / OWASP / PCI-DSS 4.0 across F5 BIG-IP LTM, Citrix NetScaler, HAProxy, NGINX Plus & AWS ALB/NLB).
+- Added NIST AC-6(2)/CA-5/RA-3, FedRAMP ConMon & SOC 2 PAM Checkout, Risk Waiver Expiry & POA&M / Cloud Posture SLA Auditor (`GET /api/v1/sbom/pam-waiver-poam-audit`, JSON & Markdown).
+
 ## 1.6.0-beta.1 (2026-12-24)
 - Added Unified 19-Domain Enterprise Network & Firewall Security Posture Index (`POST /api/v1/network/enterprise-posture/audit` & `.md`, aggregating all 19 multi-vendor firewall, cloud VPC, OT/ICS, Wi-Fi, IPv6, and management-plane auditors).
 - Added FAR 52.227 / DFARS 252.227-7013, 7014, 7017, 7018 & 7037 Intellectual Property, Technical Data Rights (GPR/LR/RR), Pre-Award Assertions & SBIR Protection Auditor (`GET /api/v1/contracts/data-rights-ip-audit`, JSON & Markdown, `seed_130_data_rights_ip_demo`).

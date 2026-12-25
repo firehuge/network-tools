@@ -3373,3 +3373,301 @@ def api_fim_hostfw_patching_audit(
     if str(format or "").lower() in ("md", "markdown"):
         return PlainTextResponse(_fim_hostfw_patching_markdown(report), media_type="text/markdown; charset=utf-8")
     return JSONResponse(report)
+
+
+def audit_pam_waiver_poam(
+    waiver_warning_days: int = 14,
+    max_pam_rotation_days: int = 90,
+) -> dict:
+    """NIST SP 800-53 AC-6(2)/CA-5/RA-3, FedRAMP ConMon & SOC 2 CC6.1/CC3.2 PAM, Risk Waiver & POA&M/Cloud Posture Auditor."""
+    from datetime import datetime, timezone
+
+    now = datetime.now(timezone.utc)
+    now_iso = now.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    waiver_warning_days = max(1, min(int(waiver_warning_days or 14), 180))
+    max_pam_rotation_days = max(1, min(int(max_pam_rotation_days or 90), 365))
+
+    def _safe_rows(sql: str) -> list:
+        try:
+            return q(sql) or []
+        except Exception:
+            return []
+
+    def _parse_ts(val: str):
+        s = str(val or "").strip()
+        if not s:
+            return None
+        try:
+            if len(s) == 10 and s[4] == "-" and s[7] == "-":
+                return datetime.fromisoformat(s + "T23:59:59+00:00")
+            dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
+            return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+        except Exception:
+            return None
+
+    pam_checkouts = _safe_rows(
+        "SELECT id, cred_id, who, reason, ticket_id, out_ts, due_ts, in_ts, status, reveals FROM pam_checkouts ORDER BY id"
+    )
+    pam_history = _safe_rows(
+        "SELECT cred_id, MAX(ts) AS last_rotated FROM pam_history GROUP BY cred_id"
+    )
+    waivers = _safe_rows(
+        "SELECT id, waiver_code, title, policy_or_control_ref, risk_severity, compensating_controls, expires_at, status, decided_by FROM risk_waivers ORDER BY id"
+    )
+    poam_items = _safe_rows(
+        "SELECT id, item_key, weakness, security_control, poc, scheduled_completion, risk_level, status FROM poam_items ORDER BY id"
+    )
+    cloud_findings = _safe_rows(
+        "SELECT id, provider, account_or_project, resource_id, rule_id, severity, status, summary FROM cloud_inv_posture_findings ORDER BY id"
+    )
+
+    findings: list[dict] = []
+    penalty = 0
+
+    def _add(severity: str, control: str, code: str, resource: str, detail: str, remediation: str):
+        nonlocal penalty
+        weights = {"critical": 15, "high": 10, "medium": 5, "low": 2}
+        penalty += weights.get(severity, 2)
+        findings.append(
+            {
+                "severity": severity,
+                "control": control,
+                "code": code,
+                "resource": resource,
+                "detail": detail,
+                "remediation": remediation,
+            }
+        )
+
+    # 1. PAM Break-Glass Checkouts & Rotation Hygiene (AC-6(2) / SOC 2 CC6.1)
+    active_checkouts = 0
+    overdue_checkouts = 0
+    untracked_checkouts = 0
+    for pc in pam_checkouts:
+        st = str(pc.get("status") or "Active").strip().lower()
+        in_ts = str(pc.get("in_ts") or "").strip()
+        if in_ts or st in ("closed", "checked_in", "revoked", "expired"):
+            continue
+        active_checkouts += 1
+        rname = f"pam-checkout-{pc['id']}:cred-{pc['cred_id']}"
+        due_dt = _parse_ts(pc.get("due_ts"))
+        if due_dt is not None and due_dt < now:
+            overdue_checkouts += 1
+            _add(
+                "critical",
+                "AC-6(2) / SOC 2 CC6.1",
+                "PAM_CHECKOUT_OVERDUE",
+                rname,
+                f"Privileged checkout #{pc['id']} by {pc.get('who') or 'unknown'} expired on {pc.get('due_ts')} and has not been checked in.",
+                "Force check-in and immediately rotate the privileged credential.",
+            )
+        if not pc.get("ticket_id") and not str(pc.get("reason") or "").strip():
+            untracked_checkouts += 1
+            _add(
+                "high",
+                "AC-6(2) / AU-2",
+                "PAM_CHECKOUT_UNTRACKED",
+                rname,
+                f"Active privileged checkout #{pc['id']} by {pc.get('who') or 'unknown'} has no ticket_id or justification reason.",
+                "Enforce mandatory change/incident ticket linkage on all privileged credential checkouts.",
+            )
+
+    stale_rotations = 0
+    for ph in pam_history:
+        dt = _parse_ts(ph.get("last_rotated"))
+        if dt is not None and (now - dt).days > max_pam_rotation_days:
+            stale_rotations += 1
+            _add(
+                "medium",
+                "IA-5(1) / AC-6(2)",
+                "PAM_ROTATION_OVERDUE",
+                f"cred-{ph['cred_id']}",
+                f"PAM credential #{ph['cred_id']} was last rotated {(now - dt).days}d ago (threshold {max_pam_rotation_days}d).",
+                "Rotate privileged credential and verify automated rotation policy.",
+            )
+
+    # 2. Risk Waiver & Exception Expiry Governance (CA-5 / RA-3 / SOC 2 CC3.2)
+    waivers_expired = 0
+    waivers_expiring_soon = 0
+    waivers_missing_comp = 0
+    for w in waivers:
+        st = str(w.get("status") or "").strip().lower()
+        if st in ("closed", "revoked", "rejected", "superseded"):
+            continue
+        wcode = str(w.get("waiver_code") or f"waiver-{w['id']}")
+        sev = str(w.get("risk_severity") or "medium").strip().lower()
+        exp_dt = _parse_ts(w.get("expires_at"))
+        if exp_dt is not None:
+            days_left = (exp_dt - now).days
+            if exp_dt < now:
+                waivers_expired += 1
+                _add(
+                    "critical",
+                    "CA-5 / RA-3",
+                    "RISK_WAIVER_EXPIRED",
+                    wcode,
+                    f"Risk waiver '{w.get('title') or wcode}' ({w.get('policy_or_control_ref')}) expired on {w.get('expires_at')} while still '{st}'.",
+                    "Remediate the underlying finding or obtain formal executive re-approval with a new expiration date.",
+                )
+            elif days_left <= waiver_warning_days:
+                waivers_expiring_soon += 1
+                _add(
+                    "medium",
+                    "CA-5 / RA-3",
+                    "RISK_WAIVER_EXPIRING_SOON",
+                    wcode,
+                    f"Risk waiver '{w.get('title') or wcode}' expires in {days_left} day(s) ({w.get('expires_at')}).",
+                    "Schedule remediation or renewal review before waiver expiration.",
+                )
+        if sev in ("critical", "high") and (
+            not str(w.get("compensating_controls") or "").strip() or not str(w.get("decided_by") or "").strip()
+        ):
+            waivers_missing_comp += 1
+            _add(
+                "high",
+                "RA-3 / SOC 2 CC3.2",
+                "RISK_WAIVER_INCOMPLETE_GOVERNANCE",
+                wcode,
+                f"High/Critical risk waiver '{wcode}' lacks documented compensating controls or formal approver (decided_by).",
+                "Document compensating controls and record Authorizing Official / ISSO sign-off.",
+            )
+
+    # 3. POA&M Remediation SLA Compliance (CA-5 / FedRAMP ConMon)
+    poam_open = 0
+    poam_overdue = 0
+    poam_missing_due = 0
+    for pi in poam_items:
+        st = str(pi.get("status") or "Ongoing").strip().lower()
+        if st in ("completed", "closed", "resolved", "risk accepted"):
+            continue
+        poam_open += 1
+        ikey = str(pi.get("item_key") or f"poam-{pi['id']}")
+        rl = str(pi.get("risk_level") or "moderate").strip().lower()
+        due_dt = _parse_ts(pi.get("scheduled_completion"))
+        if due_dt is None:
+            poam_missing_due += 1
+            _add(
+                "medium",
+                "CA-5",
+                "POAM_MISSING_DUE_DATE",
+                ikey,
+                f"Open POA&M item {ikey} ({pi.get('security_control') or 'n/a'}) has no scheduled completion date.",
+                "Assign a realistic scheduled completion date and responsible POC.",
+            )
+        elif due_dt < now:
+            poam_overdue += 1
+            fsev = "critical" if rl in ("critical", "high") else "high"
+            _add(
+                fsev,
+                "CA-5 / FedRAMP ConMon",
+                "POAM_ITEM_OVERDUE",
+                ikey,
+                f"Open {rl} POA&M item {ikey} ({pi.get('security_control') or 'n/a'}) missed scheduled completion {pi.get('scheduled_completion')}.",
+                "Escalate overdue POA&M item to system owner and document milestone deviation.",
+            )
+
+    # 4. Open Cloud Posture Critical/High Findings
+    cloud_open_crit_high = 0
+    for cf in cloud_findings:
+        st = str(cf.get("status") or "").strip().lower()
+        sev = str(cf.get("severity") or "").strip().lower()
+        if st not in ("fail", "failed", "open", "non_compliant"):
+            continue
+        if sev in ("critical", "high"):
+            cloud_open_crit_high += 1
+            _add(
+                sev,
+                "CA-7 / CM-6",
+                "CLOUD_POSTURE_OPEN_CRITICAL_HIGH",
+                f"{cf.get('provider')}:{cf.get('resource_id')}:{cf.get('rule_id')}",
+                f"Open {sev} cloud posture finding on {cf.get('provider')} resource {cf.get('resource_id')} ({cf.get('summary') or cf.get('rule_id')}).",
+                "Remediate misconfigured cloud resource and re-run cloud posture scan.",
+            )
+
+    score = max(0, min(100, 100 - penalty))
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    sev_counts = {
+        s: sum(1 for f in findings if f["severity"] == s)
+        for s in ("critical", "high", "medium", "low")
+    }
+
+    return {
+        "audited_at": now_iso,
+        "frameworks": [
+            "NIST SP 800-53 AC-6(2) / CA-5 / RA-3 / CA-7",
+            "FedRAMP Continuous Monitoring",
+            "SOC 2 CC6.1 / CC3.2",
+        ],
+        "thresholds": {
+            "waiver_warning_days": waiver_warning_days,
+            "max_pam_rotation_days": max_pam_rotation_days,
+        },
+        "summary": {
+            "score": score,
+            "grade": grade,
+            "pam_active_checkouts": active_checkouts,
+            "pam_overdue_checkouts": overdue_checkouts,
+            "pam_untracked_checkouts": untracked_checkouts,
+            "pam_stale_rotations": stale_rotations,
+            "waivers_total": len(waivers),
+            "waivers_expired": waivers_expired,
+            "waivers_expiring_soon": waivers_expiring_soon,
+            "waivers_incomplete_governance": waivers_missing_comp,
+            "poam_open": poam_open,
+            "poam_overdue": poam_overdue,
+            "poam_missing_due_date": poam_missing_due,
+            "cloud_posture_open_critical_high": cloud_open_crit_high,
+            "findings_total": len(findings),
+            "severity_counts": sev_counts,
+        },
+        "findings": findings,
+    }
+
+
+def _pam_waiver_poam_markdown(report: dict) -> str:
+    s = report["summary"]
+    lines = [
+        "# PAM Checkout, Risk Waiver Expiry & POA&M / Cloud Posture SLA Audit",
+        "",
+        f"- **Audited At:** {report['audited_at']}",
+        f"- **Score:** {s['score']}/100 (Grade {s['grade']})",
+        f"- **PAM:** {s['pam_active_checkouts']} active checkouts ({s['pam_overdue_checkouts']} overdue, {s['pam_untracked_checkouts']} untracked), {s['pam_stale_rotations']} stale rotations",
+        f"- **Risk Waivers:** {s['waivers_total']} total ({s['waivers_expired']} expired, {s['waivers_expiring_soon']} expiring soon, {s['waivers_incomplete_governance']} incomplete governance)",
+        f"- **POA&M & Cloud Posture:** {s['poam_open']} open POA&M items ({s['poam_overdue']} overdue, {s['poam_missing_due_date']} missing due date), {s['cloud_posture_open_critical_high']} open Critical/High cloud posture findings",
+        f"- **Findings:** {s['findings_total']} total (critical: {s['severity_counts']['critical']}, high: {s['severity_counts']['high']}, medium: {s['severity_counts']['medium']}, low: {s['severity_counts']['low']})",
+        "",
+        "## Findings",
+        "",
+        "| Severity | Control | Code | Resource | Detail |",
+        "|---|---|---|---|---|",
+    ]
+    for f in report["findings"]:
+        lines.append(f"| {f['severity']} | {f['control']} | {f['code']} | {f['resource']} | {f['detail']} |")
+    if not report["findings"]:
+        lines.append("| clean | AC-6(2)/CA-5/RA-3 | CLEAN | governance | Zero PAM, risk waiver, POA&M, or cloud posture SLA findings |")
+    return chr(10).join(lines) + chr(10)
+
+
+@router.get("/api/v1/sbom/pam-waiver-poam-audit")
+def api_pam_waiver_poam_audit(
+    request: Request,
+    waiver_warning_days: int = 14,
+    max_pam_rotation_days: int = 90,
+    format: str = "json",
+):
+    from . import apiq
+
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        u = user(request)
+        require(u, *VIEW)
+
+    report = audit_pam_waiver_poam(
+        waiver_warning_days=waiver_warning_days,
+        max_pam_rotation_days=max_pam_rotation_days,
+    )
+    if str(format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_pam_waiver_poam_markdown(report), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(report)
