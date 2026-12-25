@@ -612,6 +612,8 @@ def migrate():
 
         c.executescript(DR_FAILOVER_RTO_RPO_TIERS_SCHEMA)
 
+        c.executescript(CLOUD_IAM_FEDERATION_ACCOUNTS_SCHEMA)
+
 
 # ---------------- access ----------------
 def _gate(u):
@@ -34681,5 +34683,295 @@ def api_contracts_dr_failover_immutable_rto_rpo_audit(request: Request):
             render_dr_failover_immutable_rto_rpo_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-dr-failover-immutable-rto-rpo-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+
+
+# ---------------- v17.10 multi-cloud IAM root hardware MFA, static-key hygiene, cross-account role-trust & OIDC workload-identity federation ----------------
+
+CLOUD_IAM_FEDERATION_ACCOUNTS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_cloud_iam_federation_accounts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER,
+    account_code TEXT NOT NULL,
+    account_name TEXT NOT NULL,
+    cloud_provider TEXT NOT NULL DEFAULT 'aws_commercial',
+    root_hw_mfa_no_keys INTEGER NOT NULL DEFAULT 0,
+    stale_static_keys_count INTEGER NOT NULL DEFAULT 0,
+    oidc_workload_federation INTEGER NOT NULL DEFAULT 0,
+    cross_acct_trust_scoped INTEGER NOT NULL DEFAULT 0,
+    wildcard_admin_policies_count INTEGER NOT NULL DEFAULT 0,
+    immutable_audit_trail INTEGER NOT NULL DEFAULT 0,
+    last_iam_purge_date TEXT,
+    cloud_owner TEXT,
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (org_id, account_code)
+);
+"""
+
+
+CLOUD_IAM_PROVIDERS = ("aws_commercial", "aws_govcloud", "azure_enterprise", "gcp_enterprise", "oci_commercial")
+
+
+CLOUD_IAM_STATUSES = ("pass", "warn", "fail")
+
+
+CLOUD_IAM_PURGE_MAX_DAYS = 90
+
+
+CLOUD_IAM_CROSSWALK_IDS = [
+    "CIS-Cloud-IAM-Benchmarks",
+    "NIST-SP-800-53-IA-2-AC-6",
+    "FedRAMP-High-IAM",
+    "SOC2-CC6-1-Access",
+    "CSA-CCM-v4-IAM",
+]
+
+
+def ensure_cloud_iam_federation_accounts_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(CLOUD_IAM_FEDERATION_ACCOUNTS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _cloud_iam_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def build_cloud_iam_root_mfa_oidc_audit(cloud_provider: str = "", status: str = "", root_hw_mfa_no_keys=None,
+                                        oidc_workload_federation=None, has_stale_keys=None, q: str = "") -> dict:
+    """Audit multi-cloud IAM accounts for root / global-admin hardware FIDO2 / WebAuthn MFA with zero active root API access keys, long-lived static IAM access keys older than 90 days, short-lived OIDC workload-identity federation for CI/CD and workloads, cross-account assume-role trusts scoped by ExternalId / Org-ID, non-break-glass wildcard admin policies, multi-region immutable cloud audit trails and quarterly least-privilege and unused-role purge reviews."""
+    ensure_cloud_iam_federation_accounts_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    provider_filter = str(cloud_provider or "").strip().lower().replace("-", "_")
+    if provider_filter not in CLOUD_IAM_PROVIDERS:
+        provider_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in CLOUD_IAM_STATUSES:
+        status_filter = ""
+    root_filter = _vt_bool_filter(root_hw_mfa_no_keys)
+    oidc_filter = _vt_bool_filter(oidc_workload_federation)
+    stale_filter = _vt_bool_filter(has_stale_keys)
+    q_filter = str(q or "").strip().lower()
+
+    rows = _safe_rows(
+        "SELECT id, org_id, account_code, account_name, cloud_provider, root_hw_mfa_no_keys, "
+        "stale_static_keys_count, oidc_workload_federation, cross_acct_trust_scoped, "
+        "wildcard_admin_policies_count, immutable_audit_trail, last_iam_purge_date, "
+        "cloud_owner, notes, created_at "
+        "FROM k_cloud_iam_federation_accounts ORDER BY account_code, id"
+    )
+
+    accounts: list[dict] = []
+    for r in rows:
+        code = str(r.get("account_code") or "").strip()
+        name = str(r.get("account_name") or "").strip()
+        provider = str(r.get("cloud_provider") or "").strip().lower()
+        label = f"{code} {name}".strip()
+        found: list[dict] = []
+
+        def add(severity, fcode, crosswalk, penalty, detail):
+            found.append({"severity": severity, "code": fcode, "crosswalk_id": crosswalk, "penalty": penalty, "detail": detail})
+
+        root_ok = 1 if _bcp_flag(r.get("root_hw_mfa_no_keys"), 0) else 0
+        stale_n = max(0, _ci_int(r.get("stale_static_keys_count"), 0))
+        oidc_ok = 1 if _bcp_flag(r.get("oidc_workload_federation"), 0) else 0
+        trust_ok = 1 if _bcp_flag(r.get("cross_acct_trust_scoped"), 0) else 0
+        wild_n = max(0, _ci_int(r.get("wildcard_admin_policies_count"), 0))
+        trail_ok = 1 if _bcp_flag(r.get("immutable_audit_trail"), 0) else 0
+
+        if root_ok == 0:
+            add("critical", "cloud_iam_root_hw_mfa_missing_or_root_keys", "NIST-SP-800-53-IA-2-AC-6", 35,
+                f"{label}: root / global-admin hardware MFA missing or active root API access keys present")
+        if stale_n > 0:
+            add("critical", "cloud_iam_stale_static_keys", "CIS-Cloud-IAM-Benchmarks", 25,
+                f"{label}: long-lived static IAM access keys older than 90 days active ({stale_n} key(s))")
+        if wild_n > 0:
+            add("critical", "cloud_iam_wildcard_admin_policies", "NIST-SP-800-53-IA-2-AC-6", 25,
+                f"{label}: non-break-glass wildcard *:* admin policies attached ({wild_n} policy(ies))")
+        if trust_ok == 0:
+            add("high", "cloud_iam_cross_acct_trust_unscoped", "SOC2-CC6-1-Access", 20,
+                f"{label}: cross-account assume-role trust missing ExternalId / Org-ID scope")
+        if trail_ok == 0:
+            add("high", "cloud_iam_immutable_audit_trail_disabled", "FedRAMP-High-IAM", 20,
+                f"{label}: multi-region immutable cloud audit trail disabled")
+        if oidc_ok == 0:
+            add("high", "cloud_iam_oidc_federation_missing", "CSA-CCM-v4-IAM", 15,
+                f"{label}: CI/CD and workloads using static cloud secrets instead of OIDC federation")
+
+        purge_raw = str(r.get("last_iam_purge_date") or "").strip()
+        purge_d = _vt_date(purge_raw)
+        days_purge = (today - purge_d).days if purge_d is not None else None
+        purge_overdue = days_purge is None or days_purge > CLOUD_IAM_PURGE_MAX_DAYS
+        if days_purge is None:
+            add("high", "cloud_iam_purge_review_overdue_90d", "CIS-Cloud-IAM-Benchmarks", 15,
+                f"{label}: quarterly IAM least-privilege and unused-role purge review overdue > 90 days (purge date missing)")
+        elif days_purge > CLOUD_IAM_PURGE_MAX_DAYS:
+            add("high", "cloud_iam_purge_review_overdue_90d", "CIS-Cloud-IAM-Benchmarks", 15,
+                f"{label}: quarterly IAM least-privilege and unused-role purge review overdue > 90 days (last purge {days_purge} days ago)")
+
+        score = max(0, 100 - sum(f["penalty"] for f in found))
+        crit = sum(1 for f in found if f["severity"] == "critical")
+        high = sum(1 for f in found if f["severity"] == "high")
+        med = sum(1 for f in found if f["severity"] == "medium")
+        if crit > 0 or score < 60:
+            computed = "fail"
+        elif (60 <= score < 85) or high > 0 or med > 0:
+            computed = "warn"
+        else:
+            computed = "pass"
+
+        accounts.append({
+            "account_id": int(r["id"]), "org_id": r.get("org_id"),
+            "account_code": code, "account_name": name,
+            "cloud_provider": provider,
+            "root_hw_mfa_no_keys": root_ok,
+            "stale_static_keys_count": stale_n,
+            "has_stale_keys": bool(stale_n > 0),
+            "oidc_workload_federation": oidc_ok,
+            "cross_acct_trust_scoped": trust_ok,
+            "wildcard_admin_policies_count": wild_n,
+            "immutable_audit_trail": trail_ok,
+            "last_iam_purge_date": purge_raw or None,
+            "days_since_iam_purge": days_purge,
+            "purge_overdue": bool(purge_overdue),
+            "cloud_owner": str(r.get("cloud_owner") or "").strip(),
+            "notes": str(r.get("notes") or ""),
+            "created_at": str(r.get("created_at") or "") or None,
+            "critical_findings": crit, "high_findings": high, "medium_findings": med,
+            "score": score, "status": computed,
+            "findings": found,
+        })
+
+    if provider_filter:
+        accounts = [x for x in accounts if x["cloud_provider"] == provider_filter]
+    if status_filter:
+        accounts = [x for x in accounts if x["status"] == status_filter]
+    if root_filter is not None:
+        accounts = [x for x in accounts if x["root_hw_mfa_no_keys"] == root_filter]
+    if oidc_filter is not None:
+        accounts = [x for x in accounts if x["oidc_workload_federation"] == oidc_filter]
+    if stale_filter is not None:
+        accounts = [x for x in accounts if int(x["has_stale_keys"]) == stale_filter]
+    if q_filter:
+        accounts = [x for x in accounts if any(
+            q_filter in str(x.get(k) or "").lower()
+            for k in ("account_code", "account_name", "cloud_owner"))]
+
+    n = len(accounts)
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "cloud_provider": provider_filter or None,
+            "status": status_filter or None,
+            "root_hw_mfa_no_keys": None if root_filter is None else bool(root_filter),
+            "oidc_workload_federation": None if oidc_filter is None else bool(oidc_filter),
+            "has_stale_keys": None if stale_filter is None else bool(stale_filter),
+            "q": q_filter or None,
+        },
+        "summary": {
+            "total_accounts": n,
+            "pass_count": sum(1 for x in accounts if x["status"] == "pass"),
+            "warn_count": sum(1 for x in accounts if x["status"] == "warn"),
+            "fail_count": sum(1 for x in accounts if x["status"] == "fail"),
+            "root_mfa_gap_count": sum(1 for x in accounts if x["root_hw_mfa_no_keys"] == 0),
+            "stale_key_accounts_count": sum(1 for x in accounts if x["has_stale_keys"]),
+            "total_stale_static_keys": sum(x["stale_static_keys_count"] for x in accounts),
+            "wildcard_policy_accounts_count": sum(1 for x in accounts if x["wildcard_admin_policies_count"] > 0),
+            "total_wildcard_admin_policies": sum(x["wildcard_admin_policies_count"] for x in accounts),
+            "trust_scope_gap_count": sum(1 for x in accounts if x["cross_acct_trust_scoped"] == 0),
+            "audit_trail_gap_count": sum(1 for x in accounts if x["immutable_audit_trail"] == 0),
+            "oidc_gap_count": sum(1 for x in accounts if x["oidc_workload_federation"] == 0),
+            "purge_overdue_count": sum(1 for x in accounts if x["purge_overdue"]),
+            "avg_cloud_iam_score": round(sum(x["score"] for x in accounts) / n, 1) if n else 100.0,
+        },
+        "accounts": accounts,
+        "crosswalk_ids": list(CLOUD_IAM_CROSSWALK_IDS),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "days_since_iam_purge is the number of days since the last quarterly IAM least-privilege and unused-role purge review, or null when the date is missing",
+            "score starts at 100 and subtracts the penalty of each finding, floored at 0",
+            "status is fail when any critical finding exists or score is below 60, warn when score is 60 to 84 or any high or medium finding exists, else pass",
+            "missing root / global-admin hardware MFA or active root API access keys, long-lived static IAM access keys older than 90 days and non-break-glass wildcard *:* admin policies are critical",
+            "cross-account assume-role trusts missing ExternalId / Org-ID scope, a disabled multi-region immutable cloud audit trail, CI/CD and workloads using static cloud secrets instead of OIDC federation and a quarterly IAM purge review missing or more than 90 days old are high",
+            "crosswalk identifiers only; no licensed standard text is stored",
+        ],
+    }
+
+
+def render_cloud_iam_root_mfa_oidc_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _cloud_iam_md
+    lines = [
+        "# Multi-Cloud IAM Root Hardware MFA, Static-Key Hygiene, Cross-Account Role-Trust & OIDC Workload-Identity Federation Audit (CIS Cloud Benchmarks / NIST SP 800-53 IA-2 & AC-6 / FedRAMP High / SOC 2 CC6.1)",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Accounts audited: {s['total_accounts']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Average cloud IAM score: {s['avg_cloud_iam_score']} / 100",
+        f"- Accounts missing root / global-admin hardware MFA or with active root API access keys: {s['root_mfa_gap_count']}",
+        f"- Accounts with long-lived static IAM access keys older than 90 days: {s['stale_key_accounts_count']} ({s['total_stale_static_keys']} keys)",
+        f"- Accounts with non-break-glass wildcard *:* admin policies: {s['wildcard_policy_accounts_count']} ({s['total_wildcard_admin_policies']} policies)",
+        f"- Accounts with cross-account assume-role trust missing ExternalId / Org-ID scope: {s['trust_scope_gap_count']}",
+        f"- Accounts with multi-region immutable cloud audit trail disabled: {s['audit_trail_gap_count']}",
+        f"- Accounts with CI/CD and workloads using static cloud secrets instead of OIDC federation: {s['oidc_gap_count']}",
+        f"- Accounts with quarterly IAM least-privilege and unused-role purge review overdue > 90 days: {s['purge_overdue_count']}",
+        "",
+        "## Accounts",
+        "",
+        "| Account | Name | Provider | Score | Status | Root HW MFA & no root keys | Stale static keys | OIDC federation | Cross-account trust scoped | Wildcard admin policies | Immutable audit trail | Days since IAM purge | Cloud owner |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+
+    def dv(v):
+        return md(v) if v is not None else "-"
+
+    for x in rep["accounts"]:
+        lines.append(
+            f"| {md(x['account_code'])} | {md(x['account_name'])} | {md(x['cloud_provider'])} | {x['score']} | {x['status']} | "
+            f"{x['root_hw_mfa_no_keys']} | {x['stale_static_keys_count']} | {x['oidc_workload_federation']} | "
+            f"{x['cross_acct_trust_scoped']} | {x['wildcard_admin_policies_count']} | {x['immutable_audit_trail']} | "
+            f"{dv(x['days_since_iam_purge'])} | {md(x['cloud_owner'])} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["accounts"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['account_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings. Accounts meet the audited root hardware MFA, static-key hygiene, OIDC workload federation, cross-account trust scope, wildcard admin policy, immutable audit trail and quarterly IAM purge checks.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/cloud-iam-root-mfa-oidc-audit")
+def api_contracts_cloud_iam_root_mfa_oidc_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_cloud_iam_root_mfa_oidc_audit(
+        cloud_provider=p.get("cloud_provider") or "", status=p.get("status") or "",
+        root_hw_mfa_no_keys=p.get("root_hw_mfa_no_keys"),
+        oidc_workload_federation=p.get("oidc_workload_federation"),
+        has_stale_keys=p.get("has_stale_keys"), q=p.get("q") or "",
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_cloud_iam_root_mfa_oidc_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-cloud-iam-root-mfa-oidc-audit.md"'},
         )
     return JSONResponse(rep)

@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 17.6.0-beta.1 (2026-12-25) — Multi-Cloud IAM Root MFA/OIDC & Confidential Computing / AD DNS / IBM zSystems / NPB Tap Suite
+
+### Highlights
+- **Multi-Cloud IAM Root Hardware MFA, Static-Key Hygiene & OIDC Workload-Identity Federation Auditor (`v1710-cloud-iam-root-mfa-oidc-audit`):**
+  - Added enterprise AWS/Azure/GCP IAM root MFA, static key rotation, cross-account role trust, and OIDC federation auditing (`k_cloud_iam_federation_accounts`, `CLD-01`..`CLD-06` seeded).
+- **Confidential Computing, Split-Horizon AD DNS, IBM zSystems TN3270E & NPB Tap/ERSPAN Suite (`v1750-fw-milestone-175-mega-suite`, `FWV73A`–`FWV73D`):**
+  - Added four enterprise network/firewall auditors covering Confidential Computing Enclave RA-TLS attestation, Split-Horizon AD DNS TSIG/AXFR, IBM zSystems TN3270E AT-TLS/OSA-Express, and Network Packet Broker SPAN/ERSPAN mirroring integrity.
+
 ## 17.5.0-beta.1 (2026-12-25) — Ed25519-Signed Milestone: 470 Combined Posture Domains & Pillars (370 Server + 100 Network) & DR Failover / Immutable Backup RTO/RPO Auditor
 
 ### Highlights

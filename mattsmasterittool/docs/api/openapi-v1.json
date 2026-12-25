@@ -55174,6 +55174,74 @@
         ]
       }
     },
+    "/api/v1/contracts/cloud-iam-root-mfa-oidc-audit": {
+      "get": {
+        "description": "Audits k_cloud_iam_federation_accounts of multi-cloud accounts (AWS commercial, AWS GovCloud, Azure enterprise, GCP enterprise and OCI commercial) for root / global-admin hardware FIDO2 / WebAuthn MFA with zero active root API access keys, long-lived static IAM access keys older than 90 days, short-lived OIDC workload-identity federation for CI/CD and workloads instead of static cloud secrets, cross-account assume-role trusts enforcing an ExternalId / Org-ID condition, non-break-glass IAM policies granting wildcard *:* admin privileges, multi-region immutable cloud audit trails (CloudTrail / Activity Log / Cloud Audit Logs) and quarterly least-privilege and unused-role purge reviews within 90 days; stores only framework and crosswalk identifiers, with no licensed text; flags missing root hardware MFA or active root API keys, stale static keys and wildcard admin policies as critical, and flags unscoped cross-account trusts, a disabled immutable audit trail, static cloud secrets instead of OIDC federation and a purge review missing or more than 90 days old as high; returns per-account cloud IAM score (starts at 100 minus finding penalties, floor 0), pass/warn/fail status, findings, days since IAM purge, summary rollups and crosswalk identifiers (?cloud_provider=aws_commercial|aws_govcloud|azure_enterprise|gcp_enterprise|oci_commercial&status=pass|warn|fail&root_hw_mfa_no_keys=true|false&oidc_workload_federation=true|false&has_stale_keys=true|false&q=&format=md).",
+        "operationId": "getCloudIamRootMfaOidcAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Multi-Cloud IAM Root Hardware MFA, Static-Key Hygiene, Cross-Account Role-Trust & OIDC Workload-Identity Federation auditor (CIS Cloud Benchmarks / NIST SP 800-53 IA-2 & AC-6 / FedRAMP High / SOC 2 CC6.1) (JSON or Markdown)",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/cmmc-sprs-cui-enclave-audit": {
       "get": {
         "description": "Audits k_cmmc_sprs_enclaves against the CMMC Program rule (32 CFR Part 170) including 32 CFR 170.22 annual senior official affirmation in SPRS, 32 CFR 170.21 POA&M closeout within 180 days, 32 CFR 170.19 External Service Provider FedRAMP Moderate or equivalent requirements, 32 CFR 170.17 and 170.18 certification assessment validity, NIST SP 800-171 Rev 2 requirement 3.13.11 FIPS-validated cryptography and DFARS 252.204-7019 / 252.204-7020 NIST SP 800-171 DoD Assessment posting in SPRS; flags a missing, invalid or older than 365 days annual affirmation, an SPRS score below 88 for Level 2 and Level 3, missing FIPS 140 validated cryptography for Level 2 and Level 3, an expired, missing or invalid C3PAO or DIBCAC certification assessment, an open conditional POA&M past its 180-day closeout deadline, open controls not eligible for a POA&M, a missing or overdue SPRS submission (older than 365 days for Level 1, older than 1095 days for Level 2 and Level 3), an External Service Provider without FedRAMP Moderate equivalency, an active conditional POA&M, a certification assessment expiring within 90 days and an SPRS score from 88 to 109; returns per-enclave SPRS score, days since affirmation and submission, days to assessment expiry and POA&M deadline, compliance score and computed pass/warn/fail status, summary KPIs, average SPRS score, overall score, overall letter grade A-F, CMMC contract award readiness and prioritized remediation (?cmmc_level=level1_self|level2_self|level2_c3pao|level3_dibcac&status=pass|warn|fail&sprs_below_88_only=1|true|0|false&affirmation_overdue_only=1|true|0|false&contract_id=&format=md).",
@@ -89572,6 +89640,108 @@
         ]
       }
     },
+    "/api/v1/network/confidential-enclave-attested-tls-sec/audit": {
+      "post": {
+        "operationId": "auditConfidentialEnclaveAttestedTls",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "cidr": {
+                      "description": "RFC 5737 / network CIDR scope",
+                      "type": "string"
+                    },
+                    "critical_findings": {
+                      "description": "Count of CRITICAL findings",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed failed control findings",
+                      "type": "array"
+                    },
+                    "grade": {
+                      "description": "Letter grade A-F",
+                      "type": "string"
+                    },
+                    "high_findings": {
+                      "description": "Count of HIGH findings",
+                      "type": "integer"
+                    },
+                    "platform": {
+                      "description": "Target platform or technology",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Posture score 0-100",
+                      "type": "integer"
+                    },
+                    "status": {
+                      "description": "PASS / WARN / FAIL compliance state",
+                      "type": "string"
+                    },
+                    "target_name": {
+                      "description": "Audited target identifier",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Confidential Computing Enclave & RA-TLS Network Attestation Firewall Auditor",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/config-backup-dr/audit": {
       "post": {
         "description": "Audits Panorama, FortiManager, IOS-XE, Junos, and Oxidized/RANCID backup policies for automated scheduled/on-commit backups, SFTP/SCP/AES encryption, immutable/offsite retention, golden-baseline drift detection, secret encryption, and verified restore drills.",
@@ -98314,6 +98484,108 @@
           }
         ],
         "summary": "Audit network hardware Secure-Boot, TPM/TAM root-of-trust & firmware integrity against NIST SP 800-193",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/hybrid-ad-dns-tsig-axfr-fw-sec/audit": {
+      "post": {
+        "operationId": "auditHybridAdDnsTsigAxfr",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "cidr": {
+                      "description": "RFC 5737 / network CIDR scope",
+                      "type": "string"
+                    },
+                    "critical_findings": {
+                      "description": "Count of CRITICAL findings",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed failed control findings",
+                      "type": "array"
+                    },
+                    "grade": {
+                      "description": "Letter grade A-F",
+                      "type": "string"
+                    },
+                    "high_findings": {
+                      "description": "Count of HIGH findings",
+                      "type": "integer"
+                    },
+                    "platform": {
+                      "description": "Target platform or technology",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Posture score 0-100",
+                      "type": "integer"
+                    },
+                    "status": {
+                      "description": "PASS / WARN / FAIL compliance state",
+                      "type": "string"
+                    },
+                    "target_name": {
+                      "description": "Audited target identifier",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Hybrid-Cloud Split-Horizon AD DNS & Zone-Transfer (AXFR/IXFR TSIG) Firewall Auditor",
         "tags": [
           "Firewall"
         ]
@@ -107498,6 +107770,108 @@
         ]
       }
     },
+    "/api/v1/network/mainframe-tn3270e-attls-osa-sec/audit": {
+      "post": {
+        "operationId": "auditMainframeTn3270eAttlsOsa",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "cidr": {
+                      "description": "RFC 5737 / network CIDR scope",
+                      "type": "string"
+                    },
+                    "critical_findings": {
+                      "description": "Count of CRITICAL findings",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed failed control findings",
+                      "type": "array"
+                    },
+                    "grade": {
+                      "description": "Letter grade A-F",
+                      "type": "string"
+                    },
+                    "high_findings": {
+                      "description": "Count of HIGH findings",
+                      "type": "integer"
+                    },
+                    "platform": {
+                      "description": "Target platform or technology",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Posture score 0-100",
+                      "type": "integer"
+                    },
+                    "status": {
+                      "description": "PASS / WARN / FAIL compliance state",
+                      "type": "string"
+                    },
+                    "target_name": {
+                      "description": "Audited target identifier",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Enterprise Mainframe IBM zSystems TN3270E AT-TLS, OSA-Express & Enterprise Extender Firewall Auditor",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/mesh-vpn-wireguard-tailscale-acl/audit": {
       "post": {
         "description": "Evaluates overlay mesh VPN ACL and key-expiry controls against NIST SP 800-207 and CISA ZTMM 2.0.",
@@ -113450,6 +113824,108 @@
           }
         ],
         "summary": "Audit Network Packet Broker (Gigamon/Ixia) visibility fabrics for optical bypass TAPs, inline TLS 1.3 decrypt-once-feed-many, PII/PCI packet masking & HSM-protected OOB management",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/npb-span-erspan-tap-mirror-sec/audit": {
+      "post": {
+        "operationId": "auditNpbSpanErspanTapMirror",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "cidr": {
+                      "description": "RFC 5737 / network CIDR scope",
+                      "type": "string"
+                    },
+                    "critical_findings": {
+                      "description": "Count of CRITICAL findings",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed failed control findings",
+                      "type": "array"
+                    },
+                    "grade": {
+                      "description": "Letter grade A-F",
+                      "type": "string"
+                    },
+                    "high_findings": {
+                      "description": "Count of HIGH findings",
+                      "type": "integer"
+                    },
+                    "platform": {
+                      "description": "Target platform or technology",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Posture score 0-100",
+                      "type": "integer"
+                    },
+                    "status": {
+                      "description": "PASS / WARN / FAIL compliance state",
+                      "type": "string"
+                    },
+                    "target_name": {
+                      "description": "Audited target identifier",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Enterprise Network Tap, Packet Broker (NPB) & SPAN/ERSPAN Mirroring Integrity Auditor",
         "tags": [
           "Firewall"
         ]
