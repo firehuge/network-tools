@@ -1,6 +1,6 @@
-"""Unified 50-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Posture Index.
+"""Unified 52-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Posture Index.
 
-Aggregates all 50 MMIT multi-vendor network and firewall security auditors into a single
+Aggregates all 52 MMIT multi-vendor network and firewall security auditors into a single
 boardroom-ready executive posture index (supporting either a unified config export,
 a domain subset, or per-domain exports via `configs_by_domain`):
 1. Zero-Trust Micro-Segmentation (NIST SP 800-207)
@@ -39,6 +39,7 @@ from . import (
     fw_ddos_protection,
     fw_dns_egress,
     fw_ha_dr,
+    fw_igp_ospf_isis_security,
     fw_ipv6_dualstack,
     fw_l2_nac_security,
     fw_mgmt_plane,
@@ -51,6 +52,7 @@ from . import (
     fw_tls_inspect,
     fw_vpn_fips,
     fw_waf_api_shield,
+    fw_wireguard_mesh_vpn,
     fw_wifi_wpa3,
     fw_aaa_radius_tacacs,
     fw_adc_loadbalancer,
@@ -166,6 +168,8 @@ _DOMAIN_REGISTRY: list[tuple[str, str, Callable[[str, str], dict[str, Any]], str
     ("ssl_vpn_edge", "SSL-VPN & Remote-Access Edge Appliance Hardening (CISA ED 24-01)", lambda t, v: fw_ssl_vpn_edge.audit_ssl_vpn_edge(t, vendor=v), "ssl_vpn_score", "cisa_ed_2401_ready"),
     ("post_quantum_tls_vpn", "Post-Quantum Hybrid TLS 1.3 & IKEv2 PPK Readiness (NSA CNSA 2.0 / FIPS 203)", lambda t, v: fw_post_quantum_tls_vpn.audit_post_quantum_tls_vpn(t, vendor=v), "pqc_cnsa_score", "cnsa_20_ready"),
     ("zero_trust_segmentation_policy", "Zero-Trust Policy-as-Code & Identity Micro-Perimeter (NIST SP 800-207 / DoD ZTRA)", lambda t, v: fw_zero_trust_segmentation_policy.audit_zero_trust_segmentation_policy(t, vendor=v), "zt_policy_score", "nist_800_207_ready"),
+    ("igp_ospf_isis_security", "OSPF & IS-IS Interior Gateway Protocol (IGP) Routing Security (NIST SP 800-189 / DISA STIG)", lambda t, v: fw_igp_ospf_isis_security.audit_igp_ospf_isis_security(t, vendor=v), "igp_security_score", "stig_igp_ready"),
+    ("wireguard_mesh_vpn", "WireGuard & Overlay Mesh VPN Security (NIST SP 800-77r1 / CISA ZTMM)", lambda t, v: fw_wireguard_mesh_vpn.audit_wireguard_mesh_vpn(t, vendor=v), "mesh_vpn_score", "ztmm_mesh_ready"),
 ]
 
 _DOMAIN_MAP = {row[0]: row for row in _DOMAIN_REGISTRY}
@@ -178,7 +182,7 @@ def build_enterprise_network_posture(
     domains: list[str] | None = None,
     configs_by_domain: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    """Run up to 50 multi-vendor network/firewall security auditors and return a unified posture index."""
+    """Run up to 52 multi-vendor network/firewall security auditors and return a unified posture index."""
     base_text = (config_text or "").strip()
     by_dom = {str(k).strip().lower(): str(v or "").strip() for k, v in (configs_by_domain or {}).items() if str(v or "").strip()}
 
@@ -246,7 +250,7 @@ def build_enterprise_network_posture(
 
 def render_enterprise_network_posture_markdown(res: dict[str, Any]) -> str:
     lines = [
-        "# Unified 50-Domain Enterprise Network & Firewall Security Posture Index",
+        "# Unified 52-Domain Enterprise Network & Firewall Security Posture Index",
         "",
         f"- **Overall Posture Score:** **{res['overall_score']} / 100 ({res['overall_grade']})** across `{res['domains_evaluated']}` domains",
         f"- **Enterprise Ready:** `{'YES' if res['enterprise_ready'] else 'NO'}` | **Passing Domains:** `{res['ready_domains']}` | **At-Risk (<80):** `{res['at_risk_domains']}`",
@@ -298,7 +302,7 @@ async def ui_network_enterprise_posture_md(request: Request, u=Depends(user)):
         str(form.get("config_text") or ""),
         vendor=str(form.get("vendor") or ""),
     )
-    audit(u, f"Exported 50-Domain Enterprise Network Posture Index ({res['overall_score']}/100, {res['domains_evaluated']} domains)")
+    audit(u, f"Exported 52-Domain Enterprise Network Posture Index ({res['overall_score']}/100, {res['domains_evaluated']} domains)")
     return Response(
         render_enterprise_network_posture_markdown(res),
         media_type="text/markdown; charset=utf-8",

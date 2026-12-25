@@ -511,6 +511,7 @@ CREATE TABLE IF NOT EXISTS k_ai_governance_systems (
 def migrate():
     with conn() as c:
         c.executescript(SCHEMA)
+        c.executescript(BCP_COOP_SCHEMA)
         c.executescript(AI_GOVERNANCE_SCHEMA)
         c.executescript(PRIVACY_DATA_GOVERNANCE_SCHEMA)
         c.executescript(CYBER_INCIDENT_SLA_SCHEMA)
@@ -11598,3 +11599,441 @@ def api_contracts_privacy_data_governance_audit(request: Request):
             headers={"Content-Disposition": 'attachment; filename="mmit-privacy-data-governance-audit.md"'},
         )
     return JSONResponse(rep)
+
+BCP_COOP_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_bcp_coop_plans (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL DEFAULT 1,
+    contract_id INTEGER,
+    plan_code TEXT NOT NULL UNIQUE,
+    plan_name TEXT NOT NULL,
+    business_unit TEXT,
+    contract_ref TEXT,
+    framework_tier TEXT NOT NULL DEFAULT 'ENTERPRISE_STD',
+    mef_tier TEXT NOT NULL DEFAULT 'TIER_3_SUPPORT',
+    bia_current INTEGER NOT NULL DEFAULT 1,
+    bia_review_due TEXT,
+    target_rto_hours REAL NOT NULL DEFAULT 0.0,
+    tested_rto_hours REAL NOT NULL DEFAULT 0.0,
+    target_rpo_hours REAL NOT NULL DEFAULT 0.0,
+    tested_rpo_hours REAL NOT NULL DEFAULT 0.0,
+    last_exercise_date TEXT,
+    exercise_type TEXT NOT NULL DEFAULT 'none',
+    exercise_passed INTEGER NOT NULL DEFAULT 0,
+    alternate_site_ready INTEGER NOT NULL DEFAULT 0,
+    succession_order_defined INTEGER NOT NULL DEFAULT 0,
+    comms_tree_tested INTEGER NOT NULL DEFAULT 0,
+    vendor_sla_aligned INTEGER NOT NULL DEFAULT 0,
+    crisis_owner TEXT,
+    notes TEXT,
+    updated_ts TEXT
+);
+"""
+
+BCP_FRAMEWORK_TIERS = ("FEMA_COOP_MEF", "ISO_22301", "DORA_CRITICAL", "NIST_800_34_HIGH", "ENTERPRISE_STD")
+
+
+BCP_MEF_TIERS = ("TIER_1_MEF", "TIER_2_CRITICAL", "TIER_3_SUPPORT")
+
+
+BCP_EXERCISE_TYPES = ("full_failover", "tabletop", "walkthrough", "none")
+
+
+BCP_RISK_GRADES = ("PASS", "WARN", "FAIL")
+
+
+BCP_EXERCISE_MAX_AGE_DAYS = 365
+
+
+BCP_REFERENCES = [
+    {"citation": "ISO 22301:2019", "title": "Security and resilience \u2014 Business continuity management systems \u2014 Requirements", "relevance": "Business impact analysis, continuity strategies, alternate sites, exercises and continual improvement of continuity plans"},
+    {"citation": "NIST SP 800-34 Rev. 1", "title": "Contingency Planning Guide for Federal Information Systems", "relevance": "Business impact analysis, resumption priorities, RTO and RPO targets, alternate processing sites and annual contingency plan testing"},
+    {"citation": "FEMA Federal Continuity Directive 1 (FCD-1)", "title": "Federal Executive Branch National Continuity Program and Requirements", "relevance": "Continuity of Operations (COOP) plans, Mission-Essential Functions (MEF), orders of succession, alternate sites and annual exercises"},
+    {"citation": "FEMA Federal Continuity Directive 2 (FCD-2)", "title": "Federal Executive Branch Mission Essential Functions and Candidate Primary Mission Essential Functions", "relevance": "Identification and tiering of mission-essential functions that must continue or resume within 12 hours"},
+    {"citation": "DORA (Regulation (EU) 2022/2554) Articles 11-12", "title": "Digital Operational Resilience Act ICT business continuity and response and resumption plans", "relevance": "ICT business continuity policy, response and resumption plans, RTO and RPO objectives, testing of continuity plans and alignment of third-party provider arrangements"},
+]
+
+
+BCP_REMEDIATION = {
+    "tier1_mef_rto_breach": ("Re-engineer the Tier-1 MEF failover path, pre-stage alternate-site capacity and re-test until the tested RTO meets the MEF resumption target", "FEMA Federal Continuity Directive 1 (FCD-1)"),
+    "tier1_mef_exercise_missing_or_failed": ("Schedule and pass a full failover exercise for the Tier-1 MEF plan and record corrective actions for every failed objective", "FEMA Federal Continuity Directive 1 (FCD-1)"),
+    "tier1_mef_alternate_site_not_ready": ("Stand up and validate a ready alternate site for the Tier-1 MEF, including staffing, connectivity and data synchronization", "FEMA Federal Continuity Directive 2 (FCD-2)"),
+    "rto_breach": ("Tune failover automation and runbook steps so the tested RTO returns within the target RTO", "NIST SP 800-34 Rev. 1"),
+    "rpo_breach": ("Increase replication or backup frequency so the tested RPO returns within the target RPO", "NIST SP 800-34 Rev. 1"),
+    "exercise_overdue": ("Run a continuity exercise (full failover, tabletop or walkthrough) and record the date; exercises are required at least annually", "ISO 22301:2019"),
+    "bia_missing_or_overdue": ("Complete or refresh the business impact analysis and set the next BIA review due date", "NIST SP 800-34 Rev. 1"),
+    "succession_order_missing": ("Define and approve the order of succession and delegations of authority for the mission-essential or critical function", "FEMA Federal Continuity Directive 1 (FCD-1)"),
+    "vendor_sla_unaligned": ("Renegotiate vendor and third-party SLAs so provider resumption commitments meet the plan RTO and RPO", "DORA (Regulation (EU) 2022/2554) Articles 11-12"),
+    "comms_tree_untested": ("Test the crisis communications tree and notification cascade and record the result", "ISO 22301:2019"),
+    "alternate_site_not_ready_non_tier1": ("Prepare and validate the alternate site or alternate processing arrangement for the plan", "NIST SP 800-34 Rev. 1"),
+    "tier1_mef_tabletop_only": ("Supplement the tabletop or walkthrough with a full failover exercise for the Tier-1 MEF plan", "FEMA Federal Continuity Directive 1 (FCD-1)"),
+}
+
+
+BCP_ORDER = list(BCP_REMEDIATION)
+
+
+BCP_WEIGHTS = {"CRITICAL": 25.0, "HIGH": 12.0, "MEDIUM": 5.0, "LOW": 2.0}
+
+
+def ensure_bcp_coop_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(BCP_COOP_SCHEMA)
+    except Exception:
+        pass
+
+
+def _bcp_flag(v, default: int = 0) -> bool:
+    if v is None or v == "":
+        return bool(default)
+    return _ci_int(v, default) == 1
+
+
+def _bcp_grade(score: float, crit: int, high: int, med: int) -> str:
+    if crit > 0 or score < 60.0:
+        return "FAIL"
+    if high > 0 or med > 0 or score < 85.0:
+        return "WARN"
+    return "PASS"
+
+
+def _bcp_risk_level(crit: int, high: int, med: int) -> str:
+    if crit > 0:
+        return "Critical \u2014 Mission-Essential Continuity Gap"
+    if high > 0 or med > 0:
+        return "Elevated"
+    return "Low"
+
+
+def build_bcp_coop_resilience_audit(framework_tier: str = "", mef_tier: str = "", status: str = "", sla_breach_only=None, contract_id: int = 0) -> dict:
+    """Audit enterprise and GovCon continuity plans for business continuity, COOP, tabletop and failover exercises and mission-essential function resilience: ISO 22301, NIST SP 800-34 contingency planning, FEMA FCD-1 Federal COOP / MEF and DORA operational resilience."""
+    ensure_bcp_coop_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    fw_filter = str(framework_tier or "").strip().upper().replace("-", "_").replace(" ", "_")
+    if fw_filter not in BCP_FRAMEWORK_TIERS:
+        fw_filter = ""
+    mef_filter = str(mef_tier or "").strip().upper().replace("-", "_").replace(" ", "_")
+    if mef_filter not in BCP_MEF_TIERS:
+        mef_filter = ""
+    status_filter = str(status or "").strip().upper()
+    if status_filter not in BCP_RISK_GRADES:
+        status_filter = ""
+    sla_filter = _vt_bool_filter(sla_breach_only) == 1
+    cid_filter = max(0, _ci_int(contract_id, 0))
+
+    rows = _safe_rows(
+        "SELECT id, org_id, contract_id, plan_code, plan_name, business_unit, contract_ref, framework_tier, mef_tier, bia_current, "
+        "bia_review_due, target_rto_hours, tested_rto_hours, target_rpo_hours, tested_rpo_hours, last_exercise_date, exercise_type, "
+        "exercise_passed, alternate_site_ready, succession_order_defined, comms_tree_tested, vendor_sla_aligned, crisis_owner, notes, updated_ts "
+        "FROM k_bcp_coop_plans ORDER BY plan_code, id"
+    )
+    if cid_filter > 0:
+        rows = [r for r in rows if _ci_int(r.get("contract_id"), 0) == cid_filter]
+    if fw_filter:
+        rows = [r for r in rows if str(r.get("framework_tier") or "").strip().upper() == fw_filter]
+    if mef_filter:
+        rows = [r for r in rows if str(r.get("mef_tier") or "").strip().upper() == mef_filter]
+
+    findings: list[dict] = []
+    plans: list[dict] = []
+
+    for r in rows:
+        pid = int(r["id"])
+        raw_cid = r.get("contract_id")
+        cid = _ci_int(raw_cid, 0) if raw_cid is not None else 0
+        code = str(r.get("plan_code") or "").strip()
+        name = str(r.get("plan_name") or "").strip() or code or f"Plan #{pid}"
+        bu = str(r.get("business_unit") or "").strip()
+        cref = str(r.get("contract_ref") or "").strip()
+        fw = str(r.get("framework_tier") or "").strip().upper()
+        mef = str(r.get("mef_tier") or "").strip().upper()
+        tier1 = mef == "TIER_1_MEF"
+        mef_or_critical = mef in ("TIER_1_MEF", "TIER_2_CRITICAL")
+        bia_ok = _bcp_flag(r.get("bia_current"), 1)
+        bia_due_raw = str(r.get("bia_review_due") or "").strip()
+        bia_due = _vt_date(bia_due_raw)
+        bia_overdue = bia_due is not None and bia_due < today
+        t_rto = max(0.0, _safe_float(r.get("target_rto_hours"), 0.0))
+        x_rto = max(0.0, _safe_float(r.get("tested_rto_hours"), 0.0))
+        t_rpo = max(0.0, _safe_float(r.get("target_rpo_hours"), 0.0))
+        x_rpo = max(0.0, _safe_float(r.get("tested_rpo_hours"), 0.0))
+        rto_breach = x_rto > t_rto
+        rpo_breach = x_rpo > t_rpo
+        ex_raw = str(r.get("last_exercise_date") or "").strip()
+        ex_date = _vt_date(ex_raw)
+        ex_age = (today - ex_date).days if ex_date is not None else None
+        ex_type = str(r.get("exercise_type") or "none").strip().lower()
+        ex_passed = _bcp_flag(r.get("exercise_passed"), 0)
+        alt_ok = _bcp_flag(r.get("alternate_site_ready"), 0)
+        succ_ok = _bcp_flag(r.get("succession_order_defined"), 0)
+        comms_ok = _bcp_flag(r.get("comms_tree_tested"), 0)
+        vendor_ok = _bcp_flag(r.get("vendor_sla_aligned"), 0)
+        label = f"{code} {name}".strip()
+        row_findings: list[dict] = []
+
+        def add(severity, fcode, detail):
+            f = {
+                "severity": severity, "code": fcode, "plan_id": pid, "plan_code": code, "plan_name": name,
+                "business_unit": bu, "contract_ref": cref, "contract_id": cid or None, "framework_tier": fw, "mef_tier": mef,
+                "detail": detail, "clause": BCP_REMEDIATION[fcode][1],
+            }
+            findings.append(f)
+            row_findings.append(f)
+
+        if tier1 and rto_breach:
+            add("CRITICAL", "tier1_mef_rto_breach",
+                f"{label}: Tier-1 MEF tested RTO {x_rto:g} h exceeds the target RTO {t_rto:g} h")
+        tier1_ex_gap = tier1 and (ex_type == "none" or not ex_passed)
+        if tier1_ex_gap:
+            why = "no continuity exercise has been run" if ex_type == "none" else f"the latest {ex_type} exercise did not pass"
+            add("CRITICAL", "tier1_mef_exercise_missing_or_failed", f"{label}: Tier-1 MEF plan \u2014 {why}")
+        if tier1 and not alt_ok:
+            add("CRITICAL", "tier1_mef_alternate_site_not_ready", f"{label}: Tier-1 MEF alternate site is not ready")
+
+        if rto_breach and not tier1:
+            add("HIGH", "rto_breach", f"{label}: tested RTO {x_rto:g} h exceeds the target RTO {t_rto:g} h")
+        if rpo_breach:
+            add("HIGH", "rpo_breach", f"{label}: tested RPO {x_rpo:g} h exceeds the target RPO {t_rpo:g} h")
+        ex_stale = ex_age is None or ex_age > BCP_EXERCISE_MAX_AGE_DAYS
+        if ex_stale and not (tier1_ex_gap and ex_type == "none"):
+            why = "no exercise date is recorded" if ex_age is None else f"last exercise {ex_raw} is {ex_age} days old (limit 365)"
+            add("HIGH", "exercise_overdue", f"{label}: continuity exercise overdue \u2014 {why}")
+        ex_failed = ex_type == "none" or not ex_passed
+        if not bia_ok or bia_overdue:
+            why = "business impact analysis is not current" if not bia_ok else f"BIA review was due {bia_due.isoformat()} (before {today.isoformat()})"
+            add("HIGH", "bia_missing_or_overdue", f"{label}: {why}")
+        if mef_or_critical and not succ_ok:
+            add("HIGH", "succession_order_missing", f"{label}: order of succession is not defined for a {mef} plan")
+        if not vendor_ok:
+            add("HIGH", "vendor_sla_unaligned", f"{label}: vendor / third-party SLAs are not aligned with the plan RTO and RPO")
+
+        if not comms_ok:
+            add("MEDIUM", "comms_tree_untested", f"{label}: crisis communications tree has not been tested")
+        if not tier1 and not alt_ok:
+            add("MEDIUM", "alternate_site_not_ready_non_tier1", f"{label}: alternate site is not ready")
+        if tier1 and ex_type in ("tabletop", "walkthrough"):
+            add("MEDIUM", "tier1_mef_tabletop_only", f"{label}: Tier-1 MEF plan has only a {ex_type} exercise, no full failover")
+
+        crit = sum(1 for f in row_findings if f["severity"] == "CRITICAL")
+        high = sum(1 for f in row_findings if f["severity"] == "HIGH")
+        med = sum(1 for f in row_findings if f["severity"] == "MEDIUM")
+        low = sum(1 for f in row_findings if f["severity"] == "LOW")
+        plan_score = round(max(0.0, 100.0 - sum(BCP_WEIGHTS.get(f["severity"], 0.0) for f in row_findings)), 1)
+        plan_grade = _bcp_grade(plan_score, crit, high, med)
+
+        plans.append({
+            "plan_id": pid, "org_id": _ci_int(r.get("org_id"), 0), "contract_id": cid or None,
+            "plan_code": code, "plan_name": name, "business_unit": bu, "contract_ref": cref,
+            "framework_tier": fw, "mef_tier": mef,
+            "bia_current": 1 if bia_ok else 0, "bia_review_due": bia_due_raw or None, "bia_review_overdue": bia_overdue,
+            "target_rto_hours": round(t_rto, 2), "tested_rto_hours": round(x_rto, 2), "rto_breach": rto_breach,
+            "target_rpo_hours": round(t_rpo, 2), "tested_rpo_hours": round(x_rpo, 2), "rpo_breach": rpo_breach,
+            "sla_breach": rto_breach or rpo_breach,
+            "last_exercise_date": ex_raw or None, "exercise_age_days": ex_age,
+            "exercise_overdue": ex_stale, "exercise_type": ex_type, "exercise_passed": 1 if ex_passed else 0,
+            "exercise_failed_or_missing": ex_failed,
+            "alternate_site_ready": 1 if alt_ok else 0, "succession_order_defined": 1 if succ_ok else 0,
+            "comms_tree_tested": 1 if comms_ok else 0, "vendor_sla_aligned": 1 if vendor_ok else 0,
+            "crisis_owner": str(r.get("crisis_owner") or "").strip(), "notes": str(r.get("notes") or ""),
+            "updated_ts": str(r.get("updated_ts") or "") or None,
+            "critical_findings": crit, "high_findings": high, "medium_findings": med,
+            "compliance_score": plan_score, "risk_grade": plan_grade,
+            "has_findings": bool(row_findings), "finding_codes": [f["code"] for f in row_findings],
+        })
+
+    if sla_filter:
+        plans = [x for x in plans if x["sla_breach"]]
+    if status_filter:
+        plans = [x for x in plans if x["risk_grade"] == status_filter]
+    keep = {x["plan_id"] for x in plans}
+    findings = [f for f in findings if f["plan_id"] in keep]
+
+    order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3}
+    findings.sort(key=lambda f: (order.get(f["severity"], 9), f["plan_code"], f["plan_id"]))
+    crit = sum(1 for f in findings if f["severity"] == "CRITICAL")
+    high = sum(1 for f in findings if f["severity"] == "HIGH")
+    med = sum(1 for f in findings if f["severity"] == "MEDIUM")
+    low = sum(1 for f in findings if f["severity"] == "LOW")
+    portfolio = round(sum(x["compliance_score"] for x in plans) / len(plans), 1) if plans else 100.0
+    grade = _bcp_grade(portfolio, crit, high, med)
+    grades = {g: sum(1 for x in plans if x["risk_grade"] == g) for g in BCP_RISK_GRADES}
+
+    remediation = []
+    for fcode in BCP_ORDER:
+        hits = [f for f in findings if f["code"] == fcode]
+        if hits:
+            action, clause = BCP_REMEDIATION[fcode]
+            remediation.append({
+                "priority": 0, "code": fcode, "severity": hits[0]["severity"], "affected_findings": len(hits),
+                "plans": sorted({h["plan_code"] or h["plan_name"] for h in hits}),
+                "action": action, "clause": clause,
+            })
+    remediation.sort(key=lambda x: order.get(x["severity"], 9))
+    for i, x in enumerate(remediation, 1):
+        x["priority"] = i
+
+    by_fw: dict[str, dict] = {}
+    by_mef: dict[str, dict] = {}
+    for x in plans:
+        for groups, key, val in ((by_fw, "framework_tier", x["framework_tier"] or "UNKNOWN"), (by_mef, "mef_tier", x["mef_tier"] or "UNKNOWN")):
+            g = groups.setdefault(val, {key: val, "plans": 0, "plans_with_findings": 0, "critical": 0, "high": 0, "medium": 0, "low": 0, "_score_sum": 0.0})
+            g["plans"] += 1
+            g["plans_with_findings"] += 1 if x["has_findings"] else 0
+            g["critical"] += x["critical_findings"]
+            g["high"] += x["high_findings"]
+            g["medium"] += x["medium_findings"]
+            g["_score_sum"] += x["compliance_score"]
+
+    def finish(groups, rank_list, key):
+        rank = {t: i for i, t in enumerate(rank_list)}
+        out = []
+        for g in sorted(groups.values(), key=lambda g: (rank.get(g[key], 9), g[key])):
+            g["score"] = round(g.pop("_score_sum") / g["plans"], 1) if g["plans"] else 100.0
+            g["risk_grade"] = _bcp_grade(g["score"], g["critical"], g["high"], g["medium"])
+            out.append(g)
+        return out
+
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "contract_id_filter": cid_filter or None,
+        "framework_tier_filter": fw_filter or None,
+        "mef_tier_filter": mef_filter or None,
+        "status_filter": status_filter or None,
+        "sla_breach_only_filter": sla_filter,
+        "summary": {
+            "total_plans": len(plans),
+            "tier1_mef_plans": sum(1 for x in plans if x["mef_tier"] == "TIER_1_MEF"),
+            "rto_breaches": sum(1 for x in plans if x["rto_breach"]),
+            "rpo_breaches": sum(1 for x in plans if x["rpo_breach"]),
+            "overdue_or_failed_exercises": sum(1 for x in plans if x["exercise_overdue"] or x["exercise_failed_or_missing"]),
+            "bia_gaps": sum(1 for x in plans if not x["bia_current"] or x["bia_review_overdue"]),
+            "alternate_site_gaps": sum(1 for x in plans if not x["alternate_site_ready"]),
+            "vendor_sla_gaps": sum(1 for x in plans if not x["vendor_sla_aligned"]),
+            "plans_passing": grades["PASS"],
+            "plans_warning": grades["WARN"],
+            "plans_failing": grades["FAIL"],
+            "critical_findings": crit,
+            "high_findings": high,
+            "medium_findings": med,
+            "low_findings": low,
+            "overall_portfolio_resilience_score": portfolio,
+            "score": portfolio,
+            "risk_grade": grade,
+            "risk_level": _bcp_risk_level(crit, high, med),
+        },
+        "by_framework_tier": finish(by_fw, BCP_FRAMEWORK_TIERS, "framework_tier"),
+        "by_mef_tier": finish(by_mef, BCP_MEF_TIERS, "mef_tier"),
+        "plans": plans,
+        "findings": findings[:300],
+        "remediation_plan": remediation,
+        "references": BCP_REFERENCES,
+    }
+
+
+def _bcp_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def render_bcp_coop_resilience_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    lines = [
+        "# Executive Business Continuity, COOP, Exercise & Mission-Essential Function Resilience Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        f"**Risk grade {s['risk_grade']} ({s['overall_portfolio_resilience_score']}/100) \u2014 Risk level: {s['risk_level']}**",
+        "",
+        "## Summary",
+        "",
+        "| Metric | Value |",
+        "| --- | --- |",
+        f"| Total continuity plans | {s['total_plans']} |",
+        f"| Tier-1 MEF plans | {s['tier1_mef_plans']} |",
+        f"| RTO breaches | {s['rto_breaches']} |",
+        f"| RPO breaches | {s['rpo_breaches']} |",
+        f"| Overdue or failed exercises | {s['overdue_or_failed_exercises']} |",
+        f"| BIA gaps | {s['bia_gaps']} |",
+        f"| Alternate-site gaps | {s['alternate_site_gaps']} |",
+        f"| Vendor SLA gaps | {s['vendor_sla_gaps']} |",
+        f"| Plans PASS / WARN / FAIL | {s['plans_passing']} / {s['plans_warning']} / {s['plans_failing']} |",
+        f"| Critical / High / Medium findings | {s['critical_findings']} / {s['high_findings']} / {s['medium_findings']} |",
+        f"| Overall portfolio resilience score | {s['overall_portfolio_resilience_score']} ({s['risk_grade']}) |",
+        "",
+        "## By Framework Tier",
+        "",
+        "| Framework | Plans | With Findings | Critical | High | Medium | Score | Grade |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for g in rep["by_framework_tier"]:
+        lines.append(f"| {g['framework_tier']} | {g['plans']} | {g['plans_with_findings']} | {g['critical']} | {g['high']} | {g['medium']} | {g['score']} | {g['risk_grade']} |")
+    if not rep["by_framework_tier"]:
+        lines.append("| \u2014 | 0 | 0 | 0 | 0 | 0 | 100.0 | PASS |")
+    lines.extend(["", "## By MEF Tier", "",
+                  "| MEF Tier | Plans | With Findings | Critical | High | Medium | Score | Grade |",
+                  "| --- | --- | --- | --- | --- | --- | --- | --- |"])
+    for g in rep["by_mef_tier"]:
+        lines.append(f"| {g['mef_tier']} | {g['plans']} | {g['plans_with_findings']} | {g['critical']} | {g['high']} | {g['medium']} | {g['score']} | {g['risk_grade']} |")
+    if not rep["by_mef_tier"]:
+        lines.append("| \u2014 | 0 | 0 | 0 | 0 | 0 | 100.0 | PASS |")
+    lines.extend([
+        "",
+        "## Continuity Plans",
+        "",
+        "| Plan | Name | Business Unit | Framework | MEF Tier | BIA Current | BIA Due | RTO Target/Tested | RPO Target/Tested | Last Exercise | Exercise Type | Passed | Alt Site | Succession | Comms Tree | Vendor SLA | Score | Grade |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    ])
+    for x in rep["plans"]:
+        lines.append(
+            f"| {_bcp_md(x['plan_code'])} | {_bcp_md(x['plan_name'])} | {_bcp_md(x['business_unit'])} | {x['framework_tier']} | {x['mef_tier']} | "
+            f"{x['bia_current']} | {x['bia_review_due'] or '\u2014'} | {x['target_rto_hours']:g}/{x['tested_rto_hours']:g} | "
+            f"{x['target_rpo_hours']:g}/{x['tested_rpo_hours']:g} | {x['last_exercise_date'] or '\u2014'} | {x['exercise_type']} | {x['exercise_passed']} | "
+            f"{x['alternate_site_ready']} | {x['succession_order_defined']} | {x['comms_tree_tested']} | {x['vendor_sla_aligned']} | "
+            f"{x['compliance_score']} | {x['risk_grade']} |"
+        )
+    if not rep["plans"]:
+        lines.append("| \u2014 | No continuity plans recorded | | | | | | | | | | | | | | | 100.0 | PASS |")
+    lines.extend(["", "## Findings", ""])
+    if rep["findings"]:
+        lines.extend(["| Severity | Code | Plan | MEF Tier | Detail | Reference |", "| --- | --- | --- | --- | --- | --- |"])
+        for f in rep["findings"]:
+            lines.append(f"| {f['severity']} | {f['code']} | {_bcp_md(f['plan_code'])} | {f['mef_tier']} | {_bcp_md(f['detail'])} | {f['clause']} |")
+    else:
+        lines.append("No findings. Continuity plans meet the audited BIA, RTO, RPO, exercise, alternate-site, succession, communications tree and vendor SLA checks.")
+    lines.extend(["", "## Remediation Checklist", ""])
+    if rep["remediation_plan"]:
+        for x in rep["remediation_plan"]:
+            lines.append(f"- [ ] {x['priority']}. **[{x['severity']}] {x['code']}** ({x['affected_findings']} finding(s), {x['clause']}): {x['action']}")
+    else:
+        lines.append("No remediation required.")
+    lines.extend(["", "## References", ""])
+    for x in rep["references"]:
+        lines.append(f"- **{x['citation']}** \u2014 {x['title']}: {x['relevance']}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/bcp-coop-resilience-audit")
+def api_contracts_bcp_coop_resilience_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    raw_cid = p.get("contract_id")
+    try:
+        cid = int(raw_cid) if raw_cid not in (None, "") else 0
+    except (TypeError, ValueError):
+        cid = 0
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_bcp_coop_resilience_audit(
+        framework_tier=p.get("framework_tier") or "", mef_tier=p.get("mef_tier") or "",
+        status=p.get("status") or "", sla_breach_only=p.get("sla_breach_only"), contract_id=cid,
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_bcp_coop_resilience_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-bcp-coop-resilience-audit.md"'},
+        )
+    return JSONResponse(rep)
+

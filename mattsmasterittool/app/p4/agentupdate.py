@@ -93,3 +93,187 @@ def agent_update_all(u=Depends(user)):
 
 
 JINJA = {}
+
+
+def _ver_tuple(v: str) -> tuple[int, ...]:
+    nums = []
+    for part in str(v or "").strip().lstrip("vV").split("."):
+        digits = "".join(ch for ch in part if ch.isdigit())
+        nums.append(int(digits) if digits else 0)
+    return tuple(nums) if nums else (0,)
+
+
+def audit_agent_update_integrity(
+    min_self_update_version: str = "2.4.0",
+) -> dict:
+    """NIST SP 800-53 SI-7 / CM-2 / SR-11 & CISA BOD 22-01 Endpoint Agent Auto-Update Signing, SHA-256 Pinning & Fleet Version Skew Auditor."""
+    from datetime import datetime, timezone
+
+    now_iso = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    min_ver = _ver_tuple(min_self_update_version)
+
+    latest_versions: dict[str, str] = {}
+    for plat_key, ag_plat in SCRIPT_PLATFORMS.items():
+        try:
+            _, data, _ = ag.script_for(ag_plat)
+            latest_versions[plat_key] = str(ag.script_version(data) or "").strip()
+        except Exception:
+            latest_versions[plat_key] = ""
+
+    try:
+        active_agents = q(
+            "SELECT id, hostname, platform, version FROM agents WHERE COALESCE(revoked, 0) = 0"
+        )
+    except Exception:
+        active_agents = []
+
+    try:
+        failed_jobs = q(
+            "SELECT id, asset_id, status FROM patch_jobs WHERE LOWER(COALESCE(kind, '')) = 'agent_update' AND LOWER(COALESCE(status, '')) IN ('failed', 'error')"
+        )
+    except Exception:
+        failed_jobs = []
+
+    findings: list[dict] = []
+    penalty = 0
+    outdated_count = 0
+    legacy_count = 0
+
+    def _add(severity: str, control: str, code: str, resource: str, detail: str, remediation: str):
+        nonlocal penalty
+        weights = {"critical": 15, "high": 10, "medium": 5, "low": 2}
+        penalty += weights.get(severity, 2)
+        findings.append(
+            {
+                "severity": severity,
+                "control": control,
+                "code": code,
+                "resource": resource,
+                "detail": detail,
+                "remediation": remediation,
+            }
+        )
+
+    for a in active_agents:
+        host = str(a.get("hostname") or f"agent-{a.get('id')}")
+        plat = str(a.get("platform") or "").strip().lower()
+        ver = str(a.get("version") or "").strip()
+        plat_bucket = "windows" if "win" in plat else "py"
+        target_ver = latest_versions.get(plat_bucket, "")
+
+        if not ver:
+            _add(
+                "low",
+                "NIST CM-2 / SI-7",
+                "AGENT_VERSION_UNKNOWN",
+                f"agent:{host}",
+                f"Active endpoint agent '{host}' has not reported a software version.",
+                "Verify agent check-in telemetry and re-enroll if running a non-standard script.",
+            )
+            continue
+
+        if _ver_tuple(ver) < min_ver:
+            legacy_count += 1
+            _add(
+                "high",
+                "NIST SI-7 / SR-11",
+                "AGENT_LEGACY_NO_SELF_UPDATE",
+                f"agent:{host}",
+                f"Endpoint agent '{host}' runs legacy version {ver} (< {min_self_update_version}) without SHA-256 atomic self-update support.",
+                "Re-run the MMIT endpoint installer on this host to enable SHA-256 verified 1-click remote updates.",
+            )
+        elif target_ver and _ver_tuple(ver) < _ver_tuple(target_ver):
+            outdated_count += 1
+            _add(
+                "medium",
+                "NIST CM-2 / BOD 22-01",
+                "AGENT_VERSION_SKEW",
+                f"agent:{host}",
+                f"Endpoint agent '{host}' runs version {ver} behind current release {target_ver}.",
+                "Queue a SHA-256 verified agent_update job from /monitoring/agents to bring the host current.",
+            )
+
+    for j in failed_jobs:
+        _add(
+            "high",
+            "NIST SI-7 / CM-3",
+            "AGENT_UPDATE_JOB_FAILED",
+            f"patch_job:{j.get('id')}",
+            f"Agent self-update job #{j.get('id')} for asset {j.get('asset_id')} ended in '{j.get('status')}'.",
+            "Inspect agent SHA-256/syntax verification logs and retry the update after resolving host issues.",
+        )
+
+    score = max(0, min(100, 100 - penalty))
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    sev_counts = {
+        s: sum(1 for f in findings if f["severity"] == s)
+        for s in ("critical", "high", "medium", "low")
+    }
+
+    return {
+        "audited_at": now_iso,
+        "frameworks": [
+            "NIST SP 800-53 SI-7 / CM-2 / SR-11",
+            "CISA BOD 22-01 & CIS Control 7",
+            "SOC 2 CC8.1 Software Integrity",
+        ],
+        "thresholds": {
+            "min_self_update_version": min_self_update_version,
+        },
+        "summary": {
+            "score": score,
+            "grade": grade,
+            "active_agents": len(active_agents),
+            "outdated_agents": outdated_count,
+            "legacy_agents": legacy_count,
+            "failed_update_jobs": len(failed_jobs),
+            "latest_versions": latest_versions,
+            "findings_total": len(findings),
+            "severity_counts": sev_counts,
+        },
+        "findings": findings,
+    }
+
+
+def _agent_update_integrity_markdown(report: dict) -> str:
+    s = report["summary"]
+    lines = [
+        "# Endpoint Agent Auto-Update Signing & Fleet Version Skew Audit",
+        "",
+        f"- **Audited At:** {report['audited_at']}",
+        f"- **Score:** {s['score']}/100 (Grade {s['grade']})",
+        f"- **Fleet:** active_agents={s['active_agents']}, outdated={s['outdated_agents']}, legacy={s['legacy_agents']}, failed_jobs={s['failed_update_jobs']}",
+        f"- **Findings:** {s['findings_total']} total (critical: {s['severity_counts']['critical']}, high: {s['severity_counts']['high']}, medium: {s['severity_counts']['medium']}, low: {s['severity_counts']['low']})",
+        "",
+        "## Findings",
+        "",
+        "| Severity | Control | Code | Resource | Detail |",
+        "|---|---|---|---|---|",
+    ]
+    for f in report["findings"]:
+        lines.append(f"| {f['severity']} | {f['control']} | {f['code']} | {f['resource']} | {f['detail']} |")
+    if not report["findings"]:
+        lines.append("| clean | SI-7 / CM-2 | CLEAN | agents | Zero endpoint agent version skew, legacy script, or failed update findings |")
+    return chr(10).join(lines) + chr(10)
+
+
+@router.get("/api/v1/compliance/agent-update-integrity-audit")
+def api_agent_update_integrity_audit(
+    request: Request,
+    min_self_update_version: str = "2.4.0",
+    format: str = "json",
+):
+    from fastapi.responses import PlainTextResponse
+    from . import apiq
+
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        u = user(request)
+        require(u, "Admin", "ISSO", "Auditor", "Server", "Network")
+
+    report = audit_agent_update_integrity(min_self_update_version=min_self_update_version)
+    if str(format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_agent_update_integrity_markdown(report), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(report)

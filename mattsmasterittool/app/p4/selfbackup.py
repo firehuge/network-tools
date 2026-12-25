@@ -501,3 +501,196 @@ def roundtrip_test_restore(raw, pp) -> dict:
     return {"ok": True, "created": man.get("created"), "users": n_users, "mode": "temp-only"}
 
 JINJA = {}
+
+
+def audit_self_backup_resilience(
+    max_interval_hours: int = 48,
+    min_retention_copies: int = 7,
+    max_backup_age_hours: int = 72,
+) -> dict:
+    """NIST SP 800-53 CP-9 / CP-9(1) / CP-6, SOC 2 A1.2 & ISO 27001 A.8.13 Platform Self-Backup Schedule, Retention & Integrity Auditor."""
+    from datetime import datetime, timezone
+
+    now_dt = datetime.now(timezone.utc)
+    now_iso = now_dt.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    max_interval_hours = max(1, min(int(max_interval_hours or 48), 720))
+    min_retention_copies = max(1, min(int(min_retention_copies or 7), 365))
+    max_backup_age_hours = max(1, min(int(max_backup_age_hours or 72), 2160))
+
+    try:
+        sb_hours = int(float(setting("sb_hours", "24") or 24))
+    except Exception:
+        sb_hours = 24
+    try:
+        sb_keep = int(float(setting("sb_keep", "14") or 14))
+    except Exception:
+        sb_keep = 14
+
+    try:
+        logs = q("SELECT id, ts, kind, name, size, ok, note FROM sb_log ORDER BY id DESC LIMIT 50")
+    except Exception:
+        logs = []
+
+    findings: list[dict] = []
+    penalty = 0
+
+    def _add(severity: str, control: str, code: str, resource: str, detail: str, remediation: str):
+        nonlocal penalty
+        weights = {"critical": 15, "high": 10, "medium": 5, "low": 2}
+        penalty += weights.get(severity, 2)
+        findings.append(
+            {
+                "severity": severity,
+                "control": control,
+                "code": code,
+                "resource": resource,
+                "detail": detail,
+                "remediation": remediation,
+            }
+        )
+
+    if sb_hours <= 0 or sb_hours > max_interval_hours:
+        _add(
+            "high",
+            "NIST CP-9 / SOC 2 A1.2",
+            "SELFBACKUP_SCHEDULE_STALE_OR_DISABLED",
+            "settings:sb_hours",
+            f"Scheduled self-backup interval is {sb_hours}h (must be 1..{max_interval_hours}h).",
+            f"Enable automated MMIT self-backups at least every {max_interval_hours} hours (recommended 24h).",
+        )
+
+    if sb_keep < min_retention_copies:
+        _add(
+            "medium",
+            "NIST CP-9(1) / ISO 27001 A.8.13",
+            "SELFBACKUP_LOW_RETENTION",
+            "settings:sb_keep",
+            f"Self-backup retention count is {sb_keep} (minimum recommended {min_retention_copies} copies).",
+            f"Increase sb_keep to at least {min_retention_copies} snapshots to protect against delayed ransomware detection.",
+        )
+
+    failed_runs = [r for r in logs if int(r.get("ok") or 0) == 0]
+    for r in failed_runs[:5]:
+        _add(
+            "critical",
+            "NIST CP-9 / CP-9(1)",
+            "SELFBACKUP_RECENT_FAILURE",
+            f"sb_log:{r.get('id')}",
+            f"Self-backup run #{r.get('id')} ({r.get('kind') or 'backup'}) failed at {r.get('ts')}: {r.get('note') or 'no detail'}.",
+            "Investigate disk space, database lock, or passphrase settings and run a verified manual backup.",
+        )
+
+    zero_byte = [r for r in logs if int(r.get("ok") or 0) == 1 and int(r.get("size") or 0) <= 0]
+    for r in zero_byte[:5]:
+        _add(
+            "high",
+            "NIST CP-9(1)",
+            "SELFBACKUP_ZERO_BYTE_ARTIFACT",
+            f"sb_log:{r.get('id')}",
+            f"Self-backup artifact '{r.get('name') or r.get('id')}' reported ok=1 with size {r.get('size') or 0} bytes.",
+            "Verify backup archive SHA-256 manifest and storage mount integrity.",
+        )
+
+    ok_runs = [r for r in logs if int(r.get("ok") or 0) == 1]
+    last_ok_age_h = None
+    if ok_runs:
+        ts_raw = str(ok_runs[0].get("ts") or "").strip().replace("Z", "+00:00")
+        try:
+            dt_ok = datetime.fromisoformat(ts_raw)
+            if dt_ok.tzinfo is None:
+                dt_ok = dt_ok.replace(tzinfo=timezone.utc)
+            last_ok_age_h = round(max(0.0, (now_dt - dt_ok).total_seconds() / 3600.0), 1)
+            if last_ok_age_h > max_backup_age_hours:
+                _add(
+                    "high",
+                    "NIST CP-9 / SOC 2 A1.2",
+                    "SELFBACKUP_STALE_LAST_SUCCESS",
+                    f"sb_log:{ok_runs[0].get('id')}",
+                    f"Last successful self-backup is {last_ok_age_h}h old (max allowed {max_backup_age_hours}h).",
+                    "Verify the background self-backup scheduler and trigger a fresh integrity-checked snapshot.",
+                )
+        except Exception:
+            pass
+
+    score = max(0, min(100, 100 - penalty))
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    sev_counts = {
+        s: sum(1 for f in findings if f["severity"] == s)
+        for s in ("critical", "high", "medium", "low")
+    }
+
+    return {
+        "audited_at": now_iso,
+        "frameworks": [
+            "NIST SP 800-53 CP-9 / CP-9(1) / CP-6",
+            "SOC 2 A1.2 Availability & Recovery",
+            "ISO 27001 A.8.13 Information Backup",
+        ],
+        "thresholds": {
+            "max_interval_hours": max_interval_hours,
+            "min_retention_copies": min_retention_copies,
+            "max_backup_age_hours": max_backup_age_hours,
+        },
+        "summary": {
+            "score": score,
+            "grade": grade,
+            "schedule_hours": sb_hours,
+            "retention_copies": sb_keep,
+            "recent_runs_checked": len(logs),
+            "failed_runs": len(failed_runs),
+            "last_success_age_hours": last_ok_age_h,
+            "findings_total": len(findings),
+            "severity_counts": sev_counts,
+        },
+        "findings": findings,
+    }
+
+
+def _self_backup_resilience_markdown(report: dict) -> str:
+    s = report["summary"]
+    lines = [
+        "# Platform Self-Backup Schedule, Retention & Integrity Audit",
+        "",
+        f"- **Audited At:** {report['audited_at']}",
+        f"- **Score:** {s['score']}/100 (Grade {s['grade']})",
+        f"- **Policy:** schedule={s['schedule_hours']}h, retention={s['retention_copies']} copies, failed_runs={s['failed_runs']}, last_success_age_h={s['last_success_age_hours']}",
+        f"- **Findings:** {s['findings_total']} total (critical: {s['severity_counts']['critical']}, high: {s['severity_counts']['high']}, medium: {s['severity_counts']['medium']}, low: {s['severity_counts']['low']})",
+        "",
+        "## Findings",
+        "",
+        "| Severity | Control | Code | Resource | Detail |",
+        "|---|---|---|---|---|",
+    ]
+    for f in report["findings"]:
+        lines.append(f"| {f['severity']} | {f['control']} | {f['code']} | {f['resource']} | {f['detail']} |")
+    if not report["findings"]:
+        lines.append("| clean | CP-9 / A1.2 | CLEAN | selfbackup | Zero platform self-backup schedule, retention, or integrity findings |")
+    return chr(10).join(lines) + chr(10)
+
+
+@router.get("/api/v1/compliance/self-backup-resilience-audit")
+def api_self_backup_resilience_audit(
+    request: Request,
+    max_interval_hours: int = 48,
+    min_retention_copies: int = 7,
+    max_backup_age_hours: int = 72,
+    format: str = "json",
+):
+    from fastapi.responses import PlainTextResponse
+    from . import apiq
+
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        u = user(request)
+        require(u, "Admin", "ISSO", "Auditor", "Server", "Network")
+
+    report = audit_self_backup_resilience(
+        max_interval_hours=max_interval_hours,
+        min_retention_copies=min_retention_copies,
+        max_backup_age_hours=max_backup_age_hours,
+    )
+    if str(format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_self_backup_resilience_markdown(report), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(report)
