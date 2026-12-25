@@ -61957,6 +61957,113 @@
         ]
       }
     },
+    "/api/v1/network/ai-llm-mcp-agent-egress-firewall/audit": {
+      "post": {
+        "description": "Evaluates enterprise AI, LLM and MCP tool-calling agent egress firewall controls against OWASP LLM Top 10 and NIST AI RMF.",
+        "operationId": "auditAiLlmMcpAgentEgressFirewall",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "agent_egress_logs_siem": {
+                      "description": "All LLM prompt DLP blocks and MCP tool-call network logs streamed to SIEM",
+                      "type": "boolean"
+                    },
+                    "agent_ssrf_rfc1918_blocked": {
+                      "description": "Agent sandboxes blocked from RFC1918 internal subnets and cloud IMDS",
+                      "type": "boolean"
+                    },
+                    "ai_gateway_stack": {
+                      "description": "Stack (Kong AI Gateway, Palo Alto AI Runtime, Envoy MCP Proxy, Cloudflare AI)",
+                      "type": "string"
+                    },
+                    "ai_gateway_zone": {
+                      "description": "AI / LLM / MCP agent egress gateway or sandbox zone",
+                      "type": "string"
+                    },
+                    "approved_model_fqdn_only": {
+                      "description": "Egress firewall allows only approved enterprise LLM & MCP server FQDNs",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified AI / LLM / MCP agent egress firewall findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "inline_dlp_prompt_scrubbing": {
+                      "description": "Inline DLP blocks secrets, API keys, PII and regulated data in prompts",
+                      "type": "boolean"
+                    },
+                    "mcp_mtls_oauth_enforced": {
+                      "description": "MCP tool servers enforce mTLS or short-lived OAuth2 scoped tokens",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit AI/LLM/MCP agent egress gateways for approved model FQDN allowlists, inline prompt DLP, SSRF RFC1918/IMDS blocks & MCP mTLS/OAuth2",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/ai-llm-mcp-egress-gateway/audit": {
       "post": {
         "description": "Audits Envoy AI Gateway, PAN-OS AI Runtime, Kong AI, and Cloudflare AI Gateway for default-deny AI subnet egress, FQDN/MCP allowlists & SSRF blocks, inline DLP/PII redaction, mTLS/Vault key brokering, token rate-limiting, and SIEM logging.",
@@ -63227,6 +63334,113 @@
           }
         ],
         "summary": "Audit BGP FlowSpec, RFC 7999 RTBH & volumetric DDoS scrubbing edges against RFC 8955 & CISA DDoS guidance",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/bgp-peering-irr-rpki-flowspec-guard/audit": {
+      "post": {
+        "description": "Evaluates internet edge BGP peering, RPKI ROV and Flowspec security controls against MANRS, RFC 7454 and NIST SP 800-189.",
+        "operationId": "auditBgpPeeringIrrRpkiFlowspecGuard",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "bmp_hijack_alerts_siem": {
+                      "description": "BMP route-monitoring and prefix-hijack anomalies streamed to SOC SIEM",
+                      "type": "boolean"
+                    },
+                    "edge_router": {
+                      "description": "Internet edge BGP router or peering ASN profile",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "Identified BGP peering, RPKI & Flowspec security findings",
+                      "type": "string"
+                    },
+                    "flowspec_rtbh_guardrailed": {
+                      "description": "BGP Flowspec & RTBH rules strictly validated against self-DoS & broad /0",
+                      "type": "boolean"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "gtsm_tcp_ao_md5_auth": {
+                      "description": "eBGP sessions enforce GTSM (TTL security) and TCP-AO/MD5 authentication",
+                      "type": "boolean"
+                    },
+                    "irr_max_prefix_filtered": {
+                      "description": "Automated IRR/PeeringDB prefix-lists + max-prefix teardown active per peer",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "router_os": {
+                      "description": "OS (Cisco IOS-XR, Arista EOS, Juniper Junos, FRRouting/VyOS)",
+                      "type": "string"
+                    },
+                    "rpki_rov_invalid_drop": {
+                      "description": "RPKI Route Origin Validation (ROV) drops Invalid prefixes on all eBGP peers",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit edge BGP peering for RPKI ROV invalid drops, automated IRR/max-prefix filters, GTSM/TCP-AO auth, Flowspec guardrails & BMP alerts",
         "tags": [
           "Firewall"
         ]
@@ -66851,6 +67065,113 @@
         ]
       }
     },
+    "/api/v1/network/db-proxy-wire-tls-sql-firewall/audit": {
+      "post": {
+        "description": "Evaluates enterprise database proxy, wire-protocol TLS and SQL firewall controls against NIST SC-7/SC-8/AU-9 and PCI-DSS v4.0.1.",
+        "operationId": "auditDbProxyWireTlsSqlFirewall",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "db_perimeter": {
+                      "description": "Database cluster or DB-proxy perimeter identifier",
+                      "type": "string"
+                    },
+                    "db_proxy_stack": {
+                      "description": "Stack (Teleport DB Access, Imperva DAM, AWS RDS Proxy, PgBouncer TLS)",
+                      "type": "string"
+                    },
+                    "db_wire_audit_logs_siem": {
+                      "description": "Privileged query, failed-login and SQL-firewall block logs streamed to SIEM",
+                      "type": "boolean"
+                    },
+                    "direct_user_port_blocked": {
+                      "description": "Workstations/VPNs blocked from direct TCP 5432/3306/1433/1521 (proxy only)",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified database proxy & wire-TLS firewall findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "short_lived_iam_cert_auth": {
+                      "description": "DBA access uses short-lived IAM/X.509 cert tokens instead of static DB passwords",
+                      "type": "boolean"
+                    },
+                    "sql_firewall_exfil_blocking": {
+                      "description": "Inline SQL firewall blocks anomalous bulk dumps and schema tampering",
+                      "type": "boolean"
+                    },
+                    "wire_tls13_mandatory": {
+                      "description": "Database listeners enforce TLS 1.2+/1.3 wire encryption (zero plaintext)",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit database network perimeters for mandatory wire TLS 1.3, proxy-only DBA access, SQL-firewall bulk-exfil blocks & short-lived IAM/cert auth",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/db-wire-tls-private-subnet/audit": {
       "post": {
         "description": "Evaluates database network perimeter hardening against PCI-DSS 4.0 Req 1.3/4.2 and NIST SC-7/SC-8.",
@@ -68038,6 +68359,113 @@
           }
         ],
         "summary": "Audit Protective DNS for tunneling entropy blocks, DGA sinkholing, NRD <30d & UDP/53/DoH blocking",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/dns-firewall-dga-nrd-c2-beaconing/audit": {
+      "post": {
+        "description": "Evaluates cloud and on-prem protective DNS firewall controls against NSA/CISA PDNS Guidance and NIST SP 800-81.",
+        "operationId": "auditDnsFirewallDgaNrdC2Beaconing",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "c2_sinkhole_client_ip": {
+                      "description": "C2/malware hits sinkholed with true internal client-IP attribution",
+                      "type": "boolean"
+                    },
+                    "dga_tunneling_detection": {
+                      "description": "Algorithmic DGA domains and high-entropy DNS tunneling blocked inline",
+                      "type": "boolean"
+                    },
+                    "direct_port53_egress_denied": {
+                      "description": "Perimeter firewall blocks direct UDP/TCP 53 to unauthorized external resolvers",
+                      "type": "boolean"
+                    },
+                    "dns_resolver_tier": {
+                      "description": "Protective DNS resolver cluster or VPC DNS Firewall group",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "Identified protective DNS firewall findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "nrd_30d_blocked": {
+                      "description": "Newly Registered Domains (<30 days old) and parked domains blocked",
+                      "type": "boolean"
+                    },
+                    "pdns_blocks_streamed_siem": {
+                      "description": "Protective DNS C2/DGA/NRD block events streamed to SOC SIEM",
+                      "type": "boolean"
+                    },
+                    "pdns_platform": {
+                      "description": "Platform (Infoblox BloxOne, AWS Route 53 DNS FW, Cisco Umbrella, Akamai ETP)",
+                      "type": "string"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit protective DNS firewalls for Newly Registered Domain (<30d) blocks, DGA/tunneling detection, C2 sinkholing & direct port-53 egress deny",
         "tags": [
           "Firewall"
         ]
@@ -70220,6 +70648,113 @@
           }
         ],
         "summary": "Audit API gateways for positive OpenAPI/Protobuf schema WAF, GraphQL depth caps, BOLA rate limits & gRPC mTLS",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/gslb-multi-region-adc-tls-parity/audit": {
+      "post": {
+        "description": "Evaluates enterprise GSLB failover and multi-region ADC TLS/WAF parity controls against NIST CP-10/SC-8 and SP 800-52 Rev 2.",
+        "operationId": "auditGslbMultiRegionAdcTlsParity",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "findings": {
+                      "description": "Identified GSLB / multi-region ADC failover & TLS parity findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "gslb_dnssec_signed": {
+                      "description": "GSLB delegation zones are DNSSEC-signed with automated key rollover",
+                      "type": "boolean"
+                    },
+                    "gslb_failover_alerts_siem": {
+                      "description": "VIP failover transitions, cert drift and WAF bypasses alerted in SIEM",
+                      "type": "boolean"
+                    },
+                    "gslb_platform": {
+                      "description": "Platform (F5 BIG-IP DNS + LTM, Cloudflare LB, Route 53 + ALB)",
+                      "type": "string"
+                    },
+                    "gslb_service": {
+                      "description": "Global load-balanced application or VIP pool",
+                      "type": "string"
+                    },
+                    "health_drain_automated": {
+                      "description": "Automated multi-region health probes drain failing VIPs in <30s",
+                      "type": "boolean"
+                    },
+                    "origin_pool_mtls_enforced": {
+                      "description": "ADC-to-origin backend pools enforce mTLS and verified server certs",
+                      "type": "boolean"
+                    },
+                    "primary_dr_waf_tls_parity": {
+                      "description": "DR/standby ADC enforces identical WAF rules and TLS 1.3 ciphers as Primary",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit GSLB/multi-region ADCs for automated health drain, Primary/DR WAF & TLS 1.3 cipher parity, DNSSEC zones & origin-pool mTLS",
         "tags": [
           "Firewall"
         ]
@@ -80696,6 +81231,113 @@
         ]
       }
     },
+    "/api/v1/network/pki-ocsp-stapling-crl-revocation-net/audit": {
+      "post": {
+        "description": "Evaluates enterprise hybrid PKI revocation and OCSP/CRL reachability controls against NIST SP 800-52 Rev 2 and RFC 6960.",
+        "operationId": "auditPkiOcspStaplingCrlRevocationNet",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "findings": {
+                      "description": "Identified hybrid PKI revocation & OCSP/CRL network findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "ha_crl_ocsp_reachable": {
+                      "description": "Redundant HA CRL/OCSP distribution points reachable from isolated VLANs",
+                      "type": "boolean"
+                    },
+                    "mtls_fail_closed_revocation": {
+                      "description": "Client-certificate mTLS gateways fail closed on revoked/unverifiable certs",
+                      "type": "boolean"
+                    },
+                    "ocsp_stapling_enabled": {
+                      "description": "Public VIPs serve fresh OCSP stapled responses with auto-refresh",
+                      "type": "boolean"
+                    },
+                    "pki_stack": {
+                      "description": "PKI / ADC stack (F5 BIG-IP + AD CS, NGINX + DigiCert, Palo Alto GlobalProtect)",
+                      "type": "string"
+                    },
+                    "revocation_errors_siem": {
+                      "description": "Stale CRL, OCSP responder outage and revoked-cert attempts alerted in SIEM",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "short_lived_auto_renew": {
+                      "description": "Leaf certificates <=90d lifetime with automated ACME/SCEP/ACR rotation",
+                      "type": "boolean"
+                    },
+                    "tls_gateway": {
+                      "description": "Edge ADC, reverse proxy or VPN gateway identifier",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit hybrid PKI revocation networks for OCSP stapling, HA CRL/OCSP reachability, <=90d auto-renewal & fail-closed client mTLS revocation",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/pki-scep-est-acme-perimeter/audit": {
       "post": {
         "description": "Evaluates PKI auto-enrollment perimeter security against NIST SC-12, CISA AD CS Hardening and RFC 8555.",
@@ -82075,6 +82717,113 @@
           }
         ],
         "summary": "Audit enterprise print/MFP VLANs for zero internet, IPPS TLS, no LDAP/SMBv1 scan-to-folder & 802.1X jacks",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/private-5g-cbrs-mec-slice-isolation/audit": {
+      "post": {
+        "description": "Evaluates enterprise Private 5G/CBRS and MEC network-slice isolation controls against 3GPP TS 33.501 and CISA 5G Guidance.",
+        "operationId": "auditPrivate5gCbrsMecSliceIsolation",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "core_5g_logs_siem": {
+                      "description": "AMF/SMF/UPF session, SIM-auth and N6 firewall logs streamed to SIEM",
+                      "type": "boolean"
+                    },
+                    "esim_eap_aka_mutual_auth": {
+                      "description": "Private SIM/eSIM devices enforce 5G-AKA / EAP-AKA' mutual auth with SUCI",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified Private 5G / CBRS & MEC slice security findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "n6_ngfw_policy_enforced": {
+                      "description": "N6 interface between 5G UPF and enterprise LAN enforces L7 NGFW inspection",
+                      "type": "boolean"
+                    },
+                    "p5g_site": {
+                      "description": "Enterprise Private 5G / CBRS site or MEC cluster",
+                      "type": "string"
+                    },
+                    "p5g_vendor": {
+                      "description": "Vendor (Celona, Nokia DAC, Ericsson Private 5G, Cradlepoint)",
+                      "type": "string"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "rogue_gnodeb_rf_monitored": {
+                      "description": "Continuous RF/CBRS SAS monitoring alerts on rogue gNodeB or IMSI catchers",
+                      "type": "boolean"
+                    },
+                    "upf_mec_slices_isolated": {
+                      "description": "UPF/MEC slices strictly isolate OT robotics, voice and corporate data planes",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Private 5G/CBRS & MEC deployments for 5G-AKA/SUCI mutual auth, isolated UPF slices, N6 NGFW inspection & rogue-gNodeB monitoring",
         "tags": [
           "Firewall"
         ]
@@ -91188,6 +91937,113 @@
           }
         ],
         "summary": "Audit firewall and microsegmentation baselines for zero any-any/shadow rules, GitOps sync, ticket tags & east-west deny",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/zt-microsegmentation-host-ew-policy/audit": {
+      "post": {
+        "description": "Evaluates enterprise east-west host microsegmentation enforcement against NIST SP 800-207 and CISA ZTMM 2.0.",
+        "operationId": "auditZtMicrosegmentationHostEwPolicy",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "app_ringfence": {
+                      "description": "Application ring-fence or workload environment",
+                      "type": "string"
+                    },
+                    "cmdb_label_policy_synced": {
+                      "description": "Dynamic workload labels synced automatically from CMDB/orchestrator",
+                      "type": "boolean"
+                    },
+                    "enforce_mode_active": {
+                      "description": "Ring-fence runs in active enforce mode (not visibility/monitor-only)",
+                      "type": "boolean"
+                    },
+                    "ew_denied_flows_siem": {
+                      "description": "Blocked east-west microsegmentation flow attempts alerted in SOC SIEM",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified east-west host microsegmentation findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "microseg_platform": {
+                      "description": "Platform (Illumio Core, Akamai Guardicore, VMware NSX DFW, Cisco Tetration)",
+                      "type": "string"
+                    },
+                    "peer_lateral_ports_denied": {
+                      "description": "Host-to-host peer SMB/445, WinRM/5985, WMI/135 and RDP/3389 denied",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "tier_skipping_blocked": {
+                      "description": "Strict tier policy blocks Web->DB direct and Dev->Prod cross-env flows",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Zero-Trust host microsegmentation (Illumio/Guardicore/NSX) for enforce-mode ring-fencing, blocked tier-skipping & peer lateral port denial",
         "tags": [
           "Firewall"
         ]

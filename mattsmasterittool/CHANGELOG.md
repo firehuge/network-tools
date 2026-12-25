@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 11.1.0-beta.1 (2026-12-25)
+
+### Highlights (8 New Enterprise Firewall & Network Auditors)
+- **Firewall & Network Mega-Suite (`v1100-fw-milestone-11-mega-suite`):**
+  - AI / LLM / MCP Agent Egress Firewall Auditor (`POST /api/v1/network/ai-llm-mcp-agent-egress-firewall/audit` + `.md`).
+  - Zero-Trust Microsegmentation Host East-West Policy Auditor (`POST /api/v1/network/zt-microsegmentation-host-ew-policy/audit` + `.md`).
+  - Cloud Protective DNS Firewall DGA / NRD / C2 Beaconing Auditor (`POST /api/v1/network/dns-firewall-dga-nrd-c2-beaconing/audit` + `.md`).
+  - Hybrid PKI OCSP Stapling & CRL Revocation Reachability Auditor (`POST /api/v1/network/pki-ocsp-stapling-crl-revocation-net/audit` + `.md`).
+- **Firewall & Network Carrier/Edge/DB Suite (`v1110-fw-p5g-bgp-gslb-dbproxy-suite`):**
+  - Private 5G / CBRS MEC Slice Isolation Auditor (`app/p4/fw_enterprise_private_5g_cbrs_mec_slice_isolation_auditor.py`).
+  - BGP Peering RPKI / Flowspec / RTBH Filter Auditor (`app/p4/fw_enterprise_bgp_flowspec_rtbh_peering_filter_auditor.py`).
+  - GSLB / ADC Anycast Failover & TLS Parity Auditor (`app/p4/fw_enterprise_load_balancer_gslb_anycast_failover_tls_auditor.py`).
+  - Database Proxy Wire-TLS & SQL Firewall Auditor (`app/p4/fw_enterprise_database_proxy_wire_tls_sql_firewall_auditor.py`).
+
 ## 11.0.0-beta.1 (2026-12-25) — Ed25519-Signed Milestone Release
 
 ### Highlights (255+ Combined Posture Domains & Pillars + Enterprise SOX 404 ITGC/ICFR)

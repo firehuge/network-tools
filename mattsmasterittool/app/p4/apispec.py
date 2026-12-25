@@ -70,6 +70,14 @@ from . import fw_ipv6_dualstack as FWV6
 from . import fw_mgmt_plane as FWMGMT
 from . import fw_k8s_netpol_mesh as FWK8S
 from . import fw_enterprise_posture_v2 as FWEP
+from . import fw_enterprise_private_5g_cbrs_mec_slice_isolation_auditor as FWV20A
+from . import fw_enterprise_bgp_flowspec_rtbh_peering_filter_auditor as FWV20B
+from . import fw_enterprise_load_balancer_gslb_anycast_failover_tls_auditor as FWV20C
+from . import fw_enterprise_database_proxy_wire_tls_sql_firewall_auditor as FWV20D
+from . import fw_enterprise_ai_llm_mcp_agent_egress_firewall_auditor as FWV19A
+from . import fw_enterprise_zero_trust_microsegmentation_host_ew_policy_auditor as FWV19B
+from . import fw_enterprise_cloud_dns_firewall_dga_c2_beaconing_auditor as FWV19C
+from . import fw_enterprise_hybrid_pki_ocsp_stapling_crl_reachability_auditor as FWV19D
 from . import fw_enterprise_anycast_bgp_ddos_scrubbing_gre_tunnel_auditor as FWV17A
 from . import fw_enterprise_managed_file_transfer_as2_sftp_dmz_dlp_auditor as FWV17B
 from . import fw_enterprise_smart_building_iot_poe_cctv_vlan_isolation_auditor as FWV17C
@@ -827,6 +835,14 @@ PUBLIC = {
     ("POST", "/api/v1/network/http3-quic-udp443-inspection-bypass/audit"): _I("auditHttp3QuicUdp443InspectionBypass", "Audit egress NGFW/SWG policies for QUIC/UDP-443 decryption or fallback block, DoH/DoQ blocking, ECH governance & scoped UDP exceptions", "compliance:read", "Firewall", FWV18B.COLS_QUIC_GOV, desc="Evaluates enterprise HTTP/3 and QUIC TLS-inspection bypass controls against NIST SC-7/SI-4 and NSA Encrypted Traffic Inspection."),
     ("POST", "/api/v1/network/deception-honeypot-canary-vlan-containment/audit"): _I("auditDeceptionHoneypotCanaryVlanContainment", "Audit network deception/canary honeypots for zero-egress firewall containment, high-value VLAN lures, SIEM/SOAR alerting & OOB console isolation", "compliance:read", "Firewall", FWV18C.COLS_DECEPTION, desc="Evaluates enterprise network deception and honeypot containment controls against MITRE Engage and NIST SI-4/SC-26."),
     ("POST", "/api/v1/network/leo-satellite-5g-wan-failover-security/audit"): _I("auditLeoSatellite5gWanFailoverSecurity", "Audit Starlink/LEO satellite and 5G/LTE branch failover uplinks for IPsec/SD-WAN overlay enforcement, NGFW policy parity & modem bypass mode", "compliance:read", "Firewall", FWV18D.COLS_LEO5G_WAN, desc="Evaluates LEO satellite and 5G/LTE cellular failover WAN security controls against NIST CP-8/SC-7 and CISA Resilient Branch Connectivity."),
+    ("POST", "/api/v1/network/private-5g-cbrs-mec-slice-isolation/audit"): _I("auditPrivate5gCbrsMecSliceIsolation", "Audit Private 5G/CBRS & MEC deployments for 5G-AKA/SUCI mutual auth, isolated UPF slices, N6 NGFW inspection & rogue-gNodeB monitoring", "compliance:read", "Firewall", FWV20A.COLS_P5G_SLICE, desc="Evaluates enterprise Private 5G/CBRS and MEC network-slice isolation controls against 3GPP TS 33.501 and CISA 5G Guidance."),
+    ("POST", "/api/v1/network/bgp-peering-irr-rpki-flowspec-guard/audit"): _I("auditBgpPeeringIrrRpkiFlowspecGuard", "Audit edge BGP peering for RPKI ROV invalid drops, automated IRR/max-prefix filters, GTSM/TCP-AO auth, Flowspec guardrails & BMP alerts", "compliance:read", "Firewall", FWV20B.COLS_BGP_PEERING, desc="Evaluates internet edge BGP peering, RPKI ROV and Flowspec security controls against MANRS, RFC 7454 and NIST SP 800-189."),
+    ("POST", "/api/v1/network/gslb-multi-region-adc-tls-parity/audit"): _I("auditGslbMultiRegionAdcTlsParity", "Audit GSLB/multi-region ADCs for automated health drain, Primary/DR WAF & TLS 1.3 cipher parity, DNSSEC zones & origin-pool mTLS", "compliance:read", "Firewall", FWV20C.COLS_GSLB_ADC, desc="Evaluates enterprise GSLB failover and multi-region ADC TLS/WAF parity controls against NIST CP-10/SC-8 and SP 800-52 Rev 2."),
+    ("POST", "/api/v1/network/db-proxy-wire-tls-sql-firewall/audit"): _I("auditDbProxyWireTlsSqlFirewall", "Audit database network perimeters for mandatory wire TLS 1.3, proxy-only DBA access, SQL-firewall bulk-exfil blocks & short-lived IAM/cert auth", "compliance:read", "Firewall", FWV20D.COLS_DB_PROXY, desc="Evaluates enterprise database proxy, wire-protocol TLS and SQL firewall controls against NIST SC-7/SC-8/AU-9 and PCI-DSS v4.0.1."),
+    ("POST", "/api/v1/network/ai-llm-mcp-agent-egress-firewall/audit"): _I("auditAiLlmMcpAgentEgressFirewall", "Audit AI/LLM/MCP agent egress gateways for approved model FQDN allowlists, inline prompt DLP, SSRF RFC1918/IMDS blocks & MCP mTLS/OAuth2", "compliance:read", "Firewall", FWV19A.COLS_AI_EGRESS, desc="Evaluates enterprise AI, LLM and MCP tool-calling agent egress firewall controls against OWASP LLM Top 10 and NIST AI RMF."),
+    ("POST", "/api/v1/network/zt-microsegmentation-host-ew-policy/audit"): _I("auditZtMicrosegmentationHostEwPolicy", "Audit Zero-Trust host microsegmentation (Illumio/Guardicore/NSX) for enforce-mode ring-fencing, blocked tier-skipping & peer lateral port denial", "compliance:read", "Firewall", FWV19B.COLS_MICROSEG_EW, desc="Evaluates enterprise east-west host microsegmentation enforcement against NIST SP 800-207 and CISA ZTMM 2.0."),
+    ("POST", "/api/v1/network/dns-firewall-dga-nrd-c2-beaconing/audit"): _I("auditDnsFirewallDgaNrdC2Beaconing", "Audit protective DNS firewalls for Newly Registered Domain (<30d) blocks, DGA/tunneling detection, C2 sinkholing & direct port-53 egress deny", "compliance:read", "Firewall", FWV19C.COLS_PDNS_FW, desc="Evaluates cloud and on-prem protective DNS firewall controls against NSA/CISA PDNS Guidance and NIST SP 800-81."),
+    ("POST", "/api/v1/network/pki-ocsp-stapling-crl-revocation-net/audit"): _I("auditPkiOcspStaplingCrlRevocationNet", "Audit hybrid PKI revocation networks for OCSP stapling, HA CRL/OCSP reachability, <=90d auto-renewal & fail-closed client mTLS revocation", "compliance:read", "Firewall", FWV19D.COLS_PKI_REVOC, desc="Evaluates enterprise hybrid PKI revocation and OCSP/CRL reachability controls against NIST SP 800-52 Rev 2 and RFC 6960."),
     ("POST", "/api/v1/network/enterprise-posture/audit"): _I("auditEnterpriseNetworkPosture", "Unified 100-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Security Posture Index", "compliance:read", "Firewall", FWEP.COLS_ENTERPRISE_NET_POSTURE, desc="Aggregates up to 100 multi-vendor network and firewall security auditors into a single boardroom posture index."),
     ("POST", "/api/v1/network/enterprise-posture/audit"): _I("auditEnterpriseNetworkPosture", "Unified 70-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Security Posture Index", "compliance:read", "Firewall", FWEP.COLS_ENTERPRISE_NET_POSTURE, desc="Aggregates up to 70 multi-vendor network and firewall security auditors into a single boardroom posture index."),
     ("POST", "/api/v1/network/enterprise-posture/audit"): _I("auditEnterpriseNetworkPosture", "Unified 68-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Security Posture Index", "compliance:read", "Firewall", FWEP.COLS_ENTERPRISE_NET_POSTURE, desc="Aggregates up to 68 multi-vendor network and firewall security auditors into a single boardroom posture index."),
@@ -1611,6 +1627,14 @@ _EXTRA_TREES = {
     ("POST", "/api/v1/network/http3-quic-udp443-inspection-bypass/audit"): {c[0]: True for c in FWV18B.COLS_QUIC_GOV},
     ("POST", "/api/v1/network/deception-honeypot-canary-vlan-containment/audit"): {c[0]: True for c in FWV18C.COLS_DECEPTION},
     ("POST", "/api/v1/network/leo-satellite-5g-wan-failover-security/audit"): {c[0]: True for c in FWV18D.COLS_LEO5G_WAN},
+    ("POST", "/api/v1/network/private-5g-cbrs-mec-slice-isolation/audit"): {c[0]: True for c in FWV20A.COLS_P5G_SLICE},
+    ("POST", "/api/v1/network/bgp-peering-irr-rpki-flowspec-guard/audit"): {c[0]: True for c in FWV20B.COLS_BGP_PEERING},
+    ("POST", "/api/v1/network/gslb-multi-region-adc-tls-parity/audit"): {c[0]: True for c in FWV20C.COLS_GSLB_ADC},
+    ("POST", "/api/v1/network/db-proxy-wire-tls-sql-firewall/audit"): {c[0]: True for c in FWV20D.COLS_DB_PROXY},
+    ("POST", "/api/v1/network/ai-llm-mcp-agent-egress-firewall/audit"): {c[0]: True for c in FWV19A.COLS_AI_EGRESS},
+    ("POST", "/api/v1/network/zt-microsegmentation-host-ew-policy/audit"): {c[0]: True for c in FWV19B.COLS_MICROSEG_EW},
+    ("POST", "/api/v1/network/dns-firewall-dga-nrd-c2-beaconing/audit"): {c[0]: True for c in FWV19C.COLS_PDNS_FW},
+    ("POST", "/api/v1/network/pki-ocsp-stapling-crl-revocation-net/audit"): {c[0]: True for c in FWV19D.COLS_PKI_REVOC},
     ("POST", "/api/v1/network/enterprise-posture/audit"): {c[0]: True for c in FWEP.COLS_ENTERPRISE_NET_POSTURE},
     ("POST", "/api/v1/network/ssl-vpn-edge/audit"): {c[0]: True for c in FWSSLVPN.COLS_SSL_VPN_EDGE},
     ("POST", "/api/v1/network/post-quantum-tls-vpn/audit"): {c[0]: True for c in FWPQC.COLS_POST_QUANTUM_TLS_VPN},
