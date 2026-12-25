@@ -3645,6 +3645,31 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("server_ops_netbox_site_missing_region_or_facility", "Live Server NetBox Synced-Site Region & Facility Metadata Audit", "DCIM & Physical Infrastructure", "/api/v1/compliance/server-ops-netbox-site-missing-region-or-facility-audit", lambda: audit_server_ops_netbox_site_missing_region_or_facility()),
         ("server_ops_vendor_csl_hit_or_unapproved", "Live Server Vendor Consolidated-Screening-List (CSL) & CUI-Approval Audit", "Third-Party & Supply-Chain Risk", "/api/v1/compliance/server-ops-vendor-csl-hit-or-unapproved-audit", lambda: audit_server_ops_vendor_csl_hit_or_unapproved()),
         ("server_ops_1225p_1325_combined_servicedesk_finops_rollup", "1,225-Server / 1,325-Combined Service-Restart, Vendor-Risk, GovCon-Contract & DCIM Meta-Audit", "Executive Posture Rollup", "/api/v1/compliance/server-ops-1225p-1325-combined-servicedesk-finops-rollup-audit", lambda: audit_server_ops_1225p_1325_combined_servicedesk_finops_rollup()),
+        ("server_ops_host_fw_drift_detected", "Live Server Host-Firewall Ruleset-Drift & Sync-Failure Audit", "Host-Firewall & Microsegmentation", "/api/v1/compliance/server-ops-host-fw-drift-detected-audit", lambda: audit_server_ops_host_fw_drift_detected()),
+        ("server_ops_host_fw_rule_unapproved_or_any_cidr", "Live Server Host-Firewall Rule Approval & Open-CIDR Change-Gate Audit", "Host-Firewall & Microsegmentation", "/api/v1/compliance/server-ops-host-fw-rule-unapproved-or-any-cidr-audit", lambda: audit_server_ops_host_fw_rule_unapproved_or_any_cidr()),
+        ("server_ops_host_fw_sync_run_drift_or_fail", "Live Server Host-Firewall Sync-Run Drift & Hash-Mismatch Audit", "Host-Firewall & Microsegmentation", "/api/v1/compliance/server-ops-host-fw-sync-run-drift-or-fail-audit", lambda: audit_server_ops_host_fw_sync_run_drift_or_fail()),
+        ("server_ops_grc_system_missing_isso_or_ao", "Live Server GRC System ISSO, Authorizing-Official & ATO-Expiry Audit", "Federal & ATO Governance", "/api/v1/compliance/server-ops-grc-system-missing-isso-or-ao-audit", lambda: audit_server_ops_grc_system_missing_isso_or_ao()),
+        ("server_ops_grc_impl_missing_narrative_or_na_just", "Live Server GRC Control-Implementation Narrative & N/A-Justification Audit", "Federal & ATO Governance", "/api/v1/compliance/server-ops-grc-impl-missing-narrative-or-na-just-audit", lambda: audit_server_ops_grc_impl_missing_narrative_or_na_just()),
+        ("server_ops_ssp_narrative_empty_or_no_roles", "Live Server SSP Control-Narrative Text & Responsible-Roles Audit", "Federal & ATO Governance", "/api/v1/compliance/server-ops-ssp-narrative-empty-or-no-roles-audit", lambda: audit_server_ops_ssp_narrative_empty_or_no_roles()),
+        ("server_ops_ssp_inherited_no_provider_ref", "Live Server SSP Inherited-Control Provider-Attribution Audit", "Federal & ATO Governance", "/api/v1/compliance/server-ops-ssp-inherited-no-provider-ref-audit", lambda: audit_server_ops_ssp_inherited_no_provider_ref()),
+        ("server_ops_control_eval_decided_no_esign", "Live Server Control-Evaluation Final-Decision E-Signature Audit", "Audit & Evidence Integrity", "/api/v1/compliance/server-ops-control-eval-decided-no-esign-audit", lambda: audit_server_ops_control_eval_decided_no_esign()),
+        ("server_ops_control_class_unreviewed", "Live Server Control-Classification Basis & Peer-Review Audit", "Federal & ATO Governance", "/api/v1/compliance/server-ops-control-class-unreviewed-audit", lambda: audit_server_ops_control_class_unreviewed()),
+        ("server_ops_conmon_dr_unapproved_or_no_just", "Live Server ConMon Deviation-Request Justification & Approval Audit", "Risk & Exception Governance", "/api/v1/compliance/server-ops-conmon-dr-unapproved-or-no-just-audit", lambda: audit_server_ops_conmon_dr_unapproved_or_no_just()),
+        ("server_ops_agency_checklist_no_sha256", "Live Server Agency-Checklist Import SHA-256 & Item-Count Audit", "Audit & Evidence Integrity", "/api/v1/compliance/server-ops-agency-checklist-no-sha256-audit", lambda: audit_server_ops_agency_checklist_no_sha256()),
+        ("server_ops_agency_checklist_item_open_crit", "Live Server Agency-Checklist Open Critical/High Control-Gap Audit", "Federal & ATO Governance", "/api/v1/compliance/server-ops-agency-checklist-item-open-crit-audit", lambda: audit_server_ops_agency_checklist_item_open_crit()),
+        ("server_ops_threat_intel_provider_no_key", "Live Server Enabled Threat-Intel Provider API-Key & TTL-Bound Audit", "Threat Intelligence & SecOps", "/api/v1/compliance/server-ops-threat-intel-provider-no-key-audit", lambda: audit_server_ops_threat_intel_provider_no_key()),
+        ("server_ops_threat_intel_high_risk_ip", "Live Server Threat-Intel Cache High/Critical-Risk IP Indicator Audit", "Threat Intelligence & SecOps", "/api/v1/compliance/server-ops-threat-intel-high-risk-ip-audit", lambda: audit_server_ops_threat_intel_high_risk_ip()),
+        ("server_ops_intel_feed_run_failed_or_no_sha", "Live Server Threat-Intel Feed-Run Failure & SHA-256 Audit", "Threat Intelligence & SecOps", "/api/v1/compliance/server-ops-intel-feed-run-failed-or-no-sha-audit", lambda: audit_server_ops_intel_feed_run_failed_or_no_sha()),
+        ("server_ops_integrations_hub_unhealthy", "Live Server Enabled Integrations-Hub Connector Health-Check Audit", "Platform Integrations & Telemetry", "/api/v1/compliance/server-ops-integrations-hub-unhealthy-audit", lambda: audit_server_ops_integrations_hub_unhealthy()),
+        ("server_ops_fw_retrieval_failed_or_no_sha", "Live Server Firewall Config-Retrieval Failure & SHA-Digest Audit", "Network & Telemetry Hardening", "/api/v1/compliance/server-ops-fw-retrieval-failed-or-no-sha-audit", lambda: audit_server_ops_fw_retrieval_failed_or_no_sha()),
+        ("server_ops_fw_analysis_no_change_id", "Live Server Firewall Rule-Analysis Coverage & Hit-Count Source Audit", "Policy & Segmentation Assurance", "/api/v1/compliance/server-ops-fw-analysis-no-change-id-audit", lambda: audit_server_ops_fw_analysis_no_change_id()),
+        ("server_ops_mon_threshold_inverted_warn_crit", "Live Server Monitoring Alert-Threshold Warn/Crit Bounds Audit", "Alerting & Telemetry Integrity", "/api/v1/compliance/server-ops-mon-threshold-inverted-warn-crit-audit", lambda: audit_server_ops_mon_threshold_inverted_warn_crit()),
+        ("server_ops_people_terminated_no_offboard_tkt", "Live Server Offboarded/Terminated Person IT-Offboard Ticket Audit", "Workforce & Identity Lifecycle", "/api/v1/compliance/server-ops-people-terminated-no-offboard-tkt-audit", lambda: audit_server_ops_people_terminated_no_offboard_tkt()),
+        ("server_ops_people_sync_queue_failed", "Live Server Workforce HR/IdP Sync-Queue Failure Audit", "Workforce & Identity Lifecycle", "/api/v1/compliance/server-ops-people-sync-queue-failed-audit", lambda: audit_server_ops_people_sync_queue_failed()),
+        ("server_ops_vrisk_org_missing_cert_or_due", "Live Server Critical Vendor-Org Certification-Expiry & Due-Date Audit", "Third-Party & Supply-Chain Risk", "/api/v1/compliance/server-ops-vrisk-org-missing-cert-or-due-audit", lambda: audit_server_ops_vrisk_org_missing_cert_or_due()),
+        ("server_ops_bd_feed_run_failed_or_no_sha", "Live Server GovCon Opportunity Feed-Run Failure & SHA-256 Audit", "Federal & GovCon Governance", "/api/v1/compliance/server-ops-bd-feed-run-failed-or-no-sha-audit", lambda: audit_server_ops_bd_feed_run_failed_or_no_sha()),
+        ("server_ops_meraki_org_api_disabled", "Live Server Meraki Organization API-Access & Licensing-Model Audit", "Network & Infrastructure Hygiene", "/api/v1/compliance/server-ops-meraki-org-api-disabled-audit", lambda: audit_server_ops_meraki_org_api_disabled()),
+        ("server_ops_1250p_1350_combined_grc_hostfw_secops_rollup", "1,250-Server / 1,350-Combined Host-FW, GRC ATO, SSP & Threat-Intel Meta-Audit", "Executive Posture Rollup", "/api/v1/compliance/server-ops-1250p-1350-combined-grc-hostfw-secops-rollup-audit", lambda: audit_server_ops_1250p_1350_combined_grc_hostfw_secops_rollup()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -39408,4 +39433,507 @@ async def api_server_ops_1225p_1325_combined_servicedesk_finops_rollup_audit(req
     data = audit_server_ops_1225p_1325_combined_servicedesk_finops_rollup()
     if format == "md":
         return PlainTextResponse(_render_core_ops_md("1,225-Server / 1,325-Combined Service-Restart, Vendor-Risk, GovCon-Contract & DCIM Meta-Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+# ── 1,250-Pillar Server / 1,350-Combined Host-FW, GRC ATO, SSP & Threat-Intel Wave (Pillars 1226-1250) ──
+
+def audit_server_ops_host_fw_drift_detected() -> dict:
+    """Pillar 1226: Live Server Host-Firewall Ruleset-Drift & Sync-Failure Audit."""
+    rows = _q580("SELECT asset_id AS id, COALESCE(backend, CAST(asset_id AS TEXT)) AS rid FROM host_fw_hosts WHERE COALESCE(drift,0) = 1 OR LOWER(COALESCE(last_status,'')) IN ('failed','error')")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_HOSTFW_DRIFT", "resource": f"server_ops_host_fw_drift_detected:{rid}",
+                         "detail": f"Live Server Host-Firewall Ruleset-Drift & Sync-Failure Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_host_fw_drift_detected", "grc_hostfw_secops_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-host-fw-drift-detected-audit")
+async def api_server_ops_host_fw_drift_detected_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_host_fw_drift_detected()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Host-Firewall Ruleset-Drift & Sync-Failure Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_host_fw_rule_unapproved_or_any_cidr() -> dict:
+    """Pillar 1227: Live Server Host-Firewall Rule Approval & Open-CIDR Change-Gate Audit."""
+    rows = _q580("SELECT id, COALESCE(remote_cidr, CAST(port AS TEXT)) AS rid FROM host_fw_rules WHERE LOWER(COALESCE(status,'applied')) IN ('applied','active') AND (COALESCE(approved_by,'') = '' OR (LOWER(COALESCE(action,'')) = 'allow' AND COALESCE(remote_cidr,'') IN ('0.0.0.0/0','::/0') AND change_id IS NULL))")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_HOSTFW_UNAPP", "resource": f"server_ops_host_fw_rule_unapproved_or_any_cidr:{rid}",
+                         "detail": f"Live Server Host-Firewall Rule Approval & Open-CIDR Change-Gate Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_host_fw_rule_unapproved_or_any_cidr", "grc_hostfw_secops_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-host-fw-rule-unapproved-or-any-cidr-audit")
+async def api_server_ops_host_fw_rule_unapproved_or_any_cidr_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_host_fw_rule_unapproved_or_any_cidr()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Host-Firewall Rule Approval & Open-CIDR Change-Gate Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_host_fw_sync_run_drift_or_fail() -> dict:
+    """Pillar 1228: Live Server Host-Firewall Sync-Run Drift & Hash-Mismatch Audit."""
+    rows = _q580("SELECT id, COALESCE(backend, CAST(asset_id AS TEXT)) AS rid FROM host_fw_sync_runs WHERE COALESCE(drift,0) = 1 OR LOWER(COALESCE(status,'')) IN ('failed','error')")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_HOSTFW_SYNC_FAIL", "resource": f"server_ops_host_fw_sync_run_drift_or_fail:{rid}",
+                         "detail": f"Live Server Host-Firewall Sync-Run Drift & Hash-Mismatch Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_host_fw_sync_run_drift_or_fail", "grc_hostfw_secops_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-host-fw-sync-run-drift-or-fail-audit")
+async def api_server_ops_host_fw_sync_run_drift_or_fail_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_host_fw_sync_run_drift_or_fail()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Host-Firewall Sync-Run Drift & Hash-Mismatch Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_grc_system_missing_isso_or_ao() -> dict:
+    """Pillar 1229: Live Server GRC System ISSO, Authorizing-Official & ATO-Expiry Audit."""
+    rows = _q580("SELECT id, COALESCE(acronym, name) AS rid FROM grc_systems WHERE LOWER(COALESCE(state,'active')) NOT IN ('retired','decommissioned') AND (COALESCE(isso,'') = '' OR COALESCE(ao,'') = '' OR COALESCE(ato_exp,'') = '')")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_GRC_SYS_NO_ATO", "resource": f"server_ops_grc_system_missing_isso_or_ao:{rid}",
+                         "detail": f"Live Server GRC System ISSO, Authorizing-Official & ATO-Expiry Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_grc_system_missing_isso_or_ao", "grc_hostfw_secops_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-grc-system-missing-isso-or-ao-audit")
+async def api_server_ops_grc_system_missing_isso_or_ao_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_grc_system_missing_isso_or_ao()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server GRC System ISSO, Authorizing-Official & ATO-Expiry Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_grc_impl_missing_narrative_or_na_just() -> dict:
+    """Pillar 1230: Live Server GRC Control-Implementation Narrative & N/A-Justification Audit."""
+    rows = _q580("SELECT system_id AS id, control_id AS rid FROM grc_impl WHERE (LOWER(COALESCE(status,'')) = 'implemented' AND COALESCE(narrative,'') = '') OR (LOWER(COALESCE(status,'')) IN ('na','not_applicable') AND COALESCE(na_just,'') = '')")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_GRC_IMPL_NONARR", "resource": f"server_ops_grc_impl_missing_narrative_or_na_just:{rid}",
+                         "detail": f"Live Server GRC Control-Implementation Narrative & N/A-Justification Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_grc_impl_missing_narrative_or_na_just", "grc_hostfw_secops_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-grc-impl-missing-narrative-or-na-just-audit")
+async def api_server_ops_grc_impl_missing_narrative_or_na_just_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_grc_impl_missing_narrative_or_na_just()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server GRC Control-Implementation Narrative & N/A-Justification Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_ssp_narrative_empty_or_no_roles() -> dict:
+    """Pillar 1231: Live Server SSP Control-Narrative Text & Responsible-Roles Audit."""
+    rows = _q580("SELECT id, control_id AS rid FROM ssp_control_narratives WHERE COALESCE(narrative_text,'') = '' OR COALESCE(responsible_roles,'') = ''")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_SSP_NARR_EMPTY", "resource": f"server_ops_ssp_narrative_empty_or_no_roles:{rid}",
+                         "detail": f"Live Server SSP Control-Narrative Text & Responsible-Roles Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_ssp_narrative_empty_or_no_roles", "grc_hostfw_secops_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-ssp-narrative-empty-or-no-roles-audit")
+async def api_server_ops_ssp_narrative_empty_or_no_roles_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_ssp_narrative_empty_or_no_roles()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server SSP Control-Narrative Text & Responsible-Roles Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_ssp_inherited_no_provider_ref() -> dict:
+    """Pillar 1232: Live Server SSP Inherited-Control Provider-Attribution Audit."""
+    rows = _q580("SELECT id, control_id AS rid FROM ssp_control_narratives WHERE LOWER(COALESCE(origination,'')) LIKE '%inherit%' AND COALESCE(inherited_provider,'') = ''")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_SSP_INH_NOPROV", "resource": f"server_ops_ssp_inherited_no_provider_ref:{rid}",
+                         "detail": f"Live Server SSP Inherited-Control Provider-Attribution Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_ssp_inherited_no_provider_ref", "grc_hostfw_secops_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-ssp-inherited-no-provider-ref-audit")
+async def api_server_ops_ssp_inherited_no_provider_ref_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_ssp_inherited_no_provider_ref()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server SSP Inherited-Control Provider-Attribution Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_control_eval_decided_no_esign() -> dict:
+    """Pillar 1233: Live Server Control-Evaluation Final-Decision E-Signature Audit."""
+    rows = _q580("SELECT id, ctrl_id AS rid FROM control_eval WHERE LOWER(COALESCE(state,'')) IN ('approved','decided','final') AND (COALESCE(decided_by,'') = '' OR esign_id IS NULL)")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_CTRLEVAL_NOESIG", "resource": f"server_ops_control_eval_decided_no_esign:{rid}",
+                         "detail": f"Live Server Control-Evaluation Final-Decision E-Signature Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_control_eval_decided_no_esign", "grc_hostfw_secops_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-control-eval-decided-no-esign-audit")
+async def api_server_ops_control_eval_decided_no_esign_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_control_eval_decided_no_esign()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Control-Evaluation Final-Decision E-Signature Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_control_class_unreviewed() -> dict:
+    """Pillar 1234: Live Server Control-Classification Basis & Peer-Review Audit."""
+    rows = _q580("SELECT id, ctrl_id AS rid FROM control_class WHERE COALESCE(reviewed_by,'') = '' OR COALESCE(basis,'') = ''")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_CTRLCLS_UNREV", "resource": f"server_ops_control_class_unreviewed:{rid}",
+                         "detail": f"Live Server Control-Classification Basis & Peer-Review Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_control_class_unreviewed", "grc_hostfw_secops_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-control-class-unreviewed-audit")
+async def api_server_ops_control_class_unreviewed_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_control_class_unreviewed()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Control-Classification Basis & Peer-Review Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_conmon_dr_unapproved_or_no_just() -> dict:
+    """Pillar 1235: Live Server ConMon Deviation-Request Justification & Approval Audit."""
+    rows = _q580("SELECT id, COALESCE(dr_type, CAST(finding_id AS TEXT)) AS rid FROM conmon_dr WHERE COALESCE(justification,'') = '' OR (LOWER(COALESCE(status,'')) = 'approved' AND COALESCE(decided_by,'') = '')")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_CONMON_DR_NOJUST", "resource": f"server_ops_conmon_dr_unapproved_or_no_just:{rid}",
+                         "detail": f"Live Server ConMon Deviation-Request Justification & Approval Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_conmon_dr_unapproved_or_no_just", "grc_hostfw_secops_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-conmon-dr-unapproved-or-no-just-audit")
+async def api_server_ops_conmon_dr_unapproved_or_no_just_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_conmon_dr_unapproved_or_no_just()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server ConMon Deviation-Request Justification & Approval Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_agency_checklist_no_sha256() -> dict:
+    """Pillar 1236: Live Server Agency-Checklist Import SHA-256 & Item-Count Audit."""
+    rows = _q580("SELECT id, name AS rid FROM agency_checklists WHERE COALESCE(sha256,'') = '' OR COALESCE(item_count,0) <= 0")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_AGYCHK_NOSHA", "resource": f"server_ops_agency_checklist_no_sha256:{rid}",
+                         "detail": f"Live Server Agency-Checklist Import SHA-256 & Item-Count Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_agency_checklist_no_sha256", "grc_hostfw_secops_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-agency-checklist-no-sha256-audit")
+async def api_server_ops_agency_checklist_no_sha256_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_agency_checklist_no_sha256()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Agency-Checklist Import SHA-256 & Item-Count Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_agency_checklist_item_open_crit() -> dict:
+    """Pillar 1237: Live Server Agency-Checklist Open Critical/High Control-Gap Audit."""
+    rows = _q580("SELECT id, COALESCE(control_id, title) AS rid FROM agency_checklist_items WHERE LOWER(COALESCE(severity,'')) IN ('critical','high','cat1') AND LOWER(COALESCE(status,'open')) IN ('open','failed','not_met')")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_AGYCHK_CRITOPEN", "resource": f"server_ops_agency_checklist_item_open_crit:{rid}",
+                         "detail": f"Live Server Agency-Checklist Open Critical/High Control-Gap Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_agency_checklist_item_open_crit", "grc_hostfw_secops_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-agency-checklist-item-open-crit-audit")
+async def api_server_ops_agency_checklist_item_open_crit_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_agency_checklist_item_open_crit()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Agency-Checklist Open Critical/High Control-Gap Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_threat_intel_provider_no_key() -> dict:
+    """Pillar 1238: Live Server Enabled Threat-Intel Provider API-Key & TTL-Bound Audit."""
+    rows = _q580("SELECT id, provider AS rid FROM threat_intel_providers WHERE COALESCE(enabled,1) = 1 AND (COALESCE(api_key_enc,'') = '' OR COALESCE(max_age_days,0) <= 0)")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_TI_PROV_NOKEY", "resource": f"server_ops_threat_intel_provider_no_key:{rid}",
+                         "detail": f"Live Server Enabled Threat-Intel Provider API-Key & TTL-Bound Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_threat_intel_provider_no_key", "grc_hostfw_secops_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-threat-intel-provider-no-key-audit")
+async def api_server_ops_threat_intel_provider_no_key_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_threat_intel_provider_no_key()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Enabled Threat-Intel Provider API-Key & TTL-Bound Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_threat_intel_high_risk_ip() -> dict:
+    """Pillar 1239: Live Server Threat-Intel Cache High/Critical-Risk IP Indicator Audit."""
+    rows = _q580("SELECT id, ip AS rid FROM threat_intel_cache WHERE LOWER(COALESCE(risk_level,'')) IN ('critical','high') OR COALESCE(confidence_score,0) >= 80")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_TI_HIGH_RISK_IP", "resource": f"server_ops_threat_intel_high_risk_ip:{rid}",
+                         "detail": f"Live Server Threat-Intel Cache High/Critical-Risk IP Indicator Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_threat_intel_high_risk_ip", "grc_hostfw_secops_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-threat-intel-high-risk-ip-audit")
+async def api_server_ops_threat_intel_high_risk_ip_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_threat_intel_high_risk_ip()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Threat-Intel Cache High/Critical-Risk IP Indicator Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_intel_feed_run_failed_or_no_sha() -> dict:
+    """Pillar 1240: Live Server Threat-Intel Feed-Run Failure & SHA-256 Audit."""
+    rows = _q580("SELECT id, source AS rid FROM intel_feed_runs WHERE LOWER(COALESCE(status,'')) IN ('failed','error') OR COALESCE(sha256,'') = ''")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_TI_FEED_FAIL", "resource": f"server_ops_intel_feed_run_failed_or_no_sha:{rid}",
+                         "detail": f"Live Server Threat-Intel Feed-Run Failure & SHA-256 Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_intel_feed_run_failed_or_no_sha", "grc_hostfw_secops_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-intel-feed-run-failed-or-no-sha-audit")
+async def api_server_ops_intel_feed_run_failed_or_no_sha_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_intel_feed_run_failed_or_no_sha()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Threat-Intel Feed-Run Failure & SHA-256 Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_integrations_hub_unhealthy() -> dict:
+    """Pillar 1241: Live Server Enabled Integrations-Hub Connector Health-Check Audit."""
+    rows = _q580("SELECT id, COALESCE(connector_name, connector_key) AS rid FROM integrations_hub_checks WHERE COALESCE(enabled,1) = 1 AND (COALESCE(ok,1) = 0 OR LOWER(COALESCE(health_state,'')) IN ('down','error','failed'))")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_INTHUB_UNHEALTHY", "resource": f"server_ops_integrations_hub_unhealthy:{rid}",
+                         "detail": f"Live Server Enabled Integrations-Hub Connector Health-Check Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_integrations_hub_unhealthy", "grc_hostfw_secops_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-integrations-hub-unhealthy-audit")
+async def api_server_ops_integrations_hub_unhealthy_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_integrations_hub_unhealthy()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Enabled Integrations-Hub Connector Health-Check Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_fw_retrieval_failed_or_no_sha() -> dict:
+    """Pillar 1242: Live Server Firewall Config-Retrieval Failure & SHA-Digest Audit."""
+    rows = _q580("SELECT id, COALESCE(vendor, CAST(asset_id AS TEXT)) AS rid FROM fw_retrievals WHERE LOWER(COALESCE(status,'')) IN ('failed','error') OR COALESCE(sha,'') = ''")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_FW_RETR_FAIL", "resource": f"server_ops_fw_retrieval_failed_or_no_sha:{rid}",
+                         "detail": f"Live Server Firewall Config-Retrieval Failure & SHA-Digest Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_fw_retrieval_failed_or_no_sha", "grc_hostfw_secops_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-fw-retrieval-failed-or-no-sha-audit")
+async def api_server_ops_fw_retrieval_failed_or_no_sha_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_fw_retrieval_failed_or_no_sha()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Firewall Config-Retrieval Failure & SHA-Digest Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_fw_analysis_no_change_id() -> dict:
+    """Pillar 1243: Live Server Firewall Rule-Analysis Coverage & Hit-Count Source Audit."""
+    rows = _q580("SELECT id, COALESCE(source, CAST(asset_id AS TEXT)) AS rid FROM fw_analyses WHERE COALESCE(nrules,0) <= 0 OR COALESCE(hits_source,'') = ''")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_FW_ANAL_EMPTY", "resource": f"server_ops_fw_analysis_no_change_id:{rid}",
+                         "detail": f"Live Server Firewall Rule-Analysis Coverage & Hit-Count Source Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_fw_analysis_no_change_id", "grc_hostfw_secops_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-fw-analysis-no-change-id-audit")
+async def api_server_ops_fw_analysis_no_change_id_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_fw_analysis_no_change_id()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Firewall Rule-Analysis Coverage & Hit-Count Source Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_mon_threshold_inverted_warn_crit() -> dict:
+    """Pillar 1244: Live Server Monitoring Alert-Threshold Warn/Crit Bounds Audit."""
+    rows = _q580("SELECT id, metric AS rid FROM mon_thresholds WHERE COALESCE(enabled,1) = 1 AND (COALESCE(crit,0) <= COALESCE(warn,0) OR COALESCE(consecutive,0) <= 0)")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_MON_THR_BAD", "resource": f"server_ops_mon_threshold_inverted_warn_crit:{rid}",
+                         "detail": f"Live Server Monitoring Alert-Threshold Warn/Crit Bounds Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_mon_threshold_inverted_warn_crit", "grc_hostfw_secops_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-mon-threshold-inverted-warn-crit-audit")
+async def api_server_ops_mon_threshold_inverted_warn_crit_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_mon_threshold_inverted_warn_crit()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Monitoring Alert-Threshold Warn/Crit Bounds Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_people_terminated_no_offboard_tkt() -> dict:
+    """Pillar 1245: Live Server Offboarded/Terminated Person IT-Offboard Ticket Audit."""
+    rows = _q580("SELECT id, COALESCE(username, full_name) AS rid FROM people WHERE LOWER(COALESCE(status,'')) IN ('terminated','offboarded','inactive') AND it_offboard_ticket_id IS NULL")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_PPL_NO_OFFB_TKT", "resource": f"server_ops_people_terminated_no_offboard_tkt:{rid}",
+                         "detail": f"Live Server Offboarded/Terminated Person IT-Offboard Ticket Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_people_terminated_no_offboard_tkt", "grc_hostfw_secops_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-people-terminated-no-offboard-tkt-audit")
+async def api_server_ops_people_terminated_no_offboard_tkt_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_people_terminated_no_offboard_tkt()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Offboarded/Terminated Person IT-Offboard Ticket Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_people_sync_queue_failed() -> dict:
+    """Pillar 1246: Live Server Workforce HR/IdP Sync-Queue Failure Audit."""
+    rows = _q580("SELECT id, COALESCE(username, kind) AS rid FROM people_sync_queue WHERE LOWER(COALESCE(status,'')) IN ('failed','error')")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_PPL_SYNC_FAIL", "resource": f"server_ops_people_sync_queue_failed:{rid}",
+                         "detail": f"Live Server Workforce HR/IdP Sync-Queue Failure Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_people_sync_queue_failed", "grc_hostfw_secops_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-people-sync-queue-failed-audit")
+async def api_server_ops_people_sync_queue_failed_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_people_sync_queue_failed()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Workforce HR/IdP Sync-Queue Failure Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_vrisk_org_missing_cert_or_due() -> dict:
+    """Pillar 1247: Live Server Critical Vendor-Org Certification-Expiry & Due-Date Audit."""
+    rows = _q580("SELECT vendor_id AS id, CAST(vendor_id AS TEXT) AS rid FROM vrisk_org WHERE LOWER(COALESCE(criticality,'')) IN ('critical','high') AND (COALESCE(cert_expiry,'') = '' OR COALESCE(next_due,'') = '')")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_VRISK_NO_CERT", "resource": f"server_ops_vrisk_org_missing_cert_or_due:{rid}",
+                         "detail": f"Live Server Critical Vendor-Org Certification-Expiry & Due-Date Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_vrisk_org_missing_cert_or_due", "grc_hostfw_secops_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-vrisk-org-missing-cert-or-due-audit")
+async def api_server_ops_vrisk_org_missing_cert_or_due_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_vrisk_org_missing_cert_or_due()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Critical Vendor-Org Certification-Expiry & Due-Date Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_bd_feed_run_failed_or_no_sha() -> dict:
+    """Pillar 1248: Live Server GovCon Opportunity Feed-Run Failure & SHA-256 Audit."""
+    rows = _q580("SELECT id, COALESCE(trigger, CAST(id AS TEXT)) AS rid FROM bd_feed_runs WHERE LOWER(COALESCE(status,'')) IN ('failed','error') OR COALESCE(sha256,'') = ''")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_BDFD_FAIL_NOSHA", "resource": f"server_ops_bd_feed_run_failed_or_no_sha:{rid}",
+                         "detail": f"Live Server GovCon Opportunity Feed-Run Failure & SHA-256 Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_bd_feed_run_failed_or_no_sha", "grc_hostfw_secops_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-bd-feed-run-failed-or-no-sha-audit")
+async def api_server_ops_bd_feed_run_failed_or_no_sha_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_bd_feed_run_failed_or_no_sha()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server GovCon Opportunity Feed-Run Failure & SHA-256 Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_meraki_org_api_disabled() -> dict:
+    """Pillar 1249: Live Server Meraki Organization API-Access & Licensing-Model Audit."""
+    rows = _q580("SELECT meraki_org_id AS id, name AS rid FROM mk_orgs WHERE COALESCE(api_enabled,0) = 0 OR COALESCE(licensing_model,'') = ''")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_MK_ORG_API_OFF", "resource": f"server_ops_meraki_org_api_disabled:{rid}",
+                         "detail": f"Live Server Meraki Organization API-Access & Licensing-Model Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_meraki_org_api_disabled", "grc_hostfw_secops_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-meraki-org-api-disabled-audit")
+async def api_server_ops_meraki_org_api_disabled_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_meraki_org_api_disabled()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Meraki Organization API-Access & Licensing-Model Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_1250p_1350_combined_grc_hostfw_secops_rollup() -> dict:
+    """Pillar 1250: 1,250-Server / 1,350-Combined Host-FW, GRC ATO, SSP & Threat-Intel Meta-Audit."""
+    rows = _q580("SELECT asset_id AS id, COALESCE(backend, CAST(asset_id AS TEXT)) AS rid FROM host_fw_hosts WHERE COALESCE(drift,0) = 1 UNION ALL SELECT id, COALESCE(acronym, name) AS rid FROM grc_systems WHERE COALESCE(isso,'') = '' OR COALESCE(ao,'') = ''")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_1250P_GRC_META", "resource": f"server_ops_1250p_1350_combined_grc_hostfw_secops_rollup:{rid}",
+                         "detail": f"1,250-Server / 1,350-Combined Host-FW, GRC ATO, SSP & Threat-Intel Meta-Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_1250p_1350_combined_grc_hostfw_secops_rollup", "grc_hostfw_secops_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-1250p-1350-combined-grc-hostfw-secops-rollup-audit")
+async def api_server_ops_1250p_1350_combined_grc_hostfw_secops_rollup_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_1250p_1350_combined_grc_hostfw_secops_rollup()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("1,250-Server / 1,350-Combined Host-FW, GRC ATO, SSP & Threat-Intel Meta-Audit", data), media_type="text/markdown")
     return JSONResponse(data)

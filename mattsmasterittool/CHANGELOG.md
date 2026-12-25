@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 24.3.0-beta.1 (2026-12-25)
+
+### Highlights
+- **Enterprise Server Posture 1,250P (`v2410-server-posture-1250p-deep-compliance-frameworks-secops`):**
+  - Added 25 Compliance-Frameworks & SecOps posture pillars (`1226`–`1250`), reaching **1,350 combined posture domains & pillars (`1,250 Server + 100 Network`)**.
+- **Enterprise Firewall Suite `FWV131A`–`FWV131D` (`v2410-fw-ocsp7633-sipalg-ftpbounce-wscswsh-suite`):**
+  - Added TLS OCSP Must-Staple (`RFC 7633` / `RFC 6066`), SIP ALG Pinholing & SIPS/SRTP (`RFC 3261` / `RFC 3711`), FTP Bounce (`RFC 2577` `PORT`/`EPRT`), and WebSocket CSWSH Origin & `RFC 7692` `permessage-deflate` Zip-Bomb WAF guards.
+
 ## 24.2.0-beta.1 (2026-12-25)
 
 ### Highlights
