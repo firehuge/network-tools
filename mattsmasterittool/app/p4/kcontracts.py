@@ -428,9 +428,32 @@ CREATE TABLE IF NOT EXISTS k_supply_origin_889 (
 """
 
 
+CLOSEOUT_CLAIMS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_contract_closeout_pkg (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER NOT NULL,
+    contract_type TEXT NOT NULL DEFAULT 'FFP',
+    physical_complete_ts TEXT DEFAULT '',
+    closeout_status TEXT NOT NULL DEFAULT 'in_closeout',
+    release_of_claims_signed INTEGER NOT NULL DEFAULT 0,
+    final_patent_dd882_filed INTEGER NOT NULL DEFAULT 0,
+    final_property_cleared INTEGER NOT NULL DEFAULT 0,
+    final_voucher_submitted INTEGER NOT NULL DEFAULT 0,
+    final_rates_settled INTEGER NOT NULL DEFAULT 0,
+    quick_closeout_eligible INTEGER NOT NULL DEFAULT 0,
+    fee_holdback_dollars REAL NOT NULL DEFAULT 0.0,
+    open_rea_cda_claim_dollars REAL NOT NULL DEFAULT 0.0,
+    notes TEXT DEFAULT '',
+    created_ts TEXT DEFAULT (datetime('now'))
+);
+"""
+
+
 def migrate():
     with conn() as c:
         c.executescript(SCHEMA)
+        c.executescript(CLOSEOUT_CLAIMS_SCHEMA)
         c.executescript(SUPPLY_ORIGIN_889_SCHEMA)
         c.executescript(IP_DATA_RIGHTS_SCHEMA)
         c.executescript(ETHICS_COMPLIANCE_SCHEMA)
@@ -8660,6 +8683,357 @@ def api_contracts_supply_origin_889_audit(request: Request):
             render_supply_origin_889_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-supply-origin-889-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+CLOSEOUT_WINDOWS = {"FFP": 180, "TM": 600, "COST_PLUS": 1095}
+
+
+CLOSEOUT_CLAIMS_REFERENCES = [
+    {"citation": "FAR 4.804-1", "title": "Closeout by the Office Administering the Contract", "relevance": "Closeout time standards from physical completion: 6 months (180 days) for fixed-price, 20 months (600 days) for time-and-materials and labor-hour, 36 months (1,095 days) for cost-reimbursement contracts"},
+    {"citation": "FAR 52.216-7(h)", "title": "Allowable Cost and Payment - Final Payment (Release of Claims)", "relevance": "Final payment is conditioned on the contractor executing and delivering a release of claims"},
+    {"citation": "FAR 42.708", "title": "Quick-Closeout Procedure", "relevance": "Contracting officer may close cost-reimbursement, time-and-materials and labor-hour contracts before final indirect rates are settled when the unsettled amounts are immaterial"},
+    {"citation": "FAR 45.6", "title": "Reporting, Reutilization, and Disposal (Government Property)", "relevance": "Final property inventory and plant clearance must be completed before contract closeout"},
+    {"citation": "FAR 33.2", "title": "Disputes and Appeals (Contract Disputes Act)", "relevance": "Open requests for equitable adjustment and CDA claims must be resolved before final closeout"},
+    {"citation": "DD Form 882", "title": "Report of Inventions and Subcontracts", "relevance": "Final patent / invention report required at contract completion"},
+    {"citation": "DD Form 1594", "title": "Contract Completion Statement", "relevance": "Administrative closeout completion statement issued once all closeout actions are done"},
+]
+
+
+def ensure_closeout_claims_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(CLOSEOUT_CLAIMS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _co_int(v, default: int = 0) -> int:
+    try:
+        return int(v if v is not None else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def _co_date(v):
+    s = str(v or "").strip()
+    if not s:
+        return None
+    try:
+        return dt.date.fromisoformat(s[:10])
+    except ValueError:
+        return None
+
+
+def _co_type(v) -> str:
+    s = str(v or "").strip().upper().replace("&", "").replace("-", "_").replace(" ", "_").replace("/", "_")
+    while "__" in s:
+        s = s.replace("__", "_")
+    if s in ("TM", "T_M", "TIME_AND_MATERIALS", "TIME_MATERIALS", "LH", "LABOR_HOUR"):
+        return "TM"
+    if s in ("COST_PLUS", "COSTPLUS", "COST", "CPFF", "CPAF", "CPIF", "COST_REIMBURSEMENT"):
+        return "COST_PLUS"
+    if s in ("FFP", "FIRM_FIXED_PRICE", "FIXED_PRICE", "FP"):
+        return "FFP"
+    return s or "FFP"
+
+
+_CO_REMEDIATION = {
+    "open_rea_cda_dispute_blocking_closeout": ("Negotiate and settle the open REA / CDA claim (or obtain a final decision and document the appeal status) so the contract can proceed to closeout.", "FAR 33.2"),
+    "far_4_804_closeout_overdue": ("Escalate the overdue closeout to the contracting officer and contract administration office; complete the remaining closeout checklist and issue the DD Form 1594 completion statement.", "FAR 4.804-1"),
+    "missing_release_of_claims": ("Prepare, execute and deliver the contractor release of claims required for final payment.", "FAR 52.216-7(h)"),
+    "missing_final_property_clearance": ("Submit the final government property inventory and complete plant clearance so the property administrator can issue clearance.", "FAR 45.6"),
+    "final_voucher_missing_holdback_trapped": ("Prepare and submit the final voucher / final invoice with the release of claims to bill and reclaim the held-back fee.", "FAR 52.216-7(h)"),
+    "final_indirect_rates_unsettled": ("Submit or settle final indirect cost rate proposals with DCAA / the cognizant contracting officer, or evaluate FAR 42.708 quick-closeout eligibility.", "FAR 42.708"),
+    "quick_closeout_opportunity_unclaimed": ("Request FAR 42.708 quick-closeout using negotiated quick-closeout rates so the contract can close before final indirect rates are settled and the held-back fee can be billed.", "FAR 42.708"),
+    "missing_dd882_patent_report": ("File the final DD Form 882 Report of Inventions and Subcontracts with the contracting officer.", "DD Form 882"),
+}
+
+
+_CO_ORDER = list(_CO_REMEDIATION)
+
+
+def build_closeout_claims_audit(contract_id: int = 0, contract_type: str = "") -> dict:
+    """Audit FAR 4.804 contract closeout: statutory closeout windows, release of claims, DD-882, property clearance, final voucher and fee holdback, final indirect rates / FAR 42.708 quick-closeout, and open REA / CDA disputes."""
+    ensure_closeout_claims_table()
+    now_s = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    today = dt.date.today()
+    cid_filter = max(0, _co_int(contract_id, 0))
+    type_filter = _co_type(contract_type) if str(contract_type or "").strip() else ""
+
+    rows = _safe_rows(
+        "SELECT id, org_id, contract_id, contract_type, physical_complete_ts, closeout_status, release_of_claims_signed, "
+        "final_patent_dd882_filed, final_property_cleared, final_voucher_submitted, final_rates_settled, quick_closeout_eligible, "
+        "fee_holdback_dollars, open_rea_cda_claim_dollars, notes FROM k_contract_closeout_pkg ORDER BY contract_id, id"
+    )
+    cmap = {int(r["id"]): r for r in _safe_rows("SELECT id, name, contract_no, status FROM fin_customer_contracts")}
+    if cid_filter > 0:
+        rows = [r for r in rows if _co_int(r.get("contract_id"), 0) == cid_filter]
+    if type_filter:
+        rows = [r for r in rows if _co_type(r.get("contract_type")) == type_filter]
+
+    def cinfo(cid):
+        c = cmap.get(cid) or {}
+        return {
+            "contract_no": str(c.get("contract_no") or ""),
+            "contract_name": str(c.get("name") or (f"Contract #{cid}" if cid else "Unassigned")),
+        }
+
+    findings: list[dict] = []
+    packages: list[dict] = []
+    by_contract: dict[int, dict] = {}
+    trapped = 0.0
+    open_claims = 0.0
+    unlockable = 0.0
+    overdue_count = 0
+    closed_count = 0
+
+    for r in rows:
+        pid = int(r["id"])
+        cid = _co_int(r.get("contract_id"), 0)
+        ctype = _co_type(r.get("contract_type"))
+        window = CLOSEOUT_WINDOWS.get(ctype, 180)
+        status = str(r.get("closeout_status") or "in_closeout").strip().lower()
+        is_closed = status == "closed"
+        pc = _co_date(r.get("physical_complete_ts"))
+        elapsed = (today - pc).days if pc is not None else None
+        rel = 1 if _co_int(r.get("release_of_claims_signed"), 0) == 1 else 0
+        pat = 1 if _co_int(r.get("final_patent_dd882_filed"), 0) == 1 else 0
+        prop = 1 if _co_int(r.get("final_property_cleared"), 0) == 1 else 0
+        vouch = 1 if _co_int(r.get("final_voucher_submitted"), 0) == 1 else 0
+        rates = 1 if _co_int(r.get("final_rates_settled"), 0) == 1 else 0
+        quick = 1 if _co_int(r.get("quick_closeout_eligible"), 0) == 1 else 0
+        hold = _safe_float(r.get("fee_holdback_dollars"))
+        rea = _safe_float(r.get("open_rea_cda_claim_dollars"))
+        ci = cinfo(cid)
+        label = ci["contract_no"] or ci["contract_name"]
+        row_codes: list[str] = []
+        row_sev: list[str] = []
+
+        def add(severity, code, detail, clause):
+            f = {"severity": severity, "code": code, "package_id": pid, "contract_id": cid or None,
+                 "contract_type": ctype, "closeout_status": status, "detail": detail, "clause": clause,
+                 "fee_holdback_dollars": round(hold, 2), "open_rea_cda_claim_dollars": round(rea, 2)}
+            f.update(ci)
+            findings.append(f)
+            row_codes.append(code)
+            row_sev.append(severity)
+
+        overdue = False
+        days_over = None
+        if not is_closed and elapsed is not None and elapsed > window:
+            overdue = True
+            days_over = elapsed - window
+            add("CRITICAL", "far_4_804_closeout_overdue",
+                f"{label}: {ctype} closeout is {elapsed} day(s) past physical completion, exceeding the FAR 4.804-1 {window}-day window by {days_over} day(s)",
+                "FAR 4.804-1")
+        if not is_closed and rel == 0:
+            add("HIGH", "missing_release_of_claims", f"{label}: contractor release of claims is not signed", "FAR 52.216-7(h)")
+        if not is_closed and pat == 0:
+            add("MEDIUM", "missing_dd882_patent_report", f"{label}: final DD Form 882 Report of Inventions and Subcontracts is not filed", "DD Form 882")
+        if not is_closed and prop == 0:
+            add("HIGH", "missing_final_property_clearance", f"{label}: final government property clearance is not complete", "FAR 45.6")
+        if not is_closed and ctype in ("TM", "COST_PLUS") and rates == 0:
+            if quick == 1:
+                add("MEDIUM", "quick_closeout_opportunity_unclaimed",
+                    f"{label}: final indirect rates are unsettled but the contract is eligible for FAR 42.708 quick-closeout; ${hold:,.2f} fee holdback can be unlocked",
+                    "FAR 42.708")
+            else:
+                add("HIGH", "final_indirect_rates_unsettled", f"{label}: final indirect cost rates are unsettled and the contract is not marked quick-closeout eligible", "FAR 42.708")
+        if not is_closed and vouch == 0 and hold > 0:
+            add("HIGH", "final_voucher_missing_holdback_trapped", f"{label}: final voucher is not submitted; ${hold:,.2f} fee holdback remains trapped", "FAR 52.216-7(h)")
+        if rea > 0 or status == "disputed":
+            amt = f" of ${rea:,.2f}" if rea > 0 else ""
+            add("CRITICAL", "open_rea_cda_dispute_blocking_closeout", f"{label}: open REA / CDA dispute{amt} is blocking closeout", "FAR 33.2")
+
+        if overdue:
+            overdue_count += 1
+        if is_closed:
+            closed_count += 1
+        else:
+            trapped += hold
+            if quick == 1 and rates == 0:
+                unlockable += hold
+        open_claims += rea
+
+        bc = by_contract.setdefault(cid, {
+            "contract_id": cid or None, **ci, "packages": 0, "contract_types": [], "closed_packages": 0,
+            "trapped_holdback_dollars": 0.0, "open_rea_cda_dollars": 0.0, "quick_closeout_unlockable_dollars": 0.0,
+            "overdue_closeouts": 0, "critical": 0, "high": 0, "medium": 0,
+        })
+        bc["packages"] += 1
+        if ctype not in bc["contract_types"]:
+            bc["contract_types"].append(ctype)
+        if is_closed:
+            bc["closed_packages"] += 1
+        else:
+            bc["trapped_holdback_dollars"] += hold
+            if quick == 1 and rates == 0:
+                bc["quick_closeout_unlockable_dollars"] += hold
+        bc["open_rea_cda_dollars"] += rea
+        if overdue:
+            bc["overdue_closeouts"] += 1
+        for s in row_sev:
+            bc[s.lower()] += 1
+
+        packages.append({
+            "package_id": pid, "contract_id": cid or None, **ci, "contract_type": ctype,
+            "physical_complete": pc.isoformat() if pc else "", "days_since_physical_completion": elapsed,
+            "closeout_window_days": window,
+            "closeout_due": (pc + dt.timedelta(days=window)).isoformat() if pc else "",
+            "days_overdue": days_over, "overdue": overdue, "closeout_status": status,
+            "release_of_claims_signed": rel, "final_patent_dd882_filed": pat, "final_property_cleared": prop,
+            "final_voucher_submitted": vouch, "final_rates_settled": rates, "quick_closeout_eligible": quick,
+            "fee_holdback_dollars": round(hold, 2), "open_rea_cda_claim_dollars": round(rea, 2),
+            "notes": str(r.get("notes") or ""), "finding_codes": row_codes,
+        })
+
+    order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2}
+    findings.sort(key=lambda f: (order.get(f["severity"], 9), f["contract_name"], f["package_id"]))
+    crit = sum(1 for f in findings if f["severity"] == "CRITICAL")
+    high = sum(1 for f in findings if f["severity"] == "HIGH")
+    med = sum(1 for f in findings if f["severity"] == "MEDIUM")
+    score = round(max(0.0, min(100.0, 100.0 - 20.0 * crit - 10.0 * high - 4.0 * med)), 1)
+    grade = _letter_grade(score)
+    if crit:
+        risk = "Critical \u2014 Overdue / Disputed Closeout"
+    elif high or med:
+        risk = "Elevated"
+    else:
+        risk = "Low"
+    n = len(rows)
+    trapped = round(trapped, 2)
+    open_claims = round(open_claims, 2)
+    unlockable = round(unlockable, 2)
+
+    remediation = []
+    for cde in _CO_ORDER:
+        hits = [f for f in findings if f["code"] == cde]
+        if hits:
+            action, clause = _CO_REMEDIATION[cde]
+            remediation.append({
+                "priority": 0, "code": cde, "severity": hits[0]["severity"], "affected_findings": len(hits),
+                "contracts": sorted({h["contract_name"] for h in hits}),
+                "fee_holdback_dollars": round(sum({h["package_id"]: h["fee_holdback_dollars"] for h in hits}.values()), 2),
+                "action": action, "clause": clause,
+            })
+    remediation.sort(key=lambda x: order.get(x["severity"], 9))
+    for i, x in enumerate(remediation, 1):
+        x["priority"] = i
+
+    contracts_out = []
+    for bc in sorted(by_contract.values(), key=lambda x: (x["contract_id"] or 0)):
+        for k in ("trapped_holdback_dollars", "open_rea_cda_dollars", "quick_closeout_unlockable_dollars"):
+            bc[k] = round(bc[k], 2)
+        contracts_out.append(bc)
+
+    return {
+        "generated_at": now_s,
+        "contract_id_filter": cid_filter or None,
+        "contract_type_filter": type_filter or None,
+        "closeout_windows_days": dict(CLOSEOUT_WINDOWS),
+        "closeout_readiness_score": score,
+        "grade": grade,
+        "closeout_risk_level": risk,
+        "total_trapped_holdback_dollars": trapped,
+        "total_open_rea_cda_dollars": open_claims,
+        "overdue_closeout_count": overdue_count,
+        "quick_closeout_unlockable_dollars": unlockable,
+        "summary": {
+            "packages_audited": n,
+            "contracts_audited": len(by_contract),
+            "closed_packages": closed_count,
+            "open_packages": n - closed_count,
+            "overdue_closeout_count": overdue_count,
+            "total_trapped_holdback_dollars": trapped,
+            "total_open_rea_cda_dollars": open_claims,
+            "quick_closeout_unlockable_dollars": unlockable,
+            "closeout_readiness_score": score,
+            "grade": grade,
+            "closeout_risk_level": risk,
+            "findings_total": len(findings),
+            "critical_findings": crit,
+            "high_findings": high,
+            "medium_findings": med,
+        },
+        "by_contract": contracts_out,
+        "packages": packages,
+        "findings": findings[:300],
+        "remediation_plan": remediation,
+        "references": CLOSEOUT_CLAIMS_REFERENCES,
+    }
+
+
+def render_closeout_claims_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    lines = [
+        f"# Executive Contract Closeout, Holdback Reclaim & Claims Report \u2014 Grade {rep['grade']} ({rep['closeout_readiness_score']}/100)",
+        f"- Generated: {rep['generated_at']}",
+        f"- Closeout Risk Level: **{rep['closeout_risk_level']}**",
+        f"- Packages Audited: {s['packages_audited']} across {s['contracts_audited']} contract(s) ({s['closed_packages']} closed, {s['open_packages']} open)",
+        f"- Overdue Closeouts (FAR 4.804-1): {rep['overdue_closeout_count']}",
+        f"- Trapped Fee Holdback: **${rep['total_trapped_holdback_dollars']:,.2f}**",
+        f"- Quick-Closeout Unlockable Holdback (FAR 42.708): **${rep['quick_closeout_unlockable_dollars']:,.2f}**",
+        f"- Open REA / CDA Claims: **${rep['total_open_rea_cda_dollars']:,.2f}**",
+        f"- Findings: {s['critical_findings']} critical, {s['high_findings']} high, {s['medium_findings']} medium",
+    ]
+    if rep.get("contract_id_filter"):
+        lines.append(f"- Contract Filter: {rep['contract_id_filter']}")
+    if rep.get("contract_type_filter"):
+        lines.append(f"- Contract Type Filter: {rep['contract_type_filter']}")
+    if rep["by_contract"]:
+        lines.extend(["", "## Closeout by Contract", "", "| Contract | Types | Packages | Closed | Overdue | Trapped Holdback | Quick-Closeout Unlockable | Open REA / CDA | Critical | High | Medium |", "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|"])
+        for b in rep["by_contract"]:
+            lines.append(
+                f"| {b['contract_no'] or b['contract_name']} | {', '.join(b['contract_types'])} | {b['packages']} | {b['closed_packages']} | {b['overdue_closeouts']} | "
+                f"${b['trapped_holdback_dollars']:,.2f} | ${b['quick_closeout_unlockable_dollars']:,.2f} | ${b['open_rea_cda_dollars']:,.2f} | {b['critical']} | {b['high']} | {b['medium']} |"
+            )
+    if rep["packages"]:
+        yn = lambda v: "Yes" if v else "No"
+        lines.extend(["", "## Closeout Package Register", "", "| Contract | Type | Status | Physical Complete | Window (days) | Days Elapsed | Release of Claims | DD-882 | Property Cleared | Final Voucher | Rates Settled | Quick-Closeout Eligible | Holdback | Open REA / CDA |", "|---|---|---|---|---:|---:|---|---|---|---|---|---|---:|---:|"])
+        for p in rep["packages"]:
+            lines.append(
+                f"| {p['contract_no'] or p['contract_name']} | {p['contract_type']} | {p['closeout_status']} | {p['physical_complete'] or '-'} | {p['closeout_window_days']} | "
+                f"{p['days_since_physical_completion'] if p['days_since_physical_completion'] is not None else '-'} | {yn(p['release_of_claims_signed'])} | {yn(p['final_patent_dd882_filed'])} | "
+                f"{yn(p['final_property_cleared'])} | {yn(p['final_voucher_submitted'])} | {yn(p['final_rates_settled'])} | {yn(p['quick_closeout_eligible'])} | "
+                f"${p['fee_holdback_dollars']:,.2f} | ${p['open_rea_cda_claim_dollars']:,.2f} |"
+            )
+    lines.extend(["", "## Findings"])
+    if rep["findings"]:
+        lines.extend(["", "| Severity | Code | Contract | Type | Detail | Clause |", "|---|---|---|---|---|---|"])
+        for f in rep["findings"]:
+            lines.append(f"| {f['severity']} | {f['code']} | {f['contract_no'] or f['contract_name']} | {f['contract_type']} | {f['detail']} | {f['clause']} |")
+    else:
+        lines.append("No findings. Contract closeout packages meet the audited checks.")
+    lines.extend(["", "## Remediation Checklist"])
+    if rep["remediation_plan"]:
+        for x in rep["remediation_plan"]:
+            lines.append(f"- [ ] {x['priority']}. **[{x['severity']}] {x['code']}** ({x['affected_findings']} finding(s), {x['clause']}): {x['action']}")
+    else:
+        lines.append("No remediation required.")
+    lines.extend(["", "## References"])
+    for x in rep["references"]:
+        lines.append(f"- **{x['citation']}** \u2014 {x['title']}: {x['relevance']}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/closeout-claims-audit")
+def api_contracts_closeout_claims_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    try:
+        cid = int(p.get("contract_id") or 0)
+    except Exception:
+        cid = 0
+    ctype = str(p.get("contract_type") or "").strip()
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_closeout_claims_audit(contract_id=cid, contract_type=ctype)
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_closeout_claims_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-closeout-claims-audit.md"'},
         )
     return JSONResponse(rep)
 

@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 1.9.0-beta.1 (2026-12-24)
+- Added East-West Microsegmentation & Zero-Trust Lateral-Movement Auditor (`POST /api/v1/network/microseg-east-west/audit` & `.md`, NIST SP 800-207 / CISA ZTMM).
+
 ## 1.8.0-beta.1 (2026-12-24)
 - Added Buy American Act (FAR 52.225-1), Trade Agreements Act (TAA FAR 52.225-5), NDAA Section 889 Parts A & B (FAR 52.204-25) & Specialty Metals (DFARS 252.225-7009) Supply-Chain Origin Auditor (`GET /api/v1/contracts/supply-origin-889-audit`, JSON & Markdown, `seed_150_supply_origin_889_demo`).
 - Added Network Telemetry, NetFlow/IPFIX, sFlow, SPAN/TAP & NDR Readiness Auditor (`POST /api/v1/network/netflow-ndr/audit` & `.md`, OMB M-21-31 / NIST SI-4).
