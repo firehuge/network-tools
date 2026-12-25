@@ -617,6 +617,8 @@ def migrate():
         c.executescript(PKI_KMS_HSM_KEYSTORES_SCHEMA)
 
 
+        c.executescript(SOC_SIEM_M2131_PROGRAMS_SCHEMA)
+
 # ---------------- access ----------------
 def _gate(u):
     if not (R.has_role(u, "Contracts", "Executive") or R.has_role(u, "Finance", "PM")):
@@ -35265,5 +35267,378 @@ def api_contracts_pki_kms_hsm_pqc_agility_audit(request: Request):
             render_pki_kms_hsm_pqc_agility_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-pki-kms-hsm-pqc-agility-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+# ---------------- v17.80 enterprise SOC MTTD/MTTR, SIEM log-retention (OMB M-21-31 EL1-EL3), SOAR playbook automation & threat-hunting cadence governance ----------------
+
+SOC_SIEM_M2131_PROGRAMS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_soc_siem_m2131_programs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER,
+    program_code TEXT NOT NULL,
+    program_name TEXT NOT NULL,
+    soc_owner TEXT,
+    siem_platform TEXT,
+    m2131_target_tier TEXT NOT NULL DEFAULT 'EL1',
+    m2131_achieved_tier TEXT NOT NULL DEFAULT 'EL0',
+    active_retention_months INTEGER NOT NULL DEFAULT 0,
+    cold_retention_months INTEGER NOT NULL DEFAULT 0,
+    tamper_evident_signing INTEGER NOT NULL DEFAULT 0,
+    soc_24x7_staffed INTEGER NOT NULL DEFAULT 0,
+    mttd_target_minutes INTEGER NOT NULL DEFAULT 0,
+    mttd_actual_minutes INTEGER NOT NULL DEFAULT 0,
+    mttr_target_minutes INTEGER NOT NULL DEFAULT 0,
+    mttr_actual_minutes INTEGER NOT NULL DEFAULT 0,
+    soar_automated_pct REAL NOT NULL DEFAULT 0,
+    false_positive_rate_pct REAL NOT NULL DEFAULT 0,
+    last_threat_hunt_date TEXT,
+    open_crit_unacknowledged INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'active',
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (org_id, program_code)
+);
+"""
+
+
+SOC_SIEM_M2131_TIER_RANK = {"EL0": 0, "EL1": 1, "EL2": 2, "EL3": 3}
+
+
+SOC_SIEM_M2131_PROGRAM_STATUSES = ("active", "remediation", "archived")
+
+
+SOC_SIEM_M2131_ACTIVE_MIN_MONTHS = 12
+
+
+SOC_SIEM_M2131_COLD_MIN_MONTHS = 18
+
+
+SOC_SIEM_M2131_HUNT_MAX_DAYS = 90
+
+
+SOC_SIEM_M2131_CROSSWALK_IDS = [
+    "OMB-M-21-31-EL1-EL3",
+    "NIST-SP-800-92-LogMgmt",
+    "NIST-SP-800-61r3-IncidentResponse",
+    "NIST-CSF-2-0-DE-AE",
+    "NIST-CSF-2-0-RS-AN",
+    "ISO-27001-A-8-15-A-8-16",
+    "SOC-2-CC7-2-CC7-4",
+]
+
+
+def ensure_soc_siem_m2131_programs_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(SOC_SIEM_M2131_PROGRAMS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _soc_siem_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def _soc_siem_float(v, default: float = 0.0) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def _soc_siem_tier(v, default: str) -> str:
+    t = str(v or "").strip().upper()
+    return t if t in SOC_SIEM_M2131_TIER_RANK else default
+
+
+def build_soc_siem_omb_m2131_log_audit(tier: str = "", status: str = "", active_retention_gap=None,
+                                       mttd_breach=None, mttr_breach=None, hunt_overdue=None) -> dict:
+    """Audit enterprise SOC / SIEM programs for OMB M-21-31 event-logging maturity (EL1-EL3), active and cold log retention, tamper-evident log signing, 24x7 SOC staffing, MTTD / MTTR against target, SOAR playbook automation, false-positive rate, threat-hunting cadence and unacknowledged critical alerts."""
+    ensure_soc_siem_m2131_programs_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    tier_filter = str(tier or "").strip().upper()
+    if tier_filter not in ("EL1", "EL2", "EL3"):
+        tier_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in SOC_SIEM_M2131_PROGRAM_STATUSES:
+        status_filter = ""
+    active_gap_filter = _vt_bool_filter(active_retention_gap)
+    mttd_filter = _vt_bool_filter(mttd_breach)
+    mttr_filter = _vt_bool_filter(mttr_breach)
+    hunt_filter = _vt_bool_filter(hunt_overdue)
+
+    rows = _safe_rows(
+        "SELECT id, org_id, program_code, program_name, soc_owner, siem_platform, "
+        "m2131_target_tier, m2131_achieved_tier, active_retention_months, cold_retention_months, "
+        "tamper_evident_signing, soc_24x7_staffed, mttd_target_minutes, mttd_actual_minutes, "
+        "mttr_target_minutes, mttr_actual_minutes, soar_automated_pct, false_positive_rate_pct, "
+        "last_threat_hunt_date, open_crit_unacknowledged, status, notes, created_at, updated_at "
+        "FROM k_soc_siem_m2131_programs ORDER BY program_code, id"
+    )
+
+    programs: list[dict] = []
+    for r in rows:
+        code = str(r.get("program_code") or "").strip()
+        name = str(r.get("program_name") or "").strip()
+        label = f"{code} {name}".strip()
+        target = _soc_siem_tier(r.get("m2131_target_tier"), "EL1")
+        achieved = _soc_siem_tier(r.get("m2131_achieved_tier"), "EL0")
+        active_m = max(0, _ci_int(r.get("active_retention_months"), 0))
+        cold_m = max(0, _ci_int(r.get("cold_retention_months"), 0))
+        signing = 1 if _bcp_flag(r.get("tamper_evident_signing"), 0) else 0
+        staffed = 1 if _bcp_flag(r.get("soc_24x7_staffed"), 0) else 0
+        mttd_t = max(0, _ci_int(r.get("mttd_target_minutes"), 0))
+        mttd_a = max(0, _ci_int(r.get("mttd_actual_minutes"), 0))
+        mttr_t = max(0, _ci_int(r.get("mttr_target_minutes"), 0))
+        mttr_a = max(0, _ci_int(r.get("mttr_actual_minutes"), 0))
+        soar = _soc_siem_float(r.get("soar_automated_pct"), 0.0)
+        fp = _soc_siem_float(r.get("false_positive_rate_pct"), 0.0)
+        open_crit = max(0, _ci_int(r.get("open_crit_unacknowledged"), 0))
+        pstatus = str(r.get("status") or "active").strip().lower() or "active"
+
+        hunt_raw = str(r.get("last_threat_hunt_date") or "").strip()
+        hunt_d = _vt_date(hunt_raw)
+        days_hunt = (today - hunt_d).days if hunt_d is not None else None
+        hunt_is_overdue = days_hunt is None or days_hunt > SOC_SIEM_M2131_HUNT_MAX_DAYS
+
+        tier_gap = SOC_SIEM_M2131_TIER_RANK[achieved] < SOC_SIEM_M2131_TIER_RANK[target]
+        active_gap = active_m < SOC_SIEM_M2131_ACTIVE_MIN_MONTHS
+        cold_gap = cold_m < SOC_SIEM_M2131_COLD_MIN_MONTHS
+        mttd_over = mttd_a > mttd_t
+        mttr_over = mttr_a > mttr_t
+        mttd_severe = mttd_a > mttd_t * 1.5
+        mttr_severe = mttr_a > mttr_t * 1.5
+
+        found: list[dict] = []
+
+        def add(severity, fcode, crosswalk, detail):
+            found.append({"severity": severity, "code": fcode, "crosswalk_id": crosswalk, "detail": detail})
+
+        if tier_gap:
+            add("critical", "soc_m2131_tier_below_target", "OMB-M-21-31-EL1-EL3",
+                f"{label}: OMB M-21-31 event-logging maturity {achieved} is below the target tier {target}")
+        if active_gap:
+            add("critical", "soc_m2131_active_retention_below_12_months", "OMB-M-21-31-EL1-EL3",
+                f"{label}: active (hot) log retention {active_m} month(s) is below the OMB M-21-31 minimum of 12 months")
+        if cold_gap:
+            add("critical", "soc_m2131_cold_retention_below_18_months", "OMB-M-21-31-EL1-EL3",
+                f"{label}: cold log retention {cold_m} month(s) is below the OMB M-21-31 minimum of 18 months")
+        if signing == 0:
+            add("critical", "soc_siem_logs_not_tamper_evident", "NIST-SP-800-92-LogMgmt",
+                f"{label}: SIEM logs are not protected by tamper-evident signing or integrity sealing")
+        if staffed == 0:
+            add("critical", "soc_not_24x7_staffed", "NIST-CSF-2-0-DE-AE",
+                f"{label}: SOC is not staffed 24x7 for continuous monitoring and detection")
+        if mttd_severe:
+            add("critical", "soc_mttd_severe_breach", "NIST-CSF-2-0-DE-AE",
+                f"{label}: mean time to detect {mttd_a} minute(s) exceeds 1.5x the target of {mttd_t} minute(s)")
+        if mttr_severe:
+            add("critical", "soc_mttr_severe_breach", "NIST-SP-800-61r3-IncidentResponse",
+                f"{label}: mean time to respond {mttr_a} minute(s) exceeds 1.5x the target of {mttr_t} minute(s)")
+        if open_crit > 0:
+            add("critical", "soc_open_critical_alerts_unacknowledged", "SOC-2-CC7-2-CC7-4",
+                f"{label}: {open_crit} critical alert(s) remain unacknowledged")
+        if mttd_over and not mttd_severe:
+            add("high", "soc_mttd_above_target", "NIST-CSF-2-0-DE-AE",
+                f"{label}: mean time to detect {mttd_a} minute(s) is above the target of {mttd_t} minute(s)")
+        if mttr_over and not mttr_severe:
+            add("high", "soc_mttr_above_target", "NIST-SP-800-61r3-IncidentResponse",
+                f"{label}: mean time to respond {mttr_a} minute(s) is above the target of {mttr_t} minute(s)")
+        if soar < 40.0:
+            add("medium", "soc_soar_automation_below_40_pct", "NIST-CSF-2-0-RS-AN",
+                f"{label}: SOAR playbook automation {soar}% is below 40%")
+        if fp > 25.0:
+            add("medium", "soc_false_positive_rate_above_25_pct", "ISO-27001-A-8-15-A-8-16",
+                f"{label}: alert false-positive rate {fp}% is above 25%")
+        if hunt_is_overdue:
+            if days_hunt is None:
+                add("medium", "soc_threat_hunt_overdue_90d", "NIST-CSF-2-0-DE-AE",
+                    f"{label}: threat-hunting cadence overdue (last threat hunt date missing; hunts required at least every 90 days)")
+            else:
+                add("medium", "soc_threat_hunt_overdue_90d", "NIST-CSF-2-0-DE-AE",
+                    f"{label}: threat-hunting cadence overdue (last hunt {days_hunt} day(s) ago; hunts required at least every 90 days)")
+
+        fail_hit = (tier_gap or active_gap or cold_gap or signing == 0 or staffed == 0
+                    or mttd_severe or mttr_severe or open_crit > 0)
+        warn_hit = (mttd_over or mttr_over or soar < 40.0 or fp > 25.0 or hunt_is_overdue)
+        if fail_hit:
+            verdict = "fail"
+        elif warn_hit:
+            verdict = "warn"
+        else:
+            verdict = "pass"
+
+        programs.append({
+            "program_id": int(r["id"]), "org_id": r.get("org_id"),
+            "program_code": code, "program_name": name,
+            "soc_owner": str(r.get("soc_owner") or "").strip(),
+            "siem_platform": str(r.get("siem_platform") or "").strip(),
+            "m2131_target_tier": target,
+            "m2131_achieved_tier": achieved,
+            "tier_gap": bool(tier_gap),
+            "active_retention_months": active_m,
+            "cold_retention_months": cold_m,
+            "active_retention_gap": bool(active_gap),
+            "cold_retention_gap": bool(cold_gap),
+            "tamper_evident_signing": signing,
+            "soc_24x7_staffed": staffed,
+            "mttd_target_minutes": mttd_t,
+            "mttd_actual_minutes": mttd_a,
+            "mttr_target_minutes": mttr_t,
+            "mttr_actual_minutes": mttr_a,
+            "mttd_breach": bool(mttd_over),
+            "mttr_breach": bool(mttr_over),
+            "mttd_severe_breach": bool(mttd_severe),
+            "mttr_severe_breach": bool(mttr_severe),
+            "soar_automated_pct": soar,
+            "false_positive_rate_pct": fp,
+            "last_threat_hunt_date": hunt_raw or None,
+            "days_since_threat_hunt": days_hunt,
+            "hunt_overdue": bool(hunt_is_overdue),
+            "open_crit_unacknowledged": open_crit,
+            "status": pstatus,
+            "verdict": verdict,
+            "notes": str(r.get("notes") or ""),
+            "created_at": str(r.get("created_at") or "") or None,
+            "updated_at": str(r.get("updated_at") or "") or None,
+            "findings": found,
+        })
+
+    if tier_filter:
+        programs = [x for x in programs if x["m2131_target_tier"] == tier_filter]
+    if status_filter:
+        programs = [x for x in programs if x["status"] == status_filter]
+    if active_gap_filter is not None:
+        programs = [x for x in programs if int(x["active_retention_gap"]) == active_gap_filter]
+    if mttd_filter is not None:
+        programs = [x for x in programs if int(x["mttd_breach"]) == mttd_filter]
+    if mttr_filter is not None:
+        programs = [x for x in programs if int(x["mttr_breach"]) == mttr_filter]
+    if hunt_filter is not None:
+        programs = [x for x in programs if int(x["hunt_overdue"]) == hunt_filter]
+
+    n = len(programs)
+    pass_n = sum(1 for x in programs if x["verdict"] == "pass")
+    warn_n = sum(1 for x in programs if x["verdict"] == "warn")
+    fail_n = sum(1 for x in programs if x["verdict"] == "fail")
+    summary = {
+        "total_programs": n,
+        "pass_count": pass_n,
+        "warn_count": warn_n,
+        "fail_count": fail_n,
+        "tier_gap_count": sum(1 for x in programs if x["tier_gap"]),
+        "active_retention_gap_count": sum(1 for x in programs if x["active_retention_gap"]),
+        "cold_retention_gap_count": sum(1 for x in programs if x["cold_retention_gap"]),
+        "signing_gap_count": sum(1 for x in programs if x["tamper_evident_signing"] == 0),
+        "mttd_breach_count": sum(1 for x in programs if x["mttd_breach"]),
+        "mttr_breach_count": sum(1 for x in programs if x["mttr_breach"]),
+        "hunt_overdue_count": sum(1 for x in programs if x["hunt_overdue"]),
+        "open_crit_unacknowledged_total": sum(x["open_crit_unacknowledged"] for x in programs),
+        "avg_mttd_minutes": round(sum(x["mttd_actual_minutes"] for x in programs) / n, 1) if n else 0.0,
+        "avg_mttr_minutes": round(sum(x["mttr_actual_minutes"] for x in programs) / n, 1) if n else 0.0,
+        "avg_soar_automated_pct": round(sum(x["soar_automated_pct"] for x in programs) / n, 1) if n else 0.0,
+        "compliance_score_pct": round((pass_n + 0.5 * warn_n) * 100.0 / n, 1) if n else 100.0,
+        "crosswalk_ids": list(SOC_SIEM_M2131_CROSSWALK_IDS),
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "tier": tier_filter or None,
+            "status": status_filter or None,
+            "active_retention_gap": None if active_gap_filter is None else bool(active_gap_filter),
+            "mttd_breach": None if mttd_filter is None else bool(mttd_filter),
+            "mttr_breach": None if mttr_filter is None else bool(mttr_filter),
+            "hunt_overdue": None if hunt_filter is None else bool(hunt_filter),
+        },
+        "summary": summary,
+        "programs": programs,
+        "crosswalk_ids": list(SOC_SIEM_M2131_CROSSWALK_IDS),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "OMB M-21-31 event-logging tiers rank EL0 < EL1 < EL2 < EL3",
+            "verdict is fail when the achieved tier is below the target tier, active retention is below 12 months, cold retention is below 18 months, tamper-evident signing is off, the SOC is not staffed 24x7, MTTD or MTTR exceeds 1.5x its target, or any critical alert is unacknowledged",
+            "verdict is warn when not fail and MTTD or MTTR is above target, SOAR automation is below 40%, the false-positive rate is above 25%, or the last threat hunt is missing or more than 90 days old; otherwise pass",
+            "mttd_breach and mttr_breach flag any program whose actual minutes exceed its target minutes",
+            "compliance_score_pct is pass programs plus half of warn programs, divided by total programs, times 100 (100.0 when no programs match)",
+            "crosswalk identifiers only; no licensed standard text is stored",
+        ],
+    }
+
+
+def render_soc_siem_omb_m2131_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _soc_siem_md
+    lines = [
+        "# Enterprise SOC MTTD/MTTR, SIEM Log-Retention (OMB M-21-31 EL1-EL3), SOAR Playbook Automation & Threat-Hunting Cadence Governance Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Programs audited: {s['total_programs']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Compliance score: {s['compliance_score_pct']}%",
+        f"- Programs with achieved OMB M-21-31 tier below target: {s['tier_gap_count']}",
+        f"- Programs with active log retention below 12 months: {s['active_retention_gap_count']}",
+        f"- Programs with cold log retention below 18 months: {s['cold_retention_gap_count']}",
+        f"- Programs without tamper-evident log signing: {s['signing_gap_count']}",
+        f"- Programs with MTTD above target: {s['mttd_breach_count']}",
+        f"- Programs with MTTR above target: {s['mttr_breach_count']}",
+        f"- Programs with the last threat hunt missing or older than 90 days: {s['hunt_overdue_count']}",
+        f"- Unacknowledged critical alerts: {s['open_crit_unacknowledged_total']}",
+        f"- Average MTTD: {s['avg_mttd_minutes']} minute(s); average MTTR: {s['avg_mttr_minutes']} minute(s)",
+        f"- Average SOAR playbook automation: {s['avg_soar_automated_pct']}%",
+        "",
+        "## Programs",
+        "",
+        "| Program | Name | SIEM platform | Target | Achieved | Active months | Cold months | Signed | 24x7 | MTTD actual/target | MTTR actual/target | SOAR % | FP % | Last hunt | Open crit | Status | Verdict |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in rep["programs"]:
+        dv = lambda v: "-" if v is None else str(v)
+        lines.append(
+            f"| {md(x['program_code'])} | {md(x['program_name'])} | {md(x['siem_platform'])} | "
+            f"{x['m2131_target_tier']} | {x['m2131_achieved_tier']} | {x['active_retention_months']} | {x['cold_retention_months']} | "
+            f"{x['tamper_evident_signing']} | {x['soc_24x7_staffed']} | "
+            f"{x['mttd_actual_minutes']}/{x['mttd_target_minutes']} | {x['mttr_actual_minutes']}/{x['mttr_target_minutes']} | "
+            f"{x['soar_automated_pct']} | {x['false_positive_rate_pct']} | {dv(x['last_threat_hunt_date'])} | "
+            f"{x['open_crit_unacknowledged']} | {md(x['status'])} | {x['verdict']} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["programs"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['program_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings. Programs meet the audited OMB M-21-31 tier, log retention, tamper-evident signing, 24x7 staffing, MTTD, MTTR, SOAR automation, false-positive and threat-hunting checks.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/soc-siem-omb-m2131-log-audit")
+def api_contracts_soc_siem_omb_m2131_log_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_soc_siem_omb_m2131_log_audit(
+        tier=p.get("tier") or "", status=p.get("status") or "",
+        active_retention_gap=p.get("active_retention_gap"),
+        mttd_breach=p.get("mttd_breach"),
+        mttr_breach=p.get("mttr_breach"),
+        hunt_overdue=p.get("hunt_overdue"),
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_soc_siem_omb_m2131_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-soc-siem-omb-m2131-log-audit.md"'},
         )
     return JSONResponse(rep)

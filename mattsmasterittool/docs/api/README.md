@@ -654,6 +654,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/contracts/sec-8k-10k-cyber-disclosure-audit` | `compliance:read` | SEC Cybersecurity Disclosure Rules (17 CFR Parts 229 & 249) Item 1.05 Form 8-K 4-Business-Day Materiality & Item 106 Reg S-K Board/CISO Governance auditor (JSON or Markdown) |
 | `GET /api/v1/contracts/section508-vpat-accessibility-audit` | `compliance:read` | Enterprise & Federal Section 508 (36 CFR Part 1194), WCAG 2.2 AA & VPAT 2.5 / Accessibility Conformance Report (ACR) procurement auditor (JSON or Markdown) |
 | `GET /api/v1/contracts/small-business-plan-audit` | `compliance:read` | FAR Part 19 / SBA small business subcontracting plan (ISR/SSR) & socioeconomic goal compliance auditor (JSON or Markdown) |
+| `GET /api/v1/contracts/soc-siem-omb-m2131-log-audit` | `compliance:read` | Enterprise SOC MTTD/MTTR, SIEM Log-Retention (OMB M-21-31 EL1-EL3), SOAR Playbook Automation & Threat-Hunting Cadence Governance auditor (OMB M-21-31 / NIST SP 800-92 / NIST SP 800-61r3 / NIST CSF 2.0 / ISO 27001 A.8.15-A.8.16 / SOC 2 CC7.2-CC7.4) (JSON or Markdown) |
 | `GET /api/v1/contracts/sovereign-cloud-il5-boundary-audit` | `compliance:read` | Enterprise & GovCon sovereign cloud data-residency, FedRAMP High / DoD IL4-IL6 boundary, BYOK/FIPS HSM & ITAR geo-fencing auditor (JSON or Markdown) |
 | `GET /api/v1/contracts/sox-itgc-icfr-audit` | `compliance:read` | Enterprise & GovCon SOX Section 404 IT General Controls (ITGC) & Internal Control over Financial Reporting (ICFR) auditor (JSON or Markdown) |
 | `GET /api/v1/contracts/ssdf-eo14028-sbom-attest-audit` | `compliance:read` | CISA Secure Software Development Attestation (EO 14028 / OMB M-22-18 / M-23-16 / NIST SP 800-218 SSDF), SBOM/VEX & SLSA Provenance Supply-Chain auditor (JSON or Markdown) |
@@ -872,6 +873,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/dhcp-snooping-arp-ndp-spoof/audit` | `compliance:read` | Audit access VLANs for DHCP Snooping, Dynamic ARP Inspection, IP Source Guard & IPv6 SAVI |
 | `POST /api/v1/network/dmvpn-flexvpn-nhrp-ipsec-fw-sec/audit` | `compliance:read` | Enterprise DMVPN / FlexVPN NHRP Phase-3 Spoke-to-Spoke IPsec & Routing-Injection Firewall Auditor |
 | `POST /api/v1/network/dns-auth-dnssec-caa-takeover-sec/audit` | `compliance:read` | Audit authoritative public DNS zones for DNSSEC signing with auto-rollover, strict CAA records, zero dangling CNAME/NS subdomain takeovers & registrar-lock/AXFR TSIG controls |
+| `POST /api/v1/network/dns-cookies-rrl-amplification-sec/audit` | `compliance:read` | Enterprise Authoritative DNS Cookies (RFC 7873), RRL & Amplification-Defense Firewall Auditor |
 | `POST /api/v1/network/dns-egress/audit` | `compliance:read` | Audit multi-vendor DNS security, DoT/DoH & egress filtering against CISA Protective DNS & NIST SP 800-81-2 |
 | `POST /api/v1/network/dns-exfiltration-dga-tunneling/audit` | `compliance:read` | Audit Protective DNS for tunneling entropy blocks, DGA sinkholing, NRD <30d & UDP/53/DoH blocking |
 | `POST /api/v1/network/dns-firewall-dga-nrd-c2-beaconing/audit` | `compliance:read` | Audit protective DNS firewalls for Newly Registered Domain (<30d) blocks, DGA/tunneling detection, C2 sinkholing & direct port-53 egress deny |
@@ -970,6 +972,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/ips-threat-prev/audit` | `compliance:read` | Audit NGFW IDS/IPS, threat-prevention & C2 DNS sinkhole posture (NIST SI-3/SI-4 / PCI-DSS 4.0) |
 | `POST /api/v1/network/ipsec-ikev2-crypto-pfs-dpd-audit/audit` | `compliance:read` | Audit site-to-site IPsec VPN fleets for IKEv2-only enforcement, AES-256-GCM + DH19/20/21 PFS, X.509 cert peer auth & scoped Phase-2 proxy-IDs |
 | `POST /api/v1/network/ipsec-pqc-ikev2-ppk-rfc8784-sec/audit` | `compliance:read` | Post-Quantum IPsec / IKEv2 PPK (RFC 8784 & ML-KEM-1024 RFC 9370) & SD-WAN Overlay Crypto Auditor |
+| `POST /api/v1/network/ipsec-vti-bgp-route-based-sec/audit` | `compliance:read` | Enterprise Multi-Vendor Route-Based IPsec VTI & BGP-over-VTI Anti-Replay Firewall Auditor |
 | `POST /api/v1/network/ipv6-dual-stack-parity/audit` | `compliance:read` | Audit dual-stack interfaces for IPv4/IPv6 firewall parity, RA-Guard, DHCPv6-Guard & transition tunnels |
 | `POST /api/v1/network/ipv6-dualstack-ra-guard-parity-sec/audit` | `compliance:read` | Audit IPv6 dual-stack firewall policy parity, First-Hop Security (RA Guard, DHCPv6 Guard & NDP inspection), RFC 7112 extension-header filters & Teredo/6to4 tunnel blocking |
 | `POST /api/v1/network/ipv6-dualstack-raguard-dhcpv6-parity/audit` | `compliance:read` | Audit IPv6 dual-stack networks for 1:1 IPv6/IPv4 NGFW policy parity, RA-Guard/DHCPv6-Guard/SAVI, blocked 6to4/Teredo tunnels & RFC 4890 ICMPv6 |
@@ -979,6 +982,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/ipv6-ra-guard-ndp-hardening/audit` | `compliance:read` | Audit L2/L3 switches for IPv6 RA-Guard, DHCPv6-Guard, NDP cache rate limits & RH0 extension-header drops |
 | `POST /api/v1/network/ipv6-raguard-dhcpv6-ndp-exhaustion-sec/audit` | `compliance:read` | IPv6 First-Hop Security (RA-Guard, DHCPv6-Guard, NDP Inspection, SAVI & /64 Neighbor-Cache Exhaustion) Auditor |
 | `POST /api/v1/network/ipv6-transition-tunnel/audit` | `compliance:read` | Audit IPv6 transition tunneling (6to4/Teredo/ISATAP) & extension-header filtering against RFC 6169/9098 |
+| `POST /api/v1/network/ixp-route-server-addpath-rpki-sec/audit` | `compliance:read` | Enterprise IXP Route-Server, BGP Add-Path & RPKI-Invalid Drop Policy Firewall Auditor |
 | `GET /api/v1/network/junos/certs` | `inventory:read` | Junos PKI certificates |
 | `GET /api/v1/network/junos/eol` | `inventory:read` | Junos software end-of-support status |
 | `GET /api/v1/network/junos/logs` | `inventory:read` | Collected Junos logs |
@@ -1071,6 +1075,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/netops-ansible-netbox-vault-secrets-sec/audit` | `compliance:read` | Audit NetOps automation pipelines (NetBox/Nautobot + Ansible AAP + Vault) for zero hardcoded Git secrets, ephemeral device tokens, dual-approval PRs & OOB runner VRFs |
 | `POST /api/v1/network/netops-gitops-batfish-change-sec/audit` | `compliance:read` | Audit NetSecOps GitOps pipelines for PR-only peer-reviewed pushes, Batfish pre-deploy simulation, automated rollback snapshots & 15m config-drift detection |
 | `POST /api/v1/network/netops-gitops-drift-guard/audit` | `compliance:read` | Audit NetOps IaC pipelines for zero hardcoded secrets, auto drift reconciliation & signed commits |
+| `POST /api/v1/network/network-ssh-ca-fido2-fips-sec/audit` | `compliance:read` | Enterprise Network Device SSH-CA Short-Lived Certificates, FIDO2/SK & FIPS KEX/Cipher Firewall Auditor |
 | `POST /api/v1/network/npb-gigamon-tap-tls-decrypt-sec/audit` | `compliance:read` | Audit Network Packet Broker (Gigamon/Ixia) visibility fabrics for optical bypass TAPs, inline TLS 1.3 decrypt-once-feed-many, PII/PCI packet masking & HSM-protected OOB management |
 | `POST /api/v1/network/npb-span-erspan-tap-mirror-sec/audit` | `compliance:read` | Enterprise Network Tap, Packet Broker (NPB) & SPAN/ERSPAN Mirroring Integrity Auditor |
 | `POST /api/v1/network/npb-tap-ndr-sensor-visibility-audit/audit` | `compliance:read` | Audit Network Packet Broker (NPB), optical TAP & NDR sensor fabrics for N-S/E-W coverage, TLS 1.3/JA4 metadata, <0.1% drop rate & OOB isolation |

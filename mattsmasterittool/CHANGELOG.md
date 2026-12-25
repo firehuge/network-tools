@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 18.1.0-beta.1 (2026-12-25) — SOC SIEM OMB M-21-31 Log Audit & IPsec VTI / DNS Cookies / SSH-CA / IXP Firewall Suite
+
+### Highlights
+- **Enterprise SOC MTTD/MTTR, SIEM Log-Retention (OMB M-21-31), SOAR Playbook & Threat-Hunting Cadence Auditor (`v1780-soc-siem-omb-m2131-log-audit`):**
+  - Added SOC/SIEM log-retention and response-governance auditing with seeded demo data.
+- **IPsec VTI/BGP, DNS Cookies/RRL, Network SSH-CA/FIDO2 & IXP Route-Server/RPKI Suite (`v1810-fw-vti-dnscookie-sshca-ixprs-suite`, `FWV76A`–`FWV76D`):**
+  - Added four enterprise network/firewall auditors covering route-based IPsec VTI, DNS cookie/RRL amplification defense, network SSH-CA/FIDO2 admin access, and IXP route-server RPKI.
+
 ## 18.0.0-beta.1 (2026-12-25) — Ed25519-Signed Milestone: 500 Combined Posture Domains & Pillars (400 Server + 100 Network), Certification Pack v15 & Milestone 180 Firewall Suite
 
 ### Highlights
