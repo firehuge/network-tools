@@ -560,6 +560,7 @@ def migrate():
         c.executescript(ITAR_EAR_SCHEMA)
         c.executescript(NISPOM_FOCI_SCHEMA)
         c.executescript(SSDF_ATTEST_SCHEMA)
+        c.executescript(GDPR_CPRA_SCHEMA)
         c.execute("CREATE TABLE IF NOT EXISTS fin_customer_contracts(id INTEGER PRIMARY KEY, org_id INTEGER, opp_id INTEGER, name TEXT, kind TEXT, start TEXT, end_date TEXT, value REAL, status TEXT DEFAULT 'Active', notes TEXT, created TEXT)")
         have = {r[1] for r in c.execute("PRAGMA table_info(fin_customer_contracts)").fetchall()}
         for col, decl in K_COLS:
@@ -25107,5 +25108,331 @@ def api_contracts_ssdf_eo14028_sbom_attest_audit(request: Request):
             render_ssdf_eo14028_sbom_attest_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-ssdf-eo14028-sbom-attest-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+GDPR_CPRA_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_gdpr_cpra_privacy_programs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER,
+    program_code TEXT NOT NULL,
+    system_name TEXT NOT NULL,
+    data_jurisdiction TEXT NOT NULL DEFAULT 'eu_gdpr',
+    lawful_basis TEXT NOT NULL DEFAULT 'contract',
+    dpo_appointed INTEGER NOT NULL DEFAULT 0,
+    ropa_last_updated_date TEXT,
+    dpia_required INTEGER NOT NULL DEFAULT 0,
+    dpia_completed INTEGER NOT NULL DEFAULT 0,
+    cross_border_transfer INTEGER NOT NULL DEFAULT 0,
+    scc_tia_valid INTEGER NOT NULL DEFAULT 0,
+    gpc_optout_honored INTEGER NOT NULL DEFAULT 0,
+    overdue_dsar_count INTEGER NOT NULL DEFAULT 0,
+    breach_notify_sla_hours INTEGER NOT NULL DEFAULT 72,
+    subprocessor_dpa_gaps INTEGER NOT NULL DEFAULT 0,
+    owner_name TEXT,
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (org_id, program_code)
+);
+"""
+
+
+GDPR_CPRA_JURISDICTIONS = ("eu_gdpr", "us_ccpa_cpra", "uk_gdpr", "global_dual")
+
+
+GDPR_CPRA_DPO_JURISDICTIONS = ("eu_gdpr", "uk_gdpr", "global_dual")
+
+
+GDPR_CPRA_GPC_JURISDICTIONS = ("us_ccpa_cpra", "global_dual")
+
+
+GDPR_CPRA_STATUSES = ("pass", "warn", "fail")
+
+
+GDPR_CPRA_CROSSWALK_IDS = [
+    "GDPR-Art30-ROPA",
+    "GDPR-Art33-72h-Breach",
+    "GDPR-Art35-DPIA",
+    "GDPR-Art46-SCC-TIA",
+    "CPRA-1798.135-GPC-DSAR",
+]
+
+
+GDPR_CPRA_ROPA_STALE_DAYS = 180
+
+
+GDPR_CPRA_BREACH_SLA_HOURS = 72
+
+
+def ensure_gdpr_cpra_privacy_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(GDPR_CPRA_SCHEMA)
+    except Exception:
+        pass
+
+
+def _gdpr_cpra_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def build_gdpr_cpra_privacy_dsar_audit(data_jurisdiction: str = "", status: str = "", dpia_required=None,
+                                      cross_border_transfer=None, has_overdue_dsar=None, q: str = "") -> dict:
+    """Audit privacy programs against GDPR (EU 2016/679) and US multi-state privacy laws (CCPA/CPRA, CPA, TDPSA): ROPA, DPIA, cross-border SCC/TIA, GPC opt-out, DSAR and 72h breach notification SLAs."""
+    ensure_gdpr_cpra_privacy_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    jur_filter = str(data_jurisdiction or "").strip().lower().replace("-", "_").replace("/", "_").replace(" ", "_")
+    if jur_filter not in GDPR_CPRA_JURISDICTIONS:
+        jur_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in GDPR_CPRA_STATUSES:
+        status_filter = ""
+    dpia_filter = _vt_bool_filter(dpia_required)
+    xfer_filter = _vt_bool_filter(cross_border_transfer)
+    dsar_filter = _vt_bool_filter(has_overdue_dsar)
+    q_filter = str(q or "").strip().lower()
+
+    rows = _safe_rows(
+        "SELECT id, org_id, program_code, system_name, data_jurisdiction, lawful_basis, dpo_appointed, "
+        "ropa_last_updated_date, dpia_required, dpia_completed, cross_border_transfer, scc_tia_valid, "
+        "gpc_optout_honored, overdue_dsar_count, breach_notify_sla_hours, subprocessor_dpa_gaps, "
+        "owner_name, notes, created_at FROM k_gdpr_cpra_privacy_programs ORDER BY program_code, id"
+    )
+
+    programs: list[dict] = []
+    for r in rows:
+        code = str(r.get("program_code") or "").strip()
+        name = str(r.get("system_name") or "").strip()
+        jur = str(r.get("data_jurisdiction") or "").strip().lower()
+        label = f"{code} {name}".strip()
+        found: list[dict] = []
+
+        def add(severity, fcode, crosswalk, penalty, detail):
+            found.append({"severity": severity, "code": fcode, "crosswalk_id": crosswalk, "penalty": penalty, "detail": detail})
+
+        dpia_req = 1 if _bcp_flag(r.get("dpia_required"), 0) else 0
+        dpia_done = 1 if _bcp_flag(r.get("dpia_completed"), 0) else 0
+        missing_dpia = dpia_req == 1 and dpia_done == 0
+        if missing_dpia:
+            add("critical", "dpia_missing_for_high_risk_processing", "GDPR-Art35-DPIA", 30,
+                f"{label}: GDPR Art. 35 DPIA missing for high-risk processing")
+
+        xfer = 1 if _bcp_flag(r.get("cross_border_transfer"), 0) else 0
+        scc = 1 if _bcp_flag(r.get("scc_tia_valid"), 0) else 0
+        invalid_transfer = xfer == 1 and scc == 0
+        if invalid_transfer:
+            add("critical", "invalid_cross_border_transfer_mechanism", "GDPR-Art46-SCC-TIA", 30,
+                f"{label}: invalid Schrems II SCC/TIA/DPF cross-border transfer mechanism")
+
+        sla_hours = max(0, _ci_int(r.get("breach_notify_sla_hours"), 0))
+        breach_sla_breach = sla_hours > GDPR_CPRA_BREACH_SLA_HOURS
+        if breach_sla_breach:
+            add("critical", "breach_notification_sla_exceeds_72h", "GDPR-Art33-72h-Breach", 25,
+                f"{label}: GDPR Art. 33 supervisory breach notification SLA is {sla_hours}h, exceeding 72h")
+
+        gpc = 1 if _bcp_flag(r.get("gpc_optout_honored"), 0) else 0
+        gpc_gap = gpc == 0 and jur in GDPR_CPRA_GPC_JURISDICTIONS
+        if gpc_gap:
+            add("critical", "gpc_optout_signal_not_honored", "CPRA-1798.135-GPC-DSAR", 25,
+                f"{label}: CPRA Global Privacy Control / Do-Not-Sell-or-Share opt-out signal not honored")
+
+        dpo = 1 if _bcp_flag(r.get("dpo_appointed"), 0) else 0
+        missing_dpo = dpo == 0 and jur in GDPR_CPRA_DPO_JURISDICTIONS
+        if missing_dpo:
+            add("high", "dpo_unassigned", "GDPR-Art35-DPIA", 20,
+                f"{label}: Art. 37 Data Protection Officer or Privacy Officer is unassigned")
+
+        dsar = max(0, _ci_int(r.get("overdue_dsar_count"), 0))
+        if dsar >= 5:
+            add("high", "overdue_dsar_requests", "CPRA-1798.135-GPC-DSAR", 20,
+                f"{label}: {dsar} data subject access/deletion request(s) past the 30-day GDPR / 45-day CPRA SLA")
+        elif dsar > 0:
+            add("medium", "overdue_dsar_requests", "CPRA-1798.135-GPC-DSAR", 10,
+                f"{label}: {dsar} data subject access/deletion request(s) past the 30-day GDPR / 45-day CPRA SLA")
+
+        ropa_raw = str(r.get("ropa_last_updated_date") or "").strip()
+        ropa_d = _vt_date(ropa_raw)
+        days_ropa = max(0, (today - ropa_d).days) if ropa_d is not None else None
+        stale_ropa = days_ropa is None or days_ropa > GDPR_CPRA_ROPA_STALE_DAYS
+        if days_ropa is None:
+            add("high", "ropa_stale_over_180_days", "GDPR-Art30-ROPA", 15,
+                f"{label}: Art. 30 Record of Processing Activities last update date is missing")
+        elif days_ropa > GDPR_CPRA_ROPA_STALE_DAYS:
+            add("high", "ropa_stale_over_180_days", "GDPR-Art30-ROPA", 15,
+                f"{label}: Art. 30 Record of Processing Activities last updated {days_ropa} days ago, more than 180 days")
+
+        dpa_gaps = max(0, _ci_int(r.get("subprocessor_dpa_gaps"), 0))
+        if dpa_gaps >= 3:
+            add("high", "subprocessor_dpa_gaps", "GDPR-Art30-ROPA", 15,
+                f"{label}: {dpa_gaps} subprocessor(s) missing an Art. 28 Data Processing Agreement")
+        elif dpa_gaps > 0:
+            add("medium", "subprocessor_dpa_gaps", "GDPR-Art30-ROPA", 10,
+                f"{label}: {dpa_gaps} subprocessor(s) missing an Art. 28 Data Processing Agreement")
+
+        score = max(0, 100 - sum(f["penalty"] for f in found))
+        crit = sum(1 for f in found if f["severity"] == "critical")
+        high = sum(1 for f in found if f["severity"] == "high")
+        med = sum(1 for f in found if f["severity"] == "medium")
+        if crit > 0 or score < 60:
+            computed = "fail"
+        elif score < 85 or high > 0 or med > 0:
+            computed = "warn"
+        else:
+            computed = "pass"
+
+        programs.append({
+            "program_id": int(r["id"]), "org_id": r.get("org_id"),
+            "program_code": code, "system_name": name,
+            "data_jurisdiction": jur,
+            "lawful_basis": str(r.get("lawful_basis") or "").strip().lower(),
+            "dpo_appointed": dpo,
+            "missing_dpo": bool(missing_dpo),
+            "ropa_last_updated_date": ropa_raw or None,
+            "days_since_ropa_update": days_ropa,
+            "stale_ropa": bool(stale_ropa),
+            "dpia_required": dpia_req,
+            "dpia_completed": dpia_done,
+            "missing_dpia": bool(missing_dpia),
+            "cross_border_transfer": xfer,
+            "scc_tia_valid": scc,
+            "invalid_transfer": bool(invalid_transfer),
+            "gpc_optout_honored": gpc,
+            "gpc_gap": bool(gpc_gap),
+            "overdue_dsar_count": dsar,
+            "breach_notify_sla_hours": sla_hours,
+            "breach_sla_breach": bool(breach_sla_breach),
+            "subprocessor_dpa_gaps": dpa_gaps,
+            "owner_name": str(r.get("owner_name") or "").strip(),
+            "notes": str(r.get("notes") or ""),
+            "created_at": str(r.get("created_at") or "") or None,
+            "critical_findings": crit, "high_findings": high, "medium_findings": med,
+            "score": score, "status": computed,
+            "findings": found,
+        })
+
+    if jur_filter:
+        programs = [x for x in programs if x["data_jurisdiction"] == jur_filter]
+    if status_filter:
+        programs = [x for x in programs if x["status"] == status_filter]
+    if dpia_filter is not None:
+        programs = [x for x in programs if x["dpia_required"] == dpia_filter]
+    if xfer_filter is not None:
+        programs = [x for x in programs if x["cross_border_transfer"] == xfer_filter]
+    if dsar_filter is not None:
+        programs = [x for x in programs if (1 if x["overdue_dsar_count"] > 0 else 0) == dsar_filter]
+    if q_filter:
+        programs = [x for x in programs if any(
+            q_filter in str(x.get(k) or "").lower()
+            for k in ("program_code", "system_name", "owner_name"))]
+
+    n = len(programs)
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "data_jurisdiction": jur_filter or None,
+            "status": status_filter or None,
+            "dpia_required": None if dpia_filter is None else bool(dpia_filter),
+            "cross_border_transfer": None if xfer_filter is None else bool(xfer_filter),
+            "has_overdue_dsar": None if dsar_filter is None else bool(dsar_filter),
+            "q": q_filter or None,
+        },
+        "summary": {
+            "total_programs": n,
+            "pass_count": sum(1 for x in programs if x["status"] == "pass"),
+            "warn_count": sum(1 for x in programs if x["status"] == "warn"),
+            "fail_count": sum(1 for x in programs if x["status"] == "fail"),
+            "missing_dpia_count": sum(1 for x in programs if x["missing_dpia"]),
+            "invalid_transfer_count": sum(1 for x in programs if x["invalid_transfer"]),
+            "breach_sla_breach_count": sum(1 for x in programs if x["breach_sla_breach"]),
+            "gpc_gap_count": sum(1 for x in programs if x["gpc_gap"]),
+            "missing_dpo_count": sum(1 for x in programs if x["missing_dpo"]),
+            "stale_ropa_count": sum(1 for x in programs if x["stale_ropa"]),
+            "overdue_dsar_total": sum(x["overdue_dsar_count"] for x in programs),
+            "subprocessor_dpa_gaps_total": sum(x["subprocessor_dpa_gaps"] for x in programs),
+            "avg_readiness_score": round(sum(x["score"] for x in programs) / n, 1) if n else 100.0,
+        },
+        "programs": programs,
+        "crosswalk_ids": list(GDPR_CPRA_CROSSWALK_IDS),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "score starts at 100 and subtracts the penalty of each finding, floored at 0",
+            "status is fail when any critical finding exists or score is below 60, warn when score is 60 to 84 or any high or medium finding exists, else pass",
+            "a required DPIA that is not completed, a cross-border transfer without a valid SCC/TIA/DPF mechanism, a breach notification SLA above 72 hours and an unhonored GPC opt-out signal for us_ccpa_cpra or global_dual programs are critical",
+            "an unassigned DPO for eu_gdpr, uk_gdpr or global_dual programs is high",
+            "overdue DSAR counts of 5 or more are high, 1 to 4 are medium",
+            "a ROPA last update missing or more than 180 days old is high",
+            "3 or more subprocessor DPA gaps are high, 1 to 2 are medium",
+        ],
+    }
+
+
+def render_gdpr_cpra_privacy_dsar_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _gdpr_cpra_md
+    lines = [
+        "# GDPR (EU 2016/679) & US Multi-State Privacy (CCPA/CPRA, CPA, TDPSA) ROPA, DPIA, Cross-Border SCC/TIA & DSAR / 72h Breach SLA Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Privacy programs audited: {s['total_programs']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Average readiness score: {s['avg_readiness_score']} / 100",
+        f"- Required DPIAs missing: {s['missing_dpia_count']}",
+        f"- Invalid cross-border transfer mechanisms: {s['invalid_transfer_count']}",
+        f"- Breach notification SLAs above 72h: {s['breach_sla_breach_count']}",
+        f"- GPC opt-out signal gaps: {s['gpc_gap_count']}",
+        f"- Programs without an assigned DPO: {s['missing_dpo_count']}",
+        f"- Stale or missing ROPA updates: {s['stale_ropa_count']}",
+        f"- Overdue DSAR requests: {s['overdue_dsar_total']}",
+        f"- Subprocessor DPA gaps: {s['subprocessor_dpa_gaps_total']}",
+        "",
+        "## Programs",
+        "",
+        "| Program | System | Jurisdiction | Score | Status | Days since ROPA update | Overdue DSARs | Breach SLA (h) |",
+        "|---|---|---|---|---|---|---|---|",
+    ]
+
+    def dv(v):
+        return md(v) if v is not None else "-"
+
+    for x in rep["programs"]:
+        lines.append(
+            f"| {md(x['program_code'])} | {md(x['system_name'])} | {md(x['data_jurisdiction'])} | "
+            f"{x['score']} | {x['status']} | {dv(x['days_since_ropa_update'])} | {x['overdue_dsar_count']} | {x['breach_notify_sla_hours']} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["programs"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['program_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/gdpr-cpra-privacy-dsar-audit")
+def api_contracts_gdpr_cpra_privacy_dsar_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_gdpr_cpra_privacy_dsar_audit(
+        data_jurisdiction=p.get("data_jurisdiction") or "", status=p.get("status") or "",
+        dpia_required=p.get("dpia_required"), cross_border_transfer=p.get("cross_border_transfer"),
+        has_overdue_dsar=p.get("has_overdue_dsar"), q=p.get("q") or "",
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_gdpr_cpra_privacy_dsar_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-gdpr-cpra-privacy-dsar-audit.md"'},
         )
     return JSONResponse(rep)

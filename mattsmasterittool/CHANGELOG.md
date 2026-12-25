@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 13.9.0-beta.1 (2026-12-25) — GDPR/CCPA/CPRA Multi-State Privacy Auditor & SWG/DDoS/802.1X-NAC/IoT-Microseg FW Suite
+
+### Highlights
+- **GDPR (EU 2016/679) & US Multi-State Privacy (CCPA/CPRA, CPA, TDPSA) ROPA, DPIA, Cross-Border SCC/TIA & DSAR / 72h Breach SLA Auditor (`v1350-gdpr-cpra-privacy-dsar-audit`):**
+  - Added multi-jurisdiction privacy auditor (`GET /api/v1/contracts/gdpr-cpra-privacy-dsar-audit` + `?format=md`), backed by `k_gdpr_cpra_privacy_programs` and demo seed data.
+- **Enterprise Network & Firewall Suite (`v1390-fw-swg-ddos-nac-iot-suite`):**
+  - SWG Forward Proxy, Signed PAC, NRD/RBI Isolation & Shadow-SaaS/GenAI DLP Auditor.
+  - DDoS BGP Flowspec, RTBH & Always-On Scrubbing Volumetric Resilience Auditor.
+  - 802.1X EAP-TLS NAC Posture Quarantine & Profiled MAB Anti-Spoofing Auditor.
+  - IoT / IIoT Camera, Printer & Badge Reader Zero-East-West Microsegmentation Auditor.
+
 ## 13.8.0-beta.1 (2026-12-25) — Enterprise VoIP/SBC, Storage SAN/NVMe-oF, OOB/BMC & IPv6 Dual-Stack FW Suite
 
 ### Highlights

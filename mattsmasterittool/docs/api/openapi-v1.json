@@ -46320,6 +46320,74 @@
         ]
       }
     },
+    "/api/v1/contracts/gdpr-cpra-privacy-dsar-audit": {
+      "get": {
+        "description": "Audits k_gdpr_cpra_privacy_programs of enterprise privacy programs against GDPR (EU 2016/679) and US multi-state privacy laws (CCPA/CPRA, CPA, TDPSA) for Art. 30 Records of Processing Activities, Art. 35 DPIAs, Art. 46 cross-border transfer mechanisms (SCC/TIA/DPF), CPRA Global Privacy Control opt-out signals, data subject request SLAs and Art. 33 72 hour breach notification; stores only regulation and crosswalk identifiers, with no licensed text; flags a required DPIA not completed, a cross-border transfer without a valid SCC/TIA/DPF mechanism, a breach notification SLA above 72 hours and an unhonored GPC opt-out signal for US CCPA/CPRA or global dual programs as critical, and flags an unassigned Art. 37 DPO for EU, UK or global dual programs, overdue data subject requests, a ROPA update missing or older than 180 days and subprocessor Art. 28 DPA gaps; returns per-program readiness score (starts at 100 minus finding penalties, floor 0), pass/warn/fail status, findings, days since ROPA update, summary rollups and crosswalk identifiers (?data_jurisdiction=eu_gdpr|us_ccpa_cpra|uk_gdpr|global_dual&status=pass|warn|fail&dpia_required=true|false&cross_border_transfer=true|false&has_overdue_dsar=true|false&q=&format=md).",
+        "operationId": "getGdprCpraPrivacyDsarAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "GDPR (EU 2016/679) & US Multi-State Privacy (CCPA/CPRA, CPA, TDPSA) ROPA, DPIA, Cross-Border SCC/TIA & DSAR / 72h Breach SLA auditor (JSON or Markdown)",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/gfp-property-audit": {
       "get": {
         "description": "Audits k_gfp_property records for missing IUID on items >= $5,000, overdue annual physical inventory, unreported loss/theft/damage/destruction, missing custodian/location, and closeout plant-clearance disposition; returns PMSA score, grade, status and DFARS 252.242-7005 withholding exposure (?contract_id=&inventory_max_age_days=365&format=md).",
@@ -77361,6 +77429,113 @@
         ]
       }
     },
+    "/api/v1/network/ddos-bgp-flowspec-scrubbing-rtbh/audit": {
+      "post": {
+        "description": "Evaluates enterprise volumetric DDoS resilience against CISA DDoS Guidance, NIST SP 800-53 SC-5 and RFC 8955.",
+        "operationId": "auditDdosBgpFlowspecScrubbingRtbh",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "always_on_or_sub60s_scrubbing": {
+                      "description": "Always-on or automated sub-60s BGP diversion to high-capacity scrubbing centers active",
+                      "type": "boolean"
+                    },
+                    "bgp_flowspec_rtbh_configured": {
+                      "description": "Authenticated BGP Flowspec (RFC 8955) and upstream ISP RTBH communities pre-staged",
+                      "type": "boolean"
+                    },
+                    "ddos_mitigation_stack": {
+                      "description": "DDoS Stack (Cloudflare Magic Transit, Akamai Prolexic, Arbor/Netscout, Radware)",
+                      "type": "string"
+                    },
+                    "edge_asn_perimeter": {
+                      "description": "Enterprise internet-facing ASN or regional DDoS edge perimeter",
+                      "type": "string"
+                    },
+                    "edge_syncookie_udpamp_limits": {
+                      "description": "Edge firewalls enforce SYN cookies, connection-rate caps and UDP amplification drops",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified DDoS scrubbing, BGP Flowspec & volumetric resilience findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "quarterly_ddos_failover_drills": {
+                      "description": "Quarterly live BGP scrubbing diversion and origin-protection drills verified",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "volumetric_ddos_telemetry_siem": {
+                      "description": "NetFlow volumetric spikes, BGP diversion triggers and scrubbing drops stream to SIEM",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit internet-facing ASNs for always-on/sub-60s DDoS scrubbing, authenticated BGP Flowspec/RTBH, edge SYN-cookie/UDP-amp caps & quarterly failover drills",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/ddos-protection/audit": {
       "post": {
         "description": "Audits SYN-cookie flood protection, UDP/ICMP flood thresholds, port-scan/sweep blocking, BCP 38 IP spoofing/uRPF, control-plane rate-limiting, and malformed fragment drops across 6 firewall/router vendors.",
@@ -86173,6 +86348,113 @@
         ]
       }
     },
+    "/api/v1/network/iot-camera-badge-printer-microseg/audit": {
+      "post": {
+        "description": "Evaluates enterprise IoT and physical-security microsegmentation against NIST SP 800-213 and CISA Physical-Cyber Convergence.",
+        "operationId": "auditIotCameraBadgePrinterMicroseg",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "allowlist_only_no_direct_inet": {
+                      "description": "IoT egress strictly allowlisted to NVR/badge/print controllers (zero direct internet)",
+                      "type": "boolean"
+                    },
+                    "default_creds_eliminated_profiled": {
+                      "description": "Automated IoT fingerprinting active and 100% of default vendor passwords rotated",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified IoT / physical-security microsegmentation findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "iot_control_stack": {
+                      "description": "IoT Security Stack (PAN-OS IoT Security + Isolated VRF + Armis/Claroty)",
+                      "type": "string"
+                    },
+                    "iot_enclave_name": {
+                      "description": "Enterprise IoT / physical-security VLAN (Cameras, Badge Readers, Printers, HVAC)",
+                      "type": "string"
+                    },
+                    "iot_lateral_probe_egress_siem": {
+                      "description": "IoT lateral port-scans and anomalous outbound C2/DNS beacons alert SOC SIEM",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "upnp_telnet_snmpv12_disabled": {
+                      "description": "UPnP, Telnet, HTTP admin and SNMPv1/v2c disabled across all managed IoT endpoints",
+                      "type": "boolean"
+                    },
+                    "zero_east_west_iot_vrf": {
+                      "description": "IoT/camera/printer VLANs isolated in zero-east-west VRF with zero path to AD/user LAN",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit IoT/physical-security VLANs (cameras, badges, printers) for zero-east-west VRF isolation, allowlist-only egress, rotated default creds & disabled Telnet/UPnP",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/iot-nac-profiling/audit": {
       "post": {
         "description": "Audits Cisco ISE, Aruba ClearPass, FortiNAC, Palo Alto IoT Security, and switch/firewall configs for automated IoT profiling, MAB quarantine guards, dedicated IoT/BMS/IoMT VLAN segmentation, strict egress allowlists, dynamic RADIUS CoA containment, passive telemetry, and SIEM logging.",
@@ -91847,6 +92129,113 @@
           }
         ],
         "summary": "Audit AWS TGW, Azure vWAN & GCP NCC transit hubs for inline NGFW east-west inspection, appliance-mode symmetry & anti-peering-bypass guardrails",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/nac-8021x-eaptls-posture-quarantine/audit": {
+      "post": {
+        "description": "Evaluates wired/wireless 802.1X NAC enforcement against NIST SP 800-53 AC-18/IA-3 and DoD Zero Trust NAC.",
+        "operationId": "auditNac8021xEaptlsPostureQuarantine",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "closed_mode_8021x_eaptls": {
+                      "description": "Closed-mode 802.1X EAP-TLS cert auth enforced on 100% of access ports (not monitor-only)",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified 802.1X NAC, EAP-TLS & posture quarantine findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "mab_profiled_antispoof_strict": {
+                      "description": "MAB restricted to profiled headless devices with DHCP/HTTP fingerprint anti-spoofing",
+                      "type": "boolean"
+                    },
+                    "mdm_edr_posture_coa_quarantine": {
+                      "description": "Non-compliant/missing-EDR endpoints auto-quarantined via RADIUS CoA (RFC 5176)",
+                      "type": "boolean"
+                    },
+                    "nac_auth_fail_coa_siem": {
+                      "description": "802.1X auth failures, MAC-spoof anomalies and CoA quarantines stream to SOC SIEM",
+                      "type": "boolean"
+                    },
+                    "nac_campus_site": {
+                      "description": "Enterprise campus or branch NAC enforcement site",
+                      "type": "string"
+                    },
+                    "nac_stack": {
+                      "description": "NAC Stack (Cisco ISE, Aruba ClearPass, Forescout + Intune/Jamf MDM CoA)",
+                      "type": "string"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "zero_open_lobby_wall_jacks": {
+                      "description": "Zero unauthenticated live Ethernet wall-jacks in lobbies, conference rooms or wiring closets",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit campus/branch 802.1X NAC (ISE/ClearPass) for closed-mode EAP-TLS, profiled MAB anti-spoofing, MDM/EDR CoA quarantine & zero open lobby wall-jacks",
         "tags": [
           "Firewall"
         ]
@@ -105431,6 +105820,113 @@
           }
         ],
         "summary": "Audit Secure Web Gateway (SWG), egress proxy & CASB URL filtering (NIST SC-7 / CISA TIC 3.0)",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/swg-forward-proxy-rbi-url-cat/audit": {
+      "post": {
+        "description": "Evaluates enterprise SWG egress and browser isolation posture against CISA TIC 3.0 and NIST SP 800-53 SC-7.",
+        "operationId": "auditSwgForwardProxyRbiUrlCat",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "direct_80_443_egress_blocked": {
+                      "description": "Perimeter firewalls block direct TCP 80/443 egress forcing 100% web traffic via SWG",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified SWG forward-proxy, PAC integrity & RBI security findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "nrd_uncategorized_rbi_blocked": {
+                      "description": "Newly Registered Domains (<30d) and uncategorized sites blocked or routed to RBI",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "shadow_saas_genai_dlp_enforced": {
+                      "description": "Inline SWG DLP blocks unsanctioned Shadow-SaaS and confidential GenAI file uploads",
+                      "type": "boolean"
+                    },
+                    "signed_pac_no_wpad_hijack": {
+                      "description": "PAC files hosted over HTTPS with integrity pinning and WPAD auto-discovery disabled",
+                      "type": "boolean"
+                    },
+                    "swg_c2_nrd_blocks_siem": {
+                      "description": "SWG C2/phishing/NRD blocks and proxy-bypass attempts stream in real time to SIEM",
+                      "type": "boolean"
+                    },
+                    "swg_stack": {
+                      "description": "SWG Stack (Zscaler ZIA, Netskope SWG, Cisco Umbrella SIG, Prisma Access)",
+                      "type": "string"
+                    },
+                    "swg_tenant_region": {
+                      "description": "Enterprise Secure Web Gateway tenant or egress region",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Secure Web Gateway (SWG) forward proxies for blocked direct 80/443 egress, NRD<30d/RBI isolation, signed PAC integrity & inline Shadow-SaaS/GenAI DLP",
         "tags": [
           "Firewall"
         ]
