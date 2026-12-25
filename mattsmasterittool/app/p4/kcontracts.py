@@ -647,6 +647,7 @@ def migrate():
         ensure_fedramp_conmon_poam_packages_table()
         c.executescript(PCI_V4_CDE_ENCLAVES_SCHEMA)
         ensure_hipaa_ephi_systems_table()
+        ensure_govcon_cas_disclosure_units_table()
         ensure_govcon_oci_mitigation_plans_table()
         ensure_govcon_domestic_sourcing_items_table()
         ensure_govcon_gfp_property_records_table()
@@ -51019,3 +51020,308 @@ def api_contracts_govcon_oci_far95_mitigation_audit(request: Request):
     p = request.query_params
     return JSONResponse(build_govcon_oci_far95_mitigation_audit(
         org_id=org_id, category=p.get("category") or "", status=p.get("status") or ""))
+
+
+
+
+# ---------------- v23.80 enterprise GovCon Cost Accounting Standards (CAS / FAR Part 30 / 48 CFR 9903) disclosure statement (DS-1), practice-change and cost-impact compliance auditor ----------------
+GOVCON_CAS_DISCLOSURE_UNITS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_cas_disclosure_units (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    segment_code TEXT NOT NULL,
+    business_segment TEXT NOT NULL,
+    cas_tier TEXT NOT NULL,
+    cas_award_volume_usd REAL NOT NULL,
+    ds1_submitted INTEGER NOT NULL DEFAULT 1,
+    ds1_adequacy_status TEXT NOT NULL,
+    ds1_last_revision_date TEXT,
+    unilateral_change_pending INTEGER NOT NULL DEFAULT 0,
+    gdm_submitted_within_60d INTEGER NOT NULL DEFAULT 1,
+    cas_401_402_consistent INTEGER NOT NULL DEFAULT 1,
+    cas_403_418_home_office_ok INTEGER NOT NULL DEFAULT 1,
+    open_dcaa_noncompliance_count INTEGER NOT NULL DEFAULT 0,
+    estimated_cost_impact_usd REAL NOT NULL DEFAULT 0.0,
+    cas_controller TEXT NOT NULL,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_cas_disclosure_units_org_code
+    ON k_govcon_cas_disclosure_units (org_id, segment_code);
+"""
+
+
+GOVCON_CAS_TIERS = ("FULL", "MODIFIED", "EXEMPT")
+
+
+GOVCON_CAS_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_CAS_DS1_REVISION_MAX_AGE_DAYS = 730
+
+
+GOVCON_CAS_PENALTIES = {
+    "ds1_missing": 40,
+    "ds1_inadequate": 35,
+    "ds1_pending_review": 15,
+    "ds1_revision_stale": 15,
+    "gdm_60d_deadline_breach": 35,
+    "cas_401_402_inconsistency": 30,
+    "cas_403_418_allocation_gap": 30,
+    "open_dcaa_cas_noncompliance": 40,
+}
+
+
+GOVCON_CAS_NONCOMPLIANT_FLAGS = (
+    "ds1_missing", "ds1_inadequate", "gdm_60d_deadline_breach", "cas_401_402_inconsistency",
+    "cas_403_418_allocation_gap", "open_dcaa_cas_noncompliance",
+)
+
+
+GOVCON_CAS_FAR_CLAUSES = [
+    "FAR Part 30 (CAS)",
+    "FAR 30.202 Disclosure requirements",
+    "FAR 52.230-2 Cost Accounting Standards",
+    "FAR 52.230-3 Disclosure and Consistency of Cost Accounting Practices",
+    "FAR 52.230-6 Administration of Cost Accounting Standards",
+    "48 CFR 9903 Cost Accounting Standards Board",
+    "48 CFR 9903.202 Disclosure requirements",
+    "48 CFR 9904.401 Consistency in estimating, accumulating and reporting costs",
+    "48 CFR 9904.402 Consistency in allocating costs incurred for the same purpose",
+    "48 CFR 9904.403 Allocation of home office expenses to segments",
+    "48 CFR 9904.418 Allocation of direct and indirect costs",
+]
+
+
+def ensure_govcon_cas_disclosure_units_table() -> None:
+    """Create k_govcon_cas_disclosure_units if missing."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_CAS_DISCLOSURE_UNITS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _cas_org_int(org_id):
+    if org_id is None or str(org_id).strip() == "":
+        return None
+    try:
+        return int(str(org_id).strip())
+    except (TypeError, ValueError):
+        return -1
+
+
+def _cas_flag(v, default: int = 0) -> int:
+    return 1 if _ci_int(v, default) == 1 else 0
+
+
+def _cas_float(v, default: float = 0.0) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def _cas_date(v):
+    """Parse a strict YYYY-MM-DD date string; return None when empty or invalid."""
+    s = str(v or "").strip()
+    if len(s) != 10 or s[4] != "-" or s[7] != "-":
+        return None
+    try:
+        d = dt.date.fromisoformat(s)
+    except ValueError:
+        return None
+    return d if d.isoformat() == s else None
+
+
+def build_govcon_cas_far30_ds1_audit(org_id=None, tier: str = "", status: str = "") -> dict:
+    """Audit GovCon Cost Accounting Standards (CAS / FAR Part 30 / 48 CFR 9903) business segments for missing Full CAS DS-1 disclosure statements, inadequate or pending DS-1 adequacy determinations, Full CAS DS-1 revisions missing or older than 730 days, missed 60-day general dollar magnitude submissions on unilateral practice changes, CAS 401/402 consistency gaps, CAS 403/418 home-office allocation gaps, and open DCAA CAS noncompliance reports with estimated cost impact."""
+    ensure_govcon_cas_disclosure_units_table()
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _cas_org_int(org_id)
+    tier_filter = str(tier or "").strip().upper()
+    if tier_filter not in GOVCON_CAS_TIERS:
+        tier_filter = ""
+    status_filter = str(status or "").strip().lower().replace("-", "_")
+    if status_filter not in GOVCON_CAS_STATUSES:
+        status_filter = ""
+    if org_filter is None:
+        rows = []
+    else:
+        rows = _safe_rows(
+            "SELECT id, org_id, segment_code, business_segment, cas_tier, cas_award_volume_usd, ds1_submitted, "
+            "ds1_adequacy_status, ds1_last_revision_date, unilateral_change_pending, gdm_submitted_within_60d, "
+            "cas_401_402_consistent, cas_403_418_home_office_ok, open_dcaa_noncompliance_count, "
+            "estimated_cost_impact_usd, cas_controller, notes, updated_at "
+            "FROM k_govcon_cas_disclosure_units WHERE org_id = ? ORDER BY segment_code, id",
+            (org_filter,),
+        )
+
+    segments: list[dict] = []
+    for r in rows:
+        code = str(r.get("segment_code") or "").strip()
+        segment = str(r.get("business_segment") or "").strip()
+        cas_tier = str(r.get("cas_tier") or "").strip().upper()
+        label = f"{code} {segment}".strip()
+        submitted = _cas_flag(r.get("ds1_submitted"), 1)
+        adequacy = str(r.get("ds1_adequacy_status") or "").strip().lower()
+        rev_raw = str(r.get("ds1_last_revision_date") or "").strip()
+        rev_d = _cas_date(rev_raw)
+        rev_age = (today - rev_d).days if rev_d is not None else None
+        unilateral = _cas_flag(r.get("unilateral_change_pending"), 0)
+        gdm_ok = _cas_flag(r.get("gdm_submitted_within_60d"), 1)
+        consistent = _cas_flag(r.get("cas_401_402_consistent"), 1)
+        home_ok = _cas_flag(r.get("cas_403_418_home_office_ok"), 1)
+        dcaa_open = max(0, _ci_int(r.get("open_dcaa_noncompliance_count"), 0))
+        volume = max(0.0, _cas_float(r.get("cas_award_volume_usd")))
+        impact = max(0.0, _cas_float(r.get("estimated_cost_impact_usd")))
+        is_full = cas_tier == "FULL"
+
+        flags = {
+            "ds1_missing": bool(is_full and submitted == 0),
+            "ds1_inadequate": bool(adequacy == "inadequate"),
+            "ds1_pending_review": bool(adequacy == "pending"),
+            "ds1_revision_stale": bool(is_full and (rev_d is None or rev_age > GOVCON_CAS_DS1_REVISION_MAX_AGE_DAYS)),
+            "gdm_60d_deadline_breach": bool(unilateral == 1 and gdm_ok == 0),
+            "cas_401_402_inconsistency": bool(consistent == 0),
+            "cas_403_418_allocation_gap": bool(home_ok == 0),
+            "open_dcaa_cas_noncompliance": bool(dcaa_open > 0),
+        }
+
+        found: list[dict] = []
+
+        def add(flag, severity, message, clause_ref):
+            found.append({"code": flag, "severity": severity, "segment_code": code, "business_segment": segment,
+                          "message": message, "clause_ref": clause_ref, "penalty": GOVCON_CAS_PENALTIES[flag]})
+
+        if flags["ds1_missing"]:
+            add("ds1_missing", "critical",
+                f"{label}: Full CAS segment has not submitted a CASB DS-1 disclosure statement",
+                "FAR 52.230-2 / 48 CFR 9903.202")
+        if flags["ds1_inadequate"]:
+            add("ds1_inadequate", "critical",
+                f"{label}: CASB DS-1 disclosure statement determined inadequate",
+                "FAR 30.202 Disclosure requirements")
+        if flags["ds1_pending_review"]:
+            add("ds1_pending_review", "medium",
+                f"{label}: CASB DS-1 disclosure statement adequacy determination is pending",
+                "FAR 30.202 Disclosure requirements")
+        if flags["ds1_revision_stale"]:
+            if rev_d is None:
+                detail = "missing" if not rev_raw else f"invalid ({rev_raw})"
+                msg = f"{label}: Full CAS DS-1 last revision date is {detail}"
+            else:
+                msg = (f"{label}: Full CAS DS-1 last revised on {rev_raw} ({rev_age} days ago, "
+                       f"limit {GOVCON_CAS_DS1_REVISION_MAX_AGE_DAYS} days)")
+            add("ds1_revision_stale", "medium", msg, "FAR 52.230-6 Administration of Cost Accounting Standards")
+        if flags["gdm_60d_deadline_breach"]:
+            add("gdm_60d_deadline_breach", "high",
+                f"{label}: unilateral cost accounting practice change without general dollar magnitude proposal within 60 days",
+                "FAR 52.230-6 Administration of Cost Accounting Standards")
+        if flags["cas_401_402_inconsistency"]:
+            add("cas_401_402_inconsistency", "high",
+                f"{label}: CAS 401/402 consistency in estimating, accumulating, reporting or allocating costs is not maintained",
+                "48 CFR 9904.401 / 48 CFR 9904.402")
+        if flags["cas_403_418_allocation_gap"]:
+            add("cas_403_418_allocation_gap", "high",
+                f"{label}: CAS 403/418 home-office or direct and indirect cost allocation gap",
+                "48 CFR 9904.403 / 48 CFR 9904.418")
+        if flags["open_dcaa_cas_noncompliance"]:
+            add("open_dcaa_cas_noncompliance", "critical",
+                f"{label}: {dcaa_open} open DCAA CAS noncompliance report(s) with estimated cost impact $" + format(impact, ",.2f"),
+                "FAR Part 30 (CAS)")
+
+        risk = min(100, sum(f["penalty"] for f in found))
+        if any(flags[k] for k in GOVCON_CAS_NONCOMPLIANT_FLAGS):
+            comp = "non_compliant"
+        elif found:
+            comp = "at_risk"
+        else:
+            comp = "compliant"
+
+        seg = {
+            "id": int(r["id"]),
+            "org_id": _cas_org_int(r.get("org_id")),
+            "segment_code": code,
+            "business_segment": segment,
+            "cas_tier": cas_tier,
+            "cas_award_volume_usd": volume,
+            "ds1_submitted": submitted,
+            "ds1_adequacy_status": adequacy,
+            "ds1_last_revision_date": rev_raw or None,
+            "days_since_ds1_revision": rev_age,
+            "ds1_revision_max_age_days": GOVCON_CAS_DS1_REVISION_MAX_AGE_DAYS,
+            "unilateral_change_pending": unilateral,
+            "gdm_submitted_within_60d": gdm_ok,
+            "cas_401_402_consistent": consistent,
+            "cas_403_418_home_office_ok": home_ok,
+            "open_dcaa_noncompliance_count": dcaa_open,
+            "estimated_cost_impact_usd": impact,
+            "cas_controller": str(r.get("cas_controller") or "").strip(),
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        seg.update(flags)
+        seg["findings"] = found
+        seg["finding_count"] = len(found)
+        seg["risk_score"] = risk
+        seg["compliance_status"] = comp
+        segments.append(seg)
+
+    if tier_filter:
+        segments = [s for s in segments if s["cas_tier"] == tier_filter]
+    if status_filter:
+        segments = [s for s in segments if s["compliance_status"] == status_filter]
+
+    findings = [f for s in segments for f in s["findings"]]
+    n = len(segments)
+    compliant_n = sum(1 for s in segments if s["compliance_status"] == "compliant")
+    at_risk_n = sum(1 for s in segments if s["compliance_status"] == "at_risk")
+    non_compliant_n = sum(1 for s in segments if s["compliance_status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "non_compliant"
+    elif at_risk_n:
+        overall = "at_risk"
+    else:
+        overall = "compliant"
+    summary = {
+        "total_segments": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "full_cas_count": sum(1 for s in segments if s["cas_tier"] == "FULL"),
+        "modified_cas_count": sum(1 for s in segments if s["cas_tier"] == "MODIFIED"),
+        "exempt_count": sum(1 for s in segments if s["cas_tier"] == "EXEMPT"),
+        "ds1_gap_count": sum(1 for s in segments if s["ds1_missing"] or s["ds1_inadequate"]
+                             or s["ds1_pending_review"] or s["ds1_revision_stale"]),
+        "gdm_breach_count": sum(1 for s in segments if s["gdm_60d_deadline_breach"]),
+        "consistency_gap_count": sum(1 for s in segments if s["cas_401_402_inconsistency"]
+                                     or s["cas_403_418_allocation_gap"]),
+        "open_dcaa_noncompliance_total": sum(s["open_dcaa_noncompliance_count"] for s in segments),
+        "total_cas_award_volume_usd": round(sum(s["cas_award_volume_usd"] for s in segments), 2),
+        "total_estimated_cost_impact_usd": round(sum(s["estimated_cost_impact_usd"] for s in segments), 2),
+        "overall_readiness_pct": round(sum(100 - s["risk_score"] for s in segments) / n, 1) if n else 100.0,
+        "overall_status": overall,
+        "far_clauses": list(GOVCON_CAS_FAR_CLAUSES),
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"tier": tier_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "segments": segments,
+        "findings": findings,
+        "far_clauses": list(GOVCON_CAS_FAR_CLAUSES),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-cas-far30-ds1-audit")
+def api_contracts_govcon_cas_far30_ds1_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_cas_far30_ds1_audit(
+        org_id=org_id, tier=p.get("tier") or "", status=p.get("status") or ""))

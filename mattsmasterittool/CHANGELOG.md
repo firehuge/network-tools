@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 25.5.0-beta.1 (2026-12-25)
+
+### Highlights (Ed25519-Signed Landmark Release)
+- **1,475 Server + 100 Network = 1,575 Combined Posture (`v2500-server-posture-1475p-deep-govcon-legal-hr-cyber-ops`):**
+  - Added `+25` live operational Server Posture pillars (`1451`–`1475`) covering deep GovCon, legal, HR, and cyber operations.
+- **Enterprise GovCon CAS (`FAR Part 30` / `48 CFR 9903`) DS-1 Disclosure & Cost-Impact Auditor (`v2380-govcon-cas-far30-ds1-cost-impact-audit`):**
+  - Added `k_govcon_cas_disclosure_units` and `GET /api/v1/contracts/govcon-cas-far30-ds1-audit` auditing DS-1 Disclosure Statements, 60-day GDM practice changes, CAS 401/402/403/418 consistency, and DCAA cost-impact compliance.
+- **Enterprise Firewall Suite `FWV142A`–`FWV142D` (`v2520-fw-afp548-sqli89-xss79-lfirfi98-suite`):**
+  - Added Legacy AFP (`TCP 548`) / NetBIOS (`137–139`) / WINS (`42`) Lateral-Movement FW, SQL Injection (`CWE-89`) Union/Blind WAF, XSS (`CWE-79`) Reflected/Stored/DOM WAF, and LFI/RFI (`CWE-98`) & PHP Stream-Wrapper WAF guards.
+
 ## 25.4.0-beta.1 (2026-12-25)
 
 ### Highlights
