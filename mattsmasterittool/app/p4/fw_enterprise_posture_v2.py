@@ -1,6 +1,6 @@
 """Unified 50-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Posture Index.
 
-Aggregates all 40 MMIT multi-vendor network and firewall security auditors into a single
+Aggregates all 50 MMIT multi-vendor network and firewall security auditors into a single
 boardroom-ready executive posture index (supporting either a unified config export,
 a domain subset, or per-domain exports via `configs_by_domain`):
 1. Zero-Trust Micro-Segmentation (NIST SP 800-207)
@@ -164,8 +164,8 @@ _DOMAIN_REGISTRY: list[tuple[str, str, Callable[[str, str], dict[str, Any]], str
     ("packet_broker_tap", "Network Packet Broker (NPB), Passive TAP/SPAN & Visibility (SI-4)", lambda t, v: fw_packet_broker_tap.audit_packet_broker_tap(t, vendor=v), "visibility_score", "tic3_visibility_ready"),
     ("sase_casb_dlp", "SASE, SSE, CASB & Inline Cloud-DLP Edge Security (CISA ZTMM)", lambda t, v: fw_sase_casb_dlp.audit_sase_casb_dlp(t, vendor=v), "sase_dlp_score", "ztmm_sse_ready"),
     ("ssl_vpn_edge", "SSL-VPN & Remote-Access Edge Appliance Hardening (CISA ED 24-01)", lambda t, v: fw_ssl_vpn_edge.audit_ssl_vpn_edge(t, vendor=v), "ssl_vpn_score", "cisa_ed_2401_ready"),
-    ("post_quantum_tls_vpn", "Post-Quantum Cryptography (PQC) Hybrid TLS 1.3 & IKEv2 PPK (CNSA 2.0)", lambda t, v: fw_post_quantum_tls_vpn.audit_post_quantum_tls_vpn(t, vendor=v), "pqc_cnsa_score", "cnsa_20_ready"),
-    ("zero_trust_segmentation_policy", "Zero-Trust Policy-as-Code & Identity-Aware Micro-Perimeter (NIST 800-207)", lambda t, v: fw_zero_trust_segmentation_policy.audit_zero_trust_segmentation_policy(t, vendor=v), "zt_policy_score", "nist_800_207_ready"),
+    ("post_quantum_tls_vpn", "Post-Quantum Hybrid TLS 1.3 & IKEv2 PPK Readiness (NSA CNSA 2.0 / FIPS 203)", lambda t, v: fw_post_quantum_tls_vpn.audit_post_quantum_tls_vpn(t, vendor=v), "pqc_cnsa_score", "cnsa_20_ready"),
+    ("zero_trust_segmentation_policy", "Zero-Trust Policy-as-Code & Identity Micro-Perimeter (NIST SP 800-207 / DoD ZTRA)", lambda t, v: fw_zero_trust_segmentation_policy.audit_zero_trust_segmentation_policy(t, vendor=v), "zt_policy_score", "nist_800_207_ready"),
 ]
 
 _DOMAIN_MAP = {row[0]: row for row in _DOMAIN_REGISTRY}
@@ -178,7 +178,7 @@ def build_enterprise_network_posture(
     domains: list[str] | None = None,
     configs_by_domain: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    """Run up to 40 multi-vendor network/firewall security auditors and return a unified posture index."""
+    """Run up to 50 multi-vendor network/firewall security auditors and return a unified posture index."""
     base_text = (config_text or "").strip()
     by_dom = {str(k).strip().lower(): str(v or "").strip() for k, v in (configs_by_domain or {}).items() if str(v or "").strip()}
 

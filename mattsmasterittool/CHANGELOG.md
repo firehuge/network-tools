@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 4.0.0-beta.1 (2026-12-25)
+- **Ed25519-Signed Milestone `4.0.0-beta.1` (`mmit-v4.0.0-beta.1`):**
+- Added **NTP / Chrony Time-Sync Integrity Auditor** and upgraded **Unified Enterprise Server & Infrastructure Posture Index** to **32 pillars**.
+- Milestone rollup includes **50-Domain Unified Enterprise Network & Firewall Security Posture Index**, **FinOps FOCUS 1.0 Cloud-Cost & GovCon CLIN Chargeback Auditor**, **NIST AI RMF 1.0 / OMB M-24-10 / Shadow-AI Governance Auditor**, **Post-Quantum TLS/VPN (CNSA 2.0)**, **Zero-Trust Segmentation Policy-as-Code**, **SASE/CASB/DLP**, **SSL-VPN CISA ED 24-01**, **SIEM/Syslog Forwarding**, and **Encryption-at-Rest Custody**.
+
 ## 3.9.0-beta.1 (2026-12-25)
 - Added **Encryption-at-Rest Custody Auditor** (`app/p4/atrest.py`, `GET /api/v1/compliance/encryption-at-rest-audit`) and upgraded **Unified Enterprise Server & Infrastructure Posture Index** to **31 pillars**.
 

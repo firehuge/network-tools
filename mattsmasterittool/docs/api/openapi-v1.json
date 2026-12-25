@@ -19957,6 +19957,92 @@
         ]
       }
     },
+    "/api/v1/compliance/ntp-time-sync-audit": {
+      "get": {
+        "operationId": "auditNtpTimeSyncIntegrity",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "min_ntp_servers",
+            "required": false,
+            "schema": {
+              "default": 2,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Server NTP Time-Sync Redundancy, Authoritative Stratum Upstreams & Chrony Daemon Integrity (NIST AU-8/AU-8(1), PCI DSS 10.6, SOC 2 CC7.2)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/overlays": {
       "get": {
         "description": "Returns all available OSCAL 1.2.3 overlays with live NIST 800-53 coverage.",
@@ -51790,6 +51876,101 @@
         ]
       }
     },
+    "/api/v1/network/igp-ospf-isis-security/audit": {
+      "post": {
+        "description": "Audits Cisco IOS-XE/NX-OS, Juniper Junos, Arista EOS, Palo Alto PAN-OS, FortiGate, and FRR/VyOS IGP configs for HMAC-SHA-256 neighbor authentication, passive-interface default, BFD/GTSM TTL security, stub/NSSA max-lsa limits, key-chain rotation, and SIEM adjacency logging.",
+        "operationId": "auditIgpOspfIsisSecurity",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "checks": {
+                      "description": "Per-control authentication, passive-interface, BFD & prefix-limit check outcomes",
+                      "type": "array"
+                    },
+                    "generated_at": {
+                      "description": "UTC ISO timestamp of evaluation",
+                      "type": "string"
+                    },
+                    "igp_security_grade": {
+                      "description": "IGP routing security letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "igp_security_score": {
+                      "description": "NIST SP 800-189 / DISA STIG IGP routing security score (0-100)",
+                      "type": "integer"
+                    },
+                    "recommendations": {
+                      "description": "Prioritized IGP hardening actions",
+                      "type": "array"
+                    },
+                    "stig_igp_ready": {
+                      "description": "Whether OSPF/IS-IS config meets DISA Router STIG & NIST SP 800-189 baseline",
+                      "type": "boolean"
+                    },
+                    "vendor": {
+                      "description": "Detected or specified router / firewall platform",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit OSPF & IS-IS Interior Gateway Protocol (IGP) Routing Security (NIST SP 800-189 / DISA STIG)",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/intel/asn": {
       "get": {
         "description": "Offline-first SQLite-cached BGP ASN overview and announced prefix count via RIPEstat (stat.ripe.net).",
@@ -61707,6 +61888,101 @@
           }
         ],
         "summary": "Audit enterprise Wi-Fi & WPA3-Enterprise WLAN security against NIST SP 800-153 & PCI-DSS 4.0",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/wireguard-mesh-vpn/audit": {
+      "post": {
+        "description": "Audits WireGuard, Tailscale ACL, NetBird, and VyOS/MikroTik overlay mesh VPN configs for per-peer PresharedKey PQ resistance, least-privilege AllowedIPs, key-expiry/MFA re-authentication, egress kill-switch zone isolation, FIPS 140-3 boundary separation, and SIEM telemetry.",
+        "operationId": "auditWireguardMeshVpn",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "checks": {
+                      "description": "Per-control PSK, AllowedIPs, key-rotation & isolation check outcomes",
+                      "type": "array"
+                    },
+                    "generated_at": {
+                      "description": "UTC ISO timestamp of evaluation",
+                      "type": "string"
+                    },
+                    "mesh_vpn_grade": {
+                      "description": "Overlay Mesh VPN letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "mesh_vpn_score": {
+                      "description": "WireGuard & Overlay Mesh VPN security score (0-100)",
+                      "type": "integer"
+                    },
+                    "recommendations": {
+                      "description": "Prioritized WireGuard / mesh VPN hardening actions",
+                      "type": "array"
+                    },
+                    "vendor": {
+                      "description": "Detected or specified WireGuard / overlay mesh platform",
+                      "type": "string"
+                    },
+                    "ztmm_mesh_ready": {
+                      "description": "Whether overlay mesh meets CISA ZTMM & least-privilege baseline",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit WireGuard & Overlay Mesh VPN Security (NIST SP 800-77r1 / CISA ZTMM)",
         "tags": [
           "Firewall"
         ]

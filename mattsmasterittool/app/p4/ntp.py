@@ -129,3 +129,164 @@ def health(request: Request, u=Depends(user)):
 
 def tick(): pass
 JINJA = {}
+
+
+def audit_ntp_time_sync(
+    min_ntp_servers: int = 2,
+) -> dict:
+    """NIST SP 800-53 AU-8 / AU-8(1), PCI DSS 10.6 & SOC 2 CC7.2 Server NTP Time-Sync Redundancy & Chrony Integrity Auditor."""
+    from datetime import datetime, timezone
+
+    now_iso = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    min_ntp_servers = max(1, min(int(min_ntp_servers or 2), 10))
+
+    r_bak = q("SELECT v FROM settings WHERE k='ntp_backup'", one=True)
+    backup_val = (r_bak["v"] if r_bak is not None and r_bak["v"] is not None else DEF_B).strip()
+    configured = servers()
+    hosts = [h for role, h in configured if h and not (role == "backup" and not backup_val)]
+    unique_hosts = list(dict.fromkeys(hosts))
+    invalid_hosts = [h for h in unique_hosts if not HOST.match(h)]
+    backup_set = bool(backup_val)
+
+    try:
+        st = chrony_status()
+    except Exception:
+        st = {"ok": False, "state": "unavailable", "sources": []}
+
+    chrony_ok = bool(st.get("ok"))
+    is_container = bool(st.get("container")) or CONTAINER
+    state_str = str(st.get("state") or "")
+
+    findings: list[dict] = []
+    penalty = 0
+
+    def _add(severity: str, control: str, code: str, resource: str, detail: str, remediation: str):
+        nonlocal penalty
+        weights = {"critical": 15, "high": 10, "medium": 5, "low": 2}
+        penalty += weights.get(severity, 2)
+        findings.append(
+            {
+                "severity": severity,
+                "control": control,
+                "code": code,
+                "resource": resource,
+                "detail": detail,
+                "remediation": remediation,
+            }
+        )
+
+    if len(unique_hosts) < min_ntp_servers:
+        _add(
+            "high",
+            "NIST AU-8 / AU-8(1)",
+            "NTP_INSUFFICIENT_REDUNDANCY",
+            "ntp:servers",
+            f"Only {len(unique_hosts)} unique NTP upstream server(s) configured (minimum {min_ntp_servers} required for falseticker resilience).",
+            "Configure at least two independent stratum-1/2 NTP sources (e.g. primary NIST + backup pool/internal stratum).",
+        )
+
+    if not backup_set:
+        _add(
+            "medium",
+            "NIST AU-8 / PCI 10.6",
+            "NTP_NO_BACKUP_SERVER",
+            "settings:ntp_backup",
+            "No backup NTP server is configured.",
+            "Set a secondary NTP upstream server to maintain authoritative log timestamps during primary outage.",
+        )
+
+    for h in invalid_hosts:
+        _add(
+            "high",
+            "NIST AU-8 / CM-6",
+            "NTP_INVALID_SERVER_HOST",
+            f"ntp:{h}",
+            f"Configured NTP server '{h}' failed hostname/IP syntax validation.",
+            "Correct or remove the malformed NTP server entry and reapply desired.conf.",
+        )
+
+    if not chrony_ok and not is_container and "not installed" not in state_str.lower():
+        _add(
+            "medium",
+            "NIST AU-8(1) / SOC 2 CC7.2",
+            "NTP_CHRONY_UNSYNCED",
+            "chrony:daemon",
+            f"Chrony time synchronization is not healthy (state='{state_str or 'unknown'}').",
+            "Verify chronyd service status and UDP/123 egress to configured authoritative time sources.",
+        )
+
+    score = max(0, min(100, 100 - penalty))
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    sev_counts = {
+        s: sum(1 for f in findings if f["severity"] == s)
+        for s in ("critical", "high", "medium", "low")
+    }
+
+    return {
+        "audited_at": now_iso,
+        "frameworks": [
+            "NIST SP 800-53 AU-8 / AU-8(1) (Time Stamps)",
+            "PCI DSS Req 10.6 & SOC 2 CC7.2",
+            "OMB M-21-31 Event Correlation Accuracy",
+        ],
+        "thresholds": {
+            "min_ntp_servers": min_ntp_servers,
+        },
+        "summary": {
+            "score": score,
+            "grade": grade,
+            "configured_servers": len(unique_hosts),
+            "backup_configured": backup_set,
+            "invalid_servers": len(invalid_hosts),
+            "chrony_ok": chrony_ok,
+            "host_managed_container": is_container,
+            "chrony_state": state_str,
+            "findings_total": len(findings),
+            "severity_counts": sev_counts,
+        },
+        "findings": findings,
+    }
+
+
+def _ntp_time_sync_markdown(report: dict) -> str:
+    s = report["summary"]
+    lines = [
+        "# Server NTP Time-Sync Redundancy & Chrony Integrity Audit",
+        "",
+        f"- **Audited At:** {report['audited_at']}",
+        f"- **Score:** {s['score']}/100 (Grade {s['grade']})",
+        f"- **NTP:** configured_servers={s['configured_servers']}, backup={s['backup_configured']}, chrony_ok={s['chrony_ok']} ({s['chrony_state']})",
+        f"- **Findings:** {s['findings_total']} total (critical: {s['severity_counts']['critical']}, high: {s['severity_counts']['high']}, medium: {s['severity_counts']['medium']}, low: {s['severity_counts']['low']})",
+        "",
+        "## Findings",
+        "",
+        "| Severity | Control | Code | Resource | Detail |",
+        "|---|---|---|---|---|",
+    ]
+    for f in report["findings"]:
+        lines.append(f"| {f['severity']} | {f['control']} | {f['code']} | {f['resource']} | {f['detail']} |")
+    if not report["findings"]:
+        lines.append("| clean | AU-8 / PCI 10.6 | CLEAN | ntp | Zero server NTP time-sync redundancy or chrony integrity findings |")
+    return chr(10).join(lines) + chr(10)
+
+
+@router.get("/api/v1/compliance/ntp-time-sync-audit")
+def api_ntp_time_sync_audit(
+    request: Request,
+    min_ntp_servers: int = 2,
+    format: str = "json",
+):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import apiq
+
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        u = user(request)
+        require(u, "Admin", "ISSO", "Auditor", "Server", "Network")
+
+    report = audit_ntp_time_sync(min_ntp_servers=min_ntp_servers)
+    if str(format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_ntp_time_sync_markdown(report), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(report)
