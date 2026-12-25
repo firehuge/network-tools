@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 11.7.0-beta.1 (2026-12-25) — Double-Bot Sweep (CMMC 2.0 SPRS CUI Enclave + SASE/NetFlow/CNI/TLS1.3 Suite)
+
+### Highlights
+- **Enterprise CMMC 2.0 / DFARS SPRS & CUI Enclave Auditor (`v1150-cmmc-sprs-cui-enclave-audit`):**
+  - Added CMMC 2.0 / DFARS 252.204-7019/7020/7021 SPRS Score Currency, Annual Executive Affirmation, C3PAO / DIBCAC CUI Enclave Certification & 180-Day Conditional POA&M Auditor (`GET /api/v1/contracts/cmmc-sprs-cui-enclave-audit` + `?format=md`), backed by `k_cmmc_sprs_enclaves` and demo seed data.
+- **Firewall & Network Suite (`v1160-fw-sase-netflow-cni-tls13-suite`):**
+  - SASE / ZTNA Private-App Connector Posture Auditor.
+  - NetFlow / IPFIX / sFlow East-West Telemetry Collector Auditor.
+  - Kubernetes CNI NetworkPolicy Default-Deny & IMDS Egress Auditor.
+  - External TLS 1.3 Cipher, HSTS & Certificate Transparency Log Monitor Auditor.
+
 ## 11.6.0-beta.1 (2026-12-25) — Triple-Bot Sweep (270 Combined Posture Domains & Pillars)
 
 ### Highlights (270 Combined Posture Domains & Pillars — 100 Network + 170 Server)

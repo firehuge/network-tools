@@ -19628,6 +19628,7 @@ def _fedramp_conmon_age(raw, today):
 def build_fedramp_conmon_3pao_audit(impact_level: str = "", status: str = "", overdue_conmon_only=None, overdue_poam_only=None, contract_id: int = 0) -> dict:
     """Audit FedRAMP and DoD cloud service offering authorization packages for continuous monitoring, annual 3PAO assessment, POA&M SLAs, significant changes, deviation requests, OSCAL SSP currency and incident response testing."""
     ensure_fedramp_conmon_table()
+    ensure_cmmc_sprs_table()
     today = dt.date.today()
     now_s = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
     impact_filter = str(impact_level or "").strip().lower().replace("-", "_").replace(" ", "_")
@@ -19901,5 +19902,433 @@ def api_contracts_fedramp_conmon_3pao_audit(request: Request):
             render_fedramp_conmon_3pao_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-fedramp-conmon-3pao-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+CMMC_SPRS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_cmmc_sprs_enclaves (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER,
+    contract_id INTEGER,
+    enclave_code TEXT NOT NULL,
+    enclave_name TEXT NOT NULL,
+    cmmc_level TEXT NOT NULL DEFAULT 'level2_self',
+    cage_code TEXT,
+    sprs_score INTEGER NOT NULL DEFAULT 110,
+    sprs_submission_date TEXT,
+    annual_affirmation_date TEXT,
+    c3pao_or_dibcac_assessor TEXT,
+    assessment_expiry_date TEXT,
+    conditional_poam_open INTEGER NOT NULL DEFAULT 0,
+    conditional_poam_deadline TEXT,
+    disallowed_poam_controls INTEGER NOT NULL DEFAULT 0,
+    fips_140_crypto_validated INTEGER NOT NULL DEFAULT 1,
+    esp_fedramp_mod_equiv INTEGER NOT NULL DEFAULT 1,
+    status TEXT NOT NULL DEFAULT 'pass',
+    remediation_note TEXT,
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+"""
+
+
+CMMC_SPRS_LEVELS = ("level1_self", "level2_self", "level2_c3pao", "level3_dibcac")
+
+
+CMMC_SPRS_PROTECTED = ("level2_self", "level2_c3pao", "level3_dibcac")
+
+
+CMMC_SPRS_ASSESSED = ("level2_c3pao", "level3_dibcac")
+
+
+CMMC_SPRS_STATUSES = ("pass", "warn", "fail")
+
+
+CMMC_SPRS_CONDITIONAL_MIN = 88
+
+
+CMMC_SPRS_MAX_SCORE = 110
+
+
+CMMC_SPRS_AFFIRMATION_MAX_DAYS = 365
+
+
+CMMC_SPRS_L1_SUBMISSION_MAX_DAYS = 365
+
+
+CMMC_SPRS_L2_SUBMISSION_MAX_DAYS = 1095
+
+
+CMMC_SPRS_ASSESSMENT_RENEWAL_DAYS = 90
+
+
+CMMC_SPRS_REFERENCES = [
+    {"citation": "32 CFR 170.22", "title": "Affirmation of continuous compliance", "relevance": "A senior official affirms continuing compliance in SPRS after each assessment and annually thereafter"},
+    {"citation": "32 CFR 170.21", "title": "Plan of Action and Milestones requirements", "relevance": "A Conditional CMMC Status requires closeout of the POA&M within 180 days; certain requirements are not eligible for a POA&M"},
+    {"citation": "32 CFR 170.19", "title": "CMMC scoping and External Service Provider requirements", "relevance": "An External Service Provider that stores, processes or transmits CUI must meet FedRAMP Moderate baseline or equivalent requirements"},
+    {"citation": "32 CFR 170.17 / 170.18", "title": "Level 2 and Level 3 certification assessment validity", "relevance": "C3PAO and DIBCAC certification assessments are valid for three years when affirmation requirements are met"},
+    {"citation": "NIST SP 800-171 Rev 2 3.13.11", "title": "FIPS-validated cryptography", "relevance": "Employ FIPS-validated cryptography when used to protect the confidentiality of CUI"},
+    {"citation": "DFARS 252.204-7019 / 252.204-7020", "title": "NIST SP 800-171 DoD Assessment requirements and posting", "relevance": "Offerors post a current NIST SP 800-171 DoD Assessment score in SPRS; Basic self-assessments are refreshed at least every three years"},
+]
+
+
+CMMC_SPRS_REMEDIATION = {
+    "annual_affirmation_overdue": ("Have the senior official submit the annual affirmation of continuous compliance in SPRS and record the affirmation date", "32 CFR 170.22"),
+    "sprs_score_below_conditional": ("Remediate unimplemented NIST SP 800-171 requirements until the SPRS score reaches at least 88 (80 percent) and post the updated score", "32 CFR 170.21"),
+    "fips_140_crypto_gap": ("Replace non-validated cryptographic modules with FIPS 140 validated modules protecting CUI and retain the certificate references", "NIST SP 800-171 Rev 2 3.13.11"),
+    "assessment_expired_or_missing": ("Schedule and complete the C3PAO or DIBCAC certification assessment and record the new assessment expiry date", "32 CFR 170.17 / 170.18"),
+    "conditional_poam_overdue": ("Close every POA&M item before the 180-day closeout deadline, complete the closeout assessment and record the result", "32 CFR 170.21"),
+    "disallowed_poam_controls_open": ("Implement the open requirements that are not eligible for a POA&M before seeking Conditional or Final CMMC Status", "32 CFR 170.21"),
+    "sprs_submission_overdue": ("Complete the NIST SP 800-171 DoD Assessment, post the score in SPRS and record the submission date (annually for Level 1, every three years for Level 2 and Level 3)", "DFARS 252.204-7019 / 252.204-7020"),
+    "esp_fedramp_gap": ("Move CUI workloads on the External Service Provider to a FedRAMP Moderate authorized or equivalent service, or document the equivalency assessment", "32 CFR 170.19"),
+    "conditional_poam_active": ("Track the open conditional POA&M items to closure ahead of the 180-day closeout deadline", "32 CFR 170.21"),
+    "assessment_expiring_soon": ("Book the recertification assessment so it finishes before the current certification assessment expires within 90 days", "32 CFR 170.17 / 170.18"),
+    "sprs_score_below_perfect": ("Close remaining NIST SP 800-171 gaps to raise the SPRS score from the conditional range to 110", "32 CFR 170.21"),
+}
+
+
+CMMC_SPRS_ORDER = list(CMMC_SPRS_REMEDIATION)
+
+
+def ensure_cmmc_sprs_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(CMMC_SPRS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _cmmc_sprs_status(score: float, crit: int, high: int) -> str:
+    if crit > 0 or score < 60.0:
+        return "fail"
+    if high > 0 or score < 85.0:
+        return "warn"
+    return "pass"
+
+
+def _cmmc_sprs_letter(score: float) -> str:
+    if score < 60.0:
+        return "F"
+    if score < 70.0:
+        return "D"
+    if score < 80.0:
+        return "C"
+    if score < 90.0:
+        return "B"
+    return "A"
+
+
+def _cmmc_sprs_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def build_cmmc_sprs_cui_enclave_audit(cmmc_level: str = "", status: str = "", sprs_below_88_only=None, affirmation_overdue_only=None, contract_id: int = 0) -> dict:
+    """Audit CMMC SPRS scores, annual affirmations, certification assessments and conditional POA&M closeout for CUI enclaves."""
+    ensure_cmmc_sprs_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    level_filter = str(cmmc_level or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if level_filter not in CMMC_SPRS_LEVELS:
+        level_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in CMMC_SPRS_STATUSES:
+        status_filter = ""
+    sprs_filter = _vt_bool_filter(sprs_below_88_only) == 1
+    affirm_filter = _vt_bool_filter(affirmation_overdue_only) == 1
+    cid_filter = max(0, _ci_int(contract_id, 0))
+
+    rows = _safe_rows(
+        "SELECT id, org_id, contract_id, enclave_code, enclave_name, cmmc_level, cage_code, sprs_score, sprs_submission_date, "
+        "annual_affirmation_date, c3pao_or_dibcac_assessor, assessment_expiry_date, conditional_poam_open, conditional_poam_deadline, "
+        "disallowed_poam_controls, fips_140_crypto_validated, esp_fedramp_mod_equiv, "
+        "status, remediation_note, updated_at FROM k_cmmc_sprs_enclaves ORDER BY enclave_code, id"
+    )
+    if cid_filter > 0:
+        rows = [r for r in rows if _ci_int(r.get("contract_id"), 0) == cid_filter]
+    if level_filter:
+        rows = [r for r in rows if str(r.get("cmmc_level") or "").strip().lower() == level_filter]
+
+    findings: list[dict] = []
+    enclaves: list[dict] = []
+
+    for r in rows:
+        eid = int(r["id"])
+        raw_cid = r.get("contract_id")
+        cid = _ci_int(raw_cid, 0) if raw_cid is not None else 0
+        code = str(r.get("enclave_code") or "").strip()
+        name = str(r.get("enclave_name") or "").strip()
+        level = str(r.get("cmmc_level") or "").strip().lower()
+        protected = level in CMMC_SPRS_PROTECTED
+        assessed = level in CMMC_SPRS_ASSESSED
+        sprs = _ci_int(r.get("sprs_score"), 0)
+        poam_open = 1 if _bcp_flag(r.get("conditional_poam_open"), 0) else 0
+        disallowed = max(0, _ci_int(r.get("disallowed_poam_controls"), 0))
+        fips = 1 if _bcp_flag(r.get("fips_140_crypto_validated"), 1) else 0
+        esp = 1 if _bcp_flag(r.get("esp_fedramp_mod_equiv"), 1) else 0
+
+        aff_raw = str(r.get("annual_affirmation_date") or "").strip()
+        aff_date = _vt_date(aff_raw)
+        days_since_aff = max(0, (today - aff_date).days) if aff_date is not None else None
+        aff_overdue = days_since_aff is None or days_since_aff > CMMC_SPRS_AFFIRMATION_MAX_DAYS
+
+        sub_raw = str(r.get("sprs_submission_date") or "").strip()
+        sub_date = _vt_date(sub_raw)
+        days_since_sub = max(0, (today - sub_date).days) if sub_date is not None else None
+        sub_limit = CMMC_SPRS_L1_SUBMISSION_MAX_DAYS if level == "level1_self" else CMMC_SPRS_L2_SUBMISSION_MAX_DAYS
+        sub_overdue = days_since_sub is None or days_since_sub > sub_limit
+
+        exp_raw = str(r.get("assessment_expiry_date") or "").strip()
+        exp_date = _vt_date(exp_raw)
+        days_to_exp = (exp_date - today).days if exp_date is not None else None
+        assess_expired = assessed and (exp_date is None or exp_date < today)
+        assess_soon = assessed and not assess_expired and days_to_exp is not None and days_to_exp <= CMMC_SPRS_ASSESSMENT_RENEWAL_DAYS
+
+        dl_raw = str(r.get("conditional_poam_deadline") or "").strip()
+        dl_date = _vt_date(dl_raw)
+        days_to_dl = (dl_date - today).days if dl_date is not None else None
+        poam_overdue = poam_open == 1 and (dl_date is None or dl_date < today)
+        poam_active = poam_open == 1 and not poam_overdue
+
+        sprs_below = sprs < CMMC_SPRS_CONDITIONAL_MIN
+        fips_gap = protected and fips == 0
+        esp_gap = protected and esp == 0
+
+        label = f"{code} {name}".strip()
+        row_findings: list[dict] = []
+
+        def add(severity, fcode, detail):
+            f = {
+                "severity": severity, "code": fcode, "enclave_id": eid, "enclave_code": code, "enclave_name": name,
+                "cmmc_level": level, "contract_id": cid or None, "detail": detail,
+                "clause": CMMC_SPRS_REMEDIATION[fcode][1],
+            }
+            findings.append(f)
+            row_findings.append(f)
+
+        if aff_overdue:
+            age = f"{days_since_aff} days old" if days_since_aff is not None else "missing or invalid"
+            add("CRITICAL", "annual_affirmation_overdue", f"{label}: annual senior official affirmation in SPRS is {age}; missing or older than 365 days (32 CFR 170.22)")
+        if protected and sprs_below:
+            add("CRITICAL", "sprs_score_below_conditional", f"{label}: SPRS score {sprs} is below 88, the 80 percent CMMC Conditional threshold")
+        if fips_gap:
+            add("CRITICAL", "fips_140_crypto_gap", f"{label}: cryptography protecting CUI is not FIPS 140 validated (NIST SP 800-171 3.13.11)")
+        if assess_expired:
+            why = "missing or invalid" if exp_date is None else f"expired on {exp_date.isoformat()}"
+            add("CRITICAL", "assessment_expired_or_missing", f"{label}: certification assessment expiry date is {why}")
+        if poam_overdue:
+            why = "missing or invalid" if dl_date is None else f"passed on {dl_date.isoformat()}"
+            add("CRITICAL", "conditional_poam_overdue", f"{label}: conditional POA&M is open and its 180-day closeout deadline is {why} (32 CFR 170.21)")
+        if disallowed > 0:
+            add("CRITICAL", "disallowed_poam_controls_open", f"{label}: {disallowed} open control(s) that are not eligible for a POA&M or carry a 5-point value")
+
+        if sub_overdue:
+            age = f"{days_since_sub} days old" if days_since_sub is not None else "missing or invalid"
+            add("HIGH", "sprs_submission_overdue", f"{label}: SPRS assessment submission is {age}; missing or older than {sub_limit} days")
+        if esp_gap:
+            add("HIGH", "esp_fedramp_gap", f"{label}: External Service Provider handling CUI is not FedRAMP Moderate authorized or equivalent (32 CFR 170.19)")
+
+        if poam_active:
+            add("MEDIUM", "conditional_poam_active", f"{label}: conditional POA&M is open with closeout due in {days_to_dl} day(s)")
+        if assess_soon:
+            add("MEDIUM", "assessment_expiring_soon", f"{label}: certification assessment expires in {days_to_exp} day(s), within 90 days")
+        if protected and CMMC_SPRS_CONDITIONAL_MIN <= sprs < CMMC_SPRS_MAX_SCORE:
+            add("MEDIUM", "sprs_score_below_perfect", f"{label}: SPRS score {sprs} is in the conditional range from 88 to 109, below 110")
+
+        crit = sum(1 for f in row_findings if f["severity"] == "CRITICAL")
+        high = sum(1 for f in row_findings if f["severity"] == "HIGH")
+        med = sum(1 for f in row_findings if f["severity"] == "MEDIUM")
+        score = round(max(0.0, 100.0 - 25.0 * crit - 12.0 * high - 5.0 * med), 1)
+        computed = _cmmc_sprs_status(score, crit, high)
+
+        enclaves.append({
+            "enclave_id": eid, "org_id": r.get("org_id"), "contract_id": cid or None,
+            "enclave_code": code, "enclave_name": name, "cmmc_level": level,
+            "cage_code": str(r.get("cage_code") or "").strip(),
+            "sprs_score": sprs, "sprs_below_88": bool(sprs_below),
+            "sprs_submission_date": sub_raw or None, "days_since_sprs_submission": days_since_sub,
+            "sprs_submission_max_days": sub_limit, "sprs_submission_overdue": bool(sub_overdue),
+            "annual_affirmation_date": aff_raw or None, "days_since_annual_affirmation": days_since_aff,
+            "affirmation_overdue": bool(aff_overdue),
+            "c3pao_or_dibcac_assessor": str(r.get("c3pao_or_dibcac_assessor") or "").strip(),
+            "assessment_expiry_date": exp_raw or None, "days_to_assessment_expiry": days_to_exp,
+            "assessment_expired": bool(assess_expired), "assessment_expiring_soon": bool(assess_soon),
+            "conditional_poam_open": poam_open, "conditional_poam_deadline": dl_raw or None,
+            "days_to_conditional_poam_deadline": days_to_dl,
+            "conditional_poam_overdue": bool(poam_overdue), "conditional_poam_active": bool(poam_active),
+            "disallowed_poam_controls": disallowed,
+            "fips_140_crypto_validated": fips, "fips_gap": bool(fips_gap),
+            "esp_fedramp_mod_equiv": esp, "esp_equiv_gap": bool(esp_gap),
+            "recorded_status": str(r.get("status") or "").strip().lower() or None,
+            "remediation_note": str(r.get("remediation_note") or ""),
+            "updated_at": str(r.get("updated_at") or "") or None,
+            "critical_findings": crit, "high_findings": high, "medium_findings": med,
+            "compliance_score": score, "status": computed,
+            "has_findings": bool(row_findings), "finding_codes": [f["code"] for f in row_findings],
+        })
+
+    if status_filter:
+        enclaves = [x for x in enclaves if x["status"] == status_filter]
+    if sprs_filter:
+        enclaves = [x for x in enclaves if x["sprs_below_88"]]
+    if affirm_filter:
+        enclaves = [x for x in enclaves if x["affirmation_overdue"]]
+    keep = {x["enclave_id"] for x in enclaves}
+    findings = [f for f in findings if f["enclave_id"] in keep]
+    status_by_id = {x["enclave_id"]: x["status"] for x in enclaves}
+    for f in findings:
+        f["status"] = status_by_id[f["enclave_id"]]
+
+    order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2}
+    findings.sort(key=lambda f: (order.get(f["severity"], 9), f["enclave_code"], f["enclave_id"]))
+    crit = sum(1 for f in findings if f["severity"] == "CRITICAL")
+    high = sum(1 for f in findings if f["severity"] == "HIGH")
+    med = sum(1 for f in findings if f["severity"] == "MEDIUM")
+    n = len(enclaves)
+    overall_score = round(sum(x["compliance_score"] for x in enclaves) / n, 1) if n else 100.0
+    overall_grade = _cmmc_sprs_letter(overall_score)
+    avg_sprs = round(sum(x["sprs_score"] for x in enclaves) / n, 1) if n else 0.0
+    ready = n > 0 and crit == 0 and high == 0 and med == 0
+
+    remediation = []
+    for fcode in CMMC_SPRS_ORDER:
+        hits = [f for f in findings if f["code"] == fcode]
+        if hits:
+            action, clause = CMMC_SPRS_REMEDIATION[fcode]
+            remediation.append({
+                "priority": 0, "code": fcode, "severity": hits[0]["severity"], "affected_findings": len(hits),
+                "enclaves": sorted({h["enclave_code"] or h["enclave_name"] for h in hits}),
+                "action": action, "clause": clause,
+            })
+    remediation.sort(key=lambda x: order.get(x["severity"], 9))
+    for i, x in enumerate(remediation, 1):
+        x["priority"] = i
+
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "cmmc_level": level_filter or None,
+            "status": status_filter or None,
+            "sprs_below_88_only": sprs_filter,
+            "affirmation_overdue_only": affirm_filter,
+            "contract_id": cid_filter or None,
+        },
+        "summary": {
+            "total_enclaves": n,
+            "pass_count": sum(1 for x in enclaves if x["status"] == "pass"),
+            "warn_count": sum(1 for x in enclaves if x["status"] == "warn"),
+            "fail_count": sum(1 for x in enclaves if x["status"] == "fail"),
+            "avg_sprs_score": avg_sprs,
+            "sprs_below_88_count": sum(1 for x in enclaves if x["sprs_below_88"]),
+            "overdue_affirmation_count": sum(1 for x in enclaves if x["affirmation_overdue"]),
+            "expired_assessment_count": sum(1 for x in enclaves if x["assessment_expired"]),
+            "overdue_conditional_poam_count": sum(1 for x in enclaves if x["conditional_poam_overdue"]),
+            "disallowed_poam_total": sum(x["disallowed_poam_controls"] for x in enclaves),
+            "fips_gap_count": sum(1 for x in enclaves if x["fips_gap"]),
+            "esp_equiv_gap_count": sum(1 for x in enclaves if x["esp_equiv_gap"]),
+            "overall_score": overall_score,
+            "overall_grade": overall_grade,
+            "cmmc_contract_award_ready": bool(ready),
+            "critical_findings": crit,
+            "high_findings": high,
+            "medium_findings": med,
+        },
+        "enclaves": enclaves,
+        "findings": findings,
+        "prioritized_remediation": remediation,
+        "calculation_notes": [
+            "counts are clamped to zero when negative; flags are read as 1 or 0",
+            "affirmation_overdue is true when annual_affirmation_date is missing or invalid, or more than 365 days before local date.today() (32 CFR 170.22)",
+            "sprs_submission_overdue is true when sprs_submission_date is missing or invalid, or older than 365 days for level1_self, or older than 1095 days for Level 2 and Level 3",
+            "days_since values = local date.today() - recorded date, or null when missing or invalid; future dates are clamped to 0",
+            "assessment_expired applies to level2_c3pao and level3_dibcac and is true when assessment_expiry_date is missing or invalid, or earlier than local date.today(); an expiry on local date.today() is still current",
+            "assessment_expiring_soon is true when the certification assessment is current and expires within 90 days of local date.today()",
+            "conditional_poam_overdue is true when conditional_poam_open is 1 and conditional_poam_deadline is missing or invalid, or earlier than local date.today() (32 CFR 170.21 180-day closeout); a deadline on or after local date.today() is an active conditional POA&M",
+            "SPRS score below 88, FIPS 140 validation, ESP FedRAMP Moderate equivalency and the 88 to 109 conditional range checks apply to level2_self, level2_c3pao and level3_dibcac",
+            "status is computed from findings: fail if any critical or compliance_score < 60, warn if any high or compliance_score < 85, else pass; the status filter uses the computed status",
+            "sprs_below_88_only keeps enclaves with sprs_score below 88; affirmation_overdue_only keeps enclaves whose annual affirmation is missing, invalid or older than 365 days",
+            "compliance_score = max(0, 100 - 25 * critical - 12 * high - 5 * medium); overall_score is the average compliance_score of the filtered enclaves (100 when none)",
+            "overall_grade: F if overall_score < 60, D if < 70, C if < 80, B if < 90, else A",
+            "cmmc_contract_award_ready is true only when at least one enclave is in scope and there are no critical, high or medium findings",
+        ],
+        "standards_references": [dict(x) for x in CMMC_SPRS_REFERENCES],
+    }
+
+
+def render_cmmc_sprs_cui_enclave_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    lines = [
+        "# Executive CMMC SPRS & CUI Enclave Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Enclaves in scope: {s['total_enclaves']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Overall score: {s['overall_score']} / 100, overall grade: {s['overall_grade']}",
+        f"- CMMC contract award ready: {'yes' if s['cmmc_contract_award_ready'] else 'no'}",
+        f"- Average SPRS score: {s['avg_sprs_score']}",
+        f"- SPRS scores below 88: {s['sprs_below_88_count']}",
+        f"- Overdue annual affirmations: {s['overdue_affirmation_count']}",
+        f"- Expired or missing certification assessments: {s['expired_assessment_count']}",
+        f"- Overdue conditional POA&M closeouts: {s['overdue_conditional_poam_count']}",
+        f"- Open disallowed POA&M controls: {s['disallowed_poam_total']}",
+        f"- FIPS 140 cryptography gaps: {s['fips_gap_count']}",
+        f"- ESP FedRAMP Moderate equivalency gaps: {s['esp_equiv_gap_count']}",
+        f"- Findings: critical {s['critical_findings']}, high {s['high_findings']}, medium {s['medium_findings']}",
+        "",
+        "## Enclaves",
+        "",
+    ]
+    if rep["enclaves"]:
+        lines.append("| Enclave | Name | Level | Status | Score | SPRS | Affirmation overdue | Assessment expiry | Conditional POA&M overdue | Disallowed POA&M | FIPS 140 | ESP equiv |")
+        lines.append("|---|---|---|---|---|---|---|---|---|---|---|---|")
+        for x in rep["enclaves"]:
+            lines.append(
+                f"| {_cmmc_sprs_md(x['enclave_code'])} | {_cmmc_sprs_md(x['enclave_name'])} | {x['cmmc_level']} | {x['status']} | {x['compliance_score']} | "
+                f"{x['sprs_score']} | {'yes' if x['affirmation_overdue'] else 'no'} | {x['assessment_expiry_date'] or '-'} | "
+                f"{'yes' if x['conditional_poam_overdue'] else 'no'} | {x['disallowed_poam_controls']} | {x['fips_140_crypto_validated']} | {x['esp_fedramp_mod_equiv']} |"
+            )
+    else:
+        lines.append("No CUI enclaves in scope.")
+    lines.extend(["", "## Findings", ""])
+    if rep["findings"]:
+        lines.append("| Severity | Code | Enclave | Level | Detail | Reference |")
+        lines.append("|---|---|---|---|---|---|")
+        for f in rep["findings"]:
+            lines.append(f"| {f['severity']} | {f['code']} | {_cmmc_sprs_md(f['enclave_code'])} | {f['cmmc_level']} | {_cmmc_sprs_md(f['detail'])} | {f['clause']} |")
+    else:
+        lines.append("No findings. Enclaves meet the audited annual affirmation, SPRS score and submission cadence, certification assessment validity, conditional POA&M closeout, FIPS 140 cryptography and ESP equivalency checks.")
+    lines.extend(["", "## Prioritized Remediation", ""])
+    if rep["prioritized_remediation"]:
+        for x in rep["prioritized_remediation"]:
+            lines.append(f"- [ ] {x['priority']}. **[{x['severity']}] {x['code']}** ({x['affected_findings']} finding(s), {x['clause']}): {x['action']}")
+    else:
+        lines.append("No remediation required.")
+    lines.extend(["", "## Standards References", ""])
+    for x in rep["standards_references"]:
+        lines.append(f"- **{x['citation']}** - {x['title']}: {x['relevance']}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/cmmc-sprs-cui-enclave-audit")
+def api_contracts_cmmc_sprs_cui_enclave_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    raw_cid = p.get("contract_id")
+    try:
+        cid = int(raw_cid) if raw_cid not in (None, "") else 0
+    except (TypeError, ValueError):
+        cid = 0
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_cmmc_sprs_cui_enclave_audit(
+        cmmc_level=p.get("cmmc_level") or "", status=p.get("status") or "",
+        sprs_below_88_only=p.get("sprs_below_88_only"), affirmation_overdue_only=p.get("affirmation_overdue_only"), contract_id=cid,
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_cmmc_sprs_cui_enclave_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-cmmc-sprs-cui-enclave-audit.md"'},
         )
     return JSONResponse(rep)
