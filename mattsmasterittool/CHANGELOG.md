@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 20.1.0-beta.1 (2026-12-25) — Multi-Cloud CSPM/IMDSv2/IaC-Drift Auditor & mLDP/BGP-LU/MVPN/6VPE Suite
+
+### Highlights
+- **Enterprise Multi-Cloud CSPM, Public-Bucket Block, IMDSv2, Immutable Audit-Log & IaC-Drift Auditor (`v1940-cloud-cspm-imds-bucket-drift-audit`):**
+  - Added `GET /api/v1/contracts/cloud-cspm-imds-bucket-drift-audit` covering CIS AWS/Azure/GCP Foundations, public-bucket block, IMDSv2, immutable audit logs, and IaC drift (`k_cloud_cspm_accounts`).
+- **mLDP, BGP-LU, Next-Gen MVPN & MPLS 6PE/6VPE Suite (`v2010-fw-mldp-bgplu-mvpn-6vpe-suite`, `FWV93A`–`FWV93D`):**
+  - Added four enterprise network/firewall auditors covering mLDP (RFC 6388) / P2MP RSVP-TE, BGP-LU (RFC 8277) Inter-AS Option-C, Next-Gen BGP MVPN (RFC 6513/6514), and MPLS 6PE/6VPE (RFC 4798/4659) RT-isolation & label-leak guard.
+
 ## 20.0.0-beta.1 (2026-12-25) — Ed25519-Signed Landmark Milestone: 670 Combined Posture (570 Server + 100 Network), Cert Pack v17, Data Residency/Sovereign CMEK & Milestone 20.0 Mega Network Suite
 
 ### Highlights

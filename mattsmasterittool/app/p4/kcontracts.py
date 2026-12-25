@@ -638,6 +638,7 @@ def migrate():
         c.executescript(NHI_SECRET_VAULT_DOMAINS_SCHEMA)
         c.executescript(SEC_AWARENESS_BOARD_PROGRAMS_SCHEMA)
         c.executescript(DATA_RESIDENCY_SOVEREIGN_ZONES_SCHEMA)
+        c.executescript(CLOUD_CSPM_ACCOUNTS_SCHEMA)
 
 
 # ---------------- access ----------------
@@ -39660,5 +39661,385 @@ def api_contracts_data_residency_sovereign_cmek_audit(request: Request):
             render_data_residency_sovereign_cmek_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-data-residency-sovereign-cmek-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+    return JSONResponse(rep)
+
+
+# ---------------- v19.40 multi-cloud CSPM posture, IMDSv2 enforcement, public storage bucket, open admin security group & IaC drift auditor ----------------
+
+CLOUD_CSPM_ACCOUNTS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_cloud_cspm_accounts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    account_code TEXT NOT NULL,
+    account_name TEXT NOT NULL,
+    cloud_provider TEXT NOT NULL DEFAULT 'aws',
+    environment_tier TEXT NOT NULL DEFAULT 'production',
+    status TEXT NOT NULL DEFAULT 'active',
+    total_cloud_resources INTEGER NOT NULL DEFAULT 0,
+    cis_cloud_pass_pct REAL NOT NULL DEFAULT 0.0,
+    imdsv2_enforced_pct REAL NOT NULL DEFAULT 0.0,
+    public_storage_buckets INTEGER NOT NULL DEFAULT 0,
+    open_admin_security_groups INTEGER NOT NULL DEFAULT 0,
+    immutable_audit_log_enabled INTEGER NOT NULL DEFAULT 0,
+    iac_drift_resources_count INTEGER NOT NULL DEFAULT 0,
+    mandatory_tag_compliance_pct REAL NOT NULL DEFAULT 0.0,
+    last_cspm_scan_date TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    UNIQUE (org_id, account_code)
+);
+"""
+
+
+CLOUD_CSPM_PROVIDERS = ("aws", "aws_govcloud", "azure", "azure_gov", "gcp", "oci")
+
+
+CLOUD_CSPM_TIERS = ("production", "cui_govcloud", "shared_services", "staging_dev")
+
+
+CLOUD_CSPM_STATUSES = ("active", "remediating", "decommissioning")
+
+
+CLOUD_CSPM_SCAN_WARN_DAYS = 14
+
+
+CLOUD_CSPM_SCAN_FAIL_DAYS = 30
+
+
+CLOUD_CSPM_CROSSWALK = [
+    "NIST-SP-800-53-AC-3",
+    "NIST-SP-800-53-AU-2",
+    "NIST-SP-800-53-AU-9",
+    "NIST-SP-800-53-CM-2",
+    "NIST-SP-800-53-CM-6",
+    "NIST-SP-800-53-SC-7",
+    "NIST-SP-800-171-CM.L2-3.4.1",
+    "NIST-SP-800-171-CM.L2-3.4.2",
+    "NIST-SP-800-171-SC.L2-3.13.1",
+    "CMMC-L2-CM.L2-3.4.1",
+    "CMMC-L2-CM.L2-3.4.2",
+    "CMMC-L2-SC.L2-3.13.1",
+    "CIS-AWS-v3",
+    "CIS-Azure-v2",
+    "CIS-GCP-v3",
+    "FedRAMP-High",
+    "CISA-SCuBA",
+    "SOC2-CC6.1",
+    "SOC2-CC6.6",
+    "SOC2-CC7.1",
+    "ISO-27001-A.5.23",
+    "ISO-27001-A.8.9",
+    "ISO-27001-A.8.15",
+]
+
+
+def ensure_cloud_cspm_accounts_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(CLOUD_CSPM_ACCOUNTS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _cspm_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def _cspm_float(v, default: float = 0.0) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def build_cloud_cspm_imds_bucket_drift_audit(cloud_provider: str = "", environment_tier: str = "", status: str = "",
+                                            exposure_gap=None, cis_imds_gap=None, logging_drift_gap=None,
+                                            scan_freshness_gap=None) -> dict:
+    """Audit cloud accounts for CIS cloud benchmark pass rate, IMDSv2 enforcement, public storage buckets, open admin security groups, immutable audit logging, IaC drift, mandatory tag compliance and CSPM scan freshness."""
+    ensure_cloud_cspm_accounts_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    provider_filter = str(cloud_provider or "").strip().lower()
+    if provider_filter not in CLOUD_CSPM_PROVIDERS:
+        provider_filter = ""
+    tier_filter = str(environment_tier or "").strip().lower()
+    if tier_filter not in CLOUD_CSPM_TIERS:
+        tier_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in CLOUD_CSPM_STATUSES:
+        status_filter = ""
+    exposure_filter = _vt_bool_filter(exposure_gap)
+    cis_filter = _vt_bool_filter(cis_imds_gap)
+    logging_filter = _vt_bool_filter(logging_drift_gap)
+    fresh_filter = _vt_bool_filter(scan_freshness_gap)
+
+    rows = _safe_rows(
+        "SELECT id, org_id, account_code, account_name, cloud_provider, environment_tier, status, "
+        "total_cloud_resources, cis_cloud_pass_pct, imdsv2_enforced_pct, public_storage_buckets, "
+        "open_admin_security_groups, immutable_audit_log_enabled, iac_drift_resources_count, "
+        "mandatory_tag_compliance_pct, last_cspm_scan_date, notes "
+        "FROM k_cloud_cspm_accounts ORDER BY account_code, id"
+    )
+
+    accounts: list[dict] = []
+    for r in rows:
+        code = str(r.get("account_code") or "").strip()
+        name = str(r.get("account_name") or "").strip()
+        label = f"{code} {name}".strip()
+        provider = str(r.get("cloud_provider") or "").strip().lower() or "aws"
+        tier = str(r.get("environment_tier") or "").strip().lower() or "production"
+        astatus = str(r.get("status") or "active").strip().lower() or "active"
+        resources = max(0, _ci_int(r.get("total_cloud_resources"), 0))
+        cis = _cspm_float(r.get("cis_cloud_pass_pct"), 0.0)
+        imds = _cspm_float(r.get("imdsv2_enforced_pct"), 0.0)
+        buckets = max(0, _ci_int(r.get("public_storage_buckets"), 0))
+        admin_sgs = max(0, _ci_int(r.get("open_admin_security_groups"), 0))
+        immutable = 1 if _bcp_flag(r.get("immutable_audit_log_enabled"), 0) else 0
+        drift = max(0, _ci_int(r.get("iac_drift_resources_count"), 0))
+        tags = _cspm_float(r.get("mandatory_tag_compliance_pct"), 0.0)
+
+        scan_raw = str(r.get("last_cspm_scan_date") or "").strip()
+        scan_d = _vt_date(scan_raw)
+        scan_age = (today - scan_d).days if scan_d is not None else None
+        scan_missing = scan_age is None
+
+        exp_gap = buckets > 0 or admin_sgs > 0
+        cis_gap = cis < 90.0 or imds < 98.0
+        log_gap = immutable == 0 or drift > 0 or tags < 95.0
+        fresh_gap = scan_missing or scan_age > CLOUD_CSPM_SCAN_WARN_DAYS
+
+        found: list[dict] = []
+
+        def add(severity, fcode, crosswalk, detail):
+            found.append({"severity": severity, "code": fcode, "crosswalk_id": crosswalk, "detail": detail})
+
+        if buckets > 0:
+            add("critical", "cloud_cspm_public_storage_buckets", "NIST-SP-800-53-AC-3",
+                f"{label}: {buckets} public storage bucket(s) or container(s) are exposed")
+        if admin_sgs > 0:
+            add("critical", "cloud_cspm_open_admin_security_groups", "NIST-SP-800-53-SC-7",
+                f"{label}: {admin_sgs} security group(s) or firewall rule(s) expose administrative ports to the internet")
+        if cis < 80.0:
+            add("critical", "cloud_cspm_cis_below_80_pct", "CIS-AWS-v3",
+                f"{label}: CIS cloud benchmark pass rate {cis}% is below 80%")
+        elif cis < 90.0:
+            add("medium", "cloud_cspm_cis_below_90_pct", "CIS-AWS-v3",
+                f"{label}: CIS cloud benchmark pass rate {cis}% is below the 90% target")
+        if imds < 90.0:
+            add("critical", "cloud_cspm_imdsv2_below_90_pct", "NIST-SP-800-53-SC-7",
+                f"{label}: IMDSv2 (or equivalent metadata service hardening) enforcement {imds}% is below 90%")
+        elif imds < 98.0:
+            add("medium", "cloud_cspm_imdsv2_below_98_pct", "NIST-SP-800-53-SC-7",
+                f"{label}: IMDSv2 (or equivalent metadata service hardening) enforcement {imds}% is below the 98% target")
+        if immutable == 0:
+            add("critical", "cloud_cspm_immutable_audit_log_disabled", "NIST-SP-800-53-AU-9",
+                f"{label}: immutable audit logging (write-once or object-lock protected) is not enabled")
+        if drift > 10:
+            add("critical", "cloud_cspm_iac_drift_above_10", "NIST-SP-800-53-CM-2",
+                f"{label}: {drift} resource(s) drifted from the infrastructure-as-code baseline, more than 10")
+        elif drift > 0:
+            add("medium", "cloud_cspm_iac_drift_present", "NIST-SP-800-53-CM-6",
+                f"{label}: {drift} resource(s) drifted from the infrastructure-as-code baseline")
+        if tags < 80.0:
+            add("critical", "cloud_cspm_tag_compliance_below_80_pct", "NIST-SP-800-53-CM-6",
+                f"{label}: mandatory tag compliance {tags}% is below 80%")
+        elif tags < 95.0:
+            add("medium", "cloud_cspm_tag_compliance_below_95_pct", "NIST-SP-800-53-CM-6",
+                f"{label}: mandatory tag compliance {tags}% is below the 95% target")
+        if scan_missing:
+            add("critical", "cloud_cspm_scan_missing", "NIST-SP-800-53-AU-2",
+                f"{label}: no CSPM scan date is recorded")
+        elif scan_age > CLOUD_CSPM_SCAN_FAIL_DAYS:
+            add("critical", "cloud_cspm_scan_older_than_30d", "NIST-SP-800-53-AU-2",
+                f"{label}: last CSPM scan was {scan_age} day(s) ago, more than 30 days")
+        elif scan_age > CLOUD_CSPM_SCAN_WARN_DAYS:
+            add("medium", "cloud_cspm_scan_older_than_14d", "NIST-SP-800-53-AU-2",
+                f"{label}: last CSPM scan was {scan_age} day(s) ago, more than 14 days")
+
+        fail_hit = (buckets > 0 or admin_sgs > 0 or cis < 80.0 or imds < 90.0 or immutable == 0
+                    or drift > 10 or tags < 80.0
+                    or scan_missing or scan_age > CLOUD_CSPM_SCAN_FAIL_DAYS)
+        if fail_hit:
+            verdict = "fail"
+        elif exp_gap or cis_gap or log_gap or fresh_gap:
+            verdict = "warn"
+        else:
+            verdict = "pass"
+
+        accounts.append({
+            "account_id": int(r["id"]), "org_id": r.get("org_id"),
+            "account_code": code, "account_name": name,
+            "cloud_provider": provider,
+            "environment_tier": tier,
+            "status": astatus,
+            "total_cloud_resources": resources,
+            "cis_cloud_pass_pct": cis,
+            "imdsv2_enforced_pct": imds,
+            "public_storage_buckets": buckets,
+            "open_admin_security_groups": admin_sgs,
+            "exposure_gap": bool(exp_gap),
+            "cis_imds_gap": bool(cis_gap),
+            "immutable_audit_log_enabled": immutable,
+            "iac_drift_resources_count": drift,
+            "mandatory_tag_compliance_pct": tags,
+            "logging_drift_gap": bool(log_gap),
+            "last_cspm_scan_date": scan_raw or None,
+            "scan_age_days": scan_age,
+            "scan_freshness_gap": bool(fresh_gap),
+            "verdict": verdict,
+            "notes": str(r.get("notes") or ""),
+            "findings": found,
+        })
+
+    if provider_filter:
+        accounts = [x for x in accounts if x["cloud_provider"] == provider_filter]
+    if tier_filter:
+        accounts = [x for x in accounts if x["environment_tier"] == tier_filter]
+    if status_filter:
+        accounts = [x for x in accounts if x["status"] == status_filter]
+    if exposure_filter is not None:
+        accounts = [x for x in accounts if int(x["exposure_gap"]) == exposure_filter]
+    if cis_filter is not None:
+        accounts = [x for x in accounts if int(x["cis_imds_gap"]) == cis_filter]
+    if logging_filter is not None:
+        accounts = [x for x in accounts if int(x["logging_drift_gap"]) == logging_filter]
+    if fresh_filter is not None:
+        accounts = [x for x in accounts if int(x["scan_freshness_gap"]) == fresh_filter]
+
+    n = len(accounts)
+    pass_n = sum(1 for x in accounts if x["verdict"] == "pass")
+    warn_n = sum(1 for x in accounts if x["verdict"] == "warn")
+    fail_n = sum(1 for x in accounts if x["verdict"] == "fail")
+    resources_total = sum(x["total_cloud_resources"] for x in accounts)
+
+    def weighted(key):
+        if resources_total <= 0:
+            return 0.0
+        return round(sum(x[key] * x["total_cloud_resources"] for x in accounts) / resources_total, 1)
+
+    if fail_n:
+        readiness = "fail"
+    elif warn_n:
+        readiness = "warn"
+    else:
+        readiness = "pass"
+    summary = {
+        "total_accounts": n,
+        "total_cloud_resources": resources_total,
+        "pass_count": pass_n,
+        "warn_count": warn_n,
+        "fail_count": fail_n,
+        "exposure_gap_count": sum(1 for x in accounts if x["exposure_gap"]),
+        "cis_imds_gap_count": sum(1 for x in accounts if x["cis_imds_gap"]),
+        "logging_drift_gap_count": sum(1 for x in accounts if x["logging_drift_gap"]),
+        "scan_freshness_gap_count": sum(1 for x in accounts if x["scan_freshness_gap"]),
+        "total_public_storage_buckets": sum(x["public_storage_buckets"] for x in accounts),
+        "total_open_admin_security_groups": sum(x["open_admin_security_groups"] for x in accounts),
+        "total_iac_drift_resources": sum(x["iac_drift_resources_count"] for x in accounts),
+        "weighted_cis_pass_pct": weighted("cis_cloud_pass_pct"),
+        "weighted_imdsv2_pct": weighted("imdsv2_enforced_pct"),
+        "weighted_tag_compliance_pct": weighted("mandatory_tag_compliance_pct"),
+        "overall_readiness_status": readiness,
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "cloud_provider": provider_filter or None,
+            "environment_tier": tier_filter or None,
+            "status": status_filter or None,
+            "exposure_gap": None if exposure_filter is None else bool(exposure_filter),
+            "cis_imds_gap": None if cis_filter is None else bool(cis_filter),
+            "logging_drift_gap": None if logging_filter is None else bool(logging_filter),
+            "scan_freshness_gap": None if fresh_filter is None else bool(fresh_filter),
+        },
+        "summary": summary,
+        "accounts": accounts,
+        "crosswalk": list(CLOUD_CSPM_CROSSWALK),
+        "crosswalk_ids": list(CLOUD_CSPM_CROSSWALK),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "verdict is fail when public storage buckets are present, admin security groups are open to the internet, CIS cloud benchmark pass rate is below 80%, IMDSv2 enforcement is below 90%, immutable audit logging is not enabled, IaC drift exceeds 10 resources, mandatory tag compliance is below 80%, or the last CSPM scan date is missing or more than 30 days old",
+            "verdict is warn when not fail and any exposure, CIS/IMDSv2, logging/drift or scan freshness gap flag is true; otherwise pass",
+            "weighted percentages are weighted by total cloud resources of the accounts returned",
+            "overall_readiness_status is fail when any account fails, warn when none fail and any account warns, otherwise pass",
+            "crosswalk identifiers only; no licensed standard text is stored",
+        ],
+    }
+
+
+def render_cloud_cspm_imds_bucket_drift_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _cspm_md
+    dv = lambda v: v if v is not None and v != "" else "-"
+    lines = [
+        "# Multi-Cloud CSPM Posture, IMDSv2, Public Storage Bucket & IaC Drift Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Accounts audited: {s['total_accounts']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Overall readiness status: {s['overall_readiness_status']}",
+        f"- Total cloud resources: {s['total_cloud_resources']}",
+        f"- Accounts with an exposure gap: {s['exposure_gap_count']}",
+        f"- Accounts with a CIS / IMDSv2 gap: {s['cis_imds_gap_count']}",
+        f"- Accounts with a logging / IaC drift gap: {s['logging_drift_gap_count']}",
+        f"- Accounts with a scan freshness gap: {s['scan_freshness_gap_count']}",
+        f"- Public storage buckets: {s['total_public_storage_buckets']}",
+        f"- Open admin security groups: {s['total_open_admin_security_groups']}",
+        f"- IaC drift resources: {s['total_iac_drift_resources']}",
+        f"- Resource-weighted CIS cloud benchmark pass rate: {s['weighted_cis_pass_pct']}%",
+        f"- Resource-weighted IMDSv2 enforcement: {s['weighted_imdsv2_pct']}%",
+        f"- Resource-weighted mandatory tag compliance: {s['weighted_tag_compliance_pct']}%",
+        "",
+        "## Accounts",
+        "",
+        "| Account | Name | Provider | Tier | Status | Resources | CIS % | IMDSv2 % | Public buckets | Open admin SGs | Immutable audit log | IaC drift | Tag % | Last CSPM scan | Scan age (days) | Verdict |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+    for x in rep["accounts"]:
+        lines.append(
+            f"| {md(x['account_code'])} | {md(x['account_name'])} | {md(x['cloud_provider'])} | {md(x['environment_tier'])} | "
+            f"{md(x['status'])} | {x['total_cloud_resources']} | {x['cis_cloud_pass_pct']} | {x['imdsv2_enforced_pct']} | "
+            f"{x['public_storage_buckets']} | {x['open_admin_security_groups']} | {x['immutable_audit_log_enabled']} | "
+            f"{x['iac_drift_resources_count']} | {x['mandatory_tag_compliance_pct']} | {dv(x['last_cspm_scan_date'])} | "
+            f"{dv(x['scan_age_days'])} | {x['verdict']} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["accounts"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['account_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings. Accounts meet the audited CIS cloud benchmark, IMDSv2 enforcement, public storage bucket, open admin security group, immutable audit log, IaC drift, mandatory tag and CSPM scan freshness checks.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/cloud-cspm-imds-bucket-drift-audit")
+def api_contracts_cloud_cspm_imds_bucket_drift_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_cloud_cspm_imds_bucket_drift_audit(
+        cloud_provider=p.get("cloud_provider") or "", environment_tier=p.get("environment_tier") or "",
+        status=p.get("status") or "",
+        exposure_gap=p.get("exposure_gap"),
+        cis_imds_gap=p.get("cis_imds_gap"),
+        logging_drift_gap=p.get("logging_drift_gap"),
+        scan_freshness_gap=p.get("scan_freshness_gap"),
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_cloud_cspm_imds_bucket_drift_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-cloud-cspm-imds-bucket-drift-audit.md"'},
         )
     return JSONResponse(rep)
