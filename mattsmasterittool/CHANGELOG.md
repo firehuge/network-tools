@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 0.98.0-beta.1 (2026-12-24)
+- Added DFARS 252.245-7003 / FAR Part 45 GFP & CAP Accountability, IUID & DCMA PMSA Readiness Auditor (`GET /api/v1/contracts/gfp-property-audit`, `k_gfp_property` table, `seed_096_gfp_property_demo`).
+- Added Multi-Vendor ZTNA, GlobalProtect & Remote-Access VPN Security Auditor (CISA ZTMM / NIST SP 800-46r2 / OMB M-22-09: `POST /api/v1/network/ztna-remote-access/audit` and `/network/ztna-remote-access/audit.md`).
+- Added NIST CM-2/CM-6/CM-7 & CIS v8 #4 Server OS Hardening & Exposed Risky Listeners Baseline Auditor (`GET /api/v1/sbom/os-hardening-baseline-audit`, JSON & Markdown).
+
 ## 0.97.0-beta.1 (2026-12-24)
 - Added Multi-Vendor WAF, Reverse-Proxy & OWASP API Security Auditor (PCI-DSS 4.0 Req 6.4.2 / NIST SI-10: `POST /api/v1/network/waf-api/audit` and `/network/waf-api/audit.md`).
 - Added NIST CP-2/CP-4/CP-10, ISO 22301 & SOC 2 A1.3 DR Service Targets, Live Exercises & RTO/RPO Readiness Auditor (`GET /api/v1/compliance/dr-readiness-audit`, JSON & Markdown).

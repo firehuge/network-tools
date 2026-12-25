@@ -229,9 +229,33 @@ try:
 except Exception: pass
 
 
+GFP_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_gfp_property (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER,
+    asset_id INTEGER,
+    property_tag TEXT NOT NULL,
+    iuid TEXT DEFAULT '',
+    serial_number TEXT DEFAULT '',
+    property_type TEXT NOT NULL DEFAULT 'GFP',
+    description TEXT NOT NULL,
+    unit_value REAL NOT NULL DEFAULT 0.0,
+    custodian TEXT DEFAULT '',
+    location TEXT DEFAULT '',
+    condition_code TEXT DEFAULT 'A',
+    last_inventory_ts TEXT DEFAULT '',
+    ltdd_status TEXT DEFAULT 'none',
+    disposition_status TEXT DEFAULT 'active',
+    notes TEXT DEFAULT '',
+    created_ts TEXT DEFAULT (datetime('now'))
+);
+"""
+
 def migrate():
     with conn() as c:
         c.executescript(SCHEMA)
+        c.executescript(GFP_SCHEMA)
         c.execute("CREATE TABLE IF NOT EXISTS fin_customer_contracts(id INTEGER PRIMARY KEY, org_id INTEGER, opp_id INTEGER, name TEXT, kind TEXT, start TEXT, end_date TEXT, value REAL, status TEXT DEFAULT 'Active', notes TEXT, created TEXT)")
         have = {r[1] for r in c.execute("PRAGMA table_info(fin_customer_contracts)").fetchall()}
         for col, decl in K_COLS:
@@ -5848,6 +5872,297 @@ def api_exec_board_risk_register(request: Request):
             render_board_risk_register_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-board-risk-register.md"'},
+        )
+    return JSONResponse(rep)
+
+# ── v0.96: DFARS 252.245-7003 / FAR Part 45 GFP & CAP Accountability, IUID & DCMA PMSA Readiness Auditor ──
+
+
+GFP_REFERENCES = [
+    {"citation": "FAR 52.245-1", "title": "Government Property", "relevance": "Contractor property management system: records, custodianship, physical inventory, and loss/theft/damage/destruction reporting"},
+    {"citation": "DFARS 252.245-7003", "title": "Contractor Property Management System Administration", "relevance": "DCMA Property Management System Analysis (PMSA) of the contractor property system"},
+    {"citation": "DFARS 252.211-7003", "title": "Item Unique Identification and Valuation", "relevance": "IUID marking for Government-furnished and qualifying delivered items (unit acquisition cost >= $5,000)"},
+    {"citation": "DFARS 252.242-7005", "title": "Contractor Business Systems", "relevance": "Payment withholding when a contractor business system, including the property management system, has significant deficiencies"},
+    {"citation": "FAR 45.6", "title": "Reporting, Reutilization, and Disposal", "relevance": "Plant clearance and disposition of excess Government property (PCARSS) at contract completion"},
+]
+
+_GFP_ACTIVE = ("active", "excess_pcarss_pending")
+
+
+def ensure_gfp_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(GFP_SCHEMA)
+    except Exception:
+        pass
+
+
+def _gfp_parse_ts(s):
+    s = str(s or "").strip()
+    if not s:
+        return None
+    try:
+        return dt.date.fromisoformat(s[:10])
+    except ValueError:
+        return None
+
+
+def build_gfp_property_audit(contract_id: int = 0, inventory_max_age_days: int = 365) -> dict:
+    """Audit GFP/CAP/GFE/GFM accountability for DFARS 252.245-7003 DCMA PMSA readiness."""
+    ensure_gfp_table()
+    now = dt.datetime.now(dt.timezone.utc)
+    now_s = now.strftime("%Y-%m-%d %H:%M:%S UTC")
+    today = now.date()
+    max_age = max(1, int(inventory_max_age_days or 365))
+
+    items = _safe_rows(
+        "SELECT id, org_id, contract_id, asset_id, property_tag, iuid, serial_number, property_type, description, unit_value, "
+        "custodian, location, condition_code, last_inventory_ts, ltdd_status, disposition_status, notes FROM k_gfp_property ORDER BY contract_id, id"
+    )
+    contracts = _safe_rows("SELECT id, name, contract_no, status, pop_end, end_date FROM fin_customer_contracts")
+    cmap = {int(r["id"]): r for r in contracts}
+    asset_ids = {int(r["id"]) for r in _safe_rows("SELECT id FROM assets")}
+
+    if contract_id > 0:
+        items = [r for r in items if int(r.get("contract_id") or 0) == contract_id]
+
+    findings: list[dict] = []
+
+    def add(item, severity, code, detail, clause):
+        cid = int(item.get("contract_id") or 0)
+        c = cmap.get(cid) or {}
+        findings.append({
+            "severity": severity,
+            "code": code,
+            "item_id": int(item["id"]),
+            "property_tag": str(item.get("property_tag") or ""),
+            "property_type": str(item.get("property_type") or "GFP"),
+            "description": str(item.get("description") or ""),
+            "contract_id": cid or None,
+            "contract_name": str(c.get("name") or (f"Contract #{cid}" if cid else "Unassigned")),
+            "detail": detail,
+            "clause": clause,
+        })
+
+    total_value = 0.0
+    active_count = 0
+    itam_linked = 0
+    itam_matched = 0
+    by_type: dict[str, int] = {}
+    by_contract: dict[int, dict] = {}
+
+    for it in items:
+        val = _safe_float(it.get("unit_value"))
+        total_value += val
+        ptype = str(it.get("property_type") or "GFP").strip().upper() or "GFP"
+        by_type[ptype] = by_type.get(ptype, 0) + 1
+        disp = str(it.get("disposition_status") or "active").strip().lower()
+        cond = str(it.get("condition_code") or "A").strip().upper()
+        ltdd = str(it.get("ltdd_status") or "none").strip().lower()
+        in_custody = disp in _GFP_ACTIVE
+        if in_custody:
+            active_count += 1
+        cid = int(it.get("contract_id") or 0)
+        c = cmap.get(cid) or {}
+        bc = by_contract.setdefault(cid, {
+            "contract_id": cid or None,
+            "contract_no": str(c.get("contract_no") or ""),
+            "contract_name": str(c.get("name") or (f"Contract #{cid}" if cid else "Unassigned")),
+            "contract_status": str(c.get("status") or ""),
+            "pop_end": str(c.get("pop_end") or c.get("end_date") or "")[:10],
+            "items": 0, "active_items": 0, "total_value": 0.0, "itam_linked": 0,
+            "critical": 0, "high": 0, "medium": 0,
+        })
+        bc["items"] += 1
+        bc["total_value"] += val
+        if in_custody:
+            bc["active_items"] += 1
+
+        aid = it.get("asset_id")
+        try:
+            aid_i = int(aid) if aid is not None and str(aid).strip() != "" else 0
+        except (TypeError, ValueError):
+            aid_i = 0
+        if aid_i > 0:
+            itam_linked += 1
+            bc["itam_linked"] += 1
+            if aid_i in asset_ids:
+                itam_matched += 1
+
+        # a) IUID
+        if val >= 5000.0 and not str(it.get("iuid") or "").strip():
+            add(it, "HIGH", "missing_iuid", f"Unit value ${val:,.2f} >= $5,000 but no IUID recorded", "DFARS 252.211-7003")
+
+        # b) Annual physical inventory
+        if in_custody:
+            inv = _gfp_parse_ts(it.get("last_inventory_ts"))
+            if inv is None:
+                add(it, "HIGH", "overdue_physical_inventory", "No valid last physical inventory date recorded", "FAR 52.245-1(f)(1)(iv)")
+            else:
+                age = (today - inv).days
+                if age > max_age:
+                    add(it, "HIGH", "overdue_physical_inventory", f"Last physical inventory {inv.isoformat()} is {age} days old (limit {max_age})", "FAR 52.245-1(f)(1)(iv)")
+
+        # c) LTDD
+        if (cond == "L" or ltdd == "open") and ltdd not in ("reported_dcma", "resolved"):
+            add(it, "CRITICAL", "unreported_ltdd", f"Lost/theft/damage/destruction not reported to the Property Administrator (condition {cond}, LTDD status {ltdd})", "FAR 52.245-1(f)(1)(vi)")
+
+        # d) Custody & location
+        if in_custody:
+            missing = [k for k in ("custodian", "location") if not str(it.get(k) or "").strip()]
+            if missing:
+                add(it, "MEDIUM", "missing_custody_record", "Missing " + " and ".join(missing) + " on property record", "FAR 52.245-1(f)(1)(iii)")
+
+        # e) Closeout / plant clearance
+        if in_custody and cid and c:
+            st = str(c.get("status") or "").strip().lower()
+            reason = ""
+            if st in ("closed", "complete", "completed", "closeout", "closed-out"):
+                reason = f"contract status is {c.get('status')}"
+            else:
+                pe = _gfp_parse_ts(c.get("pop_end") or c.get("end_date"))
+                if pe is not None:
+                    days_left = (pe - today).days
+                    if days_left < 0:
+                        reason = f"period of performance ended {abs(days_left)} days ago ({pe.isoformat()})"
+                    elif days_left <= 90:
+                        reason = f"period of performance ends in {days_left} days ({pe.isoformat()})"
+            if reason:
+                add(it, "HIGH", "closeout_disposition_overdue", f"Item still {disp} but {reason}; submit plant clearance / PCARSS disposition", "FAR 45.6")
+
+    order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2}
+    findings.sort(key=lambda f: (order.get(f["severity"], 9), f["contract_id"] or 0, f["item_id"]))
+    crit = sum(1 for f in findings if f["severity"] == "CRITICAL")
+    high = sum(1 for f in findings if f["severity"] == "HIGH")
+    med = sum(1 for f in findings if f["severity"] == "MEDIUM")
+    for f in findings:
+        bc = by_contract.get(int(f["contract_id"] or 0))
+        if bc is not None:
+            bc[f["severity"].lower()] += 1
+
+    score = max(0.0, min(100.0, 100.0 - 20.0 * crit - 10.0 * high - 4.0 * med))
+    score = round(score, 1)
+    if crit > 0 or score < 60:
+        status, exposure = "withholding_risk", 10
+    elif high > 0 or score < 90:
+        status, exposure = "deficiency_risk", 5
+    else:
+        status, exposure = "compliant", 0
+
+    plan_text = {
+        "unreported_ltdd": "Report each open loss, theft, damage or destruction case to the Property Administrator / DCMA immediately and document the investigation outcome.",
+        "missing_iuid": "Assign and mark IUID (UII) on every GFP/CAP item with unit acquisition cost of $5,000 or more and register it in the IUID Registry.",
+        "overdue_physical_inventory": "Complete the physical inventory of active Government property, reconcile to the property records, and record the inventory date.",
+        "closeout_disposition_overdue": "Submit plant clearance inventory schedules in PCARSS for excess property on contracts at or near completion and record disposition.",
+        "missing_custody_record": "Record the responsible custodian and physical location for every active property item.",
+    }
+    remediation = []
+    for code in ("unreported_ltdd", "missing_iuid", "overdue_physical_inventory", "closeout_disposition_overdue", "missing_custody_record"):
+        hits = [f for f in findings if f["code"] == code]
+        if hits:
+            remediation.append({
+                "priority": len(remediation) + 1,
+                "code": code,
+                "severity": hits[0]["severity"],
+                "affected_items": len(hits),
+                "property_tags": [h["property_tag"] for h in hits][:25],
+                "action": plan_text[code],
+                "clause": hits[0]["clause"],
+            })
+
+    contracts_out = []
+    for bc in sorted(by_contract.values(), key=lambda x: (x["contract_id"] or 0)):
+        bc["total_value"] = round(bc["total_value"], 2)
+        contracts_out.append(bc)
+
+    return {
+        "generated_at": now_s,
+        "contract_id_filter": contract_id or None,
+        "inventory_max_age_days": max_age,
+        "pmsa_score": score,
+        "grade": _letter_grade(score),
+        "pmsa_status": status,
+        "dfars_withholding_exposure_pct": exposure,
+        "summary": {
+            "total_items": len(items),
+            "active_items": active_count,
+            "total_acquisition_value": round(total_value, 2),
+            "by_property_type": by_type,
+            "contracts_with_property": len([k for k in by_contract if k]),
+            "itam_linked_count": itam_linked,
+            "itam_matched_assets": itam_matched,
+            "findings_total": len(findings),
+            "critical_findings": crit,
+            "high_findings": high,
+            "medium_findings": med,
+            "missing_iuid": sum(1 for f in findings if f["code"] == "missing_iuid"),
+            "overdue_physical_inventory": sum(1 for f in findings if f["code"] == "overdue_physical_inventory"),
+            "unreported_ltdd": crit and sum(1 for f in findings if f["code"] == "unreported_ltdd") or 0,
+            "missing_custody_record": sum(1 for f in findings if f["code"] == "missing_custody_record"),
+            "closeout_disposition_overdue": sum(1 for f in findings if f["code"] == "closeout_disposition_overdue"),
+        },
+        "by_contract": contracts_out,
+        "findings": findings[:200],
+        "remediation_plan": remediation,
+        "references": GFP_REFERENCES,
+    }
+
+
+def render_gfp_property_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    lines = [
+        f"# DCMA PMSA Audit Readiness Report — GFP/CAP Property Accountability — Grade {rep['grade']} ({rep['pmsa_score']}%)",
+        f"- Generated: {rep['generated_at']}",
+        f"- PMSA Status: **{rep['pmsa_status']}** | DFARS 252.242-7005 Withholding Exposure: **{rep['dfars_withholding_exposure_pct']}%**",
+        f"- Property Items: **{s['total_items']}** ({s['active_items']} active) | Acquisition Value: **${s['total_acquisition_value']:,.2f}** | ITAM-Linked: **{s['itam_linked_count']}**",
+        f"- Findings: **{s['critical_findings']}** critical | **{s['high_findings']}** high | **{s['medium_findings']}** medium | Inventory age limit: {rep['inventory_max_age_days']} days",
+        "",
+        "## DFARS 252.242-7005 Withholding Exposure",
+        f"Status **{rep['pmsa_status']}** implies up to **{rep['dfars_withholding_exposure_pct']}%** payment withholding if DCMA finds significant property management system deficiencies.",
+    ]
+    if rep["by_contract"]:
+        lines.extend(["", "## Contract Breakdown", "", "| Contract | Status | PoP End | Items | Active | Value | ITAM | Crit | High | Med |", "|---|---|---|---:|---:|---:|---:|---:|---:|---:|"])
+        for b in rep["by_contract"]:
+            lines.append(f"| {b['contract_name']} | {b['contract_status'] or '-'} | {b['pop_end'] or '-'} | {b['items']} | {b['active_items']} | ${b['total_value']:,.2f} | {b['itam_linked']} | {b['critical']} | {b['high']} | {b['medium']} |")
+    lines.extend(["", "## Findings"])
+    if rep["findings"]:
+        lines.extend(["", "| Severity | Code | Tag | Contract | Detail | Clause |", "|---|---|---|---|---|---|"])
+        for f in rep["findings"]:
+            lines.append(f"| {f['severity']} | {f['code']} | {f['property_tag']} | {f['contract_name']} | {f['detail']} | {f['clause']} |")
+    else:
+        lines.append("No findings. Property records meet the audited PMSA checks.")
+    lines.extend(["", "## Prioritized Remediation Steps"])
+    if rep["remediation_plan"]:
+        for r in rep["remediation_plan"]:
+            lines.append(f"{r['priority']}. **[{r['severity']}] {r['code']}** ({r['affected_items']} item(s), {r['clause']}): {r['action']}")
+    else:
+        lines.append("No remediation required.")
+    lines.extend(["", "## References"])
+    for r in rep["references"]:
+        lines.append(f"- **{r['citation']}** — {r['title']}: {r['relevance']}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/gfp-property-audit")
+def api_contracts_gfp_property_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    try:
+        cid = max(0, int(p.get("contract_id") or 0))
+    except Exception:
+        cid = 0
+    try:
+        max_age = max(1, min(36500, int(p.get("inventory_max_age_days") or 365)))
+    except Exception:
+        max_age = 365
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_gfp_property_audit(contract_id=cid, inventory_max_age_days=max_age)
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_gfp_property_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-gfp-property-audit.md"'},
         )
     return JSONResponse(rep)
 

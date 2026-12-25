@@ -26808,6 +26808,74 @@
         ]
       }
     },
+    "/api/v1/contracts/gfp-property-audit": {
+      "get": {
+        "description": "Audits k_gfp_property records for missing IUID on items >= $5,000, overdue annual physical inventory, unreported loss/theft/damage/destruction, missing custodian/location, and closeout plant-clearance disposition; returns PMSA score, grade, status and DFARS 252.242-7005 withholding exposure (?contract_id=&inventory_max_age_days=365&format=md).",
+        "operationId": "getGfpPropertyAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "DFARS 252.245-7003 / FAR Part 45 Government-furnished property (GFP/CAP) accountability, IUID & DCMA PMSA readiness auditor (JSON or Markdown)",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/past-performance": {
       "get": {
         "description": "List tenant-scoped Past Performance & CPARS citations for Proposal Volume III.",
@@ -55976,6 +56044,101 @@
         ]
       }
     },
+    "/api/v1/network/ztna-remote-access/audit": {
+      "post": {
+        "description": "Audits SAML/MFA/client-cert auth, endpoint HIP/device posture checks, portal TLS 1.2/1.3 enforcement, AC-12 session timeouts, always-on/split-tunnel guards, and least-privilege VPN rules across 5 vendors.",
+        "operationId": "auditZtnaRemoteAccess",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "checks": {
+                      "description": "Per-control ZTNA & remote-access security check outcomes",
+                      "type": "array"
+                    },
+                    "generated_at": {
+                      "description": "UTC ISO timestamp of evaluation",
+                      "type": "string"
+                    },
+                    "recommendations": {
+                      "description": "Prioritized ZTNA & remote-access hardening actions",
+                      "type": "array"
+                    },
+                    "vendor": {
+                      "description": "Detected or specified ZTNA / VPN gateway vendor",
+                      "type": "string"
+                    },
+                    "ztna_grade": {
+                      "description": "ZTNA / remote-access letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "ztna_ready": {
+                      "description": "Whether the remote-access gateway meets OMB M-22-09 & CISA ZTMM baseline",
+                      "type": "boolean"
+                    },
+                    "ztna_score": {
+                      "description": "CISA ZTMM & NIST SP 800-46r2 remote-access security score (0-100)",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit multi-vendor ZTNA, GlobalProtect & remote-access VPN security against CISA ZTMM & NIST SP 800-46r2",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/openapi.json": {
       "get": {
         "description": "Needs a signed-in MMIT session or any valid API key; anonymous requests get 401.",
@@ -69832,6 +69995,101 @@
         "summary": "Query or refresh OpenSSF Scorecard OSS supply-chain security scores for GitHub dependencies",
         "tags": [
           "SBOM"
+        ]
+      }
+    },
+    "/api/v1/sbom/os-hardening-baseline-audit": {
+      "get": {
+        "operationId": "auditOsHardeningBaselineCm6",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "min_scan_score",
+            "required": false,
+            "schema": {
+              "default": 80,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_scan_age_days",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit server OS hardening baselines, exposed risky listeners, host hygiene, profile drift, and compliance scan scores (NIST CM-2/CM-6/CM-7, CIS v8 #4)",
+        "tags": [
+          "SBOM & Supply Chain"
         ]
       }
     },

@@ -2540,3 +2540,229 @@ def api_crypto_posture_sc13_audit(
     if str(format or "").lower() in ("md", "markdown"):
         return PlainTextResponse(_crypto_posture_sc13_markdown(report), media_type="text/markdown; charset=utf-8")
     return JSONResponse(report)
+
+
+def audit_os_hardening_baseline_cm6(
+    min_scan_score: int = 80,
+    max_scan_age_days: int = 30,
+) -> dict:
+    """Audit server OS hardening baselines, exposed risky listeners, host hygiene,
+    profile drift, failed hardening runs, and compliance scan scores against
+    NIST SP 800-53 CM-2 / CM-6 / CM-7, CIS Controls v8 #4, and CMMC 2.0."""
+    min_score = max(50, min(int(min_scan_score or 80), 100))
+    max_age = max(7, min(int(max_scan_age_days or 30), 365))
+    now_dt = datetime.now(timezone.utc)
+
+    findings = []
+    penalty = 0
+
+    def _add(code: str, severity: str, control: str, resource: str, detail: str, weight: int):
+        nonlocal penalty
+        penalty += weight
+        findings.append({
+            "code": code,
+            "severity": severity,
+            "control": control,
+            "resource": resource,
+            "detail": detail,
+        })
+
+    crit_ports = {21: "ftp", 23: "telnet", 69: "tftp", 512: "rexec", 513: "rlogin", 514: "rsh", 2375: "docker-unenc", 6379: "redis", 11211: "memcached"}
+    high_ports = {445: "smb", 3389: "rdp", 5900: "vnc"}
+    import ipaddress as _ipaddr
+    def _is_wildcard_bind(addr: str) -> bool:
+        a = addr.strip().strip("[]")
+        if a in ("", "*"):
+            return True
+        try:
+            return _ipaddr.ip_address(a).is_unspecified
+        except ValueError:
+            return False
+
+    listeners_total = 0
+    listeners_risky = 0
+    hygiene_high = 0
+    hygiene_med = 0
+    drift_count = 0
+    harden_failed = 0
+    scans_total = 0
+    scans_below = 0
+    scans_stale = 0
+
+    from ..db import conn as _db_conn
+    with _db_conn() as c:
+        if _table_exists(c, "agent_listeners"):
+            lrows = c.execute(
+                "SELECT asset_id, proto, bind_addr, port, process_name FROM agent_listeners ORDER BY asset_id, port"
+            ).fetchall()
+            listeners_total = len(lrows)
+            for r in lrows:
+                port = int(r["port"] or 0)
+                bind = str(r["bind_addr"] or "").strip()
+                if _is_wildcard_bind(bind) and (port in crit_ports or port in high_ports):
+                    listeners_risky += 1
+                    is_c = port in crit_ports
+                    svc = crit_ports.get(port) or high_ports.get(port) or str(port)
+                    _add(
+                        "RISKY_EXPOSED_LISTENER",
+                        "critical" if is_c else "high",
+                        "CM-7",
+                        f"asset#{r['asset_id']}:{port}/{r['proto']}",
+                        f"Wildcard-bound {svc} listener on {bind or '*'} ({r['process_name'] or 'unknown'})",
+                        16 if is_c else 10,
+                    )
+
+        if _table_exists(c, "agent_hygiene"):
+            hrows = c.execute(
+                "SELECT asset_id, kind, principal, detail, severity FROM agent_hygiene ORDER BY asset_id, id"
+            ).fetchall()
+            for r in hrows:
+                sev = str(r["severity"] or "").strip().lower()
+                res = f"asset#{r['asset_id']}:{r['kind']}"
+                if sev in ("critical", "high"):
+                    hygiene_high += 1
+                    _add("OS_HYGIENE_CRITICAL_OR_HIGH", sev, "CM-6", res, str(r["detail"] or r["kind"]), 12)
+                elif sev == "medium":
+                    hygiene_med += 1
+                    _add("OS_HYGIENE_MEDIUM", "medium", "CM-6", res, str(r["detail"] or r["kind"]), 5)
+
+        if _table_exists(c, "profile_drift"):
+            drows = c.execute(
+                "SELECT id, run_id, setting_key, expected, actual FROM profile_drift WHERE status='drift' ORDER BY id"
+            ).fetchall()
+            drift_count = len(drows)
+            for r in drows:
+                _add(
+                    "HARDENING_PROFILE_DRIFT",
+                    "high",
+                    "CM-2",
+                    f"run#{r['run_id']}:{r['setting_key']}",
+                    f"Expected '{r['expected']}' but found '{r['actual']}'",
+                    10,
+                )
+
+        if _table_exists(c, "harden_runs"):
+            frows = c.execute(
+                "SELECT id, asset_id, vendor, action, status FROM harden_runs WHERE lower(coalesce(status,'')) IN ('failed','error') ORDER BY id DESC"
+            ).fetchall()
+            harden_failed = len(frows)
+            for r in frows:
+                _add(
+                    "HARDENING_RUN_FAILED",
+                    "high",
+                    "CM-6",
+                    f"asset#{r['asset_id']}:run#{r['id']}",
+                    f"Hardening run ({r['vendor'] or 'os'} / {r['action'] or 'apply'}) ended with status '{r['status']}'",
+                    10,
+                )
+
+        if _table_exists(c, "asset_scan"):
+            srows = c.execute(
+                "SELECT asset_id, last_scan, os, profile, score FROM asset_scan ORDER BY asset_id"
+            ).fetchall()
+            scans_total = len(srows)
+            for r in srows:
+                res = f"asset#{r['asset_id']}"
+                sc = r["score"]
+                if sc is not None and int(sc) < min_score:
+                    scans_below += 1
+                    _add(
+                        "ASSET_SCAN_BELOW_BASELINE",
+                        "high" if int(sc) < 60 else "medium",
+                        "CM-6",
+                        res,
+                        f"Compliance scan score {sc}/100 below baseline {min_score}/100 ({r['profile'] or 'default'})",
+                        10 if int(sc) < 60 else 6,
+                    )
+                sdt = _parse_iso_dt(r["last_scan"])
+                if sdt is not None:
+                    age_d = max(0, int((now_dt - sdt).total_seconds() // 86400))
+                    if age_d > max_age:
+                        scans_stale += 1
+                        _add(
+                            "ASSET_SCAN_STALE",
+                            "medium",
+                            "CA-7",
+                            res,
+                            f"Last compliance scan was {age_d}d ago (limit {max_age}d)",
+                            6,
+                        )
+
+    score = max(0, min(100, 100 - penalty))
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+
+    return {
+        "audited_at": now_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "frameworks": [
+            "NIST SP 800-53 CM-2 (Baseline Configuration)",
+            "NIST SP 800-53 CM-6 (Configuration Settings)",
+            "NIST SP 800-53 CM-7 (Least Functionality)",
+            "CIS Controls v8 #4 / CMMC 2.0 CM.L2-3.4.1-3.4.6",
+        ],
+        "summary": {
+            "score": score,
+            "grade": grade,
+            "total_findings": len(findings),
+            "listeners_total": listeners_total,
+            "listeners_risky": listeners_risky,
+            "hygiene_high": hygiene_high,
+            "hygiene_medium": hygiene_med,
+            "profile_drift_items": drift_count,
+            "hardening_runs_failed": harden_failed,
+            "scans_total": scans_total,
+            "scans_below_baseline": scans_below,
+            "scans_stale": scans_stale,
+        },
+        "thresholds": {
+            "min_scan_score": min_score,
+            "max_scan_age_days": max_age,
+        },
+        "findings": findings,
+    }
+
+
+def _os_hardening_baseline_cm6_markdown(report: dict) -> str:
+    s = report["summary"]
+    lines = [
+        "# Server OS Hardening Baseline & Attack-Surface Audit (NIST CM-2 / CM-6 / CM-7 / CIS v8 #4)",
+        "",
+        f"- **Audited At:** {report['audited_at']}",
+        f"- **Overall Score:** {s['score']}/100 (Grade {s['grade']})",
+        f"- **Exposed Risky Listeners:** {s['listeners_risky']} / {s['listeners_total']}",
+        f"- **OS Hygiene Findings (High / Medium):** {s['hygiene_high']} / {s['hygiene_medium']}",
+        f"- **Profile Drift / Failed Hardening Runs:** {s['profile_drift_items']} / {s['hardening_runs_failed']}",
+        f"- **Compliance Scans (Below Baseline / Stale):** {s['scans_below_baseline']} / {s['scans_stale']} (of {s['scans_total']})",
+        "",
+        "| Severity | Control | Code | Resource | Detail |",
+        "|---|---|---|---|---|",
+    ]
+    for f in report["findings"]:
+        lines.append(f"| {f['severity']} | {f['control']} | {f['code']} | {f['resource']} | {f['detail']} |")
+    if not report["findings"]:
+        lines.append("| clean | CM-2/CM-6/CM-7 | CLEAN | all | No OS hardening baseline or attack-surface findings |")
+    return chr(10).join(lines) + chr(10)
+
+
+@router.get("/api/v1/sbom/os-hardening-baseline-audit")
+def api_os_hardening_baseline_cm6_audit(
+    request: Request,
+    min_scan_score: int = 80,
+    max_scan_age_days: int = 30,
+    format: str = "json",
+):
+    from . import apiq
+
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        u = user(request)
+        require(u, *VIEW)
+
+    report = audit_os_hardening_baseline_cm6(
+        min_scan_score=min_scan_score,
+        max_scan_age_days=max_scan_age_days,
+    )
+    if str(format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_os_hardening_baseline_cm6_markdown(report), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(report)
