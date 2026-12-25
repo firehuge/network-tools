@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 7.9.0-beta.1 (2026-12-25)
+- **Enterprise Network Milestone 4-Module Suite (`v780-fw-milestone-800-mega-suite`):** Added IPv6 Dual-Stack Parity (`fw_ipv6_dual_stack_parity_auditor.py`), Service Mesh mTLS East-West (`fw_service_mesh_mtls_east_west_auditor.py`), Firewall HA Firmware & CVE Lifecycle (`fw_firewall_ha_firmware_cve_lifecycle_auditor.py`), and Network Resilience DR Tabletop Scorer (`fw_network_resilience_dr_tabletop_scorer.py`).
+
 ## 7.8.0-beta.1 (2026-12-25)
 - **Sovereign Cloud Data-Residency, FedRAMP High / DoD IL4–IL6 Boundary & ITAR Geo-Fencing Auditor (`v750-sovereign-cloud-il5-boundary-audit`):** Added `GET /api/v1/contracts/sovereign-cloud-il5-boundary-audit` (JSON + `?format=md`), `k_sovereign_cloud_enclaves`, BYOK/FIPS HSM & ITAR geo-fencing posture checks, and 6 seeded sovereign enclaves.
 

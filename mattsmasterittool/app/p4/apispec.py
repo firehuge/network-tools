@@ -156,6 +156,10 @@ from . import fw_pqc_crypto_agility_inventory_auditor as FWPQCI
 from . import fw_campus_nac_8021x_mab_auditor as FWCNAC
 from . import fw_sdwan_overlay_sla_ipsec_auditor as FWSDWO
 from . import fw_oob_bmc_console_airgap_auditor as FWOOBAG
+from . import fw_ipv6_dual_stack_parity_auditor as FWV6PR
+from . import fw_service_mesh_mtls_east_west_auditor as FWSMMT
+from . import fw_firewall_ha_firmware_cve_lifecycle_auditor as FWFWLV
+from . import fw_network_resilience_dr_tabletop_scorer as FWDRTB
 from . import fw_macsec_link_encryption as FWMAC
 from . import fw_api_gateway_mtls as FWAGW
 from . import fw_snmp_telemetry_security as FWSNMP
@@ -619,6 +623,10 @@ PUBLIC = {
     ("POST", "/api/v1/network/campus-nac-8021x-mab/audit"): _I("auditCampusNac8021xMab", "Audit campus switches for 802.1X closed-mode NAC, MAB quarantine, DHCP Snooping/DAI & port security", "compliance:read", "Firewall", FWCNAC.COLS_CAMPUS_NAC, desc="Audits campus access/distribution switches against NIST AC-17 and CIS Network Switch Benchmarks."),
     ("POST", "/api/v1/network/sdwan-overlay-sla-ipsec/audit"): _I("auditSdwanOverlaySlaIpsec", "Audit SD-WAN branch overlays for AES-256-GCM IPsec, VRF segmentation, DIA inspection & dual-underlay SLA", "compliance:read", "Firewall", FWSDWO.COLS_SDWAN_OVERLAY, desc="Evaluates SD-WAN branch edges for overlay crypto, VRF isolation, Direct Internet Access inspection, and sub-second failover."),
     ("POST", "/api/v1/network/oob-bmc-console-airgap/audit"): _I("auditOobBmcConsoleAirgap", "Audit OOB console, BMC/iDRAC/iLO & management-plane air-gap isolation and MFA bastion controls", "compliance:read", "Firewall", FWOOBAG.COLS_OOB_AIRGAP, desc="Audits management-plane enclaves against NIST AC-3/AC-17 and CISA Management Interface Hardening Guidance."),
+    ("POST", "/api/v1/network/ipv6-dual-stack-parity/audit"): _I("auditIpv6DualStackParity", "Audit dual-stack interfaces for IPv4/IPv6 firewall parity, RA-Guard, DHCPv6-Guard & transition tunnels", "compliance:read", "Firewall", FWV6PR.COLS_IPV6_PARITY, desc="Detects IPv6 security blind spots where IPv4 ACLs exist without IPv6 parity, plus missing RFC 6105 RA-Guard/DHCPv6-Guard and unblocked 6to4/Teredo tunnels."),
+    ("POST", "/api/v1/network/service-mesh-mtls-east-west/audit"): _I("auditServiceMeshMtlsEastWest", "Audit Istio/Linkerd/Cilium service meshes for strict mTLS, <=24h SPIFFE rotation & L7 default-deny", "compliance:read", "Firewall", FWSMMT.COLS_SERVICE_MESH_MTLS, desc="Evaluates service-mesh east-west security against NIST SP 800-204B."),
+    ("POST", "/api/v1/network/ha-firmware-cve-lifecycle/audit"): _I("auditFirewallFirmwareKevLifecycle", "Audit firewall fleet for CISA KEV CVEs, EoL firmware/hardware, HA sync & golden backup freshness", "compliance:read", "Firewall", FWFWLV.COLS_FW_LIFECYCLE, desc="Scores firewall fleet lifecycle hygiene against CISA BOD 22-01 (KEV) and NIST SI-2/CM-3."),
+    ("POST", "/api/v1/network/resilience-dr-tabletop/score"): _I("scoreNetworkDrTabletopReadiness", "Score enterprise network DR readiness, RTO failover compliance, immutable golden configs & tabletop SLA", "compliance:read", "Firewall", FWDRTB.COLS_NET_DR_SCORER, desc="Audits enterprise network sites against NIST CP-4 and CP-10 contingency recovery targets."),
     ("POST", "/api/v1/network/enterprise-posture/audit"): _I("auditEnterpriseNetworkPosture", "Unified 100-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Security Posture Index", "compliance:read", "Firewall", FWEP.COLS_ENTERPRISE_NET_POSTURE, desc="Aggregates up to 100 multi-vendor network and firewall security auditors into a single boardroom posture index."),
     ("POST", "/api/v1/network/enterprise-posture/audit"): _I("auditEnterpriseNetworkPosture", "Unified 70-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Security Posture Index", "compliance:read", "Firewall", FWEP.COLS_ENTERPRISE_NET_POSTURE, desc="Aggregates up to 70 multi-vendor network and firewall security auditors into a single boardroom posture index."),
     ("POST", "/api/v1/network/enterprise-posture/audit"): _I("auditEnterpriseNetworkPosture", "Unified 68-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Security Posture Index", "compliance:read", "Firewall", FWEP.COLS_ENTERPRISE_NET_POSTURE, desc="Aggregates up to 68 multi-vendor network and firewall security auditors into a single boardroom posture index."),
@@ -1377,6 +1385,10 @@ _EXTRA_TREES = {
     ("POST", "/api/v1/network/campus-nac-8021x-mab/audit"): {c[0]: True for c in FWCNAC.COLS_CAMPUS_NAC},
     ("POST", "/api/v1/network/sdwan-overlay-sla-ipsec/audit"): {c[0]: True for c in FWSDWO.COLS_SDWAN_OVERLAY},
     ("POST", "/api/v1/network/oob-bmc-console-airgap/audit"): {c[0]: True for c in FWOOBAG.COLS_OOB_AIRGAP},
+    ("POST", "/api/v1/network/ipv6-dual-stack-parity/audit"): {c[0]: True for c in FWV6PR.COLS_IPV6_PARITY},
+    ("POST", "/api/v1/network/service-mesh-mtls-east-west/audit"): {c[0]: True for c in FWSMMT.COLS_SERVICE_MESH_MTLS},
+    ("POST", "/api/v1/network/ha-firmware-cve-lifecycle/audit"): {c[0]: True for c in FWFWLV.COLS_FW_LIFECYCLE},
+    ("POST", "/api/v1/network/resilience-dr-tabletop/score"): {c[0]: True for c in FWDRTB.COLS_NET_DR_SCORER},
     ("POST", "/api/v1/network/split-tunnel-local-breakout/audit"): {c[0]: True for c in FWST.COLS_SPLIT_TUNNEL_BREAKOUT},
     ("POST", "/api/v1/network/macsec-link-encryption/audit"): {c[0]: True for c in FWMAC.COLS_MACSEC_LINK_ENCRYPTION},
     ("POST", "/api/v1/network/api-gateway-mtls/audit"): {c[0]: True for c in FWAGW.COLS_API_GATEWAY_MTLS},

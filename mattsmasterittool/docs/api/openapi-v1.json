@@ -59005,6 +59005,97 @@
         ]
       }
     },
+    "/api/v1/network/ha-firmware-cve-lifecycle/audit": {
+      "post": {
+        "description": "Scores firewall fleet lifecycle hygiene against CISA BOD 22-01 (KEV) and NIST SI-2/CM-3.",
+        "operationId": "auditFirewallFirmwareKevLifecycle",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "eol_or_near_eol": {
+                      "description": "Firewalls past EoL or within 90 days of EoL",
+                      "type": "integer"
+                    },
+                    "firewalls_evaluated": {
+                      "description": "Total firewalls audited for firmware/KEV/HA lifecycle",
+                      "type": "integer"
+                    },
+                    "fleet_lifecycle_healthy": {
+                      "description": "True when score >= 85 and zero KEV/EoL criticals",
+                      "type": "boolean"
+                    },
+                    "ha_out_of_sync": {
+                      "description": "Firewalls with HA configuration out of sync",
+                      "type": "integer"
+                    },
+                    "kev_exposed_firewalls": {
+                      "description": "Firewalls with >= 1 open CISA KEV CVE",
+                      "type": "integer"
+                    },
+                    "lifecycle_score": {
+                      "description": "Firewall lifecycle & KEV hygiene score (0-100)",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit firewall fleet for CISA KEV CVEs, EoL firmware/hardware, HA sync & golden backup freshness",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/hsm-kms-transport/audit": {
       "post": {
         "description": "Audits Thales Luna, Entrust nShield, Utimaco, and CloudHSM/KMIP network configs for NTLS/KMIP mTLS 1.2+/1.3, crypto VRF isolation, FIPS Level 3 zeroization, HA sync, and signed SIEM audit logs.",
@@ -62080,6 +62171,97 @@
           }
         ],
         "summary": "Audit NGFW IDS/IPS, threat-prevention & C2 DNS sinkhole posture (NIST SI-3/SI-4 / PCI-DSS 4.0)",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/ipv6-dual-stack-parity/audit": {
+      "post": {
+        "description": "Detects IPv6 security blind spots where IPv4 ACLs exist without IPv6 parity, plus missing RFC 6105 RA-Guard/DHCPv6-Guard and unblocked 6to4/Teredo tunnels.",
+        "operationId": "auditIpv6DualStackParity",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "interfaces_evaluated": {
+                      "description": "Total dual-stack interfaces audited",
+                      "type": "integer"
+                    },
+                    "ipv6_compliant": {
+                      "description": "True when score >= 85 and zero IPv6 policy parity gaps",
+                      "type": "boolean"
+                    },
+                    "ipv6_parity_score": {
+                      "description": "IPv6 dual-stack policy parity & L2 defense score (0-100)",
+                      "type": "integer"
+                    },
+                    "missing_ra_dhcpv6_guard": {
+                      "description": "Interfaces lacking RA-Guard or DHCPv6-Guard",
+                      "type": "integer"
+                    },
+                    "parity_gap_interfaces": {
+                      "description": "Interfaces with IPv4 ACLs but missing IPv6 policy parity",
+                      "type": "integer"
+                    },
+                    "unblocked_transition_tunnels": {
+                      "description": "Interfaces allowing uninspected 6to4/Teredo transition tunnels",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit dual-stack interfaces for IPv4/IPv6 firewall parity, RA-Guard, DHCPv6-Guard & transition tunnels",
         "tags": [
           "Firewall"
         ]
@@ -67986,6 +68168,97 @@
         ]
       }
     },
+    "/api/v1/network/resilience-dr-tabletop/score": {
+      "post": {
+        "description": "Audits enterprise network sites against NIST CP-4 and CP-10 contingency recovery targets.",
+        "operationId": "scoreNetworkDrTabletopReadiness",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "dr_certified": {
+                      "description": "True when score >= 85 and zero RTO/immutable-backup criticals",
+                      "type": "boolean"
+                    },
+                    "dr_readiness_score": {
+                      "description": "NIST CP-4/CP-10 network DR readiness score (0-100)",
+                      "type": "integer"
+                    },
+                    "missing_immutable_golden": {
+                      "description": "Sites lacking immutable golden-config backups",
+                      "type": "integer"
+                    },
+                    "rto_breach_sites": {
+                      "description": "Sites where measured failover exceeded RTO target",
+                      "type": "integer"
+                    },
+                    "sites_evaluated": {
+                      "description": "Total enterprise network sites audited for DR readiness",
+                      "type": "integer"
+                    },
+                    "stale_tabletop_sites": {
+                      "description": "Sites with > 180 days since last DR tabletop exercise",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Score enterprise network DR readiness, RTO failover compliance, immutable golden configs & tabletop SLA",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/routing-audit": {
       "get": {
         "description": "Audits Cisco IOS-XE, Juniper Junos, PAN-OS, FortiGate, VyOS, and MikroTik configs for BGP TTL security (GTSM), maximum-prefix limits, prefix-list/RPKI filtering, BGP peer auth, OSPF passive-interface default & area auth, Control Plane Policing (CoPP), and edge uRPF.",
@@ -70506,6 +70779,97 @@
           }
         ],
         "summary": "Run NIST SP 800-207 zero-trust micro-segmentation & zone-matrix audit across 8 firewall vendors",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/service-mesh-mtls-east-west/audit": {
+      "post": {
+        "description": "Evaluates service-mesh east-west security against NIST SP 800-204B.",
+        "operationId": "auditServiceMeshMtlsEastWest",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "mesh_mtls_score": {
+                      "description": "NIST SP 800-204B service-mesh east-west score (0-100)",
+                      "type": "integer"
+                    },
+                    "meshes_evaluated": {
+                      "description": "Total service-mesh clusters/namespaces audited",
+                      "type": "integer"
+                    },
+                    "missing_l7_default_deny": {
+                      "description": "Meshes without L7 default-deny AuthorizationPolicy",
+                      "type": "integer"
+                    },
+                    "nist_800_204b_ready": {
+                      "description": "True when score >= 85 and zero permissive-mTLS criticals",
+                      "type": "boolean"
+                    },
+                    "permissive_mtls_meshes": {
+                      "description": "Meshes allowing permissive/plaintext mTLS fallback",
+                      "type": "integer"
+                    },
+                    "stale_svid_rotation": {
+                      "description": "Meshes with SPIFFE/SVID cert lifetimes > 24 hours",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Istio/Linkerd/Cilium service meshes for strict mTLS, <=24h SPIFFE rotation & L7 default-deny",
         "tags": [
           "Firewall"
         ]
