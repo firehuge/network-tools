@@ -27,6 +27,7 @@ V8_MILESTONE = "9.5.0-beta.1"
 V9_MILESTONE = "12.0.0-beta.1"
 V10_MILESTONE = "13.0.0-beta.1"
 V11_MILESTONE = "14.0.0-beta.1"
+V12_MILESTONE = "15.0.0-beta.1"
 CERT_PACK_VERSION = "v6"
 DEFAULT_ORG_LABEL = "MMIT Enterprise"
 BT = chr(96)
@@ -2439,6 +2440,181 @@ def v11_defense_supply_privacy_rollups():
     return out
 
 
+
+V12_TABLES = (
+    "k_sec_cyber_disclosure_programs", "k_circia_tsa_ci_entities", "k_ztmm_dod_m2209_programs",
+    "k_tisax_vda_csms_suppliers", "k_swift_cscf_payment_entities",
+)
+V12_ENDPOINTS = (
+    "GET /api/v1/contracts/sec-8k-10k-cyber-disclosure-audit",
+    "GET /api/v1/contracts/circia-tsa-72h-incident-audit",
+    "GET /api/v1/contracts/omb-m2209-dod-ztmm-maturity-audit",
+    "GET /api/v1/contracts/tisax-vda-iso21434-csms-audit",
+    "GET /api/v1/contracts/swift-cscf-iso20022-payment-audit",
+)
+V12_ROLLUP_KEYS = (
+    "sec_cyber_disclosure", "circia_tsa_ci", "omb_m2209_dod_ztmm", "tisax_vda_csms", "swift_cscf_iso20022",
+)
+V12_FRAMEWORKS = (
+    "SEC 17 CFR 229/249 Item 1.05 & 106",
+    "CISA CIRCIA 72h/24h & TSA SD",
+    "OMB M-22-09 / DoD ZT FY2027 / CISA ZTMM v2.0",
+    "TISAX VDA ISA 6.0 / ISO-SAE 21434 / UNECE R155-R156",
+    "SWIFT CSCF v2025 / ISO 20022 CBPR+",
+)
+_V12_ZT_EARLY = ("traditional", "initial")
+_V12_AL_RANK = {"none": 0, "al1": 1, "al2": 2, "al3": 3}
+
+
+def v12_critical_infra_finance_zt_rollups():
+    """Live 14.1.0-14.8.0 critical infrastructure, finance, automotive and zero trust rollups: SEC 8-K / 10-K cyber disclosure, CISA CIRCIA 72h/24h & TSA SD, OMB M-22-09 / DoD ZT FY2027 / CISA ZTMM v2.0, TISAX VDA ISA 6.0 / ISO-SAE 21434 and SWIFT CSCF v2025 / ISO 20022. Each query is a fixed SELECT; a register that is not provisioned yet counts as zero."""
+    sec = _static_rows(
+        "SELECT disclosure_committee_active, materiality_rubric_approved, form8k_sla_business_days, "
+        "open_material_incidents_unfiled, item106_10k_ready, vendor_materiality_sla_gaps "
+        "FROM k_sec_cyber_disclosure_programs"
+    )
+    circia = _static_rows(
+        "SELECT tsa_directive_applicable, cisa_coordinator_designated, incident_report_sla_hours, "
+        "ransom_report_sla_hours, cip_approved, unreported_substantial_incidents, unreported_ransom_payments, "
+        "ot_it_segmentation_verified FROM k_circia_tsa_ci_entities"
+    )
+    ztmm = _static_rows(
+        "SELECT ztmm_identity_stage, ztmm_devices_stage, ztmm_networks_stage, ztmm_apps_stage, ztmm_data_stage, "
+        "phishing_resistant_mfa_pct, encrypted_dns_tls13_enforced, dod_fy27_target_pct, edr_endpoint_pct "
+        "FROM k_ztmm_dod_m2209_programs"
+    )
+    tisax = _static_rows(
+        "SELECT required_al_level, achieved_al_level, prototype_protection_required, prototype_protection_verified, "
+        "iso21434_csms_certified, unece_r155_r156_compliant, open_major_nonconformities "
+        "FROM k_tisax_vda_csms_suppliers"
+    )
+    swift = _static_rows(
+        "SELECT independent_assessor_verified, mandatory_controls_total, mandatory_controls_met, "
+        "secure_zone_isolated, operator_mfa_enforced, hsm_pki_token_verified, iso20022_mx_migrated, "
+        "anomaly_payment_controls_active FROM k_swift_cscf_payment_entities"
+    )
+
+    def se_committee(r):
+        return _flag(r.get("disclosure_committee_active"), 0) == 0
+
+    def se_unfiled(r):
+        return _f(r.get("open_material_incidents_unfiled")) > 0
+
+    def se_item106(r):
+        return _flag(r.get("item106_10k_ready"), 0) == 0
+
+    def se_gap(r):
+        return (se_committee(r) or se_unfiled(r) or se_item106(r)
+                or _flag(r.get("materiality_rubric_approved"), 0) == 0
+                or _f(r.get("form8k_sla_business_days")) > 4
+                or _f(r.get("vendor_materiality_sla_gaps")) > 0)
+
+    def ci_incident(r):
+        return _f(r.get("unreported_substantial_incidents")) > 0 or _f(r.get("incident_report_sla_hours")) > 72
+
+    def ci_ransom(r):
+        return _f(r.get("unreported_ransom_payments")) > 0 or _f(r.get("ransom_report_sla_hours")) > 24
+
+    def ci_cip(r):
+        return _flag(r.get("tsa_directive_applicable"), 0) == 1 and _flag(r.get("cip_approved"), 0) == 0
+
+    def ci_gap(r):
+        return (ci_incident(r) or ci_ransom(r) or ci_cip(r)
+                or _flag(r.get("cisa_coordinator_designated"), 0) == 0
+                or _flag(r.get("ot_it_segmentation_verified"), 0) == 0)
+
+    def zt_early(r):
+        return any(_s(r.get(k)) in _V12_ZT_EARLY for k in (
+            "ztmm_identity_stage", "ztmm_devices_stage", "ztmm_networks_stage", "ztmm_apps_stage", "ztmm_data_stage"))
+
+    def zt_mfa(r):
+        return _f(r.get("phishing_resistant_mfa_pct")) < 100
+
+    def zt_dns(r):
+        return _flag(r.get("encrypted_dns_tls13_enforced"), 0) == 0
+
+    def zt_gap(r):
+        return zt_early(r) or zt_mfa(r) or zt_dns(r) or _f(r.get("dod_fy27_target_pct")) < 100
+
+    def ti_al(r):
+        return _V12_AL_RANK.get(_s(r.get("achieved_al_level")), 0) < _V12_AL_RANK.get(_s(r.get("required_al_level")), 3)
+
+    def ti_csms(r):
+        return _flag(r.get("iso21434_csms_certified"), 0) == 0
+
+    def ti_nc(r):
+        return _f(r.get("open_major_nonconformities")) > 0
+
+    def ti_gap(r):
+        return (ti_al(r) or ti_csms(r) or ti_nc(r)
+                or _flag(r.get("unece_r155_r156_compliant"), 0) == 0
+                or (_flag(r.get("prototype_protection_required"), 0) == 1
+                    and _flag(r.get("prototype_protection_verified"), 0) == 0))
+
+    def sw_assessor(r):
+        return _flag(r.get("independent_assessor_verified"), 0) == 0
+
+    def sw_controls(r):
+        return _f(r.get("mandatory_controls_met")) < _f(r.get("mandatory_controls_total"))
+
+    def sw_mx(r):
+        return _flag(r.get("iso20022_mx_migrated"), 0) == 0
+
+    def sw_gap(r):
+        return (sw_assessor(r) or sw_controls(r) or sw_mx(r)
+                or _flag(r.get("secure_zone_isolated"), 0) == 0
+                or _flag(r.get("operator_mfa_enforced"), 0) == 0
+                or _flag(r.get("hsm_pki_token_verified"), 0) == 0
+                or _flag(r.get("anomaly_payment_controls_active"), 0) == 0)
+
+    def n(rows, fn):
+        return sum(1 for r in rows if fn(r))
+
+    entries = [
+        {"record_count": len(sec), "registrants_without_disclosure_committee": n(sec, se_committee),
+         "registrants_with_unfiled_material_incidents": n(sec, se_unfiled),
+         "registrants_not_ready_for_item106_10k": n(sec, se_item106), "gaps": n(sec, se_gap)},
+        {"record_count": len(circia), "entities_missing_72h_incident_reporting": n(circia, ci_incident),
+         "entities_missing_24h_ransom_reporting": n(circia, ci_ransom),
+         "tsa_entities_without_approved_cip": n(circia, ci_cip), "gaps": n(circia, ci_gap)},
+        {"record_count": len(ztmm), "programs_at_traditional_or_initial_zt_stage": n(ztmm, zt_early),
+         "programs_below_full_phishing_resistant_mfa": n(ztmm, zt_mfa),
+         "programs_without_encrypted_dns_tls13": n(ztmm, zt_dns), "gaps": n(ztmm, zt_gap)},
+        {"record_count": len(tisax), "suppliers_below_required_tisax_al": n(tisax, ti_al),
+         "suppliers_without_iso21434_csms": n(tisax, ti_csms),
+         "suppliers_with_open_major_nonconformities": n(tisax, ti_nc), "gaps": n(tisax, ti_gap)},
+        {"record_count": len(swift), "entities_without_independent_assessor": n(swift, sw_assessor),
+         "entities_missing_mandatory_cscf_controls": n(swift, sw_controls),
+         "entities_not_migrated_to_iso20022_mx": n(swift, sw_mx), "gaps": n(swift, sw_gap)},
+    ]
+    present = [_table_present(t) for t in V12_TABLES]
+    out = {}
+    for i, key in enumerate(V12_ROLLUP_KEYS):
+        e = dict(entries[i])
+        e.update({"total": e["record_count"], "domain": V12_FRAMEWORKS[i], "framework": V12_FRAMEWORKS[i],
+                  "table": V12_TABLES[i], "endpoint": V12_ENDPOINTS[i], "table_present": present[i]})
+        out[key] = e
+    net = _network_posture_domains()
+    srv = _server_posture_pillars()
+    total = sum(e["record_count"] for e in entries)
+    out.update({
+        "v12_milestone": V12_MILESTONE,
+        "cert_pack_version": "v12",
+        "auditors_total": len(V12_ROLLUP_KEYS),
+        "tables_present_count": sum(1 for p in present if p),
+        "total_v12_audited_records": total,
+        "v12_auditors_populated": sum(1 for e in entries if e["record_count"] > 0),
+        "records_total": total,
+        "gaps_total": sum(e["gaps"] for e in entries),
+        "network_posture_domains": net,
+        "server_posture_pillars": srv,
+        "combined_posture_domains_and_pillars": net + srv,
+        "posture_scale_label": f"{net + srv} Combined Posture Domains & Pillars ({net} Network + {srv} Server)",
+        "milestone_posture_target": "365+ Combined Posture Domains & Pillars (100 Network + 265+ Server)",
+    })
+    return out
+
+
 def build_enterprise_certification_pack(org_label=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -2463,6 +2639,7 @@ def build_enterprise_certification_pack(org_label=None):
     v9 = v9_regulated_enterprise_rollups()
     v10 = v10_global_sector_rollups()
     v11 = v11_defense_supply_privacy_rollups()
+    v12 = v12_critical_infra_finance_zt_rollups()
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -2510,6 +2687,7 @@ def build_enterprise_certification_pack(org_label=None):
         "v9_milestone": V9_MILESTONE,
         "v10_milestone": V10_MILESTONE,
         "v11_milestone": V11_MILESTONE,
+        "v12_milestone": V12_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -2537,6 +2715,9 @@ def build_enterprise_certification_pack(org_label=None):
         "v9_regulated_enterprise_rollups": v9,
         "v10_global_sector_rollups": v10,
         "v11_defense_supply_privacy_rollups": v11,
+        "v12_critical_infra_finance_zt_rollups": v12,
+        "total_v12_audited_records": v12["total_v12_audited_records"],
+        "v12_auditors_populated": v12["v12_auditors_populated"],
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",
@@ -2609,6 +2790,7 @@ def render_certification_pack_markdown(rep):
         f"**Certification Pack v9 Milestone:** {rep.get('v9_milestone', V9_MILESTONE)} (Ed25519-Signed Milestone 12.0.0-beta.1)",
         f"**Certification Pack v10 Milestone:** {rep.get('v10_milestone', V10_MILESTONE)} (Ed25519-Signed Milestone 13.0.0-beta.1, 300+ Combined Posture Domains & Pillars)",
         f"**Certification Pack v11 Milestone:** {rep.get('v11_milestone', V11_MILESTONE)} (Ed25519-Signed Milestone 14.0.0-beta.1, 340+ Combined Posture Domains & Pillars)",
+        f"**Certification Pack v12 Milestone:** {rep.get('v12_milestone', V12_MILESTONE)} (Ed25519-Signed Milestone 15.0.0-beta.1, 365+ Combined Posture Domains & Pillars)",
         "",
         f"Pillars: {s['pillars_total']} | Certified ready: {s['certified_ready']} | Remediation required: {s['remediation_required']} | "
         f"Critical blockers: {s['critical_blocker']} | Evidence records: {s['evidence_total']}",
@@ -2878,6 +3060,48 @@ def render_certification_pack_markdown(rep):
                   f"| Network & firewall posture index domains (live, v11) | {v11.get('network_posture_domains', 0)} |",
                   f"| Server & infrastructure posture index pillars (live, v11) | {v11.get('server_posture_pillars', 0)} |",
                   f"| Combined posture domains & pillars (live, v11) | {v11.get('combined_posture_domains_and_pillars', 0)} |"]
+    v12 = rep.get("v12_critical_infra_finance_zt_rollups") or {}
+    if v12:
+        def _v12_note(key):
+            e = v12.get(key) or {}
+            return "live" if e.get("table_present") else "not yet provisioned"
+        se = v12.get("sec_cyber_disclosure") or {}
+        ci = v12.get("circia_tsa_ci") or {}
+        zt = v12.get("omb_m2209_dod_ztmm") or {}
+        ti = v12.get("tisax_vda_csms") or {}
+        sw = v12.get("swift_cscf_iso20022") or {}
+        lines += ["", f"## Milestone {rep.get('v12_milestone', V12_MILESTONE)} (Cert Pack v12) Critical Infrastructure, Finance, Automotive & Zero Trust Rollup", "",
+                  f"Target milestone: **{v12.get('milestone_posture_target', '365+ Combined Posture Domains & Pillars')}**. "
+                  f"Live posture scale: **{v12.get('posture_scale_label', '')}**.", "",
+                  "| Metric | Live Value |", "|---|---|",
+                  f"| SEC 8-K / 10-K cyber disclosure registrants ({BT}k_sec_cyber_disclosure_programs{BT}, {_v12_note('sec_cyber_disclosure')}) | {se.get('record_count', 0)} |",
+                  f"| Registrants without an active disclosure committee | {se.get('registrants_without_disclosure_committee', 0)} |",
+                  f"| Registrants with unfiled material cyber incidents | {se.get('registrants_with_unfiled_material_incidents', 0)} |",
+                  f"| Registrants not ready for Item 106 Form 10-K reporting | {se.get('registrants_not_ready_for_item106_10k', 0)} |",
+                  f"| CISA CIRCIA & TSA SD critical-infrastructure entities ({BT}k_circia_tsa_ci_entities{BT}, {_v12_note('circia_tsa_ci')}) | {ci.get('record_count', 0)} |",
+                  f"| Entities missing 72-hour substantial incident reporting | {ci.get('entities_missing_72h_incident_reporting', 0)} |",
+                  f"| Entities missing 24-hour ransom payment reporting | {ci.get('entities_missing_24h_ransom_reporting', 0)} |",
+                  f"| TSA-directive entities without an approved Cybersecurity Implementation Plan | {ci.get('tsa_entities_without_approved_cip', 0)} |",
+                  f"| OMB M-22-09 / DoD ZT FY2027 / CISA ZTMM v2.0 programs ({BT}k_ztmm_dod_m2209_programs{BT}, {_v12_note('omb_m2209_dod_ztmm')}) | {zt.get('record_count', 0)} |",
+                  f"| Programs at a Traditional or Initial zero trust stage | {zt.get('programs_at_traditional_or_initial_zt_stage', 0)} |",
+                  f"| Programs below full phishing-resistant MFA | {zt.get('programs_below_full_phishing_resistant_mfa', 0)} |",
+                  f"| Programs without encrypted DNS over TLS 1.3 | {zt.get('programs_without_encrypted_dns_tls13', 0)} |",
+                  f"| TISAX VDA ISA 6.0 / ISO-SAE 21434 automotive suppliers ({BT}k_tisax_vda_csms_suppliers{BT}, {_v12_note('tisax_vda_csms')}) | {ti.get('record_count', 0)} |",
+                  f"| Suppliers below their required TISAX assessment level | {ti.get('suppliers_below_required_tisax_al', 0)} |",
+                  f"| Suppliers without an ISO/SAE 21434 CSMS certification | {ti.get('suppliers_without_iso21434_csms', 0)} |",
+                  f"| Suppliers with open major nonconformities | {ti.get('suppliers_with_open_major_nonconformities', 0)} |",
+                  f"| SWIFT CSCF v2025 / ISO 20022 payment entities ({BT}k_swift_cscf_payment_entities{BT}, {_v12_note('swift_cscf_iso20022')}) | {sw.get('record_count', 0)} |",
+                  f"| Entities without an independent assessor attestation | {sw.get('entities_without_independent_assessor', 0)} |",
+                  f"| Entities missing mandatory CSCF controls | {sw.get('entities_missing_mandatory_cscf_controls', 0)} |",
+                  f"| Entities not migrated to ISO 20022 MX messages | {sw.get('entities_not_migrated_to_iso20022_mx', 0)} |",
+                  f"| Critical infrastructure, finance, automotive & zero trust auditors (v12) | {v12.get('auditors_total', 0)} |",
+                  f"| Critical infrastructure, finance, automotive & zero trust tables present (v12) | {v12.get('tables_present_count', 0)} |",
+                  f"| Total v12 audited records | {v12.get('total_v12_audited_records', 0)} |",
+                  f"| v12 auditors populated | {v12.get('v12_auditors_populated', 0)} |",
+                  f"| Critical infrastructure, finance, automotive & zero trust gaps (v12) | {v12.get('gaps_total', 0)} |",
+                  f"| Network & firewall posture index domains (live, v12) | {v12.get('network_posture_domains', 0)} |",
+                  f"| Server & infrastructure posture index pillars (live, v12) | {v12.get('server_posture_pillars', 0)} |",
+                  f"| Combined posture domains & pillars (live, v12) | {v12.get('combined_posture_domains_and_pillars', 0)} |"]
     lines += ["", "## Attestation Manifest", "", "| Evidence Endpoint | Domain | Frameworks |", "|---|---|---|"]
     for a in rep["attestation_manifest"]:
         lines.append(f"| {BT}{a['endpoint']}{BT} | {_md(a['domain'])} | {_md(', '.join(a['frameworks']))} |")

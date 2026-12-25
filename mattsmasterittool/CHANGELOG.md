@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 15.0.0-beta.1 (2026-12-25) — Ed25519-Signed Milestone: 380 Combined Posture Pillars, Certification Pack v12 & Network DLP/Clos-BGP/HSM-KMIP/Campus-802.1X FW Suite
+
+### Highlights
+- **Enterprise Certification Pack v12 & Buyer GTM / Testing Matrix Refresh (`v1490-cert-pack-v12-gtm-refresh`):**
+  - Added `v12_critical_infra_finance_zt_rollups` across SEC 8-K/10-K, CISA CIRCIA/TSA 72h, OMB M-22-09/DoD ZTMM v2.0, TISAX/ISO 21434 CSMS, and SWIFT CSCF v2025/ISO 20022.
+  - Refreshed `docs/GOVCON-CAPTURE-TO-DELIVERY.md`, `docs/EXECUTIVE-OVERVIEW.md`, `docs/COMPETITIVE-BATTLECARD.md`, and `docs/TESTING-MATRIX.md`.
+- **Enterprise Network & Firewall v15.0.0 Milestone Mega-Suite (`v1500-fw-milestone-150-mega-suite`, `FWV54A`–`FWV54D`):**
+  - Network DLP ICAP / TLS Egress Exfiltration Prevention (`POST /api/v1/network/network-dlp-icap-tls-exfil-sec/audit` + `.md`).
+  - Data Center Leaf-Spine Clos eBGP Underlay / BFD / ECMP Resilience (`POST /api/v1/network/dc-leaf-spine-clos-ebgp-bfd-ecmp-sec/audit` + `.md`).
+  - Network HSM FIPS 140-3 / KMIP TLS-Key Custody (`POST /api/v1/network/network-hsm-fips140-3-kmip-key-sec/audit` + `.md`).
+  - Campus Access-Switch L2 802.1X / MAB / DHCP Snooping / DAI (`POST /api/v1/network/campus-l2-8021x-dhcp-snooping-dai-sec/audit` + `.md`).
+- **Cumulative Milestone (`14.6`–`15.0`):**
+  - **380 Combined Posture Domains & Pillars** (100 Network + 280 Server) plus 100+ Enterprise Firewall/Network Auditors and Ed25519-signed GitHub Prerelease artifacts.
+
 ## 14.9.0-beta.1 (2026-12-25) — 380 Combined Posture Domains & Pillars (280 Server + 100 Network) & Service Mesh/API-GW/NPB/SASE FW Suite
 
 ### Highlights

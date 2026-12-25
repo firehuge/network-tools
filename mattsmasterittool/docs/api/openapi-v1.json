@@ -57757,7 +57757,7 @@
             "bearer": []
           }
         ],
-        "summary": "Unified Enterprise & GovCon Go-Live Certification Pack & Executive Evidence Manifest across 8 readiness pillars, refreshed for the 3.0.0-beta.1 suite, the Ed25519-signed 5.0.0-beta.1 v5 milestone and the 6.5.0-beta.1 v6 milestone, refreshed for the Ed25519-signed 8.0.0-beta.1 v7 milestone and the Ed25519-signed 9.5.0-beta.1 v8 milestone, with live Section 508 / VPAT 2.5, GSA MAS PRC / MFC / IFF, NARA M-23-07 / FOIA and cloud exit portability rollups, and the Ed25519-signed 12.0.0-beta.1 v9 milestone with live SOX Section 404 ITGC, HIPAA / HITECH BAA, PCI-DSS v4.0.1, FedRAMP Rev 5 ConMon, CMMC 2.0 SPRS and ISO/IEC 27001:2022 / SOC 2 Type II regulated enterprise rollups, and the Ed25519-signed 13.0.0-beta.1 v10 milestone with live CJIS / IRS 1075 / StateRAMP, GLBA / NYDFS 500, NERC CIP, EU AI Act, FDA 21 CFR Part 11 / GxP, EU NIS2 / UK CAF and FERPA / COPPA EdTech global and regulated-sector rollups across 300+ Combined Posture Domains & Pillars, and the Ed25519-signed 14.0.0-beta.1 v11 milestone with live EU DORA ICT third-party RoI / TLPT, ITAR / EAR export control, NISPOM FCL / FOCI / DCSA SVA, CISA SSDF / EO 14028 SBOM and GDPR / CPRA privacy defense, supply-chain and global privacy rollups across 340+ Combined Posture Domains & Pillars (JSON or Markdown)",
+        "summary": "Unified Enterprise & GovCon Go-Live Certification Pack & Executive Evidence Manifest across 8 readiness pillars, refreshed for the 3.0.0-beta.1 suite, the Ed25519-signed 5.0.0-beta.1 v5 milestone and the 6.5.0-beta.1 v6 milestone, refreshed for the Ed25519-signed 8.0.0-beta.1 v7 milestone and the Ed25519-signed 9.5.0-beta.1 v8 milestone, with live Section 508 / VPAT 2.5, GSA MAS PRC / MFC / IFF, NARA M-23-07 / FOIA and cloud exit portability rollups, and the Ed25519-signed 12.0.0-beta.1 v9 milestone with live SOX Section 404 ITGC, HIPAA / HITECH BAA, PCI-DSS v4.0.1, FedRAMP Rev 5 ConMon, CMMC 2.0 SPRS and ISO/IEC 27001:2022 / SOC 2 Type II regulated enterprise rollups, and the Ed25519-signed 13.0.0-beta.1 v10 milestone with live CJIS / IRS 1075 / StateRAMP, GLBA / NYDFS 500, NERC CIP, EU AI Act, FDA 21 CFR Part 11 / GxP, EU NIS2 / UK CAF and FERPA / COPPA EdTech global and regulated-sector rollups across 300+ Combined Posture Domains & Pillars, and the Ed25519-signed 14.0.0-beta.1 v11 milestone with live EU DORA ICT third-party RoI / TLPT, ITAR / EAR export control, NISPOM FCL / FOCI / DCSA SVA, CISA SSDF / EO 14028 SBOM and GDPR / CPRA privacy defense, supply-chain and global privacy rollups across 340+ Combined Posture Domains & Pillars, and the Ed25519-signed 15.0.0-beta.1 v12 milestone with live SEC 8-K / 10-K cyber disclosure, CISA CIRCIA 72h/24h & TSA SD, OMB M-22-09 / DoD ZT FY2027 / CISA ZTMM v2.0, TISAX VDA ISA 6.0 / ISO-SAE 21434 and SWIFT CSCF v2025 / ISO 20022 critical infrastructure, finance, automotive and zero trust rollups across 365+ Combined Posture Domains & Pillars (JSON or Markdown)",
         "tags": [
           "Executive"
         ]
@@ -77281,6 +77281,113 @@
         ]
       }
     },
+    "/api/v1/network/campus-l2-dot1x-snooping-dai-sec/audit": {
+      "post": {
+        "description": "Evaluates enterprise campus Layer-2 access-switch security against DISA L2 Switch STIG and CIS Benchmarks.",
+        "operationId": "auditCampusL2Dot1xSnoopingDaiSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "access_switch_site": {
+                      "description": "Enterprise campus or branch access-switch Layer-2 security domain",
+                      "type": "string"
+                    },
+                    "dai_drop_errdisable_siem": {
+                      "description": "DAI ARP-spoof drops, DHCP-snooping blocks and port-security errdisables alert SOC SIEM",
+                      "type": "boolean"
+                    },
+                    "dhcp_snooping_dai_ipsg_active": {
+                      "description": "DHCP Snooping, Dynamic ARP Inspection (DAI) & IP Source Guard block rogue DHCP/ARP MITM",
+                      "type": "boolean"
+                    },
+                    "dot1x_mab_unused_ports_shut": {
+                      "description": "IEEE 802.1X/MAB dynamic VLAN/dACL active on 100% of live ports; unused wall jacks shut",
+                      "type": "boolean"
+                    },
+                    "dtp_off_native_vlan_isolated": {
+                      "description": "DTP disabled, native VLAN pruned/unused and Voice/Data VLANs strictly segmented",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified campus access-switch L2 802.1X, DHCP snooping & DAI findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "port_security_max_mac_capped": {
+                      "description": "Port-security max-MAC limits prevent unauthorized mini-switches and CAM-table flooding",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "switch_platform_stack": {
+                      "description": "Access Switch Stack (Cisco Catalyst 9300, Aruba CX 6300, Juniper EX4400)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit campus/branch access switches for 802.1X/MAB dynamic VLAN/dACL enforcement, DHCP Snooping + DAI + IP Source Guard, port-security max-MAC caps & DTP-disabled VLAN isolation",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/campus-nac-8021x-mab/audit": {
       "post": {
         "description": "Audits campus access/distribution switches against NIST AC-17 and CIS Network Switch Benchmarks.",
@@ -80963,6 +81070,113 @@
           }
         ],
         "summary": "Audit data center EVPN-VXLAN fabrics for BGP TCP-AO/MD5 auth, VTEP loopback ACLs, inter-VRF NGFW inspection & BUM storm control",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/dc-leaf-spine-ebgp-bfd-ecmp-sec/audit": {
+      "post": {
+        "description": "Evaluates enterprise data-center Clos fabric resilience against RFC 7938 and RFC 8326.",
+        "operationId": "auditDcLeafSpineEbgpBfdEcmpSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "bfd_flap_ecmp_imbalance_siem": {
+                      "description": "BFD link-flaps, ECMP hash-imbalance drops and STP topology changes alert NOC/SOC SIEM",
+                      "type": "boolean"
+                    },
+                    "bfd_subsecond_ebgp_underlay": {
+                      "description": "Sub-second BFD (<150ms) active on 100% of leaf-spine eBGP ECMP underlay links",
+                      "type": "boolean"
+                    },
+                    "bgp_gshut_rfc8326_zero_drop": {
+                      "description": "RFC 8326 BGP Graceful Shutdown verified for zero-packet-drop spine maintenance upgrades",
+                      "type": "boolean"
+                    },
+                    "clos_fabric_name": {
+                      "description": "Enterprise data center Leaf-Spine Clos fabric domain",
+                      "type": "string"
+                    },
+                    "clos_hw_stack": {
+                      "description": "Clos Fabric Stack (Arista EOS, Cisco Nexus NX-OS, Juniper QFX/Apstra)",
+                      "type": "string"
+                    },
+                    "ebgp_underlay_auth_maxprefix": {
+                      "description": "Leaf-spine eBGP sessions enforce authentication, strict AS-path filters and max-prefix caps",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified DC Leaf-Spine Clos eBGP underlay & BFD resilience findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "storm_control_bpdu_root_guard": {
+                      "description": "Storm-control caps plus BPDU Guard, Root Guard and Loop Guard enforced on all edge ports",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit DC Leaf-Spine Clos fabrics for <150ms BFD on eBGP ECMP links, storm-control + BPDU/Root/Loop Guard, authenticated underlay peering & RFC 8326 zero-drop BGP graceful shutdown",
         "tags": [
           "Firewall"
         ]
@@ -98623,6 +98837,113 @@
         ]
       }
     },
+    "/api/v1/network/net-dlp-icap-tls-exfil-guard/audit": {
+      "post": {
+        "description": "Evaluates enterprise network DLP and exfiltration prevention posture against NIST SP 800-53 SC-7/AC-4.",
+        "operationId": "auditNetDlpIcapTlsExfilGuard",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "dlp_egress_domain": {
+                      "description": "Enterprise network DLP / ICAP egress inspection domain",
+                      "type": "string"
+                    },
+                    "dlp_exfil_spike_siem": {
+                      "description": "DLP policy blocks, bulk-upload anomalies and ICAP bypass events alert SOC SIEM",
+                      "type": "boolean"
+                    },
+                    "dlp_platform_stack": {
+                      "description": "Network DLP Stack (Symantec DLP, Forcepoint, PAN-OS Enterprise DLP, Netskope ICAP)",
+                      "type": "string"
+                    },
+                    "edm_idm_cui_pci_fingerprints": {
+                      "description": "Exact-Data-Match (EDM) & IDM fingerprints detect CUI, PCI PAN, PHI and source code",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified network DLP & ICAP egress exfiltration prevention findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "high_conf_block_quarantine_on": {
+                      "description": "High-confidence DLP matches enforce active block/quarantine (not monitor-only)",
+                      "type": "boolean"
+                    },
+                    "icap_inline_tls_egress_active": {
+                      "description": "Inline TLS + ICAP DLP inspects 100% of corporate web, SMTP and SaaS file uploads",
+                      "type": "boolean"
+                    },
+                    "personal_cloud_paste_blocked": {
+                      "description": "Unsanctioned personal cloud drives, paste sites and anonymous file-shares blocked",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit inline Network DLP & ICAP TLS egress gateways for 100% web/SMTP/SaaS inspection, EDM/IDM CUI/PCI fingerprinting, personal cloud/paste blocking & active block/quarantine enforcement",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/net-dr-golden-rollback/audit": {
       "post": {
         "description": "Audits Cisco IOS-XE, Juniper Junos, PAN-OS Panorama, FortiGate, and Arista EOS for commit-confirmed revert timers, encrypted SCP/SFTP/HTTPS off-box backups, SHA-256 golden-baseline drift attestation, DR restore drills, and SIEM logging.",
@@ -98820,6 +99141,113 @@
           }
         ],
         "summary": "Audit network GitOps/IaC pipelines for peer-reviewed PR + CAB ticket gates, Batfish/OPA pre-flight CI validation, zero CLI drift & ephemeral Vault/OIDC creds",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/net-hsm-fips1403-kmip-key-custody/audit": {
+      "post": {
+        "description": "Evaluates enterprise network HSM and KMIP TLS-key custody against FIPS 140-3 Level 3 and NIST SP 800-57.",
+        "operationId": "auditNetHsmFips1403KmipKeyCustody",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "findings": {
+                      "description": "Identified network HSM FIPS 140-3 & KMIP TLS-key custody findings",
+                      "type": "string"
+                    },
+                    "fips140_3_l3_non_exportable": {
+                      "description": "TLS/CA/VPN private keys stored in FIPS 140-3 Level 3 non-exportable HSM partitions",
+                      "type": "boolean"
+                    },
+                    "geo_redundant_hsm_ha_backup": {
+                      "description": "Geo-redundant active-active HSM HA cluster with encrypted offline backup tokens tested",
+                      "type": "boolean"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "hsm_cluster_name": {
+                      "description": "Enterprise network HSM / KMIP cryptographic key-custody cluster",
+                      "type": "string"
+                    },
+                    "hsm_platform_stack": {
+                      "description": "HSM Stack (Thales Luna 7, Entrust nShield, AWS CloudHSM + OASIS KMIP 2.1)",
+                      "type": "string"
+                    },
+                    "hsm_tamper_auth_fail_siem": {
+                      "description": "Physical tamper events, zeroization alerts and partition auth failures stream to SOC SIEM",
+                      "type": "boolean"
+                    },
+                    "m_of_n_quorum_dual_control": {
+                      "description": "M-of-N smartcard/PED quorum dual-control required for HSM admin and key-ceremony ops",
+                      "type": "boolean"
+                    },
+                    "mtls_kmip_partition_ip_acl": {
+                      "description": "KMIP 2.1 / PKCS#11 client links enforce mTLS cert pinning and strict partition IP ACLs",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit network cryptographic HSM clusters (Thales Luna/Entrust nShield/CloudHSM) for FIPS 140-3 Level 3 non-exportable keys, mTLS KMIP 2.1 partition ACLs, M-of-N quorum dual-control & geo-redundant HA",
         "tags": [
           "Firewall"
         ]
