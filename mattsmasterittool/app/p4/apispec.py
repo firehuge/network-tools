@@ -70,6 +70,10 @@ from . import fw_ipv6_dualstack as FWV6
 from . import fw_mgmt_plane as FWMGMT
 from . import fw_k8s_netpol_mesh as FWK8S
 from . import fw_enterprise_posture_v2 as FWEP
+from . import fw_enterprise_uefi_httpboot_pxe_tftp_segment_fw_auditor as FWV83A
+from . import fw_enterprise_capwap_rfc5415_wlc_dtls_tunnel_fw_auditor as FWV83B
+from . import fw_enterprise_ipv6_teredo_6to4_isatap_transition_block_fw_auditor as FWV83C
+from . import fw_enterprise_est_rfc7030_acme_eab_device_enroll_fw_auditor as FWV83D
 from . import fw_enterprise_mpls_l3vpn_ospf_sham_link_soo_rfc4577_fw_auditor as FWV82A
 from . import fw_enterprise_upnp_igd_nat_pmp_pcp_rfc6887_pinhole_fw_auditor as FWV82B
 from . import fw_enterprise_dhcpv6_pd_rfc8415_ndp_proxy_slaac_fw_auditor as FWV82C
@@ -963,6 +967,10 @@ PUBLIC = {
     ("POST", "/api/v1/network/upnp-natpmp-pcp-pinhole-sec/audit"): _I("auditUpnpNatpmpPcpPinhole", "Enterprise Perimeter UPnP-IGD / NAT-PMP / PCP (RFC 6887) Unauthorized Pinholing & SSDP Block Auditor", "compliance:read", "Firewall", FWV82B.COLS_UPNP_NATPMP_PCP_PINHOLE_SEC),
     ("POST", "/api/v1/network/dhcpv6-pd-ndp-proxy-slaac-sec/audit"): _I("auditDhcpv6PdNdpProxySlaac", "Enterprise DHCPv6 Prefix-Delegation (RFC 8415) & ND-Proxy / SLAAC Rogue-Prefix Guard Auditor", "compliance:read", "Firewall", FWV82C.COLS_DHCPV6_PD_NDP_PROXY_SLAAC_SEC),
     ("POST", "/api/v1/network/socks5-http-connect-proxy-sec/audit"): _I("auditSocks5HttpConnectProxy", "Enterprise SOCKS5 (RFC 1928) & Explicit HTTP CONNECT Egress Proxy Anti-Pivot Firewall Auditor", "compliance:read", "Firewall", FWV82D.COLS_SOCKS5_HTTP_CONNECT_PROXY_SEC),
+    ("POST", "/api/v1/network/uefi-httpboot-pxe-tftp-sec/audit"): _I("auditUefiHttpbootPxeTftp", "Enterprise Network Boot (UEFI HTTP-Boot / Secure-Boot / PXE / TFTP Isolation) Segment Firewall Auditor", "compliance:read", "Firewall", FWV83A.COLS_UEFI_HTTPBOOT_PXE_TFTP_SEC),
+    ("POST", "/api/v1/network/capwap-wlc-dtls-tunnel-sec/audit"): _I("auditCapwapWlcDtlsTunnel", "Enterprise Wireless Controller CAPWAP (RFC 5415) DTLS Control/Data Tunnel & AP-Join Firewall Auditor", "compliance:read", "Firewall", FWV83B.COLS_CAPWAP_RFC5415_WLC_DTLS_SEC),
+    ("POST", "/api/v1/network/ipv6-teredo-6to4-isatap-block-sec/audit"): _I("auditIpv6Teredo6to4IsatapBlock", "Enterprise Legacy IPv6 Transition Tunnel Block (Teredo / 6to4 RFC 3056 / ISATAP Bypass-Prevention) Auditor", "compliance:read", "Firewall", FWV83C.COLS_IPV6_TEREDO_6TO4_ISATAP_BLOCK_SEC),
+    ("POST", "/api/v1/network/est-acme-eab-device-enroll-sec/audit"): _I("auditEstAcmeEabDeviceEnroll", "Enterprise Automated Network-Device PKI Enrollment (EST RFC 7030 / ACME-EAB RFC 8555 / SCEP Sunset) Auditor", "compliance:read", "Firewall", FWV83D.COLS_EST_RFC7030_ACME_EAB_ENROLL_SEC),
     ("POST", "/api/v1/network/enterprise-posture/audit"): _I("auditEnterpriseNetworkPosture", "Unified 32-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Security Posture Index", "compliance:read", "Firewall", FWEP.COLS_ENTERPRISE_NET_POSTURE, desc="Aggregates up to 27 multi-vendor network and firewall security auditors (Segmentation, FIPS VPN, NAT, Hygiene, HA/DR, SIEM, BGP, PDNS, TLS, L2/NAC, DDoS, SD-WAN, WAF, ZTNA, Cloud VPC/SG, OT/ICS Purdue, Wi-Fi WPA3, IPv6, and Mgmt-Plane) into a single boardroom posture index."),
     ("POST", "/api/v1/network/ssl-vpn-edge/audit"): _I("auditSslVpnEdge", "Audit SSL-VPN & Remote-Access Edge Appliance Hardening (CISA ED 24-01 / NIST SP 800-113)", "compliance:read", "Firewall", FWSSLVPN.COLS_SSL_VPN_EDGE, desc="Audits Palo Alto GlobalProtect, FortiGate SSL-VPN, Cisco AnyConnect, Ivanti, and F5 APM remote-access gateways for phishing-resistant MFA, TLS 1.2/1.3 AEAD ciphers, full-tunnel least-privilege ACLs, HIP/EDR posture, OOB management isolation, and SIEM lockout logging."),
     ("POST", "/api/v1/network/post-quantum-tls-vpn/audit"): _I("auditPostQuantumTlsVpn", "Audit Post-Quantum Cryptography (PQC) Hybrid TLS 1.3, IKEv2 PPK & CNSA 2.0 Readiness (FIPS 203)", "compliance:read", "Firewall", FWPQC.COLS_POST_QUANTUM_TLS_VPN, desc="Audits Palo Alto, FortiGate, Cisco IOS-XE/FTD, and NGINX/Envoy edges for hybrid ML-KEM-768/1024 TLS 1.3 key exchange, IKEv2 PPK (RFC 8784), AES-256-GCM + SHA-384/512 floor, PFS HNDL defense, CBOM crypto-agility, and SIEM logging."),
@@ -2807,6 +2815,10 @@ _EXTRA_TREES = {
     ("POST", "/api/v1/network/upnp-natpmp-pcp-pinhole-sec/audit"): {c[0]: True for c in FWV82B.COLS_UPNP_NATPMP_PCP_PINHOLE_SEC},
     ("POST", "/api/v1/network/dhcpv6-pd-ndp-proxy-slaac-sec/audit"): {c[0]: True for c in FWV82C.COLS_DHCPV6_PD_NDP_PROXY_SLAAC_SEC},
     ("POST", "/api/v1/network/socks5-http-connect-proxy-sec/audit"): {c[0]: True for c in FWV82D.COLS_SOCKS5_HTTP_CONNECT_PROXY_SEC},
+    ("POST", "/api/v1/network/uefi-httpboot-pxe-tftp-sec/audit"): {c[0]: True for c in FWV83A.COLS_UEFI_HTTPBOOT_PXE_TFTP_SEC},
+    ("POST", "/api/v1/network/capwap-wlc-dtls-tunnel-sec/audit"): {c[0]: True for c in FWV83B.COLS_CAPWAP_RFC5415_WLC_DTLS_SEC},
+    ("POST", "/api/v1/network/ipv6-teredo-6to4-isatap-block-sec/audit"): {c[0]: True for c in FWV83C.COLS_IPV6_TEREDO_6TO4_ISATAP_BLOCK_SEC},
+    ("POST", "/api/v1/network/est-acme-eab-device-enroll-sec/audit"): {c[0]: True for c in FWV83D.COLS_EST_RFC7030_ACME_EAB_ENROLL_SEC},
     ("POST", "/api/v1/network/enterprise-posture/audit"): {c[0]: True for c in FWEP.COLS_ENTERPRISE_NET_POSTURE},
     ("POST", "/api/v1/network/ssl-vpn-edge/audit"): {c[0]: True for c in FWSSLVPN.COLS_SSL_VPN_EDGE},
     ("POST", "/api/v1/network/post-quantum-tls-vpn/audit"): {c[0]: True for c in FWPQC.COLS_POST_QUANTUM_TLS_VPN},

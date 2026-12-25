@@ -902,6 +902,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/campus-l2-dai-dhcp-snooping-bpdu-guard/audit` | `compliance:read` | Audit campus access switches for DHCP Snooping + Dynamic ARP Inspection (DAI), BPDU/Root Guard, shutdown blackhole ports & storm-control |
 | `POST /api/v1/network/campus-l2-dot1x-snooping-dai-sec/audit` | `compliance:read` | Audit campus/branch access switches for 802.1X/MAB dynamic VLAN/dACL enforcement, DHCP Snooping + DAI + IP Source Guard, port-security max-MAC caps & DTP-disabled VLAN isolation |
 | `POST /api/v1/network/campus-nac-8021x-mab/audit` | `compliance:read` | Audit campus switches for 802.1X closed-mode NAC, MAB quarantine, DHCP Snooping/DAI & port security |
+| `POST /api/v1/network/capwap-wlc-dtls-tunnel-sec/audit` | `compliance:read` | Enterprise Wireless Controller CAPWAP (RFC 5415) DTLS Control/Data Tunnel & AP-Join Firewall Auditor |
 | `POST /api/v1/network/carrier-ethernet-mef30-uni-l2cp-sec/audit` | `compliance:read` | Audit Carrier Ethernet / MEF 3.0 E-Line & E-LAN UNIs for MEF 45.1 L2CP discard enforcement, IEEE 802.1ad QinQ anti-hopping, CIR/EIR policing & Y.1731 CFM lock |
 | `POST /api/v1/network/cdn-cache-poisoning-origin-shield/audit` | `compliance:read` | Audit CDN distributions for stripped unkeyed headers, HTTP smuggling normalization, Origin Shield mTLS pinning & auth no-store rules |
 | `POST /api/v1/network/cdn-edge-bot-ddos-waf/audit` | `compliance:read` | Audit CDN edge distributions for origin IP lock, origin mTLS, bot rate-limiting & blocking L7 WAF |
@@ -996,6 +997,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/enterprise-posture/audit` | `compliance:read` | Unified 25-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Security Posture Index |
 | `POST /api/v1/network/enterprise-wifi-8021x-wips/audit` | `compliance:read` | Audit enterprise wireless SSIDs for WPA3-Enterprise/802.1X EAP-TLS, 802.11w PMF, WIPS & guest isolation |
 | `POST /api/v1/network/erp-sap-financial-enclave/audit` | `compliance:read` | Audit SOX financial ERP enclaves for dedicated zone, SNC/TLS RFC encryption, zero internet, DMZ MFT & PAM bastion |
+| `POST /api/v1/network/est-acme-eab-device-enroll-sec/audit` | `compliance:read` | Enterprise Automated Network-Device PKI Enrollment (EST RFC 7030 / ACME-EAB RFC 8555 / SCEP Sunset) Auditor |
 | `POST /api/v1/network/evpn-mpls-esi-multihoming-sec/audit` | `compliance:read` | Enterprise BGP EVPN-MPLS / Multihoming ESI (RFC 7432) & Split-Horizon Loop-Guard Firewall Auditor |
 | `POST /api/v1/network/evpn-vxlan-fabric/audit` | `compliance:read` | Audit data-center spine-leaf, EVPN-VXLAN & overlay fabric security (NIST SC-7/SC-8 / RFC 7432) |
 | `POST /api/v1/network/evpn-vxlan-symmetric-irb-sec/audit` | `compliance:read` | Enterprise EVPN-VXLAN Symmetric IRB (RFC 9135) & Type-5 VRF Route-Leaking Microsegmentation Auditor |
@@ -1079,6 +1081,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/ipv6-only-464xlat-dns64-pref64-sec/audit` | `compliance:read` | Enterprise IPv6-Only 464XLAT (RFC 6877), DNS64 (RFC 6147) & PREF64 (RFC 8781) Firewall Auditor |
 | `POST /api/v1/network/ipv6-ra-guard-ndp-hardening/audit` | `compliance:read` | Audit L2/L3 switches for IPv6 RA-Guard, DHCPv6-Guard, NDP cache rate limits & RH0 extension-header drops |
 | `POST /api/v1/network/ipv6-raguard-dhcpv6-ndp-exhaustion-sec/audit` | `compliance:read` | IPv6 First-Hop Security (RA-Guard, DHCPv6-Guard, NDP Inspection, SAVI & /64 Neighbor-Cache Exhaustion) Auditor |
+| `POST /api/v1/network/ipv6-teredo-6to4-isatap-block-sec/audit` | `compliance:read` | Enterprise Legacy IPv6 Transition Tunnel Block (Teredo / 6to4 RFC 3056 / ISATAP Bypass-Prevention) Auditor |
 | `POST /api/v1/network/ipv6-transition-tunnel/audit` | `compliance:read` | Audit IPv6 transition tunneling (6to4/Teredo/ISATAP) & extension-header filtering against RFC 6169/9098 |
 | `POST /api/v1/network/ixp-route-server-addpath-rpki-sec/audit` | `compliance:read` | Enterprise IXP Route-Server, BGP Add-Path & RPKI-Invalid Drop Policy Firewall Auditor |
 | `GET /api/v1/network/junos/certs` | `inventory:read` | Junos PKI certificates |
@@ -1325,6 +1328,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/tunnel-gre-ipip-vxlan-antispoof/audit` | `compliance:read` | Audit edge routers/firewalls for blocking unauthenticated external GRE/IPIP/6in4/VXLAN injection, IPsec overlay wrapping, uRPF & MTU/MSS clamping |
 | `POST /api/v1/network/twamp-owamp-bfd-auth-sec/audit` | `compliance:read` | Enterprise Active Telemetry TWAMP/OWAMP (RFC 5357) & BFD Authentication (RFC 5880) Control-Plane Auditor |
 | `POST /api/v1/network/uc-sip-sbc-tls-srtp-toll-fraud/audit` | `compliance:read` | Audit enterprise UC/SIP SBC perimeters for TLS 1.3 + SRTP, disabled SIP ALG, international toll-fraud velocity caps & voice VLAN ACLs |
+| `POST /api/v1/network/uefi-httpboot-pxe-tftp-sec/audit` | `compliance:read` | Enterprise Network Boot (UEFI HTTP-Boot / Secure-Boot / PXE / TFTP Isolation) Segment Firewall Auditor |
 | `POST /api/v1/network/upnp-natpmp-pcp-pinhole-sec/audit` | `compliance:read` | Enterprise Perimeter UPnP-IGD / NAT-PMP / PCP (RFC 6887) Unauthorized Pinholing & SSDP Block Auditor |
 | `POST /api/v1/network/vdi-daas-citrix-avd-perimeter/audit` | `compliance:read` | Audit VDI/DaaS pools (Citrix/AVD/Horizon) for MFA-gated gateway ingress, SWG egress locks, blocked clipboard/USB & Tier-0 isolation |
 | `POST /api/v1/network/vdi-daas-gateway-egress-dlp/audit` | `compliance:read` | Audit VDI/DaaS gateways (Citrix/Omnissa/AVD) for TLS 1.3+MFA access, clipboard/USB DLP lockdown, VDI microsegmentation & <=48h CISA KEV edge patching |

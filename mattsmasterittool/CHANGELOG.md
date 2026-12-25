@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 19.0.0-beta.1 (2026-12-25) — Ed25519-Signed Milestone: 580 Combined Posture, Cert Pack v16, Cloud/K8s/DB/Email Auditors & `FWV79A`–`FWV83D` Mega-Suite
+
+### Highlights
+- **Network Boot, CAPWAP/WLC DTLS, Legacy IPv6 Tunnel Block & Automated PKI Enrollment (`v1900-fw-milestone-190-mega-suite`, `FWV83A`–`FWV83D`):**
+  - Added four enterprise network/firewall auditors covering UEFI HTTP-Boot/Secure-Boot/PXE/TFTP isolation, CAPWAP (RFC 5415) DTLS control/data tunnels, Teredo/6to4/ISATAP bypass-prevention, and EST (RFC 7030) / ACME-EAB (RFC 8555) / SCEP-sunset device PKI enrollment.
+- **Cumulative Milestone Rollup Since Ed25519-Signed `18.5.0-beta.1`:**
+  - **580 Combined Posture Domains & Pillars (480 Server + 100 Network)** (Server Pillars 441–480).
+  - **Enterprise Cloud/Platform Governance Auditors:** Kubernetes Cosign/OPA/Kyverno/Falco/NSA-CISA (`k_k8s_nsa_cisa_clusters`), Database TDE/Masking/DBA Privilege (`k_db_security_tde_clusters`), Email Auth CISA BOD 18-01 DMARC/SPF/DKIM/MTA-STS/DANE & Phishing-Sim (`k_email_dmarc_phishing_domains`), plus **Enterprise Certification Pack v16** & 4 refreshed Buyer GTM/Testing Matrix docs.
+  - **20 Enterprise Network/Firewall Auditors (`FWV79A`–`FWV83D`)** across 5 suites (`MODULES=682`).
+
 ## 18.9.0-beta.1 (2026-12-25) — 580 Combined Posture (480 Server + 100 Network), Email Auth/DMARC/Phishing Auditor & MPLS Sham-Link/UPnP/DHCPv6-PD/SOCKS5 Suite
 
 ### Highlights
