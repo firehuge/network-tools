@@ -159,6 +159,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/compliance/audit-windows/{wid}/pbc` | `compliance:write` | Add a provided-by-client (PBC) request to an assessment window |
 | `GET /api/v1/compliance/auto-evidence` | `compliance:read` | List automated SHA-256 compliance evidence events (CM-3, SI-2, CP-9) |
 | `GET /api/v1/compliance/auto-evidence-freshness-audit` | `compliance:read` | Automated evidence collection freshness, SHA-256 integrity & vault-link auditor (JSON or Markdown) |
+| `GET /api/v1/compliance/automation-orchestration-hygiene-audit` | `compliance:read` | Network & infrastructure automation orchestration hygiene auditor (JSON or Markdown) |
 | `GET /api/v1/compliance/aws-posture-hygiene-audit` | `compliance:read` | AWS cloud security posture & account compliance auditor (JSON or Markdown) |
 | `GET /api/v1/compliance/background-job-reliability-audit` | `compliance:read` | Background worker job reliability & failure hygiene auditor (JSON or Markdown) |
 | `GET /api/v1/compliance/backup-job-health-audit` | `compliance:read` | Enterprise backup job SLA, RPO breach, TLS verification & run-health auditor (JSON or Markdown) |
@@ -189,6 +190,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/compliance/conmon/promote-poam` | `compliance:write` | Promote open High/Critical findings into POA&M items (idempotent) |
 | `GET /api/v1/compliance/conmon/sla` | `compliance:read` | Get FedRAMP / NIST CA-7 ConMon SLA policy, posture metrics, and POA&M link counts |
 | `GET /api/v1/compliance/container-workload-security-audit` | `compliance:read` | Container runtime workload & finding security auditor (JSON or Markdown) |
+| `GET /api/v1/compliance/control-classification-hygiene-audit` | `compliance:read` | Control classification & inheritance governance hygiene auditor (JSON or Markdown) |
 | `GET /api/v1/compliance/crosswalk-attestation-currency-audit` | `compliance:read` | Compliance crosswalk attestation & evidence currency auditor (JSON or Markdown) |
 | `GET /api/v1/compliance/crosswalks` | `compliance:read` | List compliance framework crosswalks (SOC 2, ISO 27001, HIPAA, PCI-DSS 4.0) |
 | `GET /api/v1/compliance/crosswalks/{key}` | `compliance:read` | Evaluate one compliance framework crosswalk |
@@ -233,12 +235,15 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/compliance/itil-iso20k` | `compliance:read` | List ITIL 4 practice mappings and ISO/IEC 20000-1:2018 clause crosswalks with org-scoped readiness |
 | `GET /api/v1/compliance/itsm-jira-pd-sync-audit` | `compliance:read` | ITSM Jira & PagerDuty connector sync reliability auditor (JSON or Markdown) |
 | `GET /api/v1/compliance/kev-patch-sla-audit` | `compliance:read` | Audit CISA BOD 22-01 Known Exploited Vulnerabilities Patch-SLA, Ransomware Exposure & POA&M Promotion Gaps (NIST RA-5/SI-2/CA-5) |
+| `GET /api/v1/compliance/legal-ack-compliance-audit` | `compliance:read` | Legal, acceptable-use & policy acknowledgement hygiene auditor (JSON or Markdown) |
 | `GET /api/v1/compliance/mcp-tool-governance-audit` | `compliance:read` | Audit NIST AI RMF / OWASP LLM Enterprise MCP Outbound Server TLS Transport, Authentication & Sync Health |
 | `GET /api/v1/compliance/mfa-passkey-session-audit` | `compliance:read` | Audit Privileged & User MFA Enrollment, FIDO2 Passkey Phishing-Resistance, Tenant MFA Enforcement & Session Lifetimes (NIST 800-63B AAL3, IA-2(1), AC-12, EO 14028) |
+| `GET /api/v1/compliance/mir-version-custody-audit` | `compliance:read` | Major Incident Report (MIR) custody & delivery hygiene auditor (JSON or Markdown) |
 | `GET /api/v1/compliance/monitoring-availability-audit` | `compliance:read` | Audit Watched Critical Services, Alert Routing, Maintenance Windows & Backup RPO Resilience (NIST SI-4/AU-6/CA-7/CP-9, SOC 2 CC7.2/A1.2, ISO 27001) |
 | `GET /api/v1/compliance/monitoring-suppression-hygiene-audit` | `compliance:read` | Server monitoring thresholds, maintenance & suppression hygiene auditor (JSON or Markdown) |
 | `GET /api/v1/compliance/multicloud-posture-hygiene-audit` | `compliance:read` | Multi-cloud CSPM posture & finding remediation auditor (JSON or Markdown) |
 | `GET /api/v1/compliance/netbox-sync-hygiene-audit` | `compliance:read` | NetBox DCIM/IPAM source-of-truth sync hygiene auditor (JSON or Markdown) |
+| `GET /api/v1/compliance/netconf-hardening-backup-audit` | `compliance:read` | NETCONF / Junos backup & hardening run hygiene auditor (JSON or Markdown) |
 | `GET /api/v1/compliance/nist-csf-profile-gap-audit` | `compliance:read` | NIST CSF 2.0 profile tier gap & target maturity auditor (JSON or Markdown) |
 | `GET /api/v1/compliance/nist-oscal-baselines` | `compliance:read` | Get NIST SP 800-53 Rev 5 LOW/MODERATE/HIGH baseline summary and controls |
 | `POST /api/v1/compliance/nist-oscal-baselines/sync` | `compliance:write` | Sync NIST SP 800-53 Rev 5 LOW/MODERATE/HIGH OSCAL baselines |

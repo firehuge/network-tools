@@ -147,6 +147,11 @@ def test_enterprise_server_posture_aggregates_all_12_pillars_and_markdown(monkey
         "flow_exporter_hygiene",
         "ipsec_tunnel_hygiene",
         "vendor_diag_bundle_hygiene",
+        "control_classification_hygiene",
+        "automation_orchestration_hygiene",
+        "netconf_hardening_backup",
+        "mir_version_custody",
+        "legal_ack_compliance",
         } == keys
 
         md = grc._enterprise_server_posture_markdown(rep)

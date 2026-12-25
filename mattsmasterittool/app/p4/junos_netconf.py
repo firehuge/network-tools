@@ -1109,3 +1109,82 @@ def api_junos_logs_convert(request: Request):
     content, _, _, events = convert_junos_logs(r["body"] or "", fmt=fmt)
     return JSONResponse({"format": fmt, "log_id": r["id"], "asset_id": r["asset_id"], "log_file": r["log_file"],
                          "event_count": len(events), "content": content, "events": events if fmt == "json" else []})
+
+
+# ── Pillar 128: NETCONF / Junos Backup & Hardening Run Hygiene Auditor ────────
+
+def audit_netconf_hardening_backup(*, top_n: int = 25) -> dict:
+    """Audit junos_backups, junos_hardening_runs, and junos_pki_certs for failed runs, runs without preflight backups, and expiring PKI certs."""
+    from datetime import datetime, timezone
+    now_iso = datetime.now(timezone.utc).isoformat()
+    try:
+        runs = [dict(r) for r in q("SELECT id, asset_id, mode, status, backup_id FROM junos_hardening_runs ORDER BY id DESC LIMIT 500")]
+    except Exception:
+        runs = []
+    try:
+        certs = [dict(r) for r in q("SELECT id, asset_id, cert_id, days_left, status FROM junos_pki_certs LIMIT 500")]
+    except Exception:
+        certs = []
+    failed_runs = [r for r in runs if (r.get("status") or "").lower() in ("failed", "error")]
+    no_backup = [r for r in runs if (r.get("mode") or "").lower() == "apply" and r.get("backup_id") is None]
+    expiring_certs = [c for c in certs if c.get("days_left") is not None and int(c.get("days_left") or 0) <= 30]
+    findings = []
+    for r in failed_runs[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "netconf_hardening_run_failed",
+            "run_id": r.get("id"),
+            "detail": f"NETCONF hardening run #{r.get('id')} on asset #{r.get('asset_id')} failed.",
+        })
+    for r in no_backup[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "netconf_apply_without_preflight_backup",
+            "run_id": r.get("id"),
+            "detail": f"NETCONF hardening apply run #{r.get('id')} on asset #{r.get('asset_id')} has no preflight backup_id.",
+        })
+    for c in expiring_certs[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "netconf_pki_cert_expiring",
+            "cert_id": c.get("cert_id"),
+            "detail": f"NETCONF PKI cert '{c.get('cert_id')}' on asset #{c.get('asset_id')} expires in {c.get('days_left')} day(s).",
+        })
+    score = 100
+    score -= min(40, len(failed_runs) * 15)
+    score -= min(35, len(no_backup) * 20)
+    score -= min(25, len(expiring_certs) * 10)
+    score = max(0, score)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.compliance.netconf_hardening_backup.v1",
+        "generated_at": now_iso,
+        "score": score,
+        "grade": grade,
+        "summary": {
+            "total_runs": len(runs),
+            "failed_runs": len(failed_runs),
+            "apply_without_backup": len(no_backup),
+            "expiring_pki_certs": len(expiring_certs),
+        },
+        "findings": findings[:top_n],
+        "findings_count": len(findings),
+    }
+
+
+@router.get("/api/v1/compliance/netconf-hardening-backup-audit")
+def api_netconf_hardening_backup_audit(request: Request, top_n: int = 25, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_netconf_hardening_backup(top_n=max(1, min(int(top_n), 200)))
+    if (format or "").lower() == "md":
+        sm = data["summary"]
+        lines = [
+            f"# NETCONF / Junos Backup & Hardening Run Hygiene ({data['grade']} / {data['score']})",
+            f"- Runs: {sm['total_runs']} | Failed: {sm['failed_runs']} | No Backup: {sm['apply_without_backup']} | Expiring Certs: {sm['expiring_pki_certs']}",
+        ]
+        for f in data["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return JSONResponse(data)

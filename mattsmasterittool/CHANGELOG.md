@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 9.9.0-beta.1 (2026-12-25)
+
+### Highlights (230 Combined Posture Domains & Pillars — 100 Network + 130 Server)
+- **130-Pillar Enterprise Server Posture Milestone (`v970-server-posture-130p-milestone`, Pillars 126–130):**
+  - Pillar 126 — Control Classification Hygiene (`GET /api/v1/compliance/control-classification-hygiene-audit`).
+  - Pillar 127 — Automation Orchestration Hygiene (`GET /api/v1/compliance/automation-orchestration-hygiene-audit`).
+  - Pillar 128 — NETCONF / Junos Hardening & Backup Hygiene (`GET /api/v1/compliance/netconf-hardening-backup-audit`).
+  - Pillar 129 — Major Incident Report Custody (`GET /api/v1/compliance/mir-version-custody-audit`).
+  - Pillar 130 — Legal & Policy Ack Compliance (`GET /api/v1/compliance/legal-ack-compliance-audit`).
+
 ## 9.8.0-beta.1 (2026-12-25)
 
 ### Highlights (225 Combined Posture Domains & Pillars — 100 Network + 125 Server)

@@ -169,3 +169,84 @@ def mir_version(vid: int, ext: str, u=Depends(user)):
     raise HTTPException(404)
 
 JINJA = {}
+
+
+# ── Pillar 129: Major Incident Report (MIR) Custody & Delivery Hygiene ────────
+
+def audit_mir_version_custody(*, top_n: int = 25) -> dict:
+    """Audit mirs and mir_versions for open MIRs missing ticket links, failed MIR dispatch results, and unversioned open MIRs."""
+    from datetime import datetime, timezone
+    now_iso = datetime.now(timezone.utc).isoformat()
+    try:
+        mirs = [dict(r) for r in q("SELECT id, title, status, ticket_id, last_version FROM mirs LIMIT 500")]
+    except Exception:
+        mirs = []
+    try:
+        vers = [dict(r) for r in q("SELECT id, mir_id, label, result FROM mir_versions ORDER BY id DESC LIMIT 500")]
+    except Exception:
+        vers = []
+    open_mirs = [m for m in mirs if (m.get("status") or "").lower() not in ("closed", "resolved", "final")]
+    no_ticket = [m for m in open_mirs if m.get("ticket_id") is None]
+    no_version = [m for m in open_mirs if not (m.get("last_version") or "").strip()]
+    failed_send = [v for v in vers if any(w in (v.get("result") or "").lower() for w in ("fail", "error", "bounced"))]
+    findings = []
+    for m in no_ticket[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "open_mir_missing_ticket",
+            "mir_id": m.get("id"),
+            "detail": f"Open MIR #{m.get('id')} ('{m.get('title')}') has no linked incident ticket_id.",
+        })
+    for m in no_version[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "open_mir_unversioned",
+            "mir_id": m.get("id"),
+            "detail": f"Open MIR #{m.get('id')} ('{m.get('title')}') has no published last_version.",
+        })
+    for v in failed_send[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "mir_dispatch_failed",
+            "version_id": v.get("id"),
+            "detail": f"MIR #{v.get('mir_id')} version '{v.get('label')}' dispatch failed ({v.get('result')}).",
+        })
+    score = 100
+    score -= min(40, len(failed_send) * 20)
+    score -= min(30, len(no_ticket) * 10)
+    score -= min(30, len(no_version) * 10)
+    score = max(0, score)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.compliance.mir_version_custody.v1",
+        "generated_at": now_iso,
+        "score": score,
+        "grade": grade,
+        "summary": {
+            "total_mirs": len(mirs),
+            "open_mirs": len(open_mirs),
+            "missing_ticket": len(no_ticket),
+            "unversioned_open_mirs": len(no_version),
+            "failed_dispatches": len(failed_send),
+        },
+        "findings": findings[:top_n],
+        "findings_count": len(findings),
+    }
+
+
+@router.get("/api/v1/compliance/mir-version-custody-audit")
+def api_mir_version_custody_audit(request: Request, top_n: int = 25, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_mir_version_custody(top_n=max(1, min(int(top_n), 200)))
+    if (format or "").lower() == "md":
+        sm = data["summary"]
+        lines = [
+            f"# Major Incident Report (MIR) Custody & Delivery Hygiene ({data['grade']} / {data['score']})",
+            f"- Open MIRs: {sm['open_mirs']}/{sm['total_mirs']} | Missing Ticket: {sm['missing_ticket']} | Unversioned: {sm['unversioned_open_mirs']} | Failed Dispatches: {sm['failed_dispatches']}",
+        ]
+        for f in data["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return JSONResponse(data)

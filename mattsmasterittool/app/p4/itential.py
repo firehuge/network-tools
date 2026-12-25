@@ -739,3 +739,73 @@ async def api_itential_callback(request: Request):
         return 201, item, {"Location": "/api/v1/integrations/itential/runs"}
 
     return apiq.idempotent(request, tok, raw_obj, _run)
+
+
+# ── Pillar 127: Network & Infrastructure Automation Orchestration Hygiene ─────
+
+def audit_automation_orchestration_hygiene(*, top_n: int = 25) -> dict:
+    """Audit itential_configs and itential_runs for cleartext HTTP orchestrator URLs and failed automation trigger runs."""
+    from datetime import datetime, timezone
+    now_iso = datetime.now(timezone.utc).isoformat()
+    try:
+        cfgs = [dict(r) for r in q("SELECT id, org_id, enabled, base_url FROM itential_configs WHERE enabled=1 LIMIT 100")]
+    except Exception:
+        cfgs = []
+    try:
+        runs = [dict(r) for r in q("SELECT id, org_id, direction, trigger_type, status, http_code, summary FROM itential_runs ORDER BY id DESC LIMIT 500")]
+    except Exception:
+        runs = []
+    insecure_urls = [c for c in cfgs if (c.get("base_url") or "").lower().startswith("http://")]
+    failed_runs = [r for r in runs if (r.get("status") or "").lower() in ("failed", "error", "rejected") or int(r.get("http_code") or 0) >= 400]
+    findings = []
+    for c in insecure_urls[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "orchestrator_insecure_http_url",
+            "config_id": c.get("id"),
+            "detail": f"Enabled automation orchestrator config #{c.get('id')} uses cleartext HTTP base_url ({c.get('base_url')}).",
+        })
+    for r in failed_runs[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "automation_run_failed",
+            "run_id": r.get("id"),
+            "detail": f"Automation run #{r.get('id')} ({r.get('trigger_type')}) failed with status='{r.get('status')}' (http={r.get('http_code')}).",
+        })
+    score = 100
+    score -= min(50, len(insecure_urls) * 25)
+    score -= min(40, len(failed_runs) * 15)
+    score = max(0, score)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.compliance.automation_orchestration_hygiene.v1",
+        "generated_at": now_iso,
+        "score": score,
+        "grade": grade,
+        "summary": {
+            "enabled_configs": len(cfgs),
+            "insecure_http_configs": len(insecure_urls),
+            "total_runs": len(runs),
+            "failed_runs": len(failed_runs),
+        },
+        "findings": findings[:top_n],
+        "findings_count": len(findings),
+    }
+
+
+@router.get("/api/v1/compliance/automation-orchestration-hygiene-audit")
+def api_automation_orchestration_hygiene_audit(request: Request, top_n: int = 25, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_automation_orchestration_hygiene(top_n=max(1, min(int(top_n), 200)))
+    if (format or "").lower() == "md":
+        sm = data["summary"]
+        lines = [
+            f"# Network & Infrastructure Automation Orchestration Hygiene ({data['grade']} / {data['score']})",
+            f"- Enabled Configs: {sm['enabled_configs']} (HTTP {sm['insecure_http_configs']}) | Runs: {sm['total_runs']} (failed {sm['failed_runs']})",
+        ]
+        for f in data["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return JSONResponse(data)

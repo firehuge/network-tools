@@ -390,3 +390,70 @@ def support_zip(u=Depends(user)):
                     headers={"Content-Disposition": f"attachment; filename={name}"})
 
 JINJA = {"mmit_build": lambda: meta.build_info(), "mmit_needs_legal": needs_legal_ack}
+
+
+# ── Pillar 130: Legal, Acceptable-Use & Policy Acknowledgement Hygiene ────────
+
+def audit_legal_ack_compliance(*, top_n: int = 25) -> dict:
+    """Audit legal_acks for stale acknowledgements (>365d) and missing source IP audit trails."""
+    from datetime import datetime, timedelta, timezone
+    now = datetime.now(timezone.utc)
+    now_iso = now.isoformat()
+    cutoff = (now - timedelta(days=365)).isoformat()
+    try:
+        rows = [dict(r) for r in q("SELECT username, ts, version, ip FROM legal_acks LIMIT 500")]
+    except Exception:
+        rows = []
+    stale = [r for r in rows if (r.get("ts") or "") < cutoff]
+    no_ip = [r for r in rows if not (r.get("ip") or "").strip()]
+    findings = []
+    for r in stale[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "stale_legal_acknowledgement",
+            "username": r.get("username"),
+            "detail": f"User '{r.get('username')}' legal acknowledgement (v{r.get('version')}) from {r.get('ts')} exceeds 365 days.",
+        })
+    for r in no_ip[:top_n]:
+        findings.append({
+            "severity": "low",
+            "category": "legal_ack_missing_source_ip",
+            "username": r.get("username"),
+            "detail": f"User '{r.get('username')}' legal acknowledgement has no source IP recorded.",
+        })
+    score = 100
+    score -= min(50, len(stale) * 15)
+    score -= min(30, len(no_ip) * 10)
+    score = max(0, score)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.compliance.legal_ack_compliance.v1",
+        "generated_at": now_iso,
+        "score": score,
+        "grade": grade,
+        "summary": {
+            "total_acks": len(rows),
+            "stale_acks": len(stale),
+            "missing_ip_acks": len(no_ip),
+        },
+        "findings": findings[:top_n],
+        "findings_count": len(findings),
+    }
+
+
+@router.get("/api/v1/compliance/legal-ack-compliance-audit")
+def api_legal_ack_compliance_audit(request: Request, top_n: int = 25, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_legal_ack_compliance(top_n=max(1, min(int(top_n), 200)))
+    if (format or "").lower() == "md":
+        sm = data["summary"]
+        lines = [
+            f"# Legal, Acceptable-Use & Policy Acknowledgement Hygiene ({data['grade']} / {data['score']})",
+            f"- Acknowledgements: {sm['total_acks']} | Stale (>365d): {sm['stale_acks']} | Missing IP: {sm['missing_ip_acks']}",
+        ]
+        for f in data["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return JSONResponse(data)

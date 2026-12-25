@@ -450,3 +450,78 @@ def r_reviewed(fid: int, u=Depends(user)):
     ex("UPDATE control_class SET reviewed_by=?, reviewed_ts=? WHERE framework_key=?", (u["username"], now(), f["key"]))
     audit(u, f"classify: reviewed framework={f['key']}")
     return _go(f"/library/{fid}", "Classes marked reviewed")
+
+
+# ── Pillar 126: Control Classification & Inheritance Governance Hygiene ───────
+
+def audit_control_classification_hygiene(*, top_n: int = 25) -> dict:
+    """Audit control_class for controls with state='none' (unmapped evidence), missing reason, or unattributed set_by."""
+    from datetime import datetime, timezone
+    now_iso = datetime.now(timezone.utc).isoformat()
+    try:
+        rows = [dict(r) for r in q("SELECT id, framework_key, ctrl_id, class, state, reason, set_by FROM control_class LIMIT 500")]
+    except Exception:
+        rows = []
+    unmapped = [r for r in rows if (r.get("state") or "").lower() == "none"]
+    no_reason = [r for r in rows if not (r.get("reason") or "").strip()]
+    unattributed = [r for r in rows if not (r.get("set_by") or "").strip()]
+    findings = []
+    for r in unmapped[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "control_classification_unmapped_evidence",
+            "ctrl_id": r.get("ctrl_id"),
+            "detail": f"Control {r.get('framework_key')}:{r.get('ctrl_id')} (class {r.get('class')}) has evidence state='none'.",
+        })
+    for r in no_reason[:top_n]:
+        findings.append({
+            "severity": "low",
+            "category": "control_classification_missing_reason",
+            "ctrl_id": r.get("ctrl_id"),
+            "detail": f"Control {r.get('framework_key')}:{r.get('ctrl_id')} has no classification rationale recorded.",
+        })
+    for r in unattributed[:top_n]:
+        findings.append({
+            "severity": "low",
+            "category": "control_classification_unattributed",
+            "ctrl_id": r.get("ctrl_id"),
+            "detail": f"Control {r.get('framework_key')}:{r.get('ctrl_id')} has no set_by actor recorded.",
+        })
+    score = 100
+    score -= min(45, len(unmapped) * 15)
+    score -= min(30, len(no_reason) * 10)
+    score -= min(25, len(unattributed) * 10)
+    score = max(0, score)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.compliance.control_classification_hygiene.v1",
+        "generated_at": now_iso,
+        "score": score,
+        "grade": grade,
+        "summary": {
+            "total_classifications": len(rows),
+            "unmapped_controls": len(unmapped),
+            "missing_reason": len(no_reason),
+            "unattributed_controls": len(unattributed),
+        },
+        "findings": findings[:top_n],
+        "findings_count": len(findings),
+    }
+
+
+@router.get("/api/v1/compliance/control-classification-hygiene-audit")
+def api_control_classification_hygiene_audit(request: Request, top_n: int = 25, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_control_classification_hygiene(top_n=max(1, min(int(top_n), 200)))
+    if (format or "").lower() == "md":
+        sm = data["summary"]
+        lines = [
+            f"# Control Classification & Inheritance Governance Hygiene ({data['grade']} / {data['score']})",
+            f"- Controls: {sm['total_classifications']} | Unmapped: {sm['unmapped_controls']} | Missing Reason: {sm['missing_reason']} | Unattributed: {sm['unattributed_controls']}",
+        ]
+        for f in data["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return JSONResponse(data)
