@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 23.4.0-beta.1 (2026-12-25)
+
+### Highlights
+- **Enterprise Server Posture 1,050P / 1,150 Combined (`v2330-server-posture-1050p-conmon-ansible-exports`):**
+  - Added 25 ConMon, Ansible automation, and evidence-export operational posture pillars (`1026`–`1050`), advancing MMIT to **1,150 combined posture domains & pillars (`1,050 Server + 100 Network`)**.
+- **Enterprise DFARS 252.204-7012 / NDAA Section 889 / FASC / NIST SP 800-161 C-SCRM Auditor (`v2200-dfars7012-ndaa889-fasc-cscrm-supply-chain-audit`):**
+  - Added defense and federal supply-chain risk management subtier-vendor and hardware-provenance auditor (`k_cscrm_dfars7012_ndaa889_vendors`, demo-seeded `SCM-01`..`SCM-06`, JSON + Markdown).
+- **Enterprise Certification Pack v22 + Buyer GTM & Testing Matrix Refresh (`v2210-cert-pack-v22-landmark-230-gtm-refresh`):**
+  - Added `v22_kev_pqc_finops_cscrm_rollups` to `GET /api/v1/exec/enterprise-certification-pack` and refreshed `docs/EXECUTIVE-OVERVIEW.md`, `docs/COMPETITIVE-BATTLECARD.md`, `docs/GOVCON-CAPTURE-TO-DELIVERY.md`, and `docs/TESTING-MATRIX.md` for `23.0.0-beta.1` and 1,100+ combined posture.
+
 ## 23.3.0-beta.1 (2026-12-25)
 
 ### Highlights

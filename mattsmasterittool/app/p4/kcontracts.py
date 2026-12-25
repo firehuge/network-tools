@@ -647,6 +647,7 @@ def migrate():
         ensure_fedramp_conmon_poam_packages_table()
         c.executescript(PCI_V4_CDE_ENCLAVES_SCHEMA)
         ensure_hipaa_ephi_systems_table()
+        ensure_cscrm_dfars7012_ndaa889_vendors_table()
         ensure_finops_focus_v11_governance_table()
         ensure_pqc_cnsa2_crypto_systems_table()
         ensure_cisa_kev_remediation_sla_table()
@@ -47152,3 +47153,267 @@ def api_contracts_finops_focus_v11_commitment_waste_anomaly_audit(request: Reque
     tok = apiq.authenticate(request, "compliance:read")
     org_id = tok.get("org_id") if isinstance(tok, dict) else None
     return JSONResponse(build_finops_focus_v11_commitment_waste_anomaly_audit(org_id=org_id))
+
+# ---------------- v22.00 enterprise defense and federal supply-chain risk management (DFARS 252.204-7012, NDAA Section 889, FASC exclusion orders, NIST SP 800-161 Rev. 1 C-SCRM) subtier vendor and hardware provenance auditor ----------------
+CSCRM_DFARS7012_NDAA889_VENDORS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_cscrm_dfars7012_ndaa889_vendors (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    supplier_code TEXT NOT NULL,
+    supplier_name TEXT NOT NULL,
+    uei_code TEXT DEFAULT '',
+    supply_tier TEXT NOT NULL,
+    handles_cui_cdi INTEGER DEFAULT 0,
+    dfars_7012_flowdown_signed INTEGER DEFAULT 1,
+    dibnet_72h_reporting_ready INTEGER DEFAULT 1,
+    ndaa_889_prohibited_tech_free INTEGER DEFAULT 1,
+    fasc_exclusion_screened_clean INTEGER DEFAULT 1,
+    sam_debarment_clean INTEGER DEFAULT 1,
+    foci_foreign_ownership_flag INTEGER DEFAULT 0,
+    foci_mitigation_approved INTEGER DEFAULT 0,
+    hardware_provenance_bom_verified INTEGER DEFAULT 1,
+    taa_country_of_origin_compliant INTEGER DEFAULT 1,
+    subtier_flowdown_audited INTEGER DEFAULT 1,
+    last_screening_date TEXT DEFAULT '',
+    annual_contract_spend_usd REAL DEFAULT 0.0,
+    notes TEXT DEFAULT '',
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(org_id, supplier_code)
+);
+"""
+
+
+CSCRM_SUPPLY_TIERS = ("tier1_prime_sub", "tier2_component", "cloud_saas_isp", "hardware_oem")
+
+
+CSCRM_PROVENANCE_TIERS = ("hardware_oem", "tier2_component")
+
+
+CSCRM_SCREENING_STALE_DAYS = 180
+
+
+CSCRM_SUPPLY_CHAIN_FRAMEWORK_REFS = [
+    "DFARS 252.204-7012 (Safeguarding CDI & 72h Cyber Incident Reporting)",
+    "NDAA Section 889 (Prohibited Telecom & Video Equipment)",
+    "FASC Exclusion & Removal Orders (41 U.S.C. 1323)",
+    "NIST SP 800-161 Rev. 1 (C-SCRM)",
+    "Trade Agreements Act (TAA) & FAR 52.225-5",
+]
+
+
+def ensure_cscrm_dfars7012_ndaa889_vendors_table() -> None:
+    """Create k_cscrm_dfars7012_ndaa889_vendors if missing."""
+    try:
+        with conn() as c:
+            c.executescript(CSCRM_DFARS7012_NDAA889_VENDORS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _cscrm_org_int(org_id):
+    if org_id is None or str(org_id).strip() == "":
+        return None
+    try:
+        return int(str(org_id).strip())
+    except (TypeError, ValueError):
+        return -1
+
+
+def _cscrm_flag(v, default: int = 0) -> int:
+    return 1 if _ci_int(v, default) == 1 else 0
+
+
+def _cscrm_float(v, default: float = 0.0) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def build_dfars7012_ndaa889_fasc_cscrm_supply_chain_audit(org_id=None) -> dict:
+    """Audit defense and federal suppliers for DFARS 252.204-7012 flowdown and 72-hour incident reporting readiness, NDAA Section 889 prohibited telecom and video equipment, FASC exclusion orders, SAM debarment, FOCI ownership mitigation, hardware provenance, TAA country of origin, subtier flowdown audits, UEI registration and screening freshness."""
+    ensure_cscrm_dfars7012_ndaa889_vendors_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _cscrm_org_int(org_id)
+    if org_filter is None:
+        rows = []
+    else:
+        rows = _safe_rows(
+            "SELECT id, org_id, supplier_code, supplier_name, uei_code, supply_tier, handles_cui_cdi, "
+            "dfars_7012_flowdown_signed, dibnet_72h_reporting_ready, ndaa_889_prohibited_tech_free, "
+            "fasc_exclusion_screened_clean, sam_debarment_clean, foci_foreign_ownership_flag, "
+            "foci_mitigation_approved, hardware_provenance_bom_verified, taa_country_of_origin_compliant, "
+            "subtier_flowdown_audited, last_screening_date, annual_contract_spend_usd, notes, created_at "
+            "FROM k_cscrm_dfars7012_ndaa889_vendors WHERE org_id = ? ORDER BY supplier_code, id",
+            (org_filter,),
+        )
+
+    suppliers: list[dict] = []
+    flat: list[dict] = []
+    for r in rows:
+        code = str(r.get("supplier_code") or "").strip()
+        name = str(r.get("supplier_name") or "").strip()
+        label = f"{code} {name}".strip()
+        uei = str(r.get("uei_code") or "").strip()
+        tier = str(r.get("supply_tier") or "").strip().lower()
+        cui = _cscrm_flag(r.get("handles_cui_cdi"), 0)
+        flowdown = _cscrm_flag(r.get("dfars_7012_flowdown_signed"), 1)
+        dibnet = _cscrm_flag(r.get("dibnet_72h_reporting_ready"), 1)
+        ndaa_free = _cscrm_flag(r.get("ndaa_889_prohibited_tech_free"), 1)
+        fasc_clean = _cscrm_flag(r.get("fasc_exclusion_screened_clean"), 1)
+        sam_clean = _cscrm_flag(r.get("sam_debarment_clean"), 1)
+        foci = _cscrm_flag(r.get("foci_foreign_ownership_flag"), 0)
+        foci_mit = _cscrm_flag(r.get("foci_mitigation_approved"), 0)
+        provenance = _cscrm_flag(r.get("hardware_provenance_bom_verified"), 1)
+        taa = _cscrm_flag(r.get("taa_country_of_origin_compliant"), 1)
+        subtier = _cscrm_flag(r.get("subtier_flowdown_audited"), 1)
+        screen_raw = str(r.get("last_screening_date") or "").strip()
+        screen_d = _vt_date(screen_raw)
+        screen_age = (today - screen_d).days if screen_d is not None else None
+        stale = screen_age is None or screen_age > CSCRM_SCREENING_STALE_DAYS
+        spend = _cscrm_float(r.get("annual_contract_spend_usd"))
+
+        found: list[dict] = []
+
+        def add(rule_id, severity, message, ref):
+            found.append({"supplier_code": code, "rule_id": rule_id, "severity": severity,
+                          "message": message, "regulation_ref": ref})
+
+        if ndaa_free == 0:
+            add("SCRM-CRIT-NDAA889", "critical",
+                f"{label}: supplier uses or provides prohibited telecom or video equipment under NDAA Section 889",
+                "NDAA Section 889 (Prohibited Telecom & Video Equipment)")
+        if fasc_clean == 0:
+            add("SCRM-CRIT-FASC-EXCLUSION", "critical",
+                f"{label}: supplier did not clear FASC exclusion and removal order screening",
+                "FASC Exclusion & Removal Orders (41 U.S.C. 1323)")
+        if sam_clean == 0:
+            add("SCRM-CRIT-SAM-DEBARMENT", "critical",
+                f"{label}: supplier is debarred, suspended or otherwise excluded in SAM",
+                "NIST SP 800-161 Rev. 1 (C-SCRM)")
+        if cui == 1 and flowdown == 0:
+            add("SCRM-CRIT-DFARS7012-FLOWDOWN", "critical",
+                f"{label}: supplier handles CUI/CDI without a signed DFARS 252.204-7012 flowdown",
+                "DFARS 252.204-7012 (Safeguarding CDI & 72h Cyber Incident Reporting)")
+        if cui == 1 and dibnet == 0:
+            add("SCRM-HIGH-DIBNET-72H", "high",
+                f"{label}: supplier handles CUI/CDI but is not ready for 72-hour cyber incident reporting to DIBNet",
+                "DFARS 252.204-7012 (Safeguarding CDI & 72h Cyber Incident Reporting)")
+        if foci == 1 and foci_mit == 0:
+            add("SCRM-HIGH-FOCI-UNMITIGATED", "high",
+                f"{label}: foreign ownership, control or influence is flagged without an approved mitigation",
+                "NIST SP 800-161 Rev. 1 (C-SCRM)")
+        if taa == 0:
+            add("SCRM-HIGH-TAA-ORIGIN", "high",
+                f"{label}: country of origin is not compliant with the Trade Agreements Act",
+                "Trade Agreements Act (TAA) & FAR 52.225-5")
+        if provenance == 0 and tier in CSCRM_PROVENANCE_TIERS:
+            add("SCRM-HIGH-HW-PROVENANCE", "high",
+                f"{label}: hardware bill-of-materials provenance is not verified for supply tier {tier}",
+                "NIST SP 800-161 Rev. 1 (C-SCRM)")
+        if subtier == 0:
+            add("SCRM-MED-SUBTIER-FLOWDOWN", "medium",
+                f"{label}: subtier supplier flowdowns have not been audited",
+                "NIST SP 800-161 Rev. 1 (C-SCRM)")
+        if stale:
+            if not screen_raw:
+                msg = f"{label}: no supply-chain screening date is recorded"
+            elif screen_age is None:
+                msg = f"{label}: supply-chain screening date '{screen_raw}' is not a valid date"
+            else:
+                msg = f"{label}: last supply-chain screening was {screen_age} day(s) ago, more than 180 days"
+            add("SCRM-MED-STALE-SCREENING", "medium", msg,
+                "NIST SP 800-161 Rev. 1 (C-SCRM)")
+        if not uei:
+            add("SCRM-MED-UEI-MISSING", "medium",
+                f"{label}: no Unique Entity ID (UEI) is recorded for this supplier",
+                "NIST SP 800-161 Rev. 1 (C-SCRM)")
+
+        sev_rank = {"critical": 3, "high": 2, "medium": 1}
+        severity = max((f["severity"] for f in found), key=lambda s: sev_rank[s]) if found else "none"
+        status = "fail" if severity == "critical" else ("warn" if found else "pass")
+        flat.extend(found)
+        suppliers.append({
+            "supplier_id": int(r["id"]),
+            "org_id": _cscrm_org_int(r.get("org_id")),
+            "supplier_code": code,
+            "supplier_name": name,
+            "uei_code": uei,
+            "supply_tier": tier,
+            "handles_cui_cdi": cui,
+            "dfars_7012_flowdown_signed": flowdown,
+            "dibnet_72h_reporting_ready": dibnet,
+            "ndaa_889_prohibited_tech_free": ndaa_free,
+            "fasc_exclusion_screened_clean": fasc_clean,
+            "sam_debarment_clean": sam_clean,
+            "foci_foreign_ownership_flag": foci,
+            "foci_mitigation_approved": foci_mit,
+            "hardware_provenance_bom_verified": provenance,
+            "taa_country_of_origin_compliant": taa,
+            "subtier_flowdown_audited": subtier,
+            "last_screening_date": screen_raw,
+            "screening_age_days": screen_age,
+            "stale_screening": stale,
+            "annual_contract_spend_usd": round(spend, 2),
+            "findings": found,
+            "severity": severity,
+            "status": status,
+            "is_at_risk": bool(found),
+            "notes": str(r.get("notes") or ""),
+        })
+
+    n = len(suppliers)
+    crit_n = sum(1 for f in flat if f["severity"] == "critical")
+    high_n = sum(1 for f in flat if f["severity"] == "high")
+    med_n = sum(1 for f in flat if f["severity"] == "medium")
+    compliant = sum(1 for s in suppliers if s["status"] == "pass")
+    if crit_n:
+        overall = "fail"
+    elif high_n or med_n:
+        overall = "warn"
+    else:
+        overall = "pass"
+    summary = {
+        "total_suppliers": n,
+        "critical_findings": crit_n,
+        "high_findings": high_n,
+        "medium_findings": med_n,
+        "compliant_suppliers": compliant,
+        "ndaa_889_violations": sum(1 for s in suppliers if s["ndaa_889_prohibited_tech_free"] == 0),
+        "fasc_or_sam_exclusions": sum(
+            1 for s in suppliers if s["fasc_exclusion_screened_clean"] == 0 or s["sam_debarment_clean"] == 0),
+        "missing_dfars7012_cui_flowdown": sum(
+            1 for s in suppliers if s["handles_cui_cdi"] == 1 and s["dfars_7012_flowdown_signed"] == 0),
+        "unmitigated_foci_suppliers": sum(
+            1 for s in suppliers if s["foci_foreign_ownership_flag"] == 1 and s["foci_mitigation_approved"] == 0),
+        "taa_or_provenance_gaps": sum(
+            1 for s in suppliers if s["taa_country_of_origin_compliant"] == 0
+            or (s["hardware_provenance_bom_verified"] == 0 and s["supply_tier"] in CSCRM_PROVENANCE_TIERS)),
+        "stale_screenings": sum(1 for s in suppliers if s["stale_screening"]),
+        "total_at_risk_spend_usd": round(sum(s["annual_contract_spend_usd"] for s in suppliers if s["is_at_risk"]), 2),
+        "cscrm_readiness_score_pct": round(compliant / n * 100.0, 2) if n else 0.0,
+        "overall_status": overall,
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "org_id": org_filter,
+        "summary": summary,
+        "suppliers": suppliers,
+        "findings": flat,
+        "framework_refs": list(CSCRM_SUPPLY_CHAIN_FRAMEWORK_REFS),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "a screening is stale when last_screening_date is empty, not a valid date, or more than 180 days before today",
+            "total_at_risk_spend_usd is the annual contract spend of suppliers with one or more findings",
+            "cscrm_readiness_score_pct is the share of suppliers with no findings, as a percentage",
+        ],
+    }
+
+
+@router.get("/api/v1/contracts/dfars7012-ndaa889-fasc-cscrm-supply-chain-audit")
+def api_contracts_dfars7012_ndaa889_fasc_cscrm_supply_chain_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    return JSONResponse(build_dfars7012_ndaa889_fasc_cscrm_supply_chain_audit(org_id=org_id))

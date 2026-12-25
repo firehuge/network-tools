@@ -4039,6 +4039,77 @@ def v21_zta_ssdf_sec_rollups(org_id=None):
     return out
 
 
+V22_MILESTONE = "23.0.0-beta.1"
+V22_ROLLUP_KEYS = (
+    "cisa_kev_remediation_sla", "pqc_cnsa2_crypto_systems",
+    "finops_focus_v11_governance", "cscrm_dfars7012_ndaa889_vendors",
+)
+V22_TABLES = {
+    "cisa_kev_remediation_sla": "k_cisa_kev_remediation_sla",
+    "pqc_cnsa2_crypto_systems": "k_pqc_cnsa2_crypto_systems",
+    "finops_focus_v11_governance": "k_finops_focus_v11_governance",
+    "cscrm_dfars7012_ndaa889_vendors": "k_cscrm_dfars7012_ndaa889_vendors",
+}
+# One fixed COUNT per register (table names are never built at runtime), bound to the caller's
+# organization as an INTEGER. A register that is not provisioned yet counts as zero.
+V22_COUNT_SQL = {
+    "cisa_kev_remediation_sla": "SELECT COUNT(*) AS n FROM k_cisa_kev_remediation_sla WHERE org_id = ?",
+    "pqc_cnsa2_crypto_systems": "SELECT COUNT(*) AS n FROM k_pqc_cnsa2_crypto_systems WHERE org_id = ?",
+    "finops_focus_v11_governance": "SELECT COUNT(*) AS n FROM k_finops_focus_v11_governance WHERE org_id = ?",
+    "cscrm_dfars7012_ndaa889_vendors": "SELECT COUNT(*) AS n FROM k_cscrm_dfars7012_ndaa889_vendors WHERE org_id = ?",
+}
+V22_ALL_SQL = {
+    "cisa_kev_remediation_sla": "SELECT COUNT(*) AS n FROM k_cisa_kev_remediation_sla",
+    "pqc_cnsa2_crypto_systems": "SELECT COUNT(*) AS n FROM k_pqc_cnsa2_crypto_systems",
+    "finops_focus_v11_governance": "SELECT COUNT(*) AS n FROM k_finops_focus_v11_governance",
+    "cscrm_dfars7012_ndaa889_vendors": "SELECT COUNT(*) AS n FROM k_cscrm_dfars7012_ndaa889_vendors",
+}
+V22_ENDPOINTS = {
+    "cisa_kev_remediation_sla": "/api/v1/contracts/cisa-kev-bod2201-cve-sla-remediation-audit",
+    "pqc_cnsa2_crypto_systems": "/api/v1/contracts/pqc-cnsa2-fips203-omb-m2302-crypto-audit",
+    "finops_focus_v11_governance": "/api/v1/contracts/finops-focus-v11-commitment-waste-anomaly-audit",
+    "cscrm_dfars7012_ndaa889_vendors": "/api/v1/contracts/dfars7012-ndaa889-fasc-cscrm-supply-chain-audit",
+}
+
+
+def v22_kev_pqc_finops_cscrm_rollups(org_id=None):
+    """Live 22.6.0-23.0.0 CISA KEV, post-quantum, FinOps and supply-chain rollups for the caller's organization: CISA KEV / BOD 22-01 ransomware-linked CVE remediation SLA items, NSA CNSA 2.0 / NIST FIPS 203-204-205 / OMB M-23-02 post-quantum cryptographic systems, Cloud FinOps FOCUS v1.1 commitment and waste governance records, and DFARS 252.204-7012 / NDAA Section 889 / FASC C-SCRM subtier vendors. Counts are scoped to the caller organization as an INTEGER; a register that is not provisioned yet counts as zero and is never created here."""
+    org = _v21_org_int(org_id)
+    counts = {}
+    present = {}
+    for key in V22_ROLLUP_KEYS:
+        present[key] = _table_present(V22_TABLES[key])
+        n = 0
+        if present[key] and org is not False:
+            if org is None:
+                rows = _rows(V22_ALL_SQL[key])
+            else:
+                rows = _rows(V22_COUNT_SQL[key], (org,))
+            try:
+                n = int(rows[0]["n"]) if rows else 0
+            except (TypeError, ValueError, KeyError, IndexError):
+                n = 0
+        counts[key] = n
+    total = sum(counts[k] for k in V22_ROLLUP_KEYS)
+    net = _network_posture_domains()
+    srv = _server_posture_pillars()
+    out = dict(counts)
+    out.update({
+        "v22_milestone": V22_MILESTONE,
+        "cert_pack_version": "v22",
+        "org_id": org if isinstance(org, int) else None,
+        "total_v22_records": total,
+        "auditors_populated": sum(1 for k in V22_ROLLUP_KEYS if counts[k] > 0),
+        "auditor_count": len(V22_ROLLUP_KEYS),
+        "auditor_endpoints": [V22_ENDPOINTS[k] for k in V22_ROLLUP_KEYS],
+        "tables_present": {k: present[k] for k in V22_ROLLUP_KEYS},
+        "network_posture_domains": net,
+        "server_posture_pillars": srv,
+        "combined_posture_domains_and_pillars": net + srv,
+    })
+    return out
+
+
 def build_enterprise_certification_pack(org_label=None, org_id=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -4073,6 +4144,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
     v19 = v19_regulated_compliance_assurance_rollups(org_id)
     v20 = v20_defense_icfr_privacy_ot_rollups(org_id)
     v21 = v21_zta_ssdf_sec_rollups(org_id)
+    v22 = v22_kev_pqc_finops_cscrm_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -4130,6 +4202,7 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "v19_milestone": V19_MILESTONE,
         "v20_milestone": V20_MILESTONE,
         "v21_milestone": V21_MILESTONE,
+        "v22_milestone": V22_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -4178,6 +4251,8 @@ def build_enterprise_certification_pack(org_label=None, org_id=None):
         "total_v20_tracked_records": v20["total_tracked_records"],
         "v21_zta_ssdf_sec_rollups": v21,
         "total_v21_records": v21["total_v21_records"],
+        "v22_kev_pqc_finops_cscrm_rollups": v22,
+        "total_v22_records": v22["total_v22_records"],
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",

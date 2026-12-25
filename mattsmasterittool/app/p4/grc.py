@@ -3445,6 +3445,31 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("server_ops_cert_self_signed_prod", "Live Server Active Self-Signed TLS Certificate Production Audit", "Cryptography & PKI", "/api/v1/compliance/server-ops-cert-self-signed-prod-audit", lambda: audit_server_ops_cert_self_signed_prod()),
         ("server_ops_finding_fixed_no_change_or_ticket", "Live Server Remediated Critical Finding Change/Ticket Traceability Audit", "Vulnerability & Remediation", "/api/v1/compliance/server-ops-finding-fixed-no-change-or-ticket-audit", lambda: audit_server_ops_finding_fixed_no_change_or_ticket()),
         ("server_ops_1025p_1125_combined_drift_dr_rollup", "1,025-Server / 1,125-Combined Drift, DR & Credential Hardening Meta-Audit", "Executive Posture Rollup", "/api/v1/compliance/server-ops-1025p-1125-combined-drift-dr-rollup-audit", lambda: audit_server_ops_1025p_1125_combined_drift_dr_rollup()),
+        ("server_ops_cfg_export_include_secrets", "Live Server Config-Export Destination Secret-Leakage Guard Audit", "Configuration & Drift Control", "/api/v1/compliance/server-ops-cfg-export-include-secrets-audit", lambda: audit_server_ops_cfg_export_include_secrets()),
+        ("server_ops_cfg_export_tls_unverified", "Live Server Config-Export Destination TLS-Verify & Host-FP Audit", "Configuration & Drift Control", "/api/v1/compliance/server-ops-cfg-export-tls-unverified-audit", lambda: audit_server_ops_cfg_export_tls_unverified()),
+        ("server_ops_cfg_export_test_failed", "Live Server Config-Export Destination Failing Test-Probe Audit", "Configuration & Drift Control", "/api/v1/compliance/server-ops-cfg-export-test-failed-audit", lambda: audit_server_ops_cfg_export_test_failed()),
+        ("server_ops_cfg_export_sched_disabled", "Live Server Config-Export Automated Schedule Coverage Audit", "Configuration & Drift Control", "/api/v1/compliance/server-ops-cfg-export-sched-disabled-audit", lambda: audit_server_ops_cfg_export_sched_disabled()),
+        ("server_ops_cfg_export_run_errors", "Live Server Config-Export Run Failure & Error-Count Audit", "Configuration & Drift Control", "/api/v1/compliance/server-ops-cfg-export-run-errors-audit", lambda: audit_server_ops_cfg_export_run_errors()),
+        ("server_ops_ansible_runner_unbounded_timeout", "Live Server Ansible Runner Timeout & Output-Bound Guard Audit", "Compliance Automation", "/api/v1/compliance/server-ops-ansible-runner-unbounded-timeout-audit", lambda: audit_server_ops_ansible_runner_unbounded_timeout()),
+        ("server_ops_ansible_runner_no_playbook_root", "Live Server Ansible Runner Playbook-Root Containment Audit", "Compliance Automation", "/api/v1/compliance/server-ops-ansible-runner-no-playbook-root-audit", lambda: audit_server_ops_ansible_runner_no_playbook_root()),
+        ("server_ops_conmon_sla_critical_over_15d", "Live Server FedRAMP/BOD ConMon Critical-SLA (>15d) Guard Audit", "Continuous Scanning & ConMon", "/api/v1/compliance/server-ops-conmon-sla-critical-over-15d-audit", lambda: audit_server_ops_conmon_sla_critical_over_15d()),
+        ("server_ops_conmon_sla_high_over_30d", "Live Server FedRAMP ConMon High-SLA (>30d) Guard Audit", "Continuous Scanning & ConMon", "/api/v1/compliance/server-ops-conmon-sla-high-over-30d-audit", lambda: audit_server_ops_conmon_sla_high_over_30d()),
+        ("server_ops_conmon_sla_autopromote_off", "Live Server ConMon SLA Auto-Promote POA&M Enforcement Audit", "Continuous Scanning & ConMon", "/api/v1/compliance/server-ops-conmon-sla-autopromote-off-audit", lambda: audit_server_ops_conmon_sla_autopromote_off()),
+        ("server_ops_evidence_policy_stale_age", "Live Server Control Evidence Max-Age (>365d) Freshness Audit", "Compliance Automation", "/api/v1/compliance/server-ops-evidence-policy-stale-age-audit", lambda: audit_server_ops_evidence_policy_stale_age()),
+        ("server_ops_evidence_policy_no_kinds", "Live Server Control Evidence Required-Artifact Kinds Audit", "Compliance Automation", "/api/v1/compliance/server-ops-evidence-policy-no-kinds-audit", lambda: audit_server_ops_evidence_policy_no_kinds()),
+        ("server_ops_change_policy_no_cust_approval", "Live Server Org Change-Policy Customer-Approval Gate Audit", "Change & Release Integrity", "/api/v1/compliance/server-ops-change-policy-no-cust-approval-audit", lambda: audit_server_ops_change_policy_no_cust_approval()),
+        ("server_ops_cmp_policy_no_effective_date", "Live Server Active Compliance-Policy Effective-Date & Version Audit", "Policy & Governance", "/api/v1/compliance/server-ops-cmp-policy-no-effective-date-audit", lambda: audit_server_ops_cmp_policy_no_effective_date()),
+        ("server_ops_cmp_policy_no_required_groups", "Live Server Active Compliance-Policy Required-Groups Attestation Audit", "Policy & Governance", "/api/v1/compliance/server-ops-cmp-policy-no-required-groups-audit", lambda: audit_server_ops_cmp_policy_no_required_groups()),
+        ("server_ops_cmp_policy_renewal_over_365d", "Live Server Compliance-Policy Annual Renewal-Cadence (<=365d) Audit", "Policy & Governance", "/api/v1/compliance/server-ops-cmp-policy-renewal-over-365d-audit", lambda: audit_server_ops_cmp_policy_renewal_over_365d()),
+        ("server_ops_custom_report_public_vis", "Live Server Custom-Report Public Visibility & RBAC-Roles Audit", "Data & Reporting Governance", "/api/v1/compliance/server-ops-custom-report-public-vis-audit", lambda: audit_server_ops_custom_report_public_vis()),
+        ("server_ops_asset_snmp_community_default", "Live Server Default SNMP Community String (public/private) Audit", "Protocol & Management Hardening", "/api/v1/compliance/server-ops-asset-snmp-community-default-audit", lambda: audit_server_ops_asset_snmp_community_default()),
+        ("server_ops_cert_short_renew_window", "Live Server TLS Certificate Auto-Renew Lead-Time (<14d) Audit", "Cryptography & PKI", "/api/v1/compliance/server-ops-cert-short-renew-window-audit", lambda: audit_server_ops_cert_short_renew_window()),
+        ("server_ops_user_no_totp_recovery_codes", "Live Server MFA-Enabled User Recovery-Code Resilience Audit", "Identity & Access", "/api/v1/compliance/server-ops-user-no-totp-recovery-codes-audit", lambda: audit_server_ops_user_no_totp_recovery_codes()),
+        ("server_ops_finding_open_missing_first_seen", "Live Server Open Finding First-Seen Aging-Timestamp Audit", "Vulnerability & Remediation", "/api/v1/compliance/server-ops-finding-open-missing-first-seen-audit", lambda: audit_server_ops_finding_open_missing_first_seen()),
+        ("server_ops_ticket_open_missing_due_date", "Live Server Open High/Critical Ticket SLA Due-Date Audit", "Incident & Crisis Operations", "/api/v1/compliance/server-ops-ticket-open-missing-due-date-audit", lambda: audit_server_ops_ticket_open_missing_due_date()),
+        ("server_ops_change_unapproved_actual_start", "Live Server Unauthorized Change Execution (Started Without Approval) Audit", "Change & Release Integrity", "/api/v1/compliance/server-ops-change-unapproved-actual-start-audit", lambda: audit_server_ops_change_unapproved_actual_start()),
+        ("server_ops_vendor_cui_no_csl_check", "Live Server CUI-Handling Vendor CSL Screening-Timestamp Audit", "Supply Chain & GovCon Risk", "/api/v1/compliance/server-ops-vendor-cui-no-csl-check-audit", lambda: audit_server_ops_vendor_cui_no_csl_check()),
+        ("server_ops_1050p_1150_combined_conmon_export_rollup", "1,050-Server / 1,150-Combined ConMon-SLA & Export-Secret Meta-Audit", "Executive Posture Rollup", "/api/v1/compliance/server-ops-1050p-1150-combined-conmon-export-rollup-audit", lambda: audit_server_ops_1050p_1150_combined_conmon_export_rollup()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -35184,4 +35209,507 @@ async def api_server_ops_1025p_1125_combined_drift_dr_rollup_audit(request: Requ
     data = audit_server_ops_1025p_1125_combined_drift_dr_rollup()
     if format == "md":
         return PlainTextResponse(_render_core_ops_md("1,025-Server / 1,125-Combined Drift, DR & Credential Hardening Meta-Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+# ── 1,050-Pillar Server / 1,150-Combined ConMon, Ansible & Export Wave (Pillars 1026-1050) ──
+
+def audit_server_ops_cfg_export_include_secrets() -> dict:
+    """Pillar 1026: Live Server Config-Export Destination Secret-Leakage Guard Audit."""
+    rows = _q580("SELECT id, label AS rid FROM cfg_export_dests WHERE COALESCE(enabled,1) = 1 AND COALESCE(include_secrets,0) = 1")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_CFG_EXPORT_SECRETS_ON", "resource": f"server_ops_cfg_export_include_secrets:{rid}",
+                         "detail": f"Live Server Config-Export Destination Secret-Leakage Guard Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_cfg_export_include_secrets", "conmon_export_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-cfg-export-include-secrets-audit")
+async def api_server_ops_cfg_export_include_secrets_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_cfg_export_include_secrets()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Config-Export Destination Secret-Leakage Guard Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_cfg_export_tls_unverified() -> dict:
+    """Pillar 1027: Live Server Config-Export Destination TLS-Verify & Host-FP Audit."""
+    rows = _q580("SELECT id, label AS rid FROM cfg_export_dests WHERE COALESCE(enabled,1) = 1 AND (COALESCE(tls_verify,1) = 0 OR (LOWER(COALESCE(kind,'')) = 'sftp' AND COALESCE(host_fp,'') = ''))")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_CFG_EXPORT_NO_TLS_VERIFY", "resource": f"server_ops_cfg_export_tls_unverified:{rid}",
+                         "detail": f"Live Server Config-Export Destination TLS-Verify & Host-FP Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_cfg_export_tls_unverified", "conmon_export_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-cfg-export-tls-unverified-audit")
+async def api_server_ops_cfg_export_tls_unverified_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_cfg_export_tls_unverified()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Config-Export Destination TLS-Verify & Host-FP Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_cfg_export_test_failed() -> dict:
+    """Pillar 1028: Live Server Config-Export Destination Failing Test-Probe Audit."""
+    rows = _q580("SELECT id, label AS rid FROM cfg_export_dests WHERE COALESCE(enabled,1) = 1 AND COALESCE(last_test,'') != '' AND COALESCE(last_test_ok,1) = 0")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_CFG_EXPORT_TEST_FAILED", "resource": f"server_ops_cfg_export_test_failed:{rid}",
+                         "detail": f"Live Server Config-Export Destination Failing Test-Probe Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_cfg_export_test_failed", "conmon_export_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-cfg-export-test-failed-audit")
+async def api_server_ops_cfg_export_test_failed_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_cfg_export_test_failed()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Config-Export Destination Failing Test-Probe Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_cfg_export_sched_disabled() -> dict:
+    """Pillar 1029: Live Server Config-Export Automated Schedule Coverage Audit."""
+    rows = _q580("SELECT id, label AS rid FROM cfg_export_dests WHERE COALESCE(enabled,1) = 1 AND COALESCE(sched_enabled,0) = 0")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_CFG_EXPORT_UNSCHEDULED", "resource": f"server_ops_cfg_export_sched_disabled:{rid}",
+                         "detail": f"Live Server Config-Export Automated Schedule Coverage Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_cfg_export_sched_disabled", "conmon_export_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-cfg-export-sched-disabled-audit")
+async def api_server_ops_cfg_export_sched_disabled_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_cfg_export_sched_disabled()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Config-Export Automated Schedule Coverage Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_cfg_export_run_errors() -> dict:
+    """Pillar 1030: Live Server Config-Export Run Failure & Error-Count Audit."""
+    rows = _q580("SELECT id, COALESCE(dest_label, CAST(dest_id AS TEXT)) AS rid FROM cfg_export_runs WHERE LOWER(COALESCE(status,'')) IN ('failed','error') OR COALESCE(errors,0) > 0")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_CFG_EXPORT_RUN_ERROR", "resource": f"server_ops_cfg_export_run_errors:{rid}",
+                         "detail": f"Live Server Config-Export Run Failure & Error-Count Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_cfg_export_run_errors", "conmon_export_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-cfg-export-run-errors-audit")
+async def api_server_ops_cfg_export_run_errors_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_cfg_export_run_errors()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Config-Export Run Failure & Error-Count Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_ansible_runner_unbounded_timeout() -> dict:
+    """Pillar 1031: Live Server Ansible Runner Timeout & Output-Bound Guard Audit."""
+    rows = _q580("SELECT id, COALESCE(playbook_root, CAST(org_id AS TEXT)) AS rid FROM ansible_runner_configs WHERE COALESCE(enabled,1) = 1 AND (COALESCE(default_timeout_sec,0) <= 0 OR COALESCE(default_timeout_sec,0) > 3600 OR COALESCE(max_output_bytes,0) <= 0)")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_ANSIBLE_UNBOUNDED", "resource": f"server_ops_ansible_runner_unbounded_timeout:{rid}",
+                         "detail": f"Live Server Ansible Runner Timeout & Output-Bound Guard Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_ansible_runner_unbounded_timeout", "conmon_export_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-ansible-runner-unbounded-timeout-audit")
+async def api_server_ops_ansible_runner_unbounded_timeout_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_ansible_runner_unbounded_timeout()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Ansible Runner Timeout & Output-Bound Guard Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_ansible_runner_no_playbook_root() -> dict:
+    """Pillar 1032: Live Server Ansible Runner Playbook-Root Containment Audit."""
+    rows = _q580("SELECT id, CAST(org_id AS TEXT) AS rid FROM ansible_runner_configs WHERE COALESCE(enabled,1) = 1 AND COALESCE(playbook_root,'') = ''")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_ANSIBLE_NO_ROOT", "resource": f"server_ops_ansible_runner_no_playbook_root:{rid}",
+                         "detail": f"Live Server Ansible Runner Playbook-Root Containment Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_ansible_runner_no_playbook_root", "conmon_export_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-ansible-runner-no-playbook-root-audit")
+async def api_server_ops_ansible_runner_no_playbook_root_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_ansible_runner_no_playbook_root()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Ansible Runner Playbook-Root Containment Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_conmon_sla_critical_over_15d() -> dict:
+    """Pillar 1033: Live Server FedRAMP/BOD ConMon Critical-SLA (>15d) Guard Audit."""
+    rows = _q580("SELECT org_id AS id, CAST(org_id AS TEXT) AS rid FROM conmon_sla_policies WHERE COALESCE(critical_days,0) = 0 OR COALESCE(critical_days,0) > 15")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_CONMON_CRIT_SLA_BREACH", "resource": f"server_ops_conmon_sla_critical_over_15d:{rid}",
+                         "detail": f"Live Server FedRAMP/BOD ConMon Critical-SLA (>15d) Guard Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_conmon_sla_critical_over_15d", "conmon_export_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-conmon-sla-critical-over-15d-audit")
+async def api_server_ops_conmon_sla_critical_over_15d_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_conmon_sla_critical_over_15d()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server FedRAMP/BOD ConMon Critical-SLA (>15d) Guard Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_conmon_sla_high_over_30d() -> dict:
+    """Pillar 1034: Live Server FedRAMP ConMon High-SLA (>30d) Guard Audit."""
+    rows = _q580("SELECT org_id AS id, CAST(org_id AS TEXT) AS rid FROM conmon_sla_policies WHERE COALESCE(high_days,0) = 0 OR COALESCE(high_days,0) > 30")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_CONMON_HIGH_SLA_BREACH", "resource": f"server_ops_conmon_sla_high_over_30d:{rid}",
+                         "detail": f"Live Server FedRAMP ConMon High-SLA (>30d) Guard Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_conmon_sla_high_over_30d", "conmon_export_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-conmon-sla-high-over-30d-audit")
+async def api_server_ops_conmon_sla_high_over_30d_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_conmon_sla_high_over_30d()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server FedRAMP ConMon High-SLA (>30d) Guard Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_conmon_sla_autopromote_off() -> dict:
+    """Pillar 1035: Live Server ConMon SLA Auto-Promote POA&M Enforcement Audit."""
+    rows = _q580("SELECT org_id AS id, CAST(org_id AS TEXT) AS rid FROM conmon_sla_policies WHERE COALESCE(auto_promote_enabled,0) = 0")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_CONMON_AUTOPROMOTE_OFF", "resource": f"server_ops_conmon_sla_autopromote_off:{rid}",
+                         "detail": f"Live Server ConMon SLA Auto-Promote POA&M Enforcement Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_conmon_sla_autopromote_off", "conmon_export_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-conmon-sla-autopromote-off-audit")
+async def api_server_ops_conmon_sla_autopromote_off_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_conmon_sla_autopromote_off()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server ConMon SLA Auto-Promote POA&M Enforcement Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_evidence_policy_stale_age() -> dict:
+    """Pillar 1036: Live Server Control Evidence Max-Age (>365d) Freshness Audit."""
+    rows = _q580("SELECT ctrl_id AS id, COALESCE(framework_key || ':' || ctrl_id, ctrl_id) AS rid FROM control_evidence_policy WHERE COALESCE(max_age_days,0) <= 0 OR COALESCE(max_age_days,0) > 365")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_EVIDENCE_AGE_BREACH", "resource": f"server_ops_evidence_policy_stale_age:{rid}",
+                         "detail": f"Live Server Control Evidence Max-Age (>365d) Freshness Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_evidence_policy_stale_age", "conmon_export_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-evidence-policy-stale-age-audit")
+async def api_server_ops_evidence_policy_stale_age_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_evidence_policy_stale_age()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Control Evidence Max-Age (>365d) Freshness Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_evidence_policy_no_kinds() -> dict:
+    """Pillar 1037: Live Server Control Evidence Required-Artifact Kinds Audit."""
+    rows = _q580("SELECT ctrl_id AS id, COALESCE(framework_key || ':' || ctrl_id, ctrl_id) AS rid FROM control_evidence_policy WHERE COALESCE(required_kinds,'') IN ('','[]')")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_EVIDENCE_NO_KINDS", "resource": f"server_ops_evidence_policy_no_kinds:{rid}",
+                         "detail": f"Live Server Control Evidence Required-Artifact Kinds Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_evidence_policy_no_kinds", "conmon_export_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-evidence-policy-no-kinds-audit")
+async def api_server_ops_evidence_policy_no_kinds_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_evidence_policy_no_kinds()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Control Evidence Required-Artifact Kinds Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_change_policy_no_cust_approval() -> dict:
+    """Pillar 1038: Live Server Org Change-Policy Customer-Approval Gate Audit."""
+    rows = _q580("SELECT org_id AS id, CAST(org_id AS TEXT) AS rid FROM change_org_policy WHERE COALESCE(require_customer_approval,0) = 0 OR COALESCE(customer_approval_risks,'') = ''")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_CHG_POLICY_NO_CUST_APPR", "resource": f"server_ops_change_policy_no_cust_approval:{rid}",
+                         "detail": f"Live Server Org Change-Policy Customer-Approval Gate Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_change_policy_no_cust_approval", "conmon_export_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-change-policy-no-cust-approval-audit")
+async def api_server_ops_change_policy_no_cust_approval_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_change_policy_no_cust_approval()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Org Change-Policy Customer-Approval Gate Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_cmp_policy_no_effective_date() -> dict:
+    """Pillar 1039: Live Server Active Compliance-Policy Effective-Date & Version Audit."""
+    rows = _q580("SELECT id, name AS rid FROM cmp_policies WHERE COALESCE(active,1) = 1 AND (COALESCE(effective_date,'') = '' OR COALESCE(version,'') = '')")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_CMP_POLICY_NO_EFF_DATE", "resource": f"server_ops_cmp_policy_no_effective_date:{rid}",
+                         "detail": f"Live Server Active Compliance-Policy Effective-Date & Version Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_cmp_policy_no_effective_date", "conmon_export_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-cmp-policy-no-effective-date-audit")
+async def api_server_ops_cmp_policy_no_effective_date_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_cmp_policy_no_effective_date()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Active Compliance-Policy Effective-Date & Version Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_cmp_policy_no_required_groups() -> dict:
+    """Pillar 1040: Live Server Active Compliance-Policy Required-Groups Attestation Audit."""
+    rows = _q580("SELECT id, name AS rid FROM cmp_policies WHERE COALESCE(active,1) = 1 AND COALESCE(required_groups,'') IN ('','[]')")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_CMP_POLICY_NO_GROUPS", "resource": f"server_ops_cmp_policy_no_required_groups:{rid}",
+                         "detail": f"Live Server Active Compliance-Policy Required-Groups Attestation Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_cmp_policy_no_required_groups", "conmon_export_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-cmp-policy-no-required-groups-audit")
+async def api_server_ops_cmp_policy_no_required_groups_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_cmp_policy_no_required_groups()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Active Compliance-Policy Required-Groups Attestation Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_cmp_policy_renewal_over_365d() -> dict:
+    """Pillar 1041: Live Server Compliance-Policy Annual Renewal-Cadence (<=365d) Audit."""
+    rows = _q580("SELECT id, name AS rid FROM cmp_policies WHERE COALESCE(active,1) = 1 AND (COALESCE(renewal_days,0) <= 0 OR COALESCE(renewal_days,0) > 365)")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_CMP_POLICY_STALE_CADENCE", "resource": f"server_ops_cmp_policy_renewal_over_365d:{rid}",
+                         "detail": f"Live Server Compliance-Policy Annual Renewal-Cadence (<=365d) Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_cmp_policy_renewal_over_365d", "conmon_export_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-cmp-policy-renewal-over-365d-audit")
+async def api_server_ops_cmp_policy_renewal_over_365d_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_cmp_policy_renewal_over_365d()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Compliance-Policy Annual Renewal-Cadence (<=365d) Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_custom_report_public_vis() -> dict:
+    """Pillar 1042: Live Server Custom-Report Public Visibility & RBAC-Roles Audit."""
+    rows = _q580("SELECT id, name AS rid FROM custom_reports WHERE LOWER(COALESCE(visibility,'')) = 'public' OR COALESCE(allowed_roles_json,'') IN ('','[]')")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_REPORT_PUBLIC_EXPOSED", "resource": f"server_ops_custom_report_public_vis:{rid}",
+                         "detail": f"Live Server Custom-Report Public Visibility & RBAC-Roles Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_custom_report_public_vis", "conmon_export_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-custom-report-public-vis-audit")
+async def api_server_ops_custom_report_public_vis_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_custom_report_public_vis()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Custom-Report Public Visibility & RBAC-Roles Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_asset_snmp_community_default() -> dict:
+    """Pillar 1043: Live Server Default SNMP Community String (public/private) Audit."""
+    rows = _q580("SELECT id, name AS rid FROM assets WHERE LOWER(COALESCE(snmp_community,'')) IN ('public','private')")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_ASSET_DEFAULT_SNMP_COMM", "resource": f"server_ops_asset_snmp_community_default:{rid}",
+                         "detail": f"Live Server Default SNMP Community String (public/private) Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_asset_snmp_community_default", "conmon_export_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-asset-snmp-community-default-audit")
+async def api_server_ops_asset_snmp_community_default_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_asset_snmp_community_default()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Default SNMP Community String (public/private) Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_cert_short_renew_window() -> dict:
+    """Pillar 1044: Live Server TLS Certificate Auto-Renew Lead-Time (<14d) Audit."""
+    rows = _q580("SELECT id, name AS rid FROM certs WHERE LOWER(COALESCE(status,'active')) = 'active' AND COALESCE(auto_renew,0) = 1 AND COALESCE(renew_days,0) < 14")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_CERT_SHORT_RENEW_WINDOW", "resource": f"server_ops_cert_short_renew_window:{rid}",
+                         "detail": f"Live Server TLS Certificate Auto-Renew Lead-Time (<14d) Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_cert_short_renew_window", "conmon_export_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-cert-short-renew-window-audit")
+async def api_server_ops_cert_short_renew_window_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_cert_short_renew_window()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server TLS Certificate Auto-Renew Lead-Time (<14d) Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_user_no_totp_recovery_codes() -> dict:
+    """Pillar 1045: Live Server MFA-Enabled User Recovery-Code Resilience Audit."""
+    rows = _q580("SELECT id, username AS rid FROM users WHERE COALESCE(active,1) = 1 AND COALESCE(totp_enabled,0) = 1 AND COALESCE(totp_recovery,'') = ''")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_USER_NO_MFA_RECOVERY", "resource": f"server_ops_user_no_totp_recovery_codes:{rid}",
+                         "detail": f"Live Server MFA-Enabled User Recovery-Code Resilience Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_user_no_totp_recovery_codes", "conmon_export_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-user-no-totp-recovery-codes-audit")
+async def api_server_ops_user_no_totp_recovery_codes_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_user_no_totp_recovery_codes()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server MFA-Enabled User Recovery-Code Resilience Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_finding_open_missing_first_seen() -> dict:
+    """Pillar 1046: Live Server Open Finding First-Seen Aging-Timestamp Audit."""
+    rows = _q580("SELECT id, title AS rid FROM findings WHERE LOWER(COALESCE(status,'open')) = 'open' AND COALESCE(first_seen,'') = ''")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_FINDING_NO_FIRST_SEEN", "resource": f"server_ops_finding_open_missing_first_seen:{rid}",
+                         "detail": f"Live Server Open Finding First-Seen Aging-Timestamp Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_finding_open_missing_first_seen", "conmon_export_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-finding-open-missing-first-seen-audit")
+async def api_server_ops_finding_open_missing_first_seen_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_finding_open_missing_first_seen()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Open Finding First-Seen Aging-Timestamp Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_ticket_open_missing_due_date() -> dict:
+    """Pillar 1047: Live Server Open High/Critical Ticket SLA Due-Date Audit."""
+    rows = _q580("SELECT id, COALESCE(ticket_key, title) AS rid FROM tickets WHERE LOWER(COALESCE(priority,'')) IN ('p1','critical','high') AND LOWER(COALESCE(status,'open')) NOT IN ('closed','resolved') AND COALESCE(due,'') = ''")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_TICKET_NO_DUE_DATE", "resource": f"server_ops_ticket_open_missing_due_date:{rid}",
+                         "detail": f"Live Server Open High/Critical Ticket SLA Due-Date Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_ticket_open_missing_due_date", "conmon_export_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-ticket-open-missing-due-date-audit")
+async def api_server_ops_ticket_open_missing_due_date_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_ticket_open_missing_due_date()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Open High/Critical Ticket SLA Due-Date Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_change_unapproved_actual_start() -> dict:
+    """Pillar 1048: Live Server Unauthorized Change Execution (Started Without Approval) Audit."""
+    rows = _q580("SELECT id, COALESCE(change_key, title) AS rid FROM changes WHERE COALESCE(actual_start,'') != '' AND COALESCE(approved_ts,'') = ''")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_CHANGE_UNAPPROVED_EXEC", "resource": f"server_ops_change_unapproved_actual_start:{rid}",
+                         "detail": f"Live Server Unauthorized Change Execution (Started Without Approval) Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_change_unapproved_actual_start", "conmon_export_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-change-unapproved-actual-start-audit")
+async def api_server_ops_change_unapproved_actual_start_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_change_unapproved_actual_start()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Unauthorized Change Execution (Started Without Approval) Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_vendor_cui_no_csl_check() -> dict:
+    """Pillar 1049: Live Server CUI-Handling Vendor CSL Screening-Timestamp Audit."""
+    rows = _q580("SELECT id, name AS rid FROM vendors WHERE COALESCE(holds_cui,0) = 1 AND COALESCE(csl_checked_ts,'') = ''")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_VENDOR_CUI_NO_CSL_CHECK", "resource": f"server_ops_vendor_cui_no_csl_check:{rid}",
+                         "detail": f"Live Server CUI-Handling Vendor CSL Screening-Timestamp Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_vendor_cui_no_csl_check", "conmon_export_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-vendor-cui-no-csl-check-audit")
+async def api_server_ops_vendor_cui_no_csl_check_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_vendor_cui_no_csl_check()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server CUI-Handling Vendor CSL Screening-Timestamp Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_1050p_1150_combined_conmon_export_rollup() -> dict:
+    """Pillar 1050: 1,050-Server / 1,150-Combined ConMon-SLA & Export-Secret Meta-Audit."""
+    rows = _q580("SELECT id, label AS rid FROM cfg_export_dests WHERE COALESCE(enabled,1) = 1 AND COALESCE(include_secrets,0) = 1 UNION ALL SELECT org_id AS id, CAST(org_id AS TEXT) AS rid FROM conmon_sla_policies WHERE COALESCE(critical_days,0) > 15")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_1050P_CONMON_EXPORT_META", "resource": f"server_ops_1050p_1150_combined_conmon_export_rollup:{rid}",
+                         "detail": f"1,050-Server / 1,150-Combined ConMon-SLA & Export-Secret Meta-Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_1050p_1150_combined_conmon_export_rollup", "conmon_export_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-1050p-1150-combined-conmon-export-rollup-audit")
+async def api_server_ops_1050p_1150_combined_conmon_export_rollup_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_1050p_1150_combined_conmon_export_rollup()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("1,050-Server / 1,150-Combined ConMon-SLA & Export-Secret Meta-Audit", data), media_type="text/markdown")
     return JSONResponse(data)
