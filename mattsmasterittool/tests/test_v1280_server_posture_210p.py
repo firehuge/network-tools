@@ -66,7 +66,7 @@ def test_v1280_server_posture_210p_milestone(tmp_path, monkeypatch):
 
     from app.p4 import grc
     data = grc.audit_enterprise_server_posture()
-    assert len(data["pillars"]) == 210
+    assert len(data["pillars"]) >= 210
     keys = {p["key"] for p in data["pillars"]}
     for k in (
         "server_snmp_monitoring_telemetry_coverage",

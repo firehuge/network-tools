@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 13.1.0-beta.1 (2026-12-25) — Triple-Bot Sweep (320 Combined Posture Domains & Pillars + Cert Pack v10 GTM Refresh + SASE/Rulebase/OCSP/L2-DAI Suite)
+
+### Highlights
+- **220-Pillar Enterprise Server Posture Milestone — 320 Combined Posture Domains & Pillars (100 Network + 220 Server, `v1300-server-posture-220p-milestone`):**
+  - Added Server Pillars 216–220: Major Incident SLA, CAB Backout/PIR, Contract TBM, Entitlement Orphan, and Executive Milestone 13 Synthesis.
+- **Enterprise Certification Pack v10 & Buyer GTM Refresh (`v1300-cert-pack-v10-gtm-refresh`):**
+  - Added Certification Pack v10 rollups in `app/p4/exec_scorecard.py` for Ed25519-Signed Milestone `13.0.0-beta.1` and refreshed all 4 buyer GTM & Testing Matrix docs (`COMPETITIVE-BATTLECARD.md`, `EXECUTIVE-OVERVIEW.md`, `GOVCON-CAPTURE-TO-DELIVERY.md`, `TESTING-MATRIX.md`).
+- **Enterprise Network & Firewall SASE / Rulebase / OCSP / L2-DAI Suite (`v1310-fw-sase-rulebase-ocsp-l2dai-suite`):**
+  - SASE / SSE / ZTNA Private-Access Connector HA & Least-Privilege Auditor.
+  - Firewall Rulebase Hit-Count, Zero-Hit Stale & Shadowed-Rule Cleanup Auditor.
+  - Edge TLS / PKI OCSP Stapling, CRL Reachability & Fail-Closed Revocation Auditor.
+  - Campus & DC Layer-2 DAI, DHCP Snooping, BPDU Guard & LLDP/CDP Guard Auditor.
+
 ## 13.0.0-beta.1 (2026-12-25) — Ed25519-Signed Milestone (315 Combined Posture Domains & Pillars + FERPA/COPPA EdTech DSA + Deception/DX-MACsec/Service-Mesh/NAT-PAT Suite)
 
 ### Highlights

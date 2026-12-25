@@ -25,6 +25,7 @@ V6_MILESTONE = "6.5.0-beta.1"
 V7_MILESTONE = "8.0.0-beta.1"
 V8_MILESTONE = "9.5.0-beta.1"
 V9_MILESTONE = "12.0.0-beta.1"
+V10_MILESTONE = "13.0.0-beta.1"
 CERT_PACK_VERSION = "v6"
 DEFAULT_ORG_LABEL = "MMIT Enterprise"
 BT = chr(96)
@@ -2092,6 +2093,178 @@ def v9_regulated_enterprise_rollups():
     })
     return out
 
+
+V10_TABLES = (
+    "k_cjis_irs1075_stateramp_enclaves", "k_glba_nydfs500_programs", "k_nerc_cip_bes_systems",
+    "k_eu_ai_act_systems", "k_fda_21cfr11_gxp_systems", "k_nis2_ukcaf_entities", "k_ferpa_coppa_edtech_dsas",
+)
+V10_SECTOR_ENDPOINTS = (
+    "GET /api/v1/contracts/cjis-irs1075-stateramp-audit",
+    "GET /api/v1/contracts/glba-nydfs500-finserv-audit",
+    "GET /api/v1/contracts/nerc-cip-bes-esp-audit",
+    "GET /api/v1/contracts/eu-ai-act-highrisk-audit",
+    "GET /api/v1/contracts/fda-21cfr11-gxp-eres-audit",
+    "GET /api/v1/contracts/nis2-ukcaf-entity-audit",
+    "GET /api/v1/contracts/ferpa-coppa-edtech-dsa-audit",
+)
+V10_ROLLUP_KEYS = (
+    "cjis_irs1075_stateramp", "glba_nydfs500_finserv", "nerc_cip_bes", "eu_ai_act_highrisk",
+    "fda_21cfr11_gxp", "nis2_ukcaf_entities", "ferpa_coppa_edtech",
+)
+_V10_EU_AI_REG_TIERS = ("high_risk", "gpai_systemic")
+_V10_FDA_BAD_VALIDATION = ("unvalidated", "quarantined")
+_V10_NYDFS_BAD_CERT = ("ack_noncompliance", "noncompliant", "non_compliant", "overdue", "missing", "expired", "late")
+
+
+def v10_global_sector_rollups():
+    """Live 12.1.0-13.0.0 global and regulated-sector rollups: CJIS / IRS 1075 / StateRAMP, GLBA / NYDFS 500, NERC CIP, EU AI Act, FDA 21 CFR Part 11 / GxP, EU NIS2 / UK CAF and FERPA / COPPA EdTech."""
+    cjis = _static_rows(
+        "SELECT cjis_security_addendum_signed, cjis_fingerprint_cleared_pct, cjis_fips_140_encrypted, "
+        "irs1075_cap_open_findings, irs1075_cap_overdue_findings, irs1075_us_only_personnel, stateramp_status "
+        "FROM k_cjis_irs1075_stateramp_enclaves"
+    )
+    glba = _static_rows(
+        "SELECT qualified_individual_named, ciso_cert_status, mfa_enforced_pct, npi_encrypted_at_rest_transit, "
+        "open_audit_gaps FROM k_glba_nydfs500_programs"
+    )
+    nerc = _static_rows(
+        "SELECT esp_isolated, psp_badge_logged, ira_mfa_encrypted, overdue_patch_mitigations, "
+        "unrevoked_term_access_count, unapproved_tca_media_events FROM k_nerc_cip_bes_systems"
+    )
+    euai = _static_rows(
+        "SELECT risk_tier, conformity_status, eu_db_registered, human_oversight_active, open_bias_drift_alerts "
+        "FROM k_eu_ai_act_systems"
+    )
+    fda = _static_rows(
+        "SELECT fda_nonrepudiation_letter_filed, validation_status, audit_trail_tamper_evident, "
+        "esig_two_component_enforced, shared_accounts_count, alcoa_plus_verified, open_capa_count, "
+        "overdue_capa_count, change_control_unapproved_count FROM k_fda_21cfr11_gxp_systems"
+    )
+    nis2 = _static_rows(
+        "SELECT csirt_registered, art21_measures_implemented, early_warning_sla_hours, incident_notify_sla_hours, "
+        "final_report_sla_days, crypto_mfa_enforced, open_supervisory_findings FROM k_nis2_ukcaf_entities"
+    )
+    ferpa = _static_rows(
+        "SELECT dsa_signed, handles_under_13_pii, verifiable_parental_consent_active, unapproved_subprocessors_count, "
+        "encryption_at_rest_transit FROM k_ferpa_coppa_edtech_dsas"
+    )
+
+    cj_unsigned = sum(1 for r in cjis if _flag(r.get("cjis_security_addendum_signed"), 1) == 0)
+    cj_cap = sum(1 for r in cjis if _f(r.get("irs1075_cap_overdue_findings")) > 0)
+    cj_fp = sum(1 for r in cjis if _f(r.get("cjis_fingerprint_cleared_pct")) < 100)
+    cj_gaps = sum(1 for r in cjis if _flag(r.get("cjis_security_addendum_signed"), 1) == 0
+                  or _f(r.get("irs1075_cap_overdue_findings")) > 0 or _f(r.get("cjis_fingerprint_cleared_pct")) < 100
+                  or _flag(r.get("cjis_fips_140_encrypted"), 1) == 0 or _f(r.get("irs1075_cap_open_findings")) > 0
+                  or _flag(r.get("irs1075_us_only_personnel"), 1) == 0
+                  or _s(r.get("stateramp_status")) in ("expired", "revoked", "suspended"))
+
+    gl_mfa = sum(1 for r in glba if _f(r.get("mfa_enforced_pct")) < 100)
+    gl_cert = sum(1 for r in glba if _s(r.get("ciso_cert_status")) in _V10_NYDFS_BAD_CERT)
+    gl_qi = sum(1 for r in glba if _flag(r.get("qualified_individual_named"), 1) == 0)
+    gl_gaps = sum(1 for r in glba if _f(r.get("mfa_enforced_pct")) < 100
+                  or _s(r.get("ciso_cert_status")) in _V10_NYDFS_BAD_CERT
+                  or _flag(r.get("qualified_individual_named"), 1) == 0
+                  or _flag(r.get("npi_encrypted_at_rest_transit"), 1) == 0 or _f(r.get("open_audit_gaps")) > 0)
+
+    ne_patch = sum(1 for r in nerc if _f(r.get("overdue_patch_mitigations")) > 0)
+    ne_tca = sum(1 for r in nerc if _f(r.get("unapproved_tca_media_events")) > 0)
+    ne_esp = sum(1 for r in nerc if _flag(r.get("esp_isolated"), 1) == 0)
+    ne_gaps = sum(1 for r in nerc if _f(r.get("overdue_patch_mitigations")) > 0
+                  or _f(r.get("unapproved_tca_media_events")) > 0 or _flag(r.get("esp_isolated"), 1) == 0
+                  or _flag(r.get("psp_badge_logged"), 1) == 0 or _flag(r.get("ira_mfa_encrypted"), 1) == 0
+                  or _f(r.get("unrevoked_term_access_count")) > 0)
+
+    ai_prohib = sum(1 for r in euai if _s(r.get("risk_tier")) == "prohibited")
+    ai_unreg = sum(1 for r in euai if _s(r.get("risk_tier")) in _V10_EU_AI_REG_TIERS
+                   and _flag(r.get("eu_db_registered")) == 0)
+    ai_oversight = sum(1 for r in euai if _flag(r.get("human_oversight_active"), 1) == 0)
+    ai_gaps = sum(1 for r in euai if _s(r.get("risk_tier")) == "prohibited"
+                  or (_s(r.get("risk_tier")) in _V10_EU_AI_REG_TIERS and _flag(r.get("eu_db_registered")) == 0)
+                  or _flag(r.get("human_oversight_active"), 1) == 0 or _f(r.get("open_bias_drift_alerts")) > 0
+                  or _s(r.get("conformity_status")) in ("non_compliant", "noncompliant", "failed"))
+
+    fd_unval = sum(1 for r in fda if _s(r.get("validation_status")) in _V10_FDA_BAD_VALIDATION)
+    fd_capa = sum(1 for r in fda if _f(r.get("overdue_capa_count")) > 0)
+    fd_shared = sum(1 for r in fda if _f(r.get("shared_accounts_count")) > 0)
+    fd_gaps = sum(1 for r in fda if _s(r.get("validation_status")) in _V10_FDA_BAD_VALIDATION
+                  or _f(r.get("overdue_capa_count")) > 0 or _f(r.get("shared_accounts_count")) > 0
+                  or _flag(r.get("fda_nonrepudiation_letter_filed"), 1) == 0
+                  or _flag(r.get("audit_trail_tamper_evident"), 1) == 0
+                  or _flag(r.get("esig_two_component_enforced"), 1) == 0
+                  or _flag(r.get("alcoa_plus_verified"), 1) == 0 or _f(r.get("change_control_unapproved_count")) > 0)
+
+    def _nis2_sla(r):
+        return (_f(r.get("early_warning_sla_hours")) > 24 or _f(r.get("incident_notify_sla_hours")) > 72
+                or _f(r.get("final_report_sla_days")) > 30)
+
+    ni_csirt = sum(1 for r in nis2 if _flag(r.get("csirt_registered"), 1) == 0)
+    ni_sla = sum(1 for r in nis2 if _nis2_sla(r))
+    ni_art21 = sum(1 for r in nis2 if _f(r.get("art21_measures_implemented")) < 8)
+    ni_gaps = sum(1 for r in nis2 if _flag(r.get("csirt_registered"), 1) == 0 or _nis2_sla(r)
+                  or _f(r.get("art21_measures_implemented")) < 8 or _flag(r.get("crypto_mfa_enforced"), 1) == 0
+                  or _f(r.get("open_supervisory_findings")) > 0)
+
+    fe_unsigned = sum(1 for r in ferpa if _flag(r.get("dsa_signed")) == 0)
+    fe_sub = sum(1 for r in ferpa if _f(r.get("unapproved_subprocessors_count")) > 0)
+    fe_consent = sum(1 for r in ferpa if _flag(r.get("handles_under_13_pii")) == 1
+                     and _flag(r.get("verifiable_parental_consent_active")) == 0)
+    fe_gaps = sum(1 for r in ferpa if _flag(r.get("dsa_signed")) == 0 or _f(r.get("unapproved_subprocessors_count")) > 0
+                  or (_flag(r.get("handles_under_13_pii")) == 1 and _flag(r.get("verifiable_parental_consent_active")) == 0)
+                  or _flag(r.get("encryption_at_rest_transit")) == 0)
+
+    present = [_table_present(t) for t in V10_TABLES]
+    totals = [len(cjis), len(glba), len(nerc), len(euai), len(fda), len(nis2), len(ferpa)]
+    gaps = [cj_gaps, gl_gaps, ne_gaps, ai_gaps, fd_gaps, ni_gaps, fe_gaps]
+    labels = (
+        "FBI CJIS Security Policy, IRS Publication 1075 FTI & StateRAMP / GovRAMP Public-Sector Enclaves",
+        "GLBA Safeguards Rule (16 CFR Part 314) & NYDFS 23 NYCRR Part 500 Financial Services Programs",
+        "NERC CIP-002 through CIP-014 Bulk Electric System Cyber Systems",
+        "EU AI Act (Regulation 2024/1689) High-Risk AI Systems",
+        "FDA 21 CFR Part 11 & GxP Electronic Records / Signatures Life Sciences Systems",
+        "EU NIS2 Directive (2022/2555) & UK NCSC CAF v3.2 Essential and Important Entities",
+        "FERPA (34 CFR Part 99), COPPA (16 CFR Part 312) & EdTech Student Data-Sharing Agreements",
+    )
+    entries = [
+        {"total": totals[0], "unsigned_cjis_addenda": cj_unsigned, "enclaves_with_overdue_irs1075_caps": cj_cap,
+         "enclaves_below_full_fingerprint_clearance": cj_fp, "gaps": gaps[0]},
+        {"total": totals[1], "programs_with_mfa_below_100_pct": gl_mfa,
+         "nydfs_cert_overdue_or_noncompliant": gl_cert, "programs_without_qualified_individual": gl_qi, "gaps": gaps[1]},
+        {"total": totals[2], "systems_with_overdue_patch_mitigations": ne_patch,
+         "systems_with_unapproved_tca_events": ne_tca, "systems_with_esp_not_isolated": ne_esp, "gaps": gaps[2]},
+        {"total": totals[3], "prohibited_systems": ai_prohib, "high_risk_not_registered_eu_db": ai_unreg,
+         "systems_without_human_oversight": ai_oversight, "gaps": gaps[3]},
+        {"total": totals[4], "unvalidated_or_quarantined_systems": fd_unval, "systems_with_overdue_capas": fd_capa,
+         "systems_with_shared_accounts": fd_shared, "gaps": gaps[4]},
+        {"total": totals[5], "csirt_unregistered": ni_csirt, "art23_sla_breaches": ni_sla,
+         "entities_below_art21_minimum": ni_art21, "gaps": gaps[5]},
+        {"total": totals[6], "unsigned_dsas": fe_unsigned, "dsas_with_unapproved_subprocessors": fe_sub,
+         "under_13_without_parental_consent": fe_consent, "gaps": gaps[6]},
+    ]
+    out = {}
+    for i, key in enumerate(V10_ROLLUP_KEYS):
+        e = dict(entries[i])
+        e.update({"domain": labels[i], "table": V10_TABLES[i], "endpoint": V10_SECTOR_ENDPOINTS[i],
+                  "table_present": present[i]})
+        out[key] = e
+    net = _network_posture_domains()
+    srv = _server_posture_pillars()
+    out.update({
+        "v10_milestone": V10_MILESTONE,
+        "cert_pack_version": "v10",
+        "global_sector_auditors_total": len(V10_ROLLUP_KEYS),
+        "tables_present_count": sum(1 for p in present if p),
+        "auditors_with_records": sum(1 for t in totals if t > 0),
+        "records_total": sum(totals),
+        "gaps_total": sum(gaps),
+        "network_posture_domains": net,
+        "server_posture_pillars": srv,
+        "combined_posture_domains_and_pillars": net + srv,
+        "posture_scale_label": f"{net + srv} Combined Posture Domains & Pillars ({net} Network + {srv} Server)",
+        "milestone_posture_target": "300+ Combined Posture Domains & Pillars (100 Network + 200+ Server)",
+    })
+    return out
+
+
 def build_enterprise_certification_pack(org_label=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -2114,6 +2287,7 @@ def build_enterprise_certification_pack(org_label=None):
     v7 = v7_milestone_metrics(today)
     v8 = v8_milestone_metrics()
     v9 = v9_regulated_enterprise_rollups()
+    v10 = v10_global_sector_rollups()
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -2159,6 +2333,7 @@ def build_enterprise_certification_pack(org_label=None):
         "v7_milestone": V7_MILESTONE,
         "v8_milestone": V8_MILESTONE,
         "v9_milestone": V9_MILESTONE,
+        "v10_milestone": V10_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -2184,6 +2359,7 @@ def build_enterprise_certification_pack(org_label=None):
         "v7_milestone_metrics": v7,
         "v8_milestone_metrics": v8,
         "v9_regulated_enterprise_rollups": v9,
+        "v10_global_sector_rollups": v10,
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",
@@ -2254,6 +2430,7 @@ def render_certification_pack_markdown(rep):
         f"**Certification Pack v7 Milestone:** {rep.get('v7_milestone', V7_MILESTONE)} ({len(rep['attestation_manifest'])} attestation endpoints)  ",
         f"**Certification Pack v8 Milestone:** {rep.get('v8_milestone', V8_MILESTONE)} (Ed25519-Signed Milestone 9.5.0-beta.1)",
         f"**Certification Pack v9 Milestone:** {rep.get('v9_milestone', V9_MILESTONE)} (Ed25519-Signed Milestone 12.0.0-beta.1)",
+        f"**Certification Pack v10 Milestone:** {rep.get('v10_milestone', V10_MILESTONE)} (Ed25519-Signed Milestone 13.0.0-beta.1, 300+ Combined Posture Domains & Pillars)",
         "",
         f"Pillars: {s['pillars_total']} | Certified ready: {s['certified_ready']} | Remediation required: {s['remediation_required']} | "
         f"Critical blockers: {s['critical_blocker']} | Evidence records: {s['evidence_total']}",
@@ -2434,6 +2611,51 @@ def render_certification_pack_markdown(rep):
                   f"| Network & firewall posture index domains (live) | {v9.get('network_posture_domains', 0)} |",
                   f"| Server & infrastructure posture index pillars (live) | {v9.get('server_posture_pillars', 0)} |",
                   f"| Combined posture domains & pillars (live) | {v9.get('combined_posture_domains_and_pillars', 0)} |"]
+    v10 = rep.get("v10_global_sector_rollups") or {}
+    if v10:
+        def _v10_note(key):
+            e = v10.get(key) or {}
+            return "live" if e.get("table_present") else "not yet provisioned"
+        cj = v10.get("cjis_irs1075_stateramp") or {}
+        gl = v10.get("glba_nydfs500_finserv") or {}
+        ne = v10.get("nerc_cip_bes") or {}
+        ai = v10.get("eu_ai_act_highrisk") or {}
+        fd = v10.get("fda_21cfr11_gxp") or {}
+        ni = v10.get("nis2_ukcaf_entities") or {}
+        fe = v10.get("ferpa_coppa_edtech") or {}
+        lines += ["", f"## Milestone {rep.get('v10_milestone', V10_MILESTONE)} (Cert Pack v10) Global & Regulated-Sector Rollup", "",
+                  f"Historic milestone: **{v10.get('milestone_posture_target', '300+ Combined Posture Domains & Pillars')}**. "
+                  f"Live posture scale: **{v10.get('posture_scale_label', '')}**.", "",
+                  "| Metric | Live Value |", "|---|---|",
+                  f"| CJIS / IRS 1075 / StateRAMP public-sector enclaves ({BT}k_cjis_irs1075_stateramp_enclaves{BT}, {_v10_note('cjis_irs1075_stateramp')}) | {cj.get('total', 0)} |",
+                  f"| Enclaves with an unsigned CJIS Security Addendum | {cj.get('unsigned_cjis_addenda', 0)} |",
+                  f"| Enclaves with overdue IRS 1075 CAP findings | {cj.get('enclaves_with_overdue_irs1075_caps', 0)} |",
+                  f"| GLBA Safeguards / NYDFS 500 financial services programs ({BT}k_glba_nydfs500_programs{BT}, {_v10_note('glba_nydfs500_finserv')}) | {gl.get('total', 0)} |",
+                  f"| Programs with MFA below 100 percent | {gl.get('programs_with_mfa_below_100_pct', 0)} |",
+                  f"| Programs with a NYDFS certification overdue or noncompliant | {gl.get('nydfs_cert_overdue_or_noncompliant', 0)} |",
+                  f"| NERC CIP BES cyber systems ({BT}k_nerc_cip_bes_systems{BT}, {_v10_note('nerc_cip_bes')}) | {ne.get('total', 0)} |",
+                  f"| BES systems with overdue patch mitigations | {ne.get('systems_with_overdue_patch_mitigations', 0)} |",
+                  f"| BES systems with unapproved Transient Cyber Asset events | {ne.get('systems_with_unapproved_tca_events', 0)} |",
+                  f"| EU AI Act AI systems ({BT}k_eu_ai_act_systems{BT}, {_v10_note('eu_ai_act_highrisk')}) | {ai.get('total', 0)} |",
+                  f"| Prohibited AI systems | {ai.get('prohibited_systems', 0)} |",
+                  f"| High-risk AI systems not registered in the EU database | {ai.get('high_risk_not_registered_eu_db', 0)} |",
+                  f"| FDA 21 CFR Part 11 / GxP systems ({BT}k_fda_21cfr11_gxp_systems{BT}, {_v10_note('fda_21cfr11_gxp')}) | {fd.get('total', 0)} |",
+                  f"| Unvalidated or quarantined GxP systems | {fd.get('unvalidated_or_quarantined_systems', 0)} |",
+                  f"| GxP systems with overdue CAPAs | {fd.get('systems_with_overdue_capas', 0)} |",
+                  f"| GxP systems with shared accounts | {fd.get('systems_with_shared_accounts', 0)} |",
+                  f"| EU NIS2 / UK CAF entities ({BT}k_nis2_ukcaf_entities{BT}, {_v10_note('nis2_ukcaf_entities')}) | {ni.get('total', 0)} |",
+                  f"| Entities not registered with the national CSIRT | {ni.get('csirt_unregistered', 0)} |",
+                  f"| Entities breaching an Art. 23 reporting SLA | {ni.get('art23_sla_breaches', 0)} |",
+                  f"| FERPA / COPPA EdTech data-sharing agreements ({BT}k_ferpa_coppa_edtech_dsas{BT}, {_v10_note('ferpa_coppa_edtech')}) | {fe.get('total', 0)} |",
+                  f"| Unsigned student data-sharing agreements | {fe.get('unsigned_dsas', 0)} |",
+                  f"| DSAs with unapproved subprocessors | {fe.get('dsas_with_unapproved_subprocessors', 0)} |",
+                  f"| Global & regulated-sector auditors (v10) | {v10.get('global_sector_auditors_total', 0)} |",
+                  f"| Global & regulated-sector tables present (v10) | {v10.get('tables_present_count', 0)} |",
+                  f"| Global & regulated-sector records (v10) | {v10.get('records_total', 0)} |",
+                  f"| Global & regulated-sector gaps (v10) | {v10.get('gaps_total', 0)} |",
+                  f"| Network & firewall posture index domains (live, v10) | {v10.get('network_posture_domains', 0)} |",
+                  f"| Server & infrastructure posture index pillars (live, v10) | {v10.get('server_posture_pillars', 0)} |",
+                  f"| Combined posture domains & pillars (live, v10) | {v10.get('combined_posture_domains_and_pillars', 0)} |"]
     lines += ["", "## Attestation Manifest", "", "| Evidence Endpoint | Domain | Frameworks |", "|---|---|---|"]
     for a in rep["attestation_manifest"]:
         lines.append(f"| {BT}{a['endpoint']}{BT} | {_md(a['domain'])} | {_md(', '.join(a['frameworks']))} |")

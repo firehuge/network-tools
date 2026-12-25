@@ -2635,6 +2635,11 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("server_cloud_spend_budget_envelope_audit", "Cloud Account Sync, Orphan Cost & Budget Envelope Drift", "FinOps FOCUS / Cloud Cost Governance", "/api/v1/compliance/server-cloud-spend-budget-envelope-audit", lambda: audit_server_cloud_spend_budget_envelope_audit()),
         ("server_snmpv3_exposure_and_inventory_hygiene", "SNMPv3 Migration Debt, Login Failures & DCIM Asset Tags", "CIS Control 1 / NIST SC-8 / DCIM Hygiene", "/api/v1/compliance/server-snmpv3-exposure-and-inventory-hygiene-audit", lambda: audit_server_snmpv3_exposure_and_inventory_hygiene()),
         ("server_alert_storm_and_webhook_delivery_hygiene", "Alert Storm Suppression & Failed Webhook Delivery Audit", "SRE Alerting Hygiene / NIST IR-4", "/api/v1/compliance/server-alert-storm-and-webhook-delivery-hygiene-audit", lambda: audit_server_alert_storm_and_webhook_delivery_hygiene()),
+        ("server_ticket_sla_response_and_major_incident_audit", "Major Incident Commander, Response SLA & Assignee Hygiene", "ITIL Incident Management / SRE SLA", "/api/v1/compliance/server-ticket-sla-response-and-major-incident-audit", lambda: audit_server_ticket_sla_response_and_major_incident_audit()),
+        ("server_change_cab_backout_and_pir_audit", "Emergency/High-Risk Change Backout, Test Plan & PIR Audit", "NIST CM-3 / ITIL CAB Governance", "/api/v1/compliance/server-change-cab-backout-and-pir-audit", lambda: audit_server_change_cab_backout_and_pir_audit()),
+        ("server_contract_renewal_owner_and_tbm_audit", "IT Contract Renewal Window, Owner & TBM Classification Audit", "ITAM / TBM / Vendor Procurement Governance", "/api/v1/compliance/server-contract-renewal-owner-and-tbm-audit", lambda: audit_server_contract_renewal_owner_and_tbm_audit()),
+        ("server_entitlement_expiry_and_orphan_audit", "Hardware/Software Entitlement Expiry & Orphan Asset Audit", "ISO 19770-1 SAM / License Audit Defense", "/api/v1/compliance/server-entitlement-expiry-and-orphan-audit", lambda: audit_server_entitlement_expiry_and_orphan_audit()),
+        ("executive_220p_server_milestone_13_synthesis", "Executive 220-Pillar Milestone 13 Server Risk Convergence", "NIST CSF 2.0 GV.RM / FedRAMP ConMon", "/api/v1/compliance/executive-220p-server-milestone-13-synthesis-audit", lambda: audit_executive_220p_server_milestone_13_synthesis()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -7474,4 +7479,331 @@ def api_server_alert_storm_and_webhook_delivery_hygiene_audit(request: Request, 
     data = audit_server_alert_storm_and_webhook_delivery_hygiene()
     if format.lower() in ("md", "markdown"):
         return PlainTextResponse(_render_core_ops_md("Alert Storm & Webhook Delivery Hygiene Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ticket_sla_response_and_major_incident_audit() -> dict:
+    """Audit open major incidents lacking incident_commander, unassigned High/Critical tickets, and missed response_due SLAs."""
+    from ..db import q as _q
+    from datetime import date
+    findings = []
+    today = date.today()
+    tickets = _q("SELECT id, title, priority, status, assignee, due, major, incident_commander, response_due, responded_ts FROM tickets")
+
+    major_no_ic = 0
+    unassigned_high = 0
+    missed_due = 0
+    for tk in tickets:
+        if (tk["status"] or "").strip().lower() in ("closed", "resolved", "canceled"):
+            continue
+        if int(tk["major"] or 0) == 1 and not (tk["incident_commander"] or "").strip():
+            major_no_ic += 1
+            findings.append({
+                "severity": "high",
+                "code": "MAJOR_INCIDENT_MISSING_COMMANDER",
+                "resource": f"ticket:{tk['id']}",
+                "detail": f"Open major incident '{tk['title']}' has no assigned incident_commander.",
+            })
+        if (tk["priority"] or "").strip().lower() in ("critical", "high", "p1", "p2") and not (tk["assignee"] or "").strip():
+            unassigned_high += 1
+            findings.append({
+                "severity": "high",
+                "code": "HIGH_PRIORITY_TICKET_UNASSIGNED",
+                "resource": f"ticket:{tk['id']}",
+                "detail": f"Open {tk['priority']} ticket '{tk['title']}' has no assignee.",
+            })
+        rd = (tk["response_due"] or tk["due"] or "").strip()[:10]
+        if rd and not (tk["responded_ts"] or "").strip():
+            try:
+                if date.fromisoformat(rd) < today:
+                    missed_due += 1
+                    findings.append({
+                        "severity": "medium",
+                        "code": "TICKET_RESPONSE_SLA_BREACHED",
+                        "resource": f"ticket:{tk['id']}",
+                        "detail": f"Open ticket '{tk['title']}' breached response/due SLA ({rd}).",
+                    })
+            except ValueError:
+                pass
+
+    ded = sum(18 if f["severity"] == "high" else 10 for f in findings)
+    score = max(0, 100 - ded)
+    return {
+        "pillar": "server_ticket_sla_response_and_major_incident_audit",
+        "score": score,
+        "status": "pass" if score >= 80 else ("warn" if score >= 60 else "fail"),
+        "summary": {
+            "tickets_total": len(tickets),
+            "major_no_ic": major_no_ic,
+            "unassigned_high": unassigned_high,
+            "missed_due": missed_due,
+            "findings_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+def audit_server_change_cab_backout_and_pir_audit() -> dict:
+    """Audit Emergency/High-risk changes for missing backout/test_plan, unapproved implementations, and missing PIR on retro changes."""
+    from ..db import q as _q
+    findings = []
+    changes = _q("SELECT id, title, change_type, risk, status, backout, test_plan, approved_ts, pir_status, retro FROM changes")
+
+    missing_backout = 0
+    unapproved_impl = 0
+    retro_no_pir = 0
+    for ch in changes:
+        ct = (ch["change_type"] or "").strip().lower()
+        rk = (ch["risk"] or "").strip().lower()
+        st = (ch["status"] or "").strip().lower()
+        if (ct == "emergency" or rk in ("high", "critical")) and (not (ch["backout"] or "").strip() or not (ch["test_plan"] or "").strip()):
+            missing_backout += 1
+            findings.append({
+                "severity": "high",
+                "code": "HIGH_RISK_CHANGE_MISSING_BACKOUT_OR_TEST_PLAN",
+                "resource": f"change:{ch['id']}",
+                "detail": f"Change '{ch['title']}' ({ch['change_type']}/{ch['risk']}) lacks backout or test_plan.",
+            })
+        if st in ("implemented", "closed", "completed") and not (ch["approved_ts"] or "").strip():
+            unapproved_impl += 1
+            findings.append({
+                "severity": "high",
+                "code": "IMPLEMENTED_CHANGE_WITHOUT_CAB_APPROVAL_TS",
+                "resource": f"change:{ch['id']}",
+                "detail": f"Change '{ch['title']}' reached '{ch['status']}' with no recorded approved_ts.",
+            })
+        if int(ch["retro"] or 0) == 1 and (ch["pir_status"] or "").strip().lower() not in ("complete", "completed", "done"):
+            retro_no_pir += 1
+            findings.append({
+                "severity": "medium",
+                "code": "RETRO_CHANGE_MISSING_PIR",
+                "resource": f"change:{ch['id']}",
+                "detail": f"Retroactive change '{ch['title']}' has incomplete PIR status '{ch['pir_status']}'.",
+            })
+
+    ded = sum(18 if f["severity"] == "high" else 10 for f in findings)
+    score = max(0, 100 - ded)
+    return {
+        "pillar": "server_change_cab_backout_and_pir_audit",
+        "score": score,
+        "status": "pass" if score >= 80 else ("warn" if score >= 60 else "fail"),
+        "summary": {
+            "changes_total": len(changes),
+            "missing_backout": missing_backout,
+            "unapproved_impl": unapproved_impl,
+            "retro_no_pir": retro_no_pir,
+            "findings_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+def audit_server_contract_renewal_owner_and_tbm_audit() -> dict:
+    """Audit IT contracts for imminent 45-day renewals without an owner, missing TBM tower classification, and zero cost."""
+    from ..db import q as _q
+    from datetime import date, timedelta
+    findings = []
+    horizon = date.today() + timedelta(days=45)
+    contracts = _q("SELECT id, name, vendor, cost, renewal_date, owner, tbm_tower FROM contracts")
+
+    imminent_unowned = 0
+    missing_tbm = 0
+    for ct in contracts:
+        rd = (ct["renewal_date"] or "").strip()[:10]
+        if rd and not (ct["owner"] or "").strip():
+            try:
+                if date.fromisoformat(rd) <= horizon:
+                    imminent_unowned += 1
+                    findings.append({
+                        "severity": "high",
+                        "code": "IMMINENT_CONTRACT_RENEWAL_NO_OWNER",
+                        "resource": f"contract:{ct['id']}",
+                        "detail": f"Contract '{ct['name']}' ({ct['vendor']}) renews {rd} (<=45d) with no assigned owner.",
+                    })
+            except ValueError:
+                pass
+        if float(ct["cost"] or 0.0) > 0 and not (ct["tbm_tower"] or "").strip():
+            missing_tbm += 1
+            findings.append({
+                "severity": "medium",
+                "code": "PAID_CONTRACT_MISSING_TBM_TOWER",
+                "resource": f"contract:{ct['id']}",
+                "detail": f"Paid contract '{ct['name']}' (${float(ct['cost'] or 0):,.2f}) has no TBM tower classification.",
+            })
+
+    ded = sum(18 if f["severity"] == "high" else 10 for f in findings)
+    score = max(0, 100 - ded)
+    return {
+        "pillar": "server_contract_renewal_owner_and_tbm_audit",
+        "score": score,
+        "status": "pass" if score >= 80 else ("warn" if score >= 60 else "fail"),
+        "summary": {
+            "contracts_total": len(contracts),
+            "imminent_unowned": imminent_unowned,
+            "missing_tbm": missing_tbm,
+            "findings_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+def audit_server_entitlement_expiry_and_orphan_audit() -> dict:
+    """Audit entitlements for expired/imminent 30-day expirations and orphaned asset_id/contract_id links."""
+    from ..db import q as _q
+    from datetime import date, timedelta
+    findings = []
+    horizon = date.today() + timedelta(days=30)
+    ents = _q("SELECT id, vendor_id, asset_id, serial, contract_id, level, expires FROM entitlements")
+    asset_ids = {r["id"] for r in _q("SELECT id FROM assets")}
+    contract_ids = {r["id"] for r in _q("SELECT id FROM contracts")}
+
+    expiring_soon = 0
+    orphan_links = 0
+    for e in ents:
+        ex = (e["expires"] or "").strip()[:10]
+        if ex:
+            try:
+                if date.fromisoformat(ex) <= horizon:
+                    expiring_soon += 1
+                    findings.append({
+                        "severity": "high",
+                        "code": "ENTITLEMENT_EXPIRED_OR_30D_EXPIRY",
+                        "resource": f"entitlement:{e['id']}",
+                        "detail": f"Entitlement {e['id']} (serial '{e['serial']}', level '{e['level']}') expires {ex}.",
+                    })
+            except ValueError:
+                pass
+        if (e["asset_id"] and e["asset_id"] not in asset_ids) or (e["contract_id"] and e["contract_id"] not in contract_ids):
+            orphan_links += 1
+            findings.append({
+                "severity": "medium",
+                "code": "ENTITLEMENT_ORPHAN_ASSET_OR_CONTRACT",
+                "resource": f"entitlement:{e['id']}",
+                "detail": f"Entitlement {e['id']} references nonexistent asset_id={e['asset_id']} or contract_id={e['contract_id']}.",
+            })
+
+    ded = sum(18 if f["severity"] == "high" else 10 for f in findings)
+    score = max(0, 100 - ded)
+    return {
+        "pillar": "server_entitlement_expiry_and_orphan_audit",
+        "score": score,
+        "status": "pass" if score >= 80 else ("warn" if score >= 60 else "fail"),
+        "summary": {
+            "entitlements_total": len(ents),
+            "expiring_soon": expiring_soon,
+            "orphan_links": orphan_links,
+            "findings_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+def audit_executive_220p_server_milestone_13_synthesis() -> dict:
+    """Milestone 13.0.0-beta.1 Executive Server Risk Convergence: correlates overdue KEV CVEs with multi-signal asset exposure."""
+    from ..db import q as _q
+    from datetime import date
+    findings = []
+    today = date.today()
+    kevs = _q("SELECT cve_id, severity, kev, kev_due FROM cves WHERE kev = 1")
+    open_crit_findings = _q("SELECT asset_id, COUNT(*) AS cnt FROM findings WHERE LOWER(COALESCE(status,'')) NOT IN ('closed','fixed','resolved','remediated') AND LOWER(COALESCE(severity,'')) IN ('critical','high') GROUP BY asset_id")
+    open_alerts = _q("SELECT asset_id, COUNT(*) AS cnt FROM alerts WHERE COALESCE(resolved_ts,'') = '' GROUP BY asset_id")
+
+    overdue_kevs = 0
+    for k in kevs:
+        kd = (k["kev_due"] or "").strip()[:10]
+        if kd:
+            try:
+                if date.fromisoformat(kd) < today:
+                    overdue_kevs += 1
+                    findings.append({
+                        "severity": "high",
+                        "code": "MILESTONE13_OVERDUE_KEV_EXPOSURE",
+                        "resource": f"cve:{k['cve_id']}",
+                        "detail": f"CISA KEV {k['cve_id']} ({k['severity']}) is past due date {kd}.",
+                    })
+            except ValueError:
+                pass
+
+    alert_map = {r["asset_id"]: r["cnt"] for r in open_alerts if r["asset_id"]}
+    converged_hosts = 0
+    for r in open_crit_findings:
+        aid = r["asset_id"]
+        if aid and r["cnt"] >= 1 and alert_map.get(aid, 0) >= 1:
+            converged_hosts += 1
+            findings.append({
+                "severity": "high",
+                "code": "MILESTONE13_MULTI_SIGNAL_HOST_CONVERGENCE",
+                "resource": f"asset:{aid}",
+                "detail": f"Asset {aid} has converged risk: {r['cnt']} open Critical/High findings + {alert_map[aid]} unresolved alerts.",
+            })
+
+    ded = sum(20 for _ in findings)
+    score = max(0, 100 - ded)
+    return {
+        "pillar": "executive_220p_server_milestone_13_synthesis",
+        "score": score,
+        "status": "pass" if score >= 80 else ("warn" if score >= 60 else "fail"),
+        "summary": {
+            "milestone": "13.0.0-beta.1",
+            "target_server_pillars": 220,
+            "overdue_kevs": overdue_kevs,
+            "converged_hosts": converged_hosts,
+            "findings_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-ticket-sla-response-and-major-incident-audit")
+def api_server_ticket_sla_response_and_major_incident_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ticket_sla_response_and_major_incident_audit()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Major Incident & Ticket SLA Response Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+@router.get("/api/v1/compliance/server-change-cab-backout-and-pir-audit")
+def api_server_change_cab_backout_and_pir_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_change_cab_backout_and_pir_audit()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("CAB Change Backout, Test Plan & PIR Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+@router.get("/api/v1/compliance/server-contract-renewal-owner-and-tbm-audit")
+def api_server_contract_renewal_owner_and_tbm_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_contract_renewal_owner_and_tbm_audit()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("IT Contract Renewal Owner & TBM Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+@router.get("/api/v1/compliance/server-entitlement-expiry-and-orphan-audit")
+def api_server_entitlement_expiry_and_orphan_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_entitlement_expiry_and_orphan_audit()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Entitlement Expiry & Orphan Link Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+@router.get("/api/v1/compliance/executive-220p-server-milestone-13-synthesis-audit")
+def api_executive_220p_server_milestone_13_synthesis_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_executive_220p_server_milestone_13_synthesis()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Executive 220-Pillar Milestone 13 Server Risk Synthesis", data), media_type="text/markdown")
     return JSONResponse(data)

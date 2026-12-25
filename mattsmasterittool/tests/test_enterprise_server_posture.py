@@ -237,6 +237,11 @@ def test_enterprise_server_posture_aggregates_all_12_pillars_and_markdown(monkey
         "server_cloud_spend_budget_envelope_audit",
         "server_snmpv3_exposure_and_inventory_hygiene",
         "server_alert_storm_and_webhook_delivery_hygiene",
+        "server_ticket_sla_response_and_major_incident_audit",
+        "server_change_cab_backout_and_pir_audit",
+        "server_contract_renewal_owner_and_tbm_audit",
+        "server_entitlement_expiry_and_orphan_audit",
+        "executive_220p_server_milestone_13_synthesis",
         } == keys
 
         md = grc._enterprise_server_posture_markdown(rep)
