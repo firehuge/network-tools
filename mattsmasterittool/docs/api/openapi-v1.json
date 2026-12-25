@@ -52068,6 +52068,101 @@
         ]
       }
     },
+    "/api/v1/network/cross-domain-data-diode/audit": {
+      "post": {
+        "description": "Audits Owl Cyber Defense, Waterfall Unidirectional, Fox-IT DataDiode, and BAE STOP CDS configs for hardware TX-only optical diodes, CDR sanitization, dual-proxy protocol break, payload signing, and air-gap isolation.",
+        "operationId": "auditCrossDomainDataDiode",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "cds_diode_grade": {
+                      "description": "Cross-domain data-diode security letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "cds_diode_score": {
+                      "description": "NSA Raise-the-Bar / NIST SC-7 cross-domain data-diode security score (0-100)",
+                      "type": "integer"
+                    },
+                    "checks": {
+                      "description": "Per-control hardware-diode, CDR, protocol-break, signing & air-gap check outcomes",
+                      "type": "array"
+                    },
+                    "generated_at": {
+                      "description": "UTC ISO timestamp of evaluation",
+                      "type": "string"
+                    },
+                    "nsa_rtb_ready": {
+                      "description": "Whether CDS / data-diode meets NSA Raise-the-Bar & NIST SC-7 baseline",
+                      "type": "boolean"
+                    },
+                    "recommendations": {
+                      "description": "Prioritized cross-domain and air-gap hardening actions",
+                      "type": "array"
+                    },
+                    "vendor": {
+                      "description": "Detected or specified cross-domain / data-diode platform",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Cross-Domain Solution (CDS), Unidirectional Data Diode & Air-Gap transfer configs against NSA RTB & NIST SC-7",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/ddos-protection/audit": {
       "post": {
         "description": "Audits SYN-cookie flood protection, UDP/ICMP flood thresholds, port-scan/sweep blocking, BCP 38 IP spoofing/uRPF, control-plane rate-limiting, and malformed fragment drops across 6 firewall/router vendors.",
@@ -52633,6 +52728,101 @@
           }
         ],
         "summary": "Audit Secure Email Gateway, DMARC/SPF/DKIM, MTA-STS & DANE (CISA BOD 18-01)",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/encrypted-dns-doh-ech/audit": {
+      "post": {
+        "description": "Audits PAN-OS, FortiGate, Cisco FTD, and Infoblox NIOS policies for blocking unauthorized public DoH/DoT/DoQ resolvers, enforcing enterprise Protective DNS, ECH egress visibility, browser canary-domain NXDOMAIN, and DNS tunneling alerts.",
+        "operationId": "auditEncryptedDnsDohEch",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "checks": {
+                      "description": "Per-control DoH/DoT block, PDNS, ECH, canary-domain & tunneling check outcomes",
+                      "type": "array"
+                    },
+                    "encrypted_dns_grade": {
+                      "description": "Encrypted DNS & ECH control letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "encrypted_dns_score": {
+                      "description": "NSA/CISA Encrypted DNS & ECH egress control score (0-100)",
+                      "type": "integer"
+                    },
+                    "generated_at": {
+                      "description": "UTC ISO timestamp of evaluation",
+                      "type": "string"
+                    },
+                    "nsa_doh_ready": {
+                      "description": "Whether policy meets NSA/CISA Encrypted DNS & ECH visibility baseline",
+                      "type": "boolean"
+                    },
+                    "recommendations": {
+                      "description": "Prioritized encrypted DNS & ECH egress hardening actions",
+                      "type": "array"
+                    },
+                    "vendor": {
+                      "description": "Detected or specified NGFW / Protective DNS platform",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Encrypted DNS (DoH/DoT/DoQ) & TLS Encrypted Client Hello (ECH) egress visibility controls against NSA/CISA & NIST SC-7",
         "tags": [
           "Firewall"
         ]

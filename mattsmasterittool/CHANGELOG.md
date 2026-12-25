@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 5.2.0-beta.1 (2026-12-25)
+- Added **Cross-Domain Solution (CDS), Unidirectional Data Diode & Air-Gap Security Auditor** (`POST /api/v1/network/cross-domain-data-diode/audit` & `.md`), **Encrypted DNS (DoH/DoT/DoQ) & TLS ECH Egress Control Auditor** (`POST /api/v1/network/encrypted-dns-doh-ech/audit` & `.md`), and upgraded **Unified Enterprise Network & Firewall Security Posture Index** to **64 domains**.
+
 ## 5.1.0-beta.1 (2026-12-25)
 - Added **Optical DWDM / OTN Layer-1 Transport Encryption & Fiber-Tap Security Auditor** (`POST /api/v1/network/optical-dwdm-layer1/audit` & `.md`), **NGFW External Dynamic Lists (EDL) & Threat-Intel Feed Security Auditor** (`POST /api/v1/network/threat-intel-edl-security/audit` & `.md`), and upgraded **Unified Enterprise Network & Firewall Security Posture Index** to **62 domains**.
 
