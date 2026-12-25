@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 10.2.0-beta.1 (2026-12-25)
+
+### Highlights
+- **Firewall & Network Enterprise Suite (`v1010-fw-lateral-privlink-sdwan-pci-suite`):**
+  - Windows East-West Lateral Movement (SMB/RDP/WinRM) Perimeter Auditor (`POST /api/v1/network/win-lateral-smb-rdp-winrm-perimeter/audit` + `.md`).
+  - Cloud PrivateLink / Private Endpoints & VPC Service Controls Auditor (`POST /api/v1/network/cloud-privatelink-vpc-service-controls/audit` + `.md`).
+  - SD-WAN Direct Internet Breakout (DIA) & SSE/SWG Cloud Inspection Auditor (`POST /api/v1/network/sdwan-dia-sse-cloud-inspection/audit` + `.md`).
+  - Payment HSM & PCI-DSS CDE Network Segmentation Auditor (`POST /api/v1/network/pci-cde-hsm-network-segmentation/audit` + `.md`).
+
 ## 10.1.0-beta.1 (2026-12-25)
 
 ### Highlights
