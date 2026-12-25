@@ -2876,3 +2876,178 @@ def api_ops_vendor_ticket_diagnostics(request: Request):
             headers={"Content-Disposition": 'attachment; filename="mmit-vendor-ticket-diagnostics.md"'},
         )
     return JSONResponse(rep)
+
+
+# ── v0.87: Teaming Agreement, FAR 52.219-14 Workshare & FAR 9.5 OCI Compliance Auditor ──
+
+def build_teaming_oci_audit(opp_id: int | None = None) -> dict:
+    """Audit teaming agreements for FAR 52.219-14 workshare limits, SAM UEI/exclusion currency, and expiry/OCI risk."""
+    now = dt.datetime.now(dt.timezone.utc)
+    today = now.date()
+    if opp_id is not None:
+        rows = _safe_rows(
+            "SELECT id, partner_uei, partner_name, opp_id, kind, role, workshare_pct, sb_category, exclusivity, "
+            "signed_date, expires, doc_ref, doc_sha256, status, exclusion_checked_ts FROM teaming WHERE opp_id=? ORDER BY id ASC",
+            (int(opp_id),),
+        )
+    else:
+        rows = _safe_rows(
+            "SELECT id, partner_uei, partner_name, opp_id, kind, role, workshare_pct, sb_category, exclusivity, "
+            "signed_date, expires, doc_ref, doc_sha256, status, exclusion_checked_ts FROM teaming ORDER BY opp_id ASC, id ASC LIMIT 200"
+        )
+
+    findings = []
+    audited = []
+    compliant_n = 0
+    sub_workshare_by_opp: dict[int, float] = {}
+    excl_by_partner: dict[str, set[int]] = {}
+
+    for r in rows:
+        st = str(r.get("status") or "Active").strip()
+        if st.lower() in ("expired", "terminated", "inactive", "cancelled"):
+            continue
+        pname = r.get("partner_name") or f"Partner #{r['id']}"
+        uei = str(r.get("partner_uei") or "").strip()
+        uei_ok = len(uei) == 12 and uei.isalnum()
+        ws = _safe_float(r.get("workshare_pct"))
+        oid = int(r["opp_id"]) if r.get("opp_id") is not None else 0
+        role = str(r.get("role") or "Sub").strip()
+        if role.lower() != "prime":
+            sub_workshare_by_opp[oid] = round(sub_workshare_by_opp.get(oid, 0.0) + ws, 2)
+
+        excl = str(r.get("exclusivity") or "Non-exclusive").strip()
+        if excl.lower().startswith("exclusive") and oid:
+            excl_by_partner.setdefault(pname.lower(), set()).add(oid)
+
+        ex_chk = _parse_iso_date(r.get("exclusion_checked_ts"))
+        excl_ok = bool(ex_chk and (today - ex_chk).days <= 90)
+        signed_ok = bool(str(r.get("signed_date") or "").strip())
+        exp_d = _parse_iso_date(r.get("expires"))
+        days_to_exp = (exp_d - today).days if exp_d else None
+        expiring_soon = (days_to_exp is not None) and (days_to_exp <= 60)
+
+        row_issues = []
+        if not uei_ok:
+            row_issues.append("Missing or invalid 12-char SAM.gov UEI")
+        if not excl_ok:
+            row_issues.append("SAM.gov exclusion check missing or stale (>90d)")
+        if not signed_ok:
+            row_issues.append("Teaming agreement unsigned (missing signed_date)")
+        if expiring_soon:
+            row_issues.append(f"Teaming agreement expires in {days_to_exp}d ({r.get('expires')})")
+
+        ok = len(row_issues) == 0
+        if ok:
+            compliant_n += 1
+        else:
+            for iss in row_issues:
+                findings.append({
+                    "domain": "Teaming Hygiene",
+                    "severity": "high" if ("UEI" in iss or "exclusion" in iss) else "medium",
+                    "subject": pname,
+                    "opp_id": oid or None,
+                    "issue": iss,
+                })
+
+        audited.append({
+            "id": r["id"],
+            "opp_id": oid or None,
+            "partner_name": pname,
+            "partner_uei": uei,
+            "uei_valid": uei_ok,
+            "role": role,
+            "workshare_pct": round(ws, 2),
+            "sb_category": r.get("sb_category") or "",
+            "exclusivity": excl,
+            "signed_date": r.get("signed_date") or "",
+            "expires": r.get("expires") or "",
+            "days_to_expiry": days_to_exp,
+            "exclusion_check_current": excl_ok,
+            "compliant": ok,
+        })
+
+    # FAR 52.219-14 Limitations on Subcontracting (50% cap)
+    workshare_alerts = []
+    for oid, total_sub_ws in sub_workshare_by_opp.items():
+        if total_sub_ws > 50.0:
+            alert = {
+                "opp_id": oid or None,
+                "total_sub_workshare_pct": total_sub_ws,
+                "far_52_219_14_limit_pct": 50.0,
+            }
+            workshare_alerts.append(alert)
+            findings.append({
+                "domain": "FAR 52.219-14 Workshare",
+                "severity": "high",
+                "subject": f"Opportunity #{oid}" if oid else "Unassigned Opportunity",
+                "opp_id": oid or None,
+                "issue": f"Subcontractor workshare totals {total_sub_ws}% (>50% FAR 52.219-14 limit)",
+            })
+
+    # FAR 9.5 Exclusive-Teaming Overlap / OCI check
+    oci_alerts = []
+    for pname_l, oids in excl_by_partner.items():
+        if len(oids) > 1:
+            oci_alerts.append({"partner": pname_l, "opp_ids": sorted(oids)})
+            findings.append({
+                "domain": "FAR 9.5 OCI / Exclusivity",
+                "severity": "medium",
+                "subject": pname_l,
+                "opp_id": None,
+                "issue": f"Exclusive teaming partner spans {len(oids)} opportunities ({sorted(oids)}) — verify FAR 9.5 OCI mitigation",
+            })
+
+    active_n = len(audited)
+    base_pct = (compliant_n / active_n) * 100.0 if active_n > 0 else 100.0
+    penalty = min(40.0, (len(workshare_alerts) * 15.0) + (len(oci_alerts) * 10.0))
+    score = round(max(0.0, base_pct - penalty), 1)
+
+    return {
+        "generated_at": now.strftime("%Y-%m-%d %H:%M:%S UTC"),
+        "opp_id": opp_id,
+        "teaming_score": score,
+        "teaming_grade": _letter_grade(score),
+        "summary": {
+            "active_agreements": active_n,
+            "compliant_agreements": compliant_n,
+            "workshare_alerts": len(workshare_alerts),
+            "oci_exclusivity_alerts": len(oci_alerts),
+            "findings_count": len(findings),
+        },
+        "workshare_alerts": workshare_alerts,
+        "oci_alerts": oci_alerts,
+        "findings": findings[:50],
+        "agreements": audited[:100],
+    }
+
+
+def render_teaming_oci_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    lines = [
+        f"# Teaming Agreement, FAR 52.219-14 Workshare & FAR 9.5 OCI Audit — Grade {rep['teaming_grade']} ({rep['teaming_score']}%)",
+        f"- Generated: {rep['generated_at']}",
+        f"- Active Agreements: {s['compliant_agreements']}/{s['active_agreements']} compliant | Workshare Alerts: {s['workshare_alerts']} | OCI Alerts: {s['oci_exclusivity_alerts']}",
+    ]
+    if rep["findings"]:
+        lines.extend(["", "## Compliance & OCI Findings"])
+        for f in rep["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] **{f['domain']}** ({f['subject']}): {f['issue']}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/teaming-oci-audit")
+def api_contracts_teaming_oci_audit(request: Request):
+    apiq.authenticate(request, "proposals:read")
+    p = request.query_params
+    oid_raw = str(p.get("opp_id") or "").strip()
+    oid = int(oid_raw) if oid_raw.isdigit() else None
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_teaming_oci_audit(opp_id=oid)
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_teaming_oci_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-teaming-oci-audit.md"'},
+        )
+    return JSONResponse(rep)

@@ -27032,6 +27032,74 @@
         ]
       }
     },
+    "/api/v1/contracts/teaming-oci-audit": {
+      "get": {
+        "description": "Audits active teaming agreements for valid 12-char SAM UEI, 90-day exclusion currency, executed signed_date, 60-day expiry warnings, FAR 52.219-14 subcontractor workshare <=50%, and FAR 9.5 exclusive-partner OCI overlap (?opp_id=&format=markdown).",
+        "operationId": "getTeamingOciAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "proposals:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Teaming agreement, FAR 52.219-14 50% workshare limit, SAM.gov exclusion, and FAR 9.5 OCI audit (JSON or Markdown)",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/{kid}/evm": {
       "get": {
         "description": "Returns paginated period-by-period Earned Value Management metrics (BAC, PV/BCWS, EV/BCWP, AC/ACWP, CV, SV, CPI, SPI, EAC, ETC, VAC, TCPI) for a contract.",
@@ -46582,6 +46650,105 @@
           }
         ],
         "summary": "Generate unified CMMC L2 & FedRAMP network/firewall compliance evidence bundle with POA&M items",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/ha-dr/audit": {
+      "post": {
+        "description": "Checks PAN-OS, FortiGate, Junos, pfSense, IOS-XE, VyOS, and MikroTik HA configs for stateful session sync, HA link encryption/auth, interface monitoring, backup heartbeat links, and preemption flap-guards.",
+        "operationId": "auditFirewallHaDrReadiness",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "checks": {
+                      "description": "Per-control HA/DR check outcomes",
+                      "type": "array"
+                    },
+                    "generated_at": {
+                      "description": "UTC ISO timestamp of evaluation",
+                      "type": "string"
+                    },
+                    "ha_detected": {
+                      "description": "Whether High-Availability / VRRP / HSRP / CARP clustering was detected",
+                      "type": "boolean"
+                    },
+                    "ha_failover_ready": {
+                      "description": "Whether the firewall meets hitless HA/DR failover readiness",
+                      "type": "boolean"
+                    },
+                    "ha_grade": {
+                      "description": "HA readiness letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "ha_score": {
+                      "description": "NIST SP 800-34 / CP-10 HA & DR readiness score (0-100)",
+                      "type": "integer"
+                    },
+                    "recommendations": {
+                      "description": "Prioritized HA/DR hardening actions",
+                      "type": "array"
+                    },
+                    "vendor": {
+                      "description": "Detected or specified firewall/router vendor",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit multi-vendor firewall HA/failover/VRRP/HSRP readiness against NIST SP 800-34 & CP-10",
         "tags": [
           "Firewall"
         ]

@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 0.87.0-beta.1 (2026-12-24)
+- Added Teaming Agreement, FAR 52.219-14 Workshare & FAR 9.5 OCI Compliance Auditor (`GET /api/v1/contracts/teaming-oci-audit`, JSON & Markdown) and refreshed Buyer GTM docs through 0.87.
+
 ## 0.86.0-beta.1 (2026-12-24)
 - Added Multi-Vendor Unused, Duplicate & Broad Firewall Object Hygiene Auditor (`POST /api/v1/network/object-hygiene/audit`, `POST /network/object-hygiene/audit.md`).
 
