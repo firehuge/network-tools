@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 17.1.0-beta.1 (2026-12-25) — Privacy DSAR/GDPR/CPRA/HIPAA Breach SLA & eBPF CNI / Service Mesh / WAAP / OOB BMC Isolation Auditors
+
+### Highlights
+- **Data Privacy DSAR / GDPR / CPRA / HIPAA 72h Breach-Notification SLA & Cross-Border SCC/TIA Auditor (`v1660-privacy-dsar-gdpr-cpra-breach-audit`):**
+  - Added enterprise privacy DSAR, 72-hour breach notification SLA, and SCC/TIA transfer compliance auditing with 6 seeded demo programs (`PRV-01`–`PRV-06`).
+- **4 Cloud-Native, API & Out-of-Band Security Auditors (`v1700-fw-milestone-170-mega-suite`, `FWV70A`–`FWV70D`):**
+  - **Kubernetes eBPF CNI (Cilium / Tetragon) Default-Deny NetworkPolicy & L7 Envoy Guard** auditor.
+  - **Service Mesh Zero-Trust (Istio / Linkerd / SPIFFE-SPIRE) Strict mTLS** auditor.
+  - **Enterprise WAAP / API Gateway (OpenAPI Schema / GraphQL / Bot Guard)** auditor.
+  - **Out-of-Band (OOB) Console & BMC (iDRAC / iLO / IPMI) Isolation** auditor.
+
 ## 17.0.0-beta.1 (2026-12-25) — Ed25519-Signed Milestone: 450 Combined Posture Domains & Pillars (350 Server + 100 Network), Cert Pack v14, Insider Threat/DLP & MACsec/NAC/BGP Flowspec
 
 ### Highlights
