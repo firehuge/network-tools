@@ -1368,3 +1368,269 @@ def api_list_backup_restore_tests(
     payload["summary"] = summary
     hdrs = {k: v for k, v in resp.headers.items() if k.lower() not in ("content-length", "content-type")}
     return JSONResponse(payload, headers=hdrs)
+
+
+def audit_backup_restore_resilience(
+    max_job_age_hours: int = 48,
+    max_restore_age_days: int = 30,
+) -> dict:
+    """NIST SP 800-53 CP-9/CP-9(1)/CP-10, ISO 27001 A.8.13 & SOC 2 A1.2 Backup Resilience, TLS Transport & Restore-Verification Auditor."""
+    now_dt = dt.datetime.now(dt.timezone.utc)
+    now_iso = now_dt.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    max_job_age_hours = max(1, min(int(max_job_age_hours or 48), 720))
+    max_restore_age_days = max(1, min(int(max_restore_age_days or 30), 365))
+
+    def _safe_rows(sql: str) -> list:
+        try:
+            return db.q(sql) or []
+        except Exception:
+            return []
+
+    def _parse_iso(ts: str):
+        if not ts:
+            return None
+        s = str(ts).strip().replace("Z", "+00:00")
+        for fmt in (None, "%Y-%m-%d %H:%M:%S", "%Y-%m-%d"):
+            try:
+                d = dt.datetime.fromisoformat(s) if fmt is None else dt.datetime.strptime(s[:19], fmt)
+                return d if d.tzinfo else d.replace(tzinfo=dt.timezone.utc)
+            except Exception:
+                continue
+        return None
+
+    sources = _safe_rows("SELECT id, name, vendor, url, verify_tls, enabled FROM backup_sources ORDER BY id")
+    jobs = _safe_rows("SELECT id, source_id, name, target, status, last_run FROM backup_jobs ORDER BY id")
+    restores = _safe_rows(
+        "SELECT id, org_id, backup_name, status, integrity_ok, parity_status, audit_chain_status, created_at "
+        "FROM backup_restore_tests ORDER BY id DESC"
+    )
+    schedules = _safe_rows(
+        "SELECT org_id, enabled, cadence, alert_on_failure, last_status, last_run_at FROM backup_restore_schedules ORDER BY org_id"
+    )
+
+    findings: list[dict] = []
+    penalty = 0
+
+    def _add(severity: str, control: str, code: str, resource: str, detail: str, remediation: str):
+        nonlocal penalty
+        weights = {"critical": 15, "high": 10, "medium": 5, "low": 2}
+        penalty += weights.get(severity, 2)
+        findings.append(
+            {
+                "severity": severity,
+                "control": control,
+                "code": code,
+                "resource": resource,
+                "detail": detail,
+                "remediation": remediation,
+            }
+        )
+
+    # 1. Backup Source TLS Verification (SC-8 / CP-9)
+    unverified_tls_sources = 0
+    for src in sources:
+        if int(src.get("enabled") or 0) == 1 and int(src.get("verify_tls") or 0) == 0:
+            unverified_tls_sources += 1
+            _add(
+                "high",
+                "NIST SC-8 / CP-9",
+                "BACKUP_SOURCE_TLS_UNVERIFIED",
+                f"backup-source-{src['id']}:{src.get('name') or 'source'}",
+                f"Enabled backup source '{src.get('name')}' ({src.get('vendor') or 'generic'}) disables TLS certificate verification.",
+                "Enable TLS verification and pin trusted CA certificate for backup repository connections.",
+            )
+
+    # 2. Backup Job Execution Health & Freshness (CP-9 / SOC 2 A1.2)
+    failed_jobs = 0
+    stale_jobs = 0
+    for job in jobs:
+        st = str(job.get("status") or "").strip().lower()
+        jlabel = f"backup-job-{job['id']}:{job.get('name') or job.get('target') or 'job'}"
+        if st in ("failed", "error", "critical"):
+            failed_jobs += 1
+            _add(
+                "critical",
+                "NIST CP-9 / SOC 2 A1.2",
+                "BACKUP_JOB_FAILED",
+                jlabel,
+                f"Backup job '{job.get('name')}' for target '{job.get('target')}' is in '{st}' state.",
+                "Investigate backup job failure logs, resolve storage/auth issues, and verify a clean full backup.",
+            )
+        dt_run = _parse_iso(job.get("last_run") or "")
+        age_h = ((now_dt - dt_run).total_seconds() / 3600.0) if dt_run else None
+        if age_h is None or age_h > max_job_age_hours:
+            stale_jobs += 1
+            _add(
+                "high",
+                "NIST CP-9 / ISO 27001 A.8.13",
+                "BACKUP_JOB_STALE",
+                jlabel,
+                f"Backup job '{job.get('name')}' last ran {round(age_h, 1) if age_h is not None else 'never'}h ago (threshold {max_job_age_hours}h).",
+                "Confirm backup scheduler health and ensure backups meet RPO cadence.",
+            )
+
+    # 3. Restore-Test Verification, Parity & Audit Hash-Chain (CP-9(1) / AU-9)
+    failed_restores = 0
+    broken_chains = 0
+    newest_pass_dt = None
+    for r in restores:
+        rst = str(r.get("status") or "").strip().lower()
+        int_ok = int(r.get("integrity_ok") or 0)
+        par = str(r.get("parity_status") or "").strip().lower()
+        achain = str(r.get("audit_chain_status") or "").strip().lower()
+        rlabel = f"restore-test-{r['id']}:{r.get('backup_name') or 'backup'}"
+
+        if rst not in ("pass", "passed", "ok", "success") or int_ok == 0 or par == "fail":
+            failed_restores += 1
+            _add(
+                "critical",
+                "NIST CP-9(1) / CP-10",
+                "BACKUP_RESTORE_INTEGRITY_FAILED",
+                rlabel,
+                f"Restore test for '{r.get('backup_name')}' failed verification (status={rst}, integrity_ok={int_ok}, parity={par}).",
+                "Quarantine corrupt backup artifact, verify storage media health, and re-run restore drill on latest clean snapshot.",
+            )
+        else:
+            dt_c = _parse_iso(r.get("created_at") or "")
+            if dt_c and (newest_pass_dt is None or dt_c > newest_pass_dt):
+                newest_pass_dt = dt_c
+
+        if achain in ("fail", "failed", "broken", "tampered", "invalid"):
+            broken_chains += 1
+            _add(
+                "critical",
+                "NIST AU-9 / CP-9(1)",
+                "BACKUP_RESTORE_AUDIT_CHAIN_BROKEN",
+                rlabel,
+                f"Restored backup '{r.get('backup_name')}' failed immutable audit hash-chain check ({achain}).",
+                "Trigger incident response review for potential backup tampering and verify immutable WORM retention.",
+            )
+
+    stale_restore_drill = 0
+    if restores:
+        if newest_pass_dt is None or (now_dt - newest_pass_dt).days > max_restore_age_days:
+            stale_restore_drill = 1
+            age_d = (now_dt - newest_pass_dt).days if newest_pass_dt else "none"
+            _add(
+                "high",
+                "NIST CP-9(1) / SOC 2 A1.2",
+                "BACKUP_RESTORE_TEST_STALE",
+                "restore-drills:latest",
+                f"No passing backup restore verification drill within the last {max_restore_age_days} days (latest pass age: {age_d}).",
+                "Execute a non-destructive restore verification drill and archive SHA-256 CP-9 evidence.",
+            )
+
+    # 4. Automated Restore-Test Schedule Coverage (CP-9(1))
+    disabled_schedules = 0
+    alerts_off_schedules = 0
+    for sc in schedules:
+        if int(sc.get("enabled") or 0) == 0 or str(sc.get("cadence") or "").strip().lower() == "disabled":
+            disabled_schedules += 1
+            _add(
+                "medium",
+                "NIST CP-9(1)",
+                "BACKUP_RESTORE_SCHEDULE_DISABLED",
+                f"org-{sc.get('org_id')}:restore-schedule",
+                f"Automated backup restore-verification schedule for org {sc.get('org_id')} is disabled.",
+                "Enable weekly or monthly automated non-destructive restore verification.",
+            )
+        elif int(sc.get("alert_on_failure") or 0) == 0:
+            alerts_off_schedules += 1
+            _add(
+                "low",
+                "NIST CP-9(1) / SI-4",
+                "BACKUP_RESTORE_ALERTS_OFF",
+                f"org-{sc.get('org_id')}:restore-schedule",
+                f"Automated restore schedule for org {sc.get('org_id')} has failure alerting disabled.",
+                "Enable alert_on_failure so restore regressions page operations immediately.",
+            )
+
+    score = max(0, min(100, 100 - penalty))
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    sev_counts = {
+        s: sum(1 for f in findings if f["severity"] == s)
+        for s in ("critical", "high", "medium", "low")
+    }
+
+    return {
+        "audited_at": now_iso,
+        "frameworks": [
+            "NIST SP 800-53 CP-9 / CP-9(1) / CP-10 / AU-9",
+            "ISO 27001 A.8.13 (Information Backup & Restore Testing)",
+            "SOC 2 A1.2 (Backup & Recovery Resilience)",
+        ],
+        "thresholds": {
+            "max_job_age_hours": max_job_age_hours,
+            "max_restore_age_days": max_restore_age_days,
+        },
+        "summary": {
+            "score": score,
+            "grade": grade,
+            "backup_sources_total": len(sources),
+            "unverified_tls_sources": unverified_tls_sources,
+            "backup_jobs_total": len(jobs),
+            "failed_jobs": failed_jobs,
+            "stale_jobs": stale_jobs,
+            "restore_tests_total": len(restores),
+            "failed_restores": failed_restores,
+            "broken_audit_chains": broken_chains,
+            "stale_restore_drill": stale_restore_drill,
+            "schedules_total": len(schedules),
+            "disabled_schedules": disabled_schedules,
+            "alerts_off_schedules": alerts_off_schedules,
+            "findings_total": len(findings),
+            "severity_counts": sev_counts,
+        },
+        "findings": findings,
+    }
+
+
+def _backup_restore_resilience_markdown(report: dict) -> str:
+    s = report["summary"]
+    lines = [
+        "# Backup Resilience, TLS Transport & Restore-Verification Audit",
+        "",
+        f"- **Audited At:** {report['audited_at']}",
+        f"- **Score:** {s['score']}/100 (Grade {s['grade']})",
+        f"- **Backup Sources:** {s['backup_sources_total']} total ({s['unverified_tls_sources']} TLS-unverified)",
+        f"- **Backup Jobs:** {s['backup_jobs_total']} total ({s['failed_jobs']} failed, {s['stale_jobs']} stale)",
+        f"- **Restore Tests:** {s['restore_tests_total']} total ({s['failed_restores']} failed, {s['broken_audit_chains']} broken audit chains, stale_drill={s['stale_restore_drill']})",
+        f"- **Automated Schedules:** {s['schedules_total']} total ({s['disabled_schedules']} disabled, {s['alerts_off_schedules']} alerts off)",
+        f"- **Findings:** {s['findings_total']} total (critical: {s['severity_counts']['critical']}, high: {s['severity_counts']['high']}, medium: {s['severity_counts']['medium']}, low: {s['severity_counts']['low']})",
+        "",
+        "## Findings",
+        "",
+        "| Severity | Control | Code | Resource | Detail |",
+        "|---|---|---|---|---|",
+    ]
+    for f in report["findings"]:
+        lines.append(f"| {f['severity']} | {f['control']} | {f['code']} | {f['resource']} | {f['detail']} |")
+    if not report["findings"]:
+        lines.append("| clean | CP-9 / A.8.13 | CLEAN | backups | Zero backup resilience, TLS transport, or restore-verification findings |")
+    return chr(10).join(lines) + chr(10)
+
+
+@router.get("/api/v1/compliance/backup-restore-resilience-audit")
+def api_backup_restore_resilience_audit(
+    request: Request,
+    max_job_age_hours: int = 48,
+    max_restore_age_days: int = 30,
+    format: str = "json",
+):
+    from fastapi.responses import PlainTextResponse
+    from ..main import require
+
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        u = user(request)
+        require(u, "Admin", "ISSO", "Auditor", "Server", "Network")
+
+    report = audit_backup_restore_resilience(
+        max_job_age_hours=max_job_age_hours,
+        max_restore_age_days=max_restore_age_days,
+    )
+    if str(format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_backup_restore_resilience_markdown(report), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(report)

@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 3.0.0-beta.1 (2026-12-25)
+- **Ed25519-signed Milestone Release (`mmit-v3.0.0-beta.1`)**.
+- Added IoT, BMS & Medical-Device Profiling & NAC Security Auditor (`POST /api/v1/network/iot-nac-profiling/audit` & `.md`, NIST SP 800-213) and upgraded Unified Enterprise Network Posture Index to **37 domains**.
+- Added Data Center Storage Network (SAN, iSCSI, Fibre Channel & NVMe-oF) Security Auditor (`POST /api/v1/network/san-storage-network/audit` & `.md`, NIST SP 800-209).
+- Added Backup Transport TLS, Job Freshness, Restore Integrity, Audit Hash-Chain Parity & Automated Drill Schedule Auditor (`GET /api/v1/compliance/backup-restore-resilience-audit`, NIST CP-9/CP-10/AU-9, ISO 27001 A.8.13, SOC 2 A1.2).
+
 ## 2.9.0-beta.1 (2026-12-25)
 - Upgraded Unified Enterprise Server Posture Index (`GET /api/v1/compliance/enterprise-server-posture`) to 24 pillars (adding `tenancy_rbac_isolation`) plus any concurrent Admin/Firewall lane updates.
 

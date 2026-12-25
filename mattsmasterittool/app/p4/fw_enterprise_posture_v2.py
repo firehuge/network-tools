@@ -1,6 +1,6 @@
-"""Unified 35-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Posture Index.
+"""Unified 37-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Posture Index.
 
-Aggregates all 35 MMIT multi-vendor network and firewall security auditors into a single
+Aggregates all 37 MMIT multi-vendor network and firewall security auditors into a single
 boardroom-ready executive posture index (supporting either a unified config export,
 a domain subset, or per-domain exports via `configs_by_domain`):
 1. Zero-Trust Micro-Segmentation (NIST SP 800-207)
@@ -68,6 +68,8 @@ from . import (
     fw_ntp_time_security,
     fw_rule_decommission,
     fw_wan_cloud_interconnect,
+    fw_iot_nac_profiling,
+    fw_oob_bastion_console,
     fw_ztna_remote_access,
 )
 from .apiq import ApiError
@@ -136,6 +138,8 @@ _DOMAIN_REGISTRY: list[tuple[str, str, Callable[[str, str], dict[str, Any]], str
     ("wan_cloud_interconnect", "Direct Connect, ExpressRoute & MPLS WAN (NIST SC-7/SC-8)", lambda t, v: fw_wan_cloud_interconnect.audit_wan_cloud_interconnect(t, vendor=v), "wan_interconnect_score", "tic3_wan_ready"),
     ("rule_decommission", "Rule Hit-Count & Stale-Policy Decommission (PCI 1.2.7)", lambda t, v: fw_rule_decommission.audit_rule_decommission(t, vendor=v), "lifecycle_score", "pci_recert_ready"),
     ("ntp_time_security", "NTP, NTS & Forensic Time-Sync Security (NIST AU-8)", lambda t, v: fw_ntp_time_security.audit_ntp_time_security(t, vendor=v), "time_sync_score", "nist_au8_ready"),
+    ("oob_bastion_console", "OOB Console, BMC/IPMI VLAN & SSH Bastion (NIST AC-17)", lambda t, v: fw_oob_bastion_console.audit_oob_bastion_console(t, vendor=v), "oob_security_score", "nist_ac17_oob_ready"),
+    ("iot_nac_profiling", "IoT, BMS & Medical-Device NAC Profiling (NIST 800-213)", lambda t, v: fw_iot_nac_profiling.audit_iot_nac_profiling(t, vendor=v), "iot_nac_score", "nist_800_213_ready"),
 ]
 
 _DOMAIN_MAP = {row[0]: row for row in _DOMAIN_REGISTRY}
@@ -148,7 +152,7 @@ def build_enterprise_network_posture(
     domains: list[str] | None = None,
     configs_by_domain: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    """Run up to 35 multi-vendor network/firewall security auditors and return a unified posture index."""
+    """Run up to 37 multi-vendor network/firewall security auditors and return a unified posture index."""
     base_text = (config_text or "").strip()
     by_dom = {str(k).strip().lower(): str(v or "").strip() for k, v in (configs_by_domain or {}).items() if str(v or "").strip()}
 
@@ -216,7 +220,7 @@ def build_enterprise_network_posture(
 
 def render_enterprise_network_posture_markdown(res: dict[str, Any]) -> str:
     lines = [
-        "# Unified 35-Domain Enterprise Network & Firewall Security Posture Index",
+        "# Unified 37-Domain Enterprise Network & Firewall Security Posture Index",
         "",
         f"- **Overall Posture Score:** **{res['overall_score']} / 100 ({res['overall_grade']})** across `{res['domains_evaluated']}` domains",
         f"- **Enterprise Ready:** `{'YES' if res['enterprise_ready'] else 'NO'}` | **Passing Domains:** `{res['ready_domains']}` | **At-Risk (<80):** `{res['at_risk_domains']}`",
@@ -268,7 +272,7 @@ async def ui_network_enterprise_posture_md(request: Request, u=Depends(user)):
         str(form.get("config_text") or ""),
         vendor=str(form.get("vendor") or ""),
     )
-    audit(u, f"Exported 35-Domain Enterprise Network Posture Index ({res['overall_score']}/100, {res['domains_evaluated']} domains)")
+    audit(u, f"Exported 37-Domain Enterprise Network Posture Index ({res['overall_score']}/100, {res['domains_evaluated']} domains)")
     return Response(
         render_enterprise_network_posture_markdown(res),
         media_type="text/markdown; charset=utf-8",
