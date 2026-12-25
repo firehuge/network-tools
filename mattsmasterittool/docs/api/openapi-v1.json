@@ -182188,6 +182188,112 @@
         ]
       }
     },
+    "/api/v1/network/cleartext-pop3-imap-telnet-fw-sec/audit": {
+      "post": {
+        "operationId": "auditCleartextPop3ImapTelnetFwSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "device_name": {
+                      "description": "Firewall or security gateway hostname",
+                      "type": "string"
+                    },
+                    "egress_legacy_mail_logged": {
+                      "description": "True when denied TCP 23/110/143 attempts are forwarded to SIEM",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "List of remediation findings for failing controls",
+                      "type": "array"
+                    },
+                    "grade": {
+                      "description": "Letter grade A through F",
+                      "type": "string"
+                    },
+                    "imap_tcp143_blocked": {
+                      "description": "True when TCP 143 cleartext IMAP is denied and IMAPS 993 is enforced",
+                      "type": "boolean"
+                    },
+                    "pop3_tcp110_blocked": {
+                      "description": "True when TCP 110 cleartext POP3 is denied across perimeter and campus zones",
+                      "type": "boolean"
+                    },
+                    "risk_level": {
+                      "description": "Calculated risk level (low, medium, high, critical)",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Compliance score from 0 to 100",
+                      "type": "integer"
+                    },
+                    "starttls_downgrade_stripped": {
+                      "description": "True when IPS/DPI blocks plaintext AUTH and STARTTLS downgrade attempts",
+                      "type": "boolean"
+                    },
+                    "telnet_tcp23_blocked": {
+                      "description": "True when TCP 23 Telnet is blocked globally in favor of SSHv2",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit perimeter and campus firewalls for RFC 8314 cleartext POP3 TCP 110, IMAP TCP 143, and Telnet TCP 23 blocking, enforcing implicit TLS ports 995/993 and SSHv2 with zero plaintext credential traversal",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/cloud-dx-er-interconnect-macsec/audit": {
       "post": {
         "description": "Evaluates dedicated private cloud interconnect security and resilience against NIST SP 800-53 SC-8/CP-8 and Well-Architected Guidance.",
@@ -199577,6 +199683,112 @@
         ]
       }
     },
+    "/api/v1/network/http-decomp-bomb-cwe409-sec/audit": {
+      "post": {
+        "operationId": "auditHttpDecompBombCwe409Sec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "archive_upload_zipbomb_inspected": {
+                      "description": "True when uploaded archives are scanned for zip-bomb expansion",
+                      "type": "boolean"
+                    },
+                    "decomp_bomb_telemetry_logged": {
+                      "description": "True when aborted CWE-409 decompression-bomb attempts are logged to SIEM",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "List of remediation findings for failing controls",
+                      "type": "array"
+                    },
+                    "gateway_name": {
+                      "description": "Edge WAF or reverse proxy hostname",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Letter grade A through F",
+                      "type": "string"
+                    },
+                    "inflation_ratio_capped": {
+                      "description": "True when decompression inflation ratio is capped at the WAF",
+                      "type": "boolean"
+                    },
+                    "max_inflated_bytes_enforced": {
+                      "description": "True when a hard maximum decompressed byte limit aborts with HTTP 413",
+                      "type": "boolean"
+                    },
+                    "nested_content_encoding_blocked": {
+                      "description": "True when stacked/nested Content-Encoding headers are rejected",
+                      "type": "boolean"
+                    },
+                    "risk_level": {
+                      "description": "Calculated risk level (low, medium, high, critical)",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Compliance score from 0 to 100",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit edge WAFs and reverse proxies for CWE-409 HTTP decompression bomb and zip-bomb defenses, enforcing inflation ratio caps, maximum decompressed byte ceilings, single-layer Content-Encoding, and streaming abort circuit breakers",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/http-deserialization-cwe502-sec/audit": {
       "post": {
         "operationId": "auditHttpDeserializationCwe502Sec",
@@ -200919,6 +201131,112 @@
         ]
       }
     },
+    "/api/v1/network/http-race-toctou-cwe362-sec/audit": {
+      "post": {
+        "operationId": "auditHttpRaceToctouCwe362Sec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "duplicate_nonce_replay_blocked": {
+                      "description": "True when one-time nonces or If-Match ETags prevent replay races",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "List of remediation findings for failing controls",
+                      "type": "array"
+                    },
+                    "gateway_name": {
+                      "description": "Edge WAF or API gateway hostname",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Letter grade A through F",
+                      "type": "string"
+                    },
+                    "h2_single_packet_burst_mitigated": {
+                      "description": "True when HTTP/2 single-packet multi-stream burst attacks are mitigated",
+                      "type": "boolean"
+                    },
+                    "idempotency_key_enforced": {
+                      "description": "True when Idempotency-Key deduplication is enforced on sensitive mutations",
+                      "type": "boolean"
+                    },
+                    "per_session_concurrency_capped": {
+                      "description": "True when per-session concurrent mutation requests are serialized or capped",
+                      "type": "boolean"
+                    },
+                    "race_burst_telemetry_logged": {
+                      "description": "True when sub-10ms race-burst attempts are logged to SIEM",
+                      "type": "boolean"
+                    },
+                    "risk_level": {
+                      "description": "Calculated risk level (low, medium, high, critical)",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Compliance score from 0 to 100",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit edge WAFs and API gateways for CWE-362/CWE-367 race condition and HTTP/2 single-packet attack defenses, enforcing Idempotency-Key validation, per-session concurrency locks, and burst de-multiplexing",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/http-range-rfc9110-amp-sec/audit": {
       "post": {
         "operationId": "auditHttpRangeRfc9110AmpSec",
@@ -201620,6 +201938,112 @@
           }
         ],
         "summary": "Audit edge WAFs and CDNs for CWE-79 XSS defenses, blocking script/SVG/MathML event-handler payloads, javascript:/data:text/html URIs, enforcing X-Content-Type-Options: nosniff, and pinning explicit UTF-8 Content-Type headers",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/http-xssi-jsonp-cwe829-sec/audit": {
+      "post": {
+        "operationId": "auditHttpXssiJsonpCwe829Sec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "corp_same_origin_enforced": {
+                      "description": "True when Cross-Origin-Resource-Policy: same-origin protects sensitive endpoints",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "List of remediation findings for failing controls",
+                      "type": "array"
+                    },
+                    "gateway_name": {
+                      "description": "Edge WAF or reverse proxy hostname",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Letter grade A through F",
+                      "type": "string"
+                    },
+                    "jsonp_callbacks_disabled": {
+                      "description": "True when legacy JSONP callback parameters are blocked on authenticated APIs",
+                      "type": "boolean"
+                    },
+                    "nosniff_header_enforced": {
+                      "description": "True when X-Content-Type-Options: nosniff is enforced on API responses",
+                      "type": "boolean"
+                    },
+                    "risk_level": {
+                      "description": "Calculated risk level (low, medium, high, critical)",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Compliance score from 0 to 100",
+                      "type": "integer"
+                    },
+                    "sec_fetch_dest_script_blocked": {
+                      "description": "True when cross-site Sec-Fetch-Dest: script requests to APIs are rejected",
+                      "type": "boolean"
+                    },
+                    "xssi_probe_telemetry_logged": {
+                      "description": "True when XSSI and JSONP probing attempts are logged to SIEM",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit edge WAFs and reverse proxies for CWE-829 XSSI and JSONP callback hijacking defenses, enforcing nosniff, CORP same-origin, Sec-Fetch-Dest script blocking on API JSON, and JSONP callback deprecation",
         "tags": [
           "Firewall"
         ]

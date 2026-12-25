@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 25.8.0-beta.1 (2026-12-25)
+
+### Highlights
+- **Milestone 145th Enterprise Firewall Suite `FWV145A`–`FWV145D` (`v2550-fw-pop3telnet-race362-xssi829-decomp409-suite`):**
+  - Added Cleartext POP3 (`TCP 110`) / IMAP (`143`) / Telnet (`23`, `RFC 8314`) FW, HTTP Race/TOCTOU (`CWE-362`) & HTTP/2 Single-Packet Attack WAF, XSSI & JSONP Callback (`CWE-829`) WAF, and GZIP/Brotli/Zstd Decompression Bomb (`CWE-409`) WAF guards.
+
 ## 25.7.0-beta.1 (2026-12-25)
 
 ### Highlights
