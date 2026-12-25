@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 2.6.0-beta.1 (2026-12-25)
+- Added Cloud Direct Connect, ExpressRoute, Interconnect & MPLS WAN Peering Security Auditor (`POST /api/v1/network/wan-cloud-interconnect/audit` & `.md`, NIST SC-7/SC-8 & CISA TIC 3.0).
+- Added NIST SC-12/SC-17 & CA/B Forum 47-Day TLS ACR Certificate Automation Readiness Auditor (`GET /api/v1/sbom/acr-cert-automation-audit`, JSON & Markdown).
+- Added NIST RA-5/SI-2/SC-13, CISA BOD 22-01 (KEV), FIRST EPSS & CIS SSH Host-Key Hygiene Auditor (`GET /api/v1/compliance/vuln-scan-hostkey-audit`, JSON & Markdown).
+
 ## 2.5.0-beta.1 (2026-12-25)
 - Upgraded Enterprise Certification Pack (`GET /api/v1/exec/enterprise-certification-pack`) attestation manifest from 26 to 67 live endpoints with live GovCon metrics, and refreshed `docs/GOVCON-CAPTURE-TO-DELIVERY.md`, `docs/EXECUTIVE-OVERVIEW.md`, `docs/COMPETITIVE-BATTLECARD.md`, and `docs/TESTING-MATRIX.md`.
 - Signed milestone release consolidating `2.1.0-beta.1` through `2.5.0-beta.1` (32-domain network posture & auditors, 20-pillar server posture & cloud/token/endpoint hygiene auditors, and DFARS/CIRCIA/SEC 8-K cyber incident SLA auditor).

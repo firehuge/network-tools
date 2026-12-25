@@ -3932,3 +3932,205 @@ def api_token_webhook_audit(
     if str(format or "").lower() in ("md", "markdown"):
         return PlainTextResponse(_api_token_webhook_markdown(report), media_type="text/markdown; charset=utf-8")
     return JSONResponse(report)
+
+
+def audit_vuln_scan_hostkey(
+    epss_threshold: float = 0.5,
+) -> dict:
+    """NIST SP 800-53 RA-5/SI-2/SC-13, CISA BOD 22-01 (KEV) & EPSS Vulnerability Scanner & SSH Host-Key Hygiene Auditor."""
+    from datetime import datetime, timezone
+
+    now = datetime.now(timezone.utc)
+    now_iso = now.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    try:
+        epss_threshold = max(0.05, min(float(epss_threshold), 1.0))
+    except Exception:
+        epss_threshold = 0.5
+
+    def _safe_rows(sql: str) -> list:
+        try:
+            return q(sql) or []
+        except Exception:
+            return []
+
+    vfindings = _safe_rows(
+        "SELECT id, asset_id, cve, pkg, installed, fixed, cvss, epss, kev, status FROM vs_findings ORDER BY id"
+    )
+    vruns = _safe_rows(
+        "SELECT id, started, finished, targets, ok, failed FROM vs_runs ORDER BY id DESC LIMIT 20"
+    )
+    hostkeys = _safe_rows(
+        "SELECT host, keytype, fp, first_seen FROM vs_hostkeys ORDER BY host"
+    )
+
+    findings: list[dict] = []
+    penalty = 0
+
+    def _add(severity: str, control: str, code: str, resource: str, detail: str, remediation: str):
+        nonlocal penalty
+        weights = {"critical": 15, "high": 10, "medium": 5, "low": 2}
+        penalty += weights.get(severity, 2)
+        findings.append(
+            {
+                "severity": severity,
+                "control": control,
+                "code": code,
+                "resource": resource,
+                "detail": detail,
+                "remediation": remediation,
+            }
+        )
+
+    # 1. Open KEV, Critical CVSS & High-EPSS Vulnerability Findings (RA-5 / SI-2 / BOD 22-01)
+    open_kev = 0
+    open_crit = 0
+    open_high_epss = 0
+    for vf in vfindings:
+        st = str(vf.get("status") or "Open").strip().lower()
+        if st in ("closed", "fixed", "resolved", "mitigated", "false_positive", "accepted"):
+            continue
+        res_name = f"asset-{vf.get('asset_id')}:{vf.get('pkg')}/{vf.get('cve')}"
+        cvss = float(vf.get("cvss") or 0.0)
+        epss = float(vf.get("epss") or 0.0)
+        kev = int(vf.get("kev") or 0)
+        fix_txt = f" (fixed in {vf.get('fixed')})" if vf.get("fixed") else ""
+        if kev:
+            open_kev += 1
+            _add(
+                "critical",
+                "RA-5 / CISA BOD 22-01",
+                "VULN_OPEN_KEV",
+                res_name,
+                f"Open CISA KEV vulnerability {vf.get('cve')} on {vf.get('pkg')} {vf.get('installed')}{fix_txt}.",
+                "Patch or isolate affected host immediately within BOD 22-01 remediation window.",
+            )
+        elif cvss >= 9.0:
+            open_crit += 1
+            _add(
+                "critical",
+                "RA-5 / SI-2",
+                "VULN_OPEN_CRITICAL_CVSS",
+                res_name,
+                f"Open Critical vulnerability {vf.get('cve')} (CVSS {cvss}) on {vf.get('pkg')} {vf.get('installed')}{fix_txt}.",
+                "Prioritize emergency patching within 15-day critical SLA.",
+            )
+        elif epss >= epss_threshold:
+            open_high_epss += 1
+            _add(
+                "high",
+                "RA-5 / EPSS",
+                "VULN_HIGH_EPSS_EXPLOIT_RISK",
+                res_name,
+                f"Open vulnerability {vf.get('cve')} on {vf.get('pkg')} has high EPSS exploitation probability ({round(epss * 100, 1)}% >= {round(epss_threshold * 100, 1)}%).",
+                "Accelerate remediation ahead of CVSS-only queue based on active exploit likelihood.",
+            )
+
+    # 2. Scanner Coverage & Run Failures (RA-5 / CA-7)
+    runs_with_failures = 0
+    for vr in vruns:
+        failed_cnt = int(vr.get("failed") or 0)
+        if failed_cnt > 0:
+            runs_with_failures += 1
+            _add(
+                "medium",
+                "RA-5 / CA-7",
+                "VULN_SCAN_RUN_FAILURES",
+                f"scan-run-{vr['id']}",
+                f"Vulnerability scan run #{vr['id']} failed on {failed_cnt}/{vr.get('targets')} target(s).",
+                "Verify SSH/agent credentials and network reachability for failed scan targets.",
+            )
+
+    # 3. SSH Host-Key Cryptographic Hygiene (SC-13 / CIS SSH Benchmark)
+    weak_hostkeys = 0
+    WEAK_KEYTYPES = ("ssh-dss", "dsa", "ssh-rsa", "rsa")
+    for hk in hostkeys:
+        kt = str(hk.get("keytype") or "").strip().lower()
+        if kt in WEAK_KEYTYPES or "dss" in kt or kt == "ssh-rsa":
+            weak_hostkeys += 1
+            _add(
+                "high",
+                "SC-13 / SC-8",
+                "SSH_HOSTKEY_WEAK_ALGO",
+                f"host:{hk.get('host')}",
+                f"Host '{hk.get('host')}' advertises deprecated/weak SSH host key type '{hk.get('keytype')}'.",
+                "Regenerate SSH host keys using ssh-ed25519 (or rsa-sha2-512) and disable legacy DSA/SHA-1 host keys.",
+            )
+
+    score = max(0, min(100, 100 - penalty))
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    sev_counts = {
+        s: sum(1 for f in findings if f["severity"] == s)
+        for s in ("critical", "high", "medium", "low")
+    }
+
+    return {
+        "audited_at": now_iso,
+        "frameworks": [
+            "NIST SP 800-53 RA-5 / SI-2 / SC-8 / SC-13 / CA-7",
+            "CISA BOD 22-01 (Known Exploited Vulnerabilities)",
+            "FIRST EPSS & CIS SSH Cryptographic Hardening",
+        ],
+        "thresholds": {
+            "epss_threshold": epss_threshold,
+        },
+        "summary": {
+            "score": score,
+            "grade": grade,
+            "vuln_findings_total": len(vfindings),
+            "open_kev": open_kev,
+            "open_critical_cvss": open_crit,
+            "open_high_epss": open_high_epss,
+            "scan_runs_checked": len(vruns),
+            "scan_runs_with_failures": runs_with_failures,
+            "ssh_hostkeys_total": len(hostkeys),
+            "ssh_hostkeys_weak": weak_hostkeys,
+            "findings_total": len(findings),
+            "severity_counts": sev_counts,
+        },
+        "findings": findings,
+    }
+
+
+def _vuln_scan_hostkey_markdown(report: dict) -> str:
+    s = report["summary"]
+    lines = [
+        "# Vulnerability Scanner SLA (KEV/CVSS/EPSS) & SSH Host-Key Hygiene Audit",
+        "",
+        f"- **Audited At:** {report['audited_at']}",
+        f"- **Score:** {s['score']}/100 (Grade {s['grade']})",
+        f"- **Open Vulnerabilities:** {s['vuln_findings_total']} tracked ({s['open_kev']} open KEV, {s['open_critical_cvss']} open critical CVSS, {s['open_high_epss']} high EPSS)",
+        f"- **Scan Coverage:** {s['scan_runs_checked']} recent runs ({s['scan_runs_with_failures']} with failed targets)",
+        f"- **SSH Host Keys:** {s['ssh_hostkeys_total']} observed ({s['ssh_hostkeys_weak']} weak/deprecated algorithms)",
+        f"- **Findings:** {s['findings_total']} total (critical: {s['severity_counts']['critical']}, high: {s['severity_counts']['high']}, medium: {s['severity_counts']['medium']}, low: {s['severity_counts']['low']})",
+        "",
+        "## Findings",
+        "",
+        "| Severity | Control | Code | Resource | Detail |",
+        "|---|---|---|---|---|",
+    ]
+    for f in report["findings"]:
+        lines.append(f"| {f['severity']} | {f['control']} | {f['code']} | {f['resource']} | {f['detail']} |")
+    if not report["findings"]:
+        lines.append("| clean | RA-5/SC-13 | CLEAN | vulnscan | Zero KEV/critical vulnerability, scan failure, or weak SSH host-key findings |")
+    return chr(10).join(lines) + chr(10)
+
+
+@router.get("/api/v1/compliance/vuln-scan-hostkey-audit")
+def api_vuln_scan_hostkey_audit(
+    request: Request,
+    epss_threshold: float = 0.5,
+    format: str = "json",
+):
+    from . import apiq
+
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        u = user(request)
+        require(u, *VIEW)
+
+    report = audit_vuln_scan_hostkey(epss_threshold=epss_threshold)
+    if str(format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_vuln_scan_hostkey_markdown(report), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(report)

@@ -4190,3 +4190,247 @@ def api_cloud_posture_evidence_audit(
     if str(format or "").lower() in ("md", "markdown"):
         return PlainTextResponse(_cloud_posture_evidence_markdown(report), media_type="text/markdown; charset=utf-8")
     return JSONResponse(report)
+
+
+def audit_acr_cert_automation(
+    ct_warn_days: int = 30,
+) -> dict:
+    """NIST SP 800-53 SC-12/SC-17/CM-3/CM-8 & CA/B Forum 47-Day Automated Certificate Renewal (ACR) & CT Shadow-Cert Auditor."""
+    from datetime import datetime, timezone
+
+    now = datetime.now(timezone.utc)
+    now_iso = now.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    ct_warn_days = max(1, min(int(ct_warn_days or 30), 365))
+
+    def _safe_rows(sql: str) -> list:
+        try:
+            return q(sql) or []
+        except Exception:
+            return []
+
+    def _parse_ts(val: str):
+        s = str(val or "").strip()
+        if not s:
+            return None
+        try:
+            if len(s) == 10 and s[4] == "-" and s[7] == "-":
+                return datetime.fromisoformat(s + "T23:59:59+00:00")
+            dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
+            return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+        except Exception:
+            return None
+
+    ct_rows = _safe_rows(
+        "SELECT id, domain, common_name, issuer, not_after, tracked_in_cmdb FROM cert_ct_discoveries ORDER BY id"
+    )
+    milestones = _safe_rows(
+        "SELECT id, cert_key, cert_name, device_name, status, target_date, owner, ticket_ref FROM cert_renewal_milestones ORDER BY id"
+    )
+    runs = _safe_rows(
+        "SELECT id, asset_id, kind, host, port, verdict, status FROM certauto_runs ORDER BY id"
+    )
+    pushes = _safe_rows(
+        "SELECT id, asset_id, cert_id, change_id, kind, object_name, status, rolled_back_ts FROM certauto_pushes ORDER BY id"
+    )
+
+    findings: list[dict] = []
+    penalty = 0
+
+    def _add(severity: str, control: str, code: str, resource: str, detail: str, remediation: str):
+        nonlocal penalty
+        weights = {"critical": 15, "high": 10, "medium": 5, "low": 2}
+        penalty += weights.get(severity, 2)
+        findings.append(
+            {
+                "severity": severity,
+                "control": control,
+                "code": code,
+                "resource": resource,
+                "detail": detail,
+                "remediation": remediation,
+            }
+        )
+
+    # 1. Certificate Transparency Shadow-Cert Discovery (CM-8 / SC-12 / CA/B Forum)
+    ct_untracked = 0
+    ct_expiring = 0
+    for ct in ct_rows:
+        cn = str(ct.get("common_name") or ct.get("domain") or f"ct-{ct['id']}")
+        if not int(ct.get("tracked_in_cmdb") or 0):
+            ct_untracked += 1
+            _add(
+                "high",
+                "CM-8 / SC-12",
+                "ACR_CT_SHADOW_CERT_UNTRACKED",
+                f"{ct.get('domain')}:{cn}",
+                f"CT-discovered public certificate '{cn}' (issuer '{ct.get('issuer')}') is not tracked in CMDB/ACR inventory.",
+                "Onboard certificate into MMIT Cert Radar & ACR profile to prevent unplanned outages.",
+            )
+        na_dt = _parse_ts(ct.get("not_after"))
+        if na_dt is not None:
+            days_left = (na_dt - now).days
+            if 0 <= days_left <= ct_warn_days:
+                ct_expiring += 1
+                _add(
+                    "high",
+                    "SC-12 / SC-17",
+                    "ACR_CT_CERT_EXPIRING",
+                    f"{ct.get('domain')}:{cn}",
+                    f"CT-discovered certificate '{cn}' expires in {days_left} day(s) ({ct.get('not_after')}).",
+                    "Trigger automated ACME/ACR renewal before expiry window.",
+                )
+
+    # 2. Certificate Renewal Milestones & Ownership SLA (SC-12 / CA-7)
+    ms_overdue = 0
+    ms_no_owner = 0
+    for ms in milestones:
+        st = str(ms.get("status") or "planned").strip().lower()
+        if st in ("done", "completed", "renewed", "closed", "cancelled"):
+            continue
+        label = f"{ms.get('device_name') or 'device'}:{ms.get('cert_name') or ms.get('cert_key')}"
+        td_dt = _parse_ts(ms.get("target_date"))
+        if td_dt is not None and td_dt < now:
+            ms_overdue += 1
+            _add(
+                "high",
+                "SC-12 / CA-7",
+                "ACR_RENEWAL_MILESTONE_OVERDUE",
+                label,
+                f"Certificate renewal milestone '{label}' missed target date {ms.get('target_date')} (status={st}).",
+                "Escalate renewal execution and automate via ACR profile.",
+            )
+        if not str(ms.get("owner") or "").strip():
+            ms_no_owner += 1
+            _add(
+                "medium",
+                "SC-12 / CM-3",
+                "ACR_RENEWAL_MISSING_OWNER",
+                label,
+                f"Open certificate renewal milestone '{label}' has no assigned owner.",
+                "Assign a named technical owner to every active certificate renewal milestone.",
+            )
+
+    # 3. ACR Execution Runs & Push/Rollback Governance (SC-12 / CM-3)
+    runs_failed = 0
+    for r in runs:
+        st = str(r.get("status") or "").strip().lower()
+        vd = str(r.get("verdict") or "").strip().lower()
+        if st in ("failed", "error") or vd in ("fail", "failed", "error"):
+            runs_failed += 1
+            _add(
+                "high",
+                "SC-12 / SI-4",
+                "ACR_RUN_FAILED",
+                f"asset-{r.get('asset_id')}:{r.get('host') or r.get('kind')}",
+                f"ACR automation run #{r['id']} ({r.get('kind')}) on {r.get('host')} ended with status='{st}' verdict='{vd}'.",
+                "Inspect ACR run diagnostics, verify ACME/CA credentials, and retry.",
+            )
+
+    pushes_failed = 0
+    pushes_no_change = 0
+    for p in pushes:
+        st = str(p.get("status") or "").strip().lower()
+        rb = str(p.get("rolled_back_ts") or "").strip()
+        label = f"asset-{p.get('asset_id')}:{p.get('object_name') or p.get('kind')}"
+        if st in ("failed", "error", "rolled_back") or rb:
+            pushes_failed += 1
+            _add(
+                "high",
+                "SC-12 / CM-3",
+                "ACR_PUSH_FAILED_OR_ROLLED_BACK",
+                label,
+                f"Certificate push #{p['id']} ({p.get('kind')}) to {label} failed or rolled back (status='{st}').",
+                "Verify target device TLS binding and commit health before re-pushing.",
+            )
+        if not p.get("change_id"):
+            pushes_no_change += 1
+            _add(
+                "medium",
+                "CM-3",
+                "ACR_PUSH_NO_CHANGE_TICKET",
+                label,
+                f"Certificate push #{p['id']} to {label} executed without a linked change_id.",
+                "Bind automated certificate pushes to pre-approved standard change records.",
+            )
+
+    score = max(0, min(100, 100 - penalty))
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    sev_counts = {
+        s: sum(1 for f in findings if f["severity"] == s)
+        for s in ("critical", "high", "medium", "low")
+    }
+
+    return {
+        "audited_at": now_iso,
+        "frameworks": [
+            "NIST SP 800-53 SC-12 / SC-17 / CM-3 / CM-8 / CA-7",
+            "CA/B Forum 47-Day TLS Certificate Automation Readiness",
+            "PCI-DSS 4.0 Req 4.2 & SOC 2 CC6.7",
+        ],
+        "thresholds": {
+            "ct_warn_days": ct_warn_days,
+        },
+        "summary": {
+            "score": score,
+            "grade": grade,
+            "ct_discoveries_total": len(ct_rows),
+            "ct_shadow_untracked": ct_untracked,
+            "ct_expiring_soon": ct_expiring,
+            "milestones_total": len(milestones),
+            "milestones_overdue": ms_overdue,
+            "milestones_missing_owner": ms_no_owner,
+            "acr_runs_total": len(runs),
+            "acr_runs_failed": runs_failed,
+            "acr_pushes_total": len(pushes),
+            "acr_pushes_failed_or_rolled_back": pushes_failed,
+            "acr_pushes_no_change_ticket": pushes_no_change,
+            "findings_total": len(findings),
+            "severity_counts": sev_counts,
+        },
+        "findings": findings,
+    }
+
+
+def _acr_cert_automation_markdown(report: dict) -> str:
+    s = report["summary"]
+    lines = [
+        "# Automated Certificate Renewal (ACR) & CT Shadow-Cert Audit",
+        "",
+        f"- **Audited At:** {report['audited_at']}",
+        f"- **Score:** {s['score']}/100 (Grade {s['grade']})",
+        f"- **CT Discoveries:** {s['ct_discoveries_total']} total ({s['ct_shadow_untracked']} untracked shadow certs, {s['ct_expiring_soon']} expiring soon)",
+        f"- **Renewal Milestones:** {s['milestones_total']} total ({s['milestones_overdue']} overdue, {s['milestones_missing_owner']} missing owner)",
+        f"- **ACR Runs & Pushes:** {s['acr_runs_total']} runs ({s['acr_runs_failed']} failed), {s['acr_pushes_total']} pushes ({s['acr_pushes_failed_or_rolled_back']} failed/rolled back, {s['acr_pushes_no_change_ticket']} missing change ticket)",
+        f"- **Findings:** {s['findings_total']} total (critical: {s['severity_counts']['critical']}, high: {s['severity_counts']['high']}, medium: {s['severity_counts']['medium']}, low: {s['severity_counts']['low']})",
+        "",
+        "## Findings",
+        "",
+        "| Severity | Control | Code | Resource | Detail |",
+        "|---|---|---|---|---|",
+    ]
+    for f in report["findings"]:
+        lines.append(f"| {f['severity']} | {f['control']} | {f['code']} | {f['resource']} | {f['detail']} |")
+    if not report["findings"]:
+        lines.append("| clean | SC-12/CM-8 | CLEAN | acr | Zero ACR automation or CT shadow-certificate findings |")
+    return chr(10).join(lines) + chr(10)
+
+
+@router.get("/api/v1/sbom/acr-cert-automation-audit")
+def api_acr_cert_automation_audit(
+    request: Request,
+    ct_warn_days: int = 30,
+    format: str = "json",
+):
+    from . import apiq
+
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        u = user(request)
+        require(u, *VIEW)
+
+    report = audit_acr_cert_automation(ct_warn_days=ct_warn_days)
+    if str(format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_acr_cert_automation_markdown(report), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(report)

@@ -24554,6 +24554,92 @@
         ]
       }
     },
+    "/api/v1/compliance/vuln-scan-hostkey-audit": {
+      "get": {
+        "operationId": "auditVulnScanHostkey",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "epss_threshold",
+            "required": false,
+            "schema": {
+              "default": 0.5,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Vulnerability Scanner SLA (CISA KEV, Critical CVSS, High EPSS), Scan Run Coverage & SSH Host-Key Cryptographic Hygiene (NIST RA-5/SI-2/SC-13)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/configs": {
       "get": {
         "description": "Metadata only. who needs pii:read.",
@@ -58989,6 +59075,101 @@
         ]
       }
     },
+    "/api/v1/network/wan-cloud-interconnect/audit": {
+      "post": {
+        "description": "Audits AWS Direct Connect, Azure ExpressRoute, GCP Cloud Interconnect, and MPLS WAN edges for 802.1AE MACsec/IPsec encryption, BGP TCP-AO/MD5 auth + BFD + max-prefix, strict route filtering, diverse dual-circuit redundancy, VRF isolation, and SIEM telemetry.",
+        "operationId": "auditWanCloudInterconnect",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "checks": {
+                      "description": "Per-control WAN & cloud-interconnect security check outcomes",
+                      "type": "array"
+                    },
+                    "generated_at": {
+                      "description": "UTC ISO timestamp of evaluation",
+                      "type": "string"
+                    },
+                    "recommendations": {
+                      "description": "Prioritized hybrid WAN & cloud-interconnect hardening actions",
+                      "type": "array"
+                    },
+                    "tic3_wan_ready": {
+                      "description": "Whether hybrid WAN peering meets CISA TIC 3.0 & NIST SC-7/SC-8 baseline",
+                      "type": "boolean"
+                    },
+                    "vendor": {
+                      "description": "Detected or specified WAN / cloud-interconnect platform",
+                      "type": "string"
+                    },
+                    "wan_interconnect_grade": {
+                      "description": "WAN & cloud-interconnect security letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "wan_interconnect_score": {
+                      "description": "NIST SC-7/SC-8 WAN & cloud-interconnect security score (0-100)",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Direct Connect, ExpressRoute, Interconnect & MPLS WAN security (NIST SC-7/SC-8)",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/wifi-wpa3/audit": {
       "post": {
         "description": "Audits Cisco WLC, Aruba, FortiAP, Meraki/Mist, and UniFi wireless configs for WEP/TKIP/open SSIDs, WPA3-Enterprise/802.1X EAP-TLS, mandatory 802.11w PMF, WIDS/WIPS rogue AP detection, guest client isolation, and RadSec/RADIUS accounting.",
@@ -71943,6 +72124,92 @@
         "summary": "Get one report snapshot",
         "tags": [
           "Reports"
+        ]
+      }
+    },
+    "/api/v1/sbom/acr-cert-automation-audit": {
+      "get": {
+        "operationId": "auditAcrCertAutomation",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "ct_warn_days",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Automated Certificate Renewal (ACR) Runs/Pushes, Renewal Milestones & CT Shadow-Cert Discoveries (NIST SC-12/SC-17/CM-8, CA/B Forum 47-Day Readiness)",
+        "tags": [
+          "SBOM"
         ]
       }
     },
