@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 12.7.0-beta.1 (2026-12-25) — Triple-Bot Sweep (HISTORIC 300 Combined Posture Domains & Pillars + EU AI Act + NTP/MPLS/WireGuard/SAN Suite)
+
+### Highlights
+- **HISTORIC 200-Pillar Enterprise Server Posture Milestone — 300 Combined Posture Domains & Pillars (100 Network + 200 Server, `v1260-server-posture-200p-milestone`):**
+  - Added Board-Level Server Pillars 196–200 (Subnet/IPAM Reconciliation, Ticket SLA & Vendor Escalation Hygiene, Circuit-Contract-Capacity Alignment, Entitlement/License True-Up, and Executive 200-Pillar Server Posture Readiness) completing 200 Server Posture Pillars and 300 Combined Posture Domains & Pillars.
+- **EU AI Act (Regulation 2024/1689) High-Risk AI System Auditor (`v1250-eu-ai-act-highrisk-audit`):**
+  - Added EU AI Act High-Risk AI System Registry, Conformity Assessment, Fundamental Rights Impact Assessment (FRIA), Human Oversight & Post-Market Monitoring Auditor (`GET /api/v1/contracts/eu-ai-act-highrisk-audit` + `?format=md`), backed by `k_eu_ai_act_systems` and demo seed data.
+- **Enterprise Network & Firewall NTP / MPLS / WireGuard / SAN Suite (`v1260-fw-ntp-mpls-wireguard-san-suite`):**
+  - Authenticated NTP / NTS / PTP Time-Sync Integrity & Stratum Drift Auditor.
+  - MPLS L3VPN VRF Route-Target Leak, Inter-VRF Firewall & PE Hardening Auditor.
+  - WireGuard Mesh Overlay, Ephemeral Key Rotation & Peer-ACL Auditor.
+  - SAN Storage Fabric (Fibre Channel / iSCSI / NVMe-oF) Zoning & Air-Gap Auditor.
+
 ## 12.6.0-beta.1 (2026-12-25) — Triple-Bot Sweep (295 Combined Posture Domains & Pillars + NERC CIP + Microseg/NPB/IPv6/LEO-5G Suite)
 
 ### Highlights

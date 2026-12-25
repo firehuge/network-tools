@@ -2615,6 +2615,11 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("change_incident_correlation_stability", "Cross-Table Change Failure Rate & Incident Correlation", "ITIL Change-Incident / DORA CFR", "/api/v1/compliance/change-incident-correlation-stability-audit", lambda: audit_change_incident_correlation_stability()),
         ("cloud_cost_orphan_contract_governance", "Cross-Table Orphan Cloud Spend & FY Cloud Budget Run-Rate", "FinOps FOCUS / NIST CM-8", "/api/v1/compliance/cloud-cost-orphan-contract-governance-audit", lambda: audit_cloud_cost_orphan_contract_governance()),
         ("privileged_access_audit_trail_integrity", "Cross-Table Privileged Auth, Audit Trail & Cert Auto-Renew", "NIST AC-2 / AU-3 / SC-12", "/api/v1/compliance/privileged-access-audit-trail-integrity-audit", lambda: audit_privileged_access_audit_trail_integrity()),
+        ("subnet_ipam_asset_reconciliation", "Cross-Table Subnet IPAM, Asset & Switch-Port Reconciliation", "NIST CM-8 / CIS Control 1", "/api/v1/compliance/subnet-ipam-asset-reconciliation-audit", lambda: audit_subnet_ipam_asset_reconciliation()),
+        ("ticket_sla_vendor_escalation_hygiene", "Cross-Table Ticket SLA, Work-Note & Vendor Escalation Hygiene", "ITIL Incident & Supplier Management", "/api/v1/compliance/ticket-sla-vendor-escalation-hygiene-audit", lambda: audit_ticket_sla_vendor_escalation_hygiene()),
+        ("circuit_contract_capacity_alignment", "Cross-Table Circuit Renewal, Contract & Host Saturation Telemetry", "ITIL Capacity & Supplier Management", "/api/v1/compliance/circuit-contract-capacity-alignment-audit", lambda: audit_circuit_contract_capacity_alignment()),
+        ("entitlement_asset_license_trueup", "Cross-Table Hardware/Software Entitlement & Contract True-Up", "ISO/IEC 19770 SAM / FinOps Licensing", "/api/v1/compliance/entitlement-asset-license-trueup-audit", lambda: audit_entitlement_asset_license_trueup()),
+        ("executive_200p_server_posture_readiness", "Executive 200-Pillar Server Readiness & Board Synthesis", "NIST CSF 2.0 GV.OC / FedRAMP ConMon", "/api/v1/compliance/executive-200p-server-posture-readiness-audit", lambda: audit_executive_200p_server_posture_readiness()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -6069,4 +6074,382 @@ def api_privileged_access_audit_trail_integrity_audit(request: Request, format: 
     data = audit_privileged_access_audit_trail_integrity()
     if format.lower() in ("md", "markdown"):
         return PlainTextResponse(_render_core_ops_md("Privileged Access & Audit Trail Integrity Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_subnet_ipam_asset_reconciliation() -> dict:
+    """Correlate IPAM subnets, allocated IPs without CMDB asset linkage, and undocumented active switch ports."""
+    from ..db import q as _q
+    findings = []
+    subnets = _q("SELECT id, site, vlan_id, cidr, gateway FROM subnets")
+    ips = _q("SELECT id, subnet_id, ip, hostname, asset_id, status FROM ip_addrs")
+    ports = _q("SELECT id, asset_id, ifname, status, vlan, description FROM switch_ports")
+
+    incomplete_subnets = 0
+    for sn in subnets:
+        if not (sn["cidr"] or "").strip() or not (sn["gateway"] or "").strip():
+            incomplete_subnets += 1
+            findings.append({
+                "severity": "medium",
+                "code": "IPAM_SUBNET_MISSING_CIDR_OR_GATEWAY",
+                "resource": f"subnet:{sn['id']}",
+                "detail": f"Subnet {sn['id']} (site '{sn['site'] or 'unset'}') is missing CIDR or gateway metadata.",
+            })
+
+    unlinked_ips = 0
+    for ip in ips:
+        st = (ip["status"] or "allocated").strip().lower()
+        if st in ("allocated", "active", "in-use") and not ip["asset_id"]:
+            unlinked_ips += 1
+            findings.append({
+                "severity": "high",
+                "code": "IPAM_ALLOCATED_IP_NO_CMDB_ASSET",
+                "resource": f"ip:{ip['ip'] or ip['id']}",
+                "detail": f"Allocated IP '{ip['ip']}' ({ip['hostname'] or 'no-host'}) has no linked CMDB asset_id.",
+            })
+
+    undoc_ports = 0
+    for sp in ports:
+        st = (sp["status"] or "").strip().lower()
+        if st in ("up", "active", "connected") and not (sp["description"] or "").strip():
+            undoc_ports += 1
+            findings.append({
+                "severity": "medium",
+                "code": "SWITCH_PORT_UP_WITHOUT_DESCRIPTION",
+                "resource": f"switch_port:{sp['id']}",
+                "detail": f"Active switch port '{sp['ifname']}' on asset {sp['asset_id']} has no port description.",
+            })
+
+    ded = sum(18 if f["severity"] == "high" else 10 for f in findings)
+    score = max(0, 100 - ded)
+    return {
+        "pillar": "subnet_ipam_asset_reconciliation",
+        "score": score,
+        "status": "pass" if score >= 80 else ("warn" if score >= 60 else "fail"),
+        "summary": {
+            "subnets_total": len(subnets),
+            "ips_total": len(ips),
+            "switch_ports_total": len(ports),
+            "incomplete_subnets": incomplete_subnets,
+            "unlinked_ips": unlinked_ips,
+            "undoc_ports": undoc_ports,
+            "findings_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+def audit_ticket_sla_vendor_escalation_hygiene() -> dict:
+    """Correlate open high/critical overdue tickets with work notes and vendor support escalations."""
+    from ..db import q as _q
+    from datetime import date
+    findings = []
+    tickets = _q("SELECT id, title, priority, status, due FROM tickets")
+    notes = _q("SELECT ticket_id, COUNT(*) AS cnt FROM ticket_notes GROUP BY ticket_id")
+    vcases = _q("SELECT id, vendor_id, ticket_id, case_no, contact, severity, status FROM vendor_cases")
+
+    note_map = {n["ticket_id"]: n["cnt"] for n in notes}
+    today = date.today()
+    silent_overdue = 0
+    for tk in tickets:
+        st = (tk["status"] or "open").strip().lower()
+        prio = (tk["priority"] or "").strip().lower()
+        if st not in ("closed", "resolved", "done") and prio in ("critical", "high", "p1"):
+            due = (tk["due"] or "").strip()[:10]
+            is_overdue = False
+            if due:
+                try:
+                    if date.fromisoformat(due) < today:
+                        is_overdue = True
+                except ValueError:
+                    pass
+            if is_overdue and note_map.get(tk["id"], 0) == 0:
+                silent_overdue += 1
+                findings.append({
+                    "severity": "high",
+                    "code": "OVERDUE_CRITICAL_TICKET_NO_NOTES",
+                    "resource": f"ticket:{tk['id']}",
+                    "detail": f"Overdue {prio} ticket '{tk['title']}' (due {due}) has zero work notes.",
+                })
+
+    incomplete_vcases = 0
+    for vc in vcases:
+        st = (vc["status"] or "").strip().lower()
+        if st not in ("closed", "resolved", "canceled", "cancelled"):
+            if not (vc["case_no"] or "").strip() or not (vc["contact"] or "").strip():
+                incomplete_vcases += 1
+                findings.append({
+                    "severity": "medium",
+                    "code": "OPEN_VENDOR_CASE_MISSING_METADATA",
+                    "resource": f"vendor_case:{vc['id']}",
+                    "detail": f"Open vendor escalation case {vc['id']} is missing vendor case_no or contact.",
+                })
+
+    ded = sum(18 if f["severity"] == "high" else 10 for f in findings)
+    score = max(0, 100 - ded)
+    return {
+        "pillar": "ticket_sla_vendor_escalation_hygiene",
+        "score": score,
+        "status": "pass" if score >= 80 else ("warn" if score >= 60 else "fail"),
+        "summary": {
+            "tickets_total": len(tickets),
+            "vendor_cases_total": len(vcases),
+            "silent_overdue": silent_overdue,
+            "incomplete_vcases": incomplete_vcases,
+            "findings_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+def audit_circuit_contract_capacity_alignment() -> dict:
+    """Correlate WAN/DC circuit renewals and unlinked contracts with host CPU/RAM/disk saturation metrics."""
+    from ..db import q as _q
+    from datetime import date, timedelta
+    findings = []
+    circuits = _q("SELECT id, carrier, circuit_id, monthly_cost, contract_id, renewal_date, status FROM circuits")
+    metrics = _q("SELECT id, asset_id, cpu, mem, disk FROM metrics")
+
+    today = date.today()
+    horizon = today + timedelta(days=60)
+    unlinked_circuits = 0
+    expiring_circuits = 0
+    for cir in circuits:
+        if float(cir["monthly_cost"] or 0.0) > 0 and not cir["contract_id"]:
+            unlinked_circuits += 1
+            findings.append({
+                "severity": "medium",
+                "code": "BILLED_CIRCUIT_NO_CONTRACT_LINK",
+                "resource": f"circuit:{cir['circuit_id'] or cir['id']}",
+                "detail": f"Billed carrier circuit '{cir['carrier']}' (${float(cir['monthly_cost']):.2f}/mo) has no linked contract_id.",
+            })
+        rd = (cir["renewal_date"] or "").strip()[:10]
+        if rd:
+            try:
+                if date.fromisoformat(rd) <= horizon:
+                    expiring_circuits += 1
+                    findings.append({
+                        "severity": "high",
+                        "code": "CIRCUIT_RENEWAL_IMMINENT_OR_LAPSED",
+                        "resource": f"circuit:{cir['circuit_id'] or cir['id']}",
+                        "detail": f"Carrier circuit '{cir['carrier']}' renewal date is {rd}.",
+                    })
+            except ValueError:
+                pass
+
+    saturated_metrics = 0
+    for m in metrics:
+        cpu = float(m["cpu"] or 0.0)
+        mem = float(m["mem"] or 0.0)
+        disk = float(m["disk"] or 0.0)
+        if max(cpu, mem, disk) >= 95.0:
+            saturated_metrics += 1
+            findings.append({
+                "severity": "high",
+                "code": "HOST_TELEMETRY_CRITICAL_SATURATION",
+                "resource": f"asset:{m['asset_id']}:metric:{m['id']}",
+                "detail": f"Asset {m['asset_id']} telemetry hit critical saturation (CPU {cpu:.0f}%, RAM {mem:.0f}%, Disk {disk:.0f}%).",
+            })
+
+    ded = sum(18 if f["severity"] == "high" else 10 for f in findings)
+    score = max(0, 100 - ded)
+    return {
+        "pillar": "circuit_contract_capacity_alignment",
+        "score": score,
+        "status": "pass" if score >= 80 else ("warn" if score >= 60 else "fail"),
+        "summary": {
+            "circuits_total": len(circuits),
+            "metrics_total": len(metrics),
+            "unlinked_circuits": unlinked_circuits,
+            "expiring_circuits": expiring_circuits,
+            "saturated_metrics": saturated_metrics,
+            "findings_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+def audit_entitlement_asset_license_trueup() -> dict:
+    """Correlate hardware/software support entitlements for expiration, missing serials, and contract linkage."""
+    from ..db import q as _q
+    from datetime import date, timedelta
+    findings = []
+    ents = _q("SELECT id, vendor_id, asset_id, serial, contract_id, level, expires FROM entitlements")
+
+    today = date.today()
+    horizon = today + timedelta(days=45)
+    expiring_ents = 0
+    missing_contract = 0
+    missing_serial = 0
+    for e in ents:
+        exp = (e["expires"] or "").strip()[:10]
+        if exp:
+            try:
+                d = date.fromisoformat(exp)
+                if d <= horizon:
+                    expiring_ents += 1
+                    findings.append({
+                        "severity": "high" if d < today else "medium",
+                        "code": "ENTITLEMENT_EXPIRED_OR_EXPIRING",
+                        "resource": f"entitlement:{e['id']}",
+                        "detail": f"Support entitlement {e['id']} (level '{e['level'] or 'unset'}') expires {exp}.",
+                    })
+            except ValueError:
+                pass
+        if not (e["contract_id"] or "").strip():
+            missing_contract += 1
+            findings.append({
+                "severity": "medium",
+                "code": "ENTITLEMENT_MISSING_CONTRACT_REF",
+                "resource": f"entitlement:{e['id']}",
+                "detail": f"Entitlement {e['id']} for asset {e['asset_id']} has no contract_id reference.",
+            })
+        if not (e["serial"] or "").strip():
+            missing_serial += 1
+            findings.append({
+                "severity": "low",
+                "code": "ENTITLEMENT_MISSING_SERIAL_NUMBER",
+                "resource": f"entitlement:{e['id']}",
+                "detail": f"Entitlement {e['id']} has no recorded asset serial number.",
+            })
+
+    ded = sum(18 if f["severity"] == "high" else (10 if f["severity"] == "medium" else 5) for f in findings)
+    score = max(0, 100 - ded)
+    return {
+        "pillar": "entitlement_asset_license_trueup",
+        "score": score,
+        "status": "pass" if score >= 80 else ("warn" if score >= 60 else "fail"),
+        "summary": {
+            "entitlements_total": len(ents),
+            "expiring_ents": expiring_ents,
+            "missing_contract": missing_contract,
+            "missing_serial": missing_serial,
+            "findings_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+def audit_executive_200p_server_posture_readiness() -> dict:
+    """Executive 200-Pillar Server Readiness & Board-Level Cross-Domain Synthesis."""
+    from ..db import q as _q
+    from datetime import date
+    findings = []
+    today_iso = date.today().isoformat()
+
+    open_kev = _q(
+        "SELECT COUNT(*) AS cnt FROM asset_cves ac JOIN cves c ON ac.cve_id = c.cve_id "
+        "WHERE COALESCE(c.kev, 0) = 1 AND LOWER(COALESCE(ac.status, 'open')) IN ('open', 'active', 'new', '')"
+    )[0]["cnt"]
+    expired_certs = _q(
+        "SELECT COUNT(*) AS cnt FROM certs WHERE COALESCE(not_after, '') != '' AND substr(not_after, 1, 10) < ?",
+        (today_iso,),
+    )[0]["cnt"]
+    failed_comp = _q(
+        "SELECT COUNT(*) AS cnt FROM compliance WHERE LOWER(COALESCE(status, '')) IN ('fail', 'failed', 'non-compliant')"
+    )[0]["cnt"]
+    undeliv_crit = _q(
+        "SELECT COUNT(*) AS cnt FROM alerts WHERE LOWER(COALESCE(severity, '')) IN ('critical', 'high') "
+        "AND LOWER(COALESCE(delivered, '')) IN ('', '0', 'false', 'no', 'failed', 'pending')"
+    )[0]["cnt"]
+
+    if open_kev > 0:
+        findings.append({
+            "severity": "high",
+            "code": "EXEC_OPEN_CISA_KEV_EXPOSURE",
+            "resource": "domain:patch_kev",
+            "detail": f"Board alert: {open_kev} open CISA KEV exposure(s) remain unpatched across server assets.",
+        })
+    if expired_certs > 0:
+        findings.append({
+            "severity": "high",
+            "code": "EXEC_EXPIRED_SERVER_TLS_CERTS",
+            "resource": "domain:pki_tls",
+            "detail": f"Board alert: {expired_certs} expired server TLS certificate(s) detected in inventory.",
+        })
+    if failed_comp > 0:
+        findings.append({
+            "severity": "medium",
+            "code": "EXEC_FAILED_COMPLIANCE_CONTROLS",
+            "resource": "domain:compliance",
+            "detail": f"{failed_comp} failing server compliance control assessment(s) require remediation.",
+        })
+    if undeliv_crit > 0:
+        findings.append({
+            "severity": "high",
+            "code": "EXEC_CRITICAL_ALERT_PIPELINE_DROP",
+            "resource": "domain:alerting",
+            "detail": f"{undeliv_crit} critical/high operational alert(s) failed delivery.",
+        })
+
+    ded = sum(20 if f["severity"] == "high" else 10 for f in findings)
+    score = max(0, 100 - ded)
+    return {
+        "pillar": "executive_200p_server_posture_readiness",
+        "score": score,
+        "status": "pass" if score >= 80 else ("warn" if score >= 60 else "fail"),
+        "summary": {
+            "milestone_pillars": 200,
+            "open_kev": open_kev,
+            "expired_certs": expired_certs,
+            "failed_comp": failed_comp,
+            "undeliv_crit": undeliv_crit,
+            "findings_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/subnet-ipam-asset-reconciliation-audit")
+def api_subnet_ipam_asset_reconciliation_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_subnet_ipam_asset_reconciliation()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Subnet IPAM & Switch-Port Reconciliation Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+@router.get("/api/v1/compliance/ticket-sla-vendor-escalation-hygiene-audit")
+def api_ticket_sla_vendor_escalation_hygiene_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_ticket_sla_vendor_escalation_hygiene()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Ticket SLA & Vendor Escalation Hygiene Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+@router.get("/api/v1/compliance/circuit-contract-capacity-alignment-audit")
+def api_circuit_contract_capacity_alignment_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_circuit_contract_capacity_alignment()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Circuit Contract & Host Saturation Telemetry Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+@router.get("/api/v1/compliance/entitlement-asset-license-trueup-audit")
+def api_entitlement_asset_license_trueup_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_entitlement_asset_license_trueup()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Entitlement & Asset License True-Up Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+@router.get("/api/v1/compliance/executive-200p-server-posture-readiness-audit")
+def api_executive_200p_server_posture_readiness_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_executive_200p_server_posture_readiness()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Executive 200-Pillar Server Posture Readiness Audit", data), media_type="text/markdown")
     return JSONResponse(data)

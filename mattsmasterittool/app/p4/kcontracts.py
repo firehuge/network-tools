@@ -552,6 +552,7 @@ def migrate():
         c.executescript(CJIS_IRS_SR_SCHEMA)
         c.executescript(GLBA_NYDFS_SCHEMA)
         c.executescript(NERC_CIP_SCHEMA)
+        c.executescript(EU_AI_ACT_SCHEMA)
         c.execute("CREATE TABLE IF NOT EXISTS fin_customer_contracts(id INTEGER PRIMARY KEY, org_id INTEGER, opp_id INTEGER, name TEXT, kind TEXT, start TEXT, end_date TEXT, value REAL, status TEXT DEFAULT 'Active', notes TEXT, created TEXT)")
         have = {r[1] for r in c.execute("PRAGMA table_info(fin_customer_contracts)").fetchall()}
         for col, decl in K_COLS:
@@ -22170,5 +22171,415 @@ def api_contracts_nerc_cip_bes_esp_audit(request: Request):
             render_nerc_cip_bes_esp_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-nerc-cip-bes-esp-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+EU_AI_ACT_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_eu_ai_act_systems (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER,
+    contract_id INTEGER,
+    system_code TEXT NOT NULL,
+    system_name TEXT NOT NULL,
+    operator_role TEXT NOT NULL DEFAULT 'provider',
+    risk_tier TEXT NOT NULL DEFAULT 'high_risk',
+    annex_iii_domain TEXT NOT NULL DEFAULT 'general',
+    conformity_status TEXT NOT NULL DEFAULT 'self_assessed',
+    eu_db_registered INTEGER NOT NULL DEFAULT 0,
+    fria_completed_date TEXT,
+    annex_iv_tech_doc_date TEXT,
+    human_oversight_active INTEGER NOT NULL DEFAULT 1,
+    ai_literacy_trained_pct REAL NOT NULL DEFAULT 100.0,
+    post_market_monitor_date TEXT,
+    serious_incident_sla_days INTEGER NOT NULL DEFAULT 15,
+    open_bias_drift_alerts INTEGER NOT NULL DEFAULT 0,
+    transparency_notice_published INTEGER NOT NULL DEFAULT 1,
+    system_owner TEXT,
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+"""
+
+
+EU_AI_ACT_ROLES = ("provider", "deployer", "importer", "distributor")
+
+
+EU_AI_ACT_TIERS = ("prohibited", "high_risk", "gpai_systemic", "limited_transparency", "minimal")
+
+
+EU_AI_ACT_DOMAINS = ("biometrics", "critical_infra", "employment_hr", "essential_services", "law_enforcement", "gpai_foundation", "general")
+
+
+EU_AI_ACT_CONFORMITY = ("ce_marked", "self_assessed", "notified_body_pending", "non_compliant", "n/a")
+
+
+EU_AI_ACT_STATUSES = ("pass", "warn", "fail")
+
+
+EU_AI_ACT_ELEVATED_TIERS = ("high_risk", "gpai_systemic")
+
+
+EU_AI_ACT_HIGH_RISK_GROUP = ("prohibited", "high_risk", "gpai_systemic")
+
+
+EU_AI_ACT_CONFORMITY_BAD = ("non_compliant", "notified_body_pending")
+
+
+EU_AI_ACT_CROSSWALK_IDS = [
+    "EU AI Act (Reg 2024/1689)",
+    "NIST AI RMF 1.0",
+    "ISO/IEC 42001:2023",
+    "OMB M-24-10",
+    "GDPR Art. 22",
+]
+
+
+EU_AI_ACT_FAIL_PENALTY = 25
+
+
+EU_AI_ACT_WARN_PENALTY = 8
+
+
+EU_AI_ACT_ANNUAL_FAIL_DAYS = 365
+
+
+EU_AI_ACT_ANNUAL_WARN_DAYS = 300
+
+
+EU_AI_ACT_PMM_WARN_DAYS = 180
+
+
+EU_AI_ACT_INCIDENT_SLA_DAYS = 15
+
+
+EU_AI_ACT_LITERACY_FAIL_PCT = 80.0
+
+
+EU_AI_ACT_LITERACY_FULL_PCT = 100.0
+
+
+def ensure_eu_ai_act_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(EU_AI_ACT_SCHEMA)
+    except Exception:
+        pass
+
+
+def _eu_ai_act_float(v, default: float = 0.0) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def _eu_ai_act_age(raw, today):
+    d = _vt_date(raw)
+    if d is None:
+        return None
+    return max(0, (today - d).days)
+
+
+def _eu_ai_act_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def build_eu_ai_act_highrisk_audit(risk_tier: str = "", operator_role: str = "", status: str = "",
+                                   high_risk_only=None, fria_gap_only=None, contract_id: int = 0) -> dict:
+    """Audit AI systems against the EU AI Act (Regulation 2024/1689) high-risk registry, conformity, FRIA, human oversight and post-market monitoring duties."""
+    ensure_eu_ai_act_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    tier_filter = str(risk_tier or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if tier_filter not in EU_AI_ACT_TIERS:
+        tier_filter = ""
+    role_filter = str(operator_role or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if role_filter not in EU_AI_ACT_ROLES:
+        role_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in EU_AI_ACT_STATUSES:
+        status_filter = ""
+    high_risk_filter = _vt_bool_filter(high_risk_only) == 1
+    fria_filter = _vt_bool_filter(fria_gap_only) == 1
+    cid_filter = max(0, _ci_int(contract_id, 0))
+
+    rows = _safe_rows(
+        "SELECT id, org_id, contract_id, system_code, system_name, operator_role, risk_tier, annex_iii_domain, "
+        "conformity_status, eu_db_registered, fria_completed_date, annex_iv_tech_doc_date, human_oversight_active, "
+        "ai_literacy_trained_pct, post_market_monitor_date, serious_incident_sla_days, open_bias_drift_alerts, "
+        "transparency_notice_published, system_owner, notes, created_at, updated_at "
+        "FROM k_eu_ai_act_systems ORDER BY system_code, id"
+    )
+
+    systems: list[dict] = []
+    for r in rows:
+        sid = int(r["id"])
+        raw_cid = r.get("contract_id")
+        cid = _ci_int(raw_cid, 0) if raw_cid is not None else 0
+        code = str(r.get("system_code") or "").strip()
+        name = str(r.get("system_name") or "").strip()
+        role = str(r.get("operator_role") or "").strip().lower()
+        tier = str(r.get("risk_tier") or "").strip().lower()
+        domain = str(r.get("annex_iii_domain") or "").strip().lower()
+        conformity = str(r.get("conformity_status") or "").strip().lower()
+        label = f"{code} {name}".strip()
+        elevated = tier in EU_AI_ACT_ELEVATED_TIERS
+        prohibited = tier == "prohibited"
+        found: list[dict] = []
+
+        def add(severity, fcode, article, detail):
+            found.append({"severity": severity, "code": fcode, "article": article, "detail": detail})
+
+        if prohibited:
+            add("fail", "prohibited_ai_practice", "Art. 5",
+                f"{label}: system is classified as a prohibited AI practice and must be halted immediately (Art. 5)")
+
+        registered = 1 if _bcp_flag(r.get("eu_db_registered"), 0) else 0
+        oversight = 1 if _bcp_flag(r.get("human_oversight_active"), 1) else 0
+        notice = 1 if _bcp_flag(r.get("transparency_notice_published"), 1) else 0
+
+        fria_raw = str(r.get("fria_completed_date") or "").strip()
+        days_fria = _eu_ai_act_age(fria_raw, today)
+        doc_raw = str(r.get("annex_iv_tech_doc_date") or "").strip()
+        days_doc = _eu_ai_act_age(doc_raw, today)
+        pmm_raw = str(r.get("post_market_monitor_date") or "").strip()
+        days_pmm = _eu_ai_act_age(pmm_raw, today)
+
+        fria_gap = False
+        unregistered = False
+        sla_breach = False
+        sla_days = _ci_int(r.get("serious_incident_sla_days"), EU_AI_ACT_INCIDENT_SLA_DAYS)
+
+        if elevated:
+            if conformity in EU_AI_ACT_CONFORMITY_BAD:
+                add("fail", "conformity_assessment_gap", "Art. 43",
+                    f"{label}: conformity assessment status is {conformity} (Art. 43)")
+            if registered == 0:
+                unregistered = True
+                add("fail", "eu_database_registration_missing", "Art. 49",
+                    f"{label}: system is not registered in the EU database (Art. 49)")
+            if days_fria is None:
+                fria_gap = True
+                add("fail", "fria_missing_or_overdue", "Art. 27",
+                    f"{label}: Fundamental Rights Impact Assessment date is missing or invalid (Art. 27)")
+            elif days_fria > EU_AI_ACT_ANNUAL_FAIL_DAYS:
+                fria_gap = True
+                add("fail", "fria_missing_or_overdue", "Art. 27",
+                    f"{label}: Fundamental Rights Impact Assessment was {days_fria} days ago, more than 365 days (Art. 27)")
+            elif days_fria > EU_AI_ACT_ANNUAL_WARN_DAYS:
+                add("warn", "fria_due_soon", "Art. 27",
+                    f"{label}: Fundamental Rights Impact Assessment was {days_fria} days ago, more than 300 days (Art. 27)")
+            if days_doc is None:
+                add("fail", "annex_iv_tech_doc_missing_or_overdue", "Art. 11",
+                    f"{label}: Annex IV technical documentation date is missing or invalid (Art. 11)")
+            elif days_doc > EU_AI_ACT_ANNUAL_FAIL_DAYS:
+                add("fail", "annex_iv_tech_doc_missing_or_overdue", "Art. 11",
+                    f"{label}: Annex IV technical documentation was {days_doc} days ago, more than 365 days (Art. 11)")
+            elif days_doc > EU_AI_ACT_ANNUAL_WARN_DAYS:
+                add("warn", "annex_iv_tech_doc_due_soon", "Art. 11",
+                    f"{label}: Annex IV technical documentation was {days_doc} days ago, more than 300 days (Art. 11)")
+            if oversight == 0:
+                add("fail", "human_oversight_inactive", "Art. 14",
+                    f"{label}: human oversight with override capability is not active (Art. 14)")
+            if sla_days > EU_AI_ACT_INCIDENT_SLA_DAYS:
+                sla_breach = True
+                add("fail", "serious_incident_sla_breach", "Art. 73",
+                    f"{label}: serious incident reporting SLA is {sla_days} days, above the 15-day limit (Art. 73)")
+            if notice == 0:
+                add("warn", "transparency_notice_missing", "Art. 50",
+                    f"{label}: transparency notice is not published (Art. 50)")
+
+        if tier == "limited_transparency" and notice == 0:
+            add("fail", "transparency_notice_missing", "Art. 50",
+                f"{label}: limited-transparency system has no published transparency notice (Art. 50)")
+
+        literacy = round(_eu_ai_act_float(r.get("ai_literacy_trained_pct"), 0.0), 2)
+        if literacy < EU_AI_ACT_LITERACY_FAIL_PCT:
+            add("fail", "ai_literacy_gap", "Art. 4",
+                f"{label}: AI literacy training is {literacy} percent of staff, below 80 percent (Art. 4)")
+        elif literacy < EU_AI_ACT_LITERACY_FULL_PCT:
+            add("warn", "ai_literacy_incomplete", "Art. 4",
+                f"{label}: AI literacy training is {literacy} percent of staff, below 100 percent (Art. 4)")
+
+        if days_pmm is None:
+            add("warn", "post_market_monitoring_stale", "Art. 72",
+                f"{label}: post-market monitoring date is missing or invalid (Art. 72)")
+        elif days_pmm > EU_AI_ACT_PMM_WARN_DAYS:
+            add("warn", "post_market_monitoring_stale", "Art. 72",
+                f"{label}: last post-market monitoring review was {days_pmm} days ago, more than 180 days (Art. 72)")
+
+        alerts = max(0, _ci_int(r.get("open_bias_drift_alerts"), 0))
+        if alerts > 0:
+            add("warn", "open_bias_drift_alerts", "Art. 72",
+                f"{label}: {alerts} bias or drift alert(s) remain open")
+
+        fails = sum(1 for f in found if f["severity"] == "fail")
+        warns = sum(1 for f in found if f["severity"] == "warn")
+        score = max(0, 100 - EU_AI_ACT_FAIL_PENALTY * fails - EU_AI_ACT_WARN_PENALTY * warns)
+        computed = "fail" if fails else ("warn" if warns else "pass")
+        if prohibited:
+            score = 0
+            computed = "fail"
+
+        systems.append({
+            "system_id": sid, "org_id": r.get("org_id"), "contract_id": cid or None,
+            "system_code": code, "system_name": name,
+            "operator_role": role, "risk_tier": tier, "annex_iii_domain": domain,
+            "conformity_status": conformity or None,
+            "high_risk_group": tier in EU_AI_ACT_HIGH_RISK_GROUP,
+            "elevated_tier": elevated,
+            "prohibited": prohibited,
+            "eu_db_registered": registered,
+            "unregistered_eu_db": bool(unregistered),
+            "fria_completed_date": fria_raw or None,
+            "days_since_fria": days_fria,
+            "fria_gap": bool(fria_gap),
+            "annex_iv_tech_doc_date": doc_raw or None,
+            "days_since_tech_doc": days_doc,
+            "human_oversight_active": oversight,
+            "ai_literacy_trained_pct": literacy,
+            "post_market_monitor_date": pmm_raw or None,
+            "days_since_pmm": days_pmm,
+            "serious_incident_sla_days": sla_days,
+            "sla_breach": bool(sla_breach),
+            "open_bias_drift_alerts": alerts,
+            "transparency_notice_published": notice,
+            "system_owner": str(r.get("system_owner") or "").strip(),
+            "notes": str(r.get("notes") or ""),
+            "updated_at": str(r.get("updated_at") or "") or None,
+            "fail_findings": fails, "warn_findings": warns,
+            "score": score, "status": computed,
+            "findings": found,
+        })
+
+    if cid_filter > 0:
+        systems = [x for x in systems if _ci_int(x.get("contract_id"), 0) == cid_filter]
+    if tier_filter:
+        systems = [x for x in systems if x["risk_tier"] == tier_filter]
+    if role_filter:
+        systems = [x for x in systems if x["operator_role"] == role_filter]
+    if status_filter:
+        systems = [x for x in systems if x["status"] == status_filter]
+    if high_risk_filter:
+        systems = [x for x in systems if x["high_risk_group"]]
+    if fria_filter:
+        systems = [x for x in systems if x["fria_gap"]]
+
+    n = len(systems)
+    breakdown = {k: sum(1 for x in systems if x["risk_tier"] == k) for k in EU_AI_ACT_TIERS}
+    other = sum(1 for x in systems if x["risk_tier"] not in EU_AI_ACT_TIERS)
+    if other:
+        breakdown["other"] = other
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "risk_tier": tier_filter or None,
+            "operator_role": role_filter or None,
+            "status": status_filter or None,
+            "high_risk_only": high_risk_filter,
+            "fria_gap_only": fria_filter,
+            "contract_id": cid_filter or None,
+        },
+        "summary": {
+            "total_systems": n,
+            "pass_count": sum(1 for x in systems if x["status"] == "pass"),
+            "warn_count": sum(1 for x in systems if x["status"] == "warn"),
+            "fail_count": sum(1 for x in systems if x["status"] == "fail"),
+            "avg_score": round(sum(x["score"] for x in systems) / n, 1) if n else 100.0,
+            "prohibited_count": sum(1 for x in systems if x["prohibited"]),
+            "high_risk_count": sum(1 for x in systems if x["risk_tier"] == "high_risk"),
+            "fria_gap_count": sum(1 for x in systems if x["fria_gap"]),
+            "unregistered_eu_db_count": sum(1 for x in systems if x["unregistered_eu_db"]),
+            "sla_breach_count": sum(1 for x in systems if x["sla_breach"]),
+            "total_bias_drift_alerts": sum(x["open_bias_drift_alerts"] for x in systems),
+            "risk_tier_breakdown": breakdown,
+        },
+        "systems": systems,
+        "crosswalk_ids": list(EU_AI_ACT_CROSSWALK_IDS),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "score starts at 100, subtracts 25 per fail finding and 8 per warn finding, floored at 0",
+            "a prohibited tier forces score 0 and status fail (Art. 5)",
+            "status is fail when any fail finding exists, warn when only warn findings exist, else pass",
+            "conformity, EU database registration, FRIA, Annex IV technical documentation, human oversight and serious incident SLA checks apply when risk_tier is high_risk or gpai_systemic",
+            "the Art. 50 transparency notice is a fail for limited_transparency systems and a warn for high_risk or gpai_systemic systems",
+            "high_risk_only includes prohibited, high_risk and gpai_systemic tiers",
+        ],
+    }
+
+
+def render_eu_ai_act_highrisk_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _eu_ai_act_md
+    lines = [
+        "# Executive EU AI Act (Regulation 2024/1689) High-Risk AI System Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Systems in scope: {s['total_systems']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Average score: {s['avg_score']} / 100",
+        f"- Prohibited AI practices (Art. 5): {s['prohibited_count']}",
+        f"- High-risk systems: {s['high_risk_count']}",
+        f"- FRIA gaps (Art. 27): {s['fria_gap_count']}",
+        f"- Missing EU database registration (Art. 49): {s['unregistered_eu_db_count']}",
+        f"- Serious incident SLA breaches (Art. 73): {s['sla_breach_count']}",
+        f"- Open bias or drift alerts: {s['total_bias_drift_alerts']}",
+        "- Risk tier breakdown: " + ", ".join(f"{k} {v}" for k, v in s["risk_tier_breakdown"].items()),
+        "",
+        "## Systems",
+        "",
+        "| System | Name | Role | Risk tier | Score | Status | Days since FRIA | Days since tech doc | Days since post-market review |",
+        "|---|---|---|---|---|---|---|---|---|",
+    ]
+
+    def dv(v):
+        return md(v) if v is not None else "-"
+
+    for x in rep["systems"]:
+        lines.append(
+            f"| {md(x['system_code'])} | {md(x['system_name'])} | {md(x['operator_role'])} | {md(x['risk_tier'])} | "
+            f"{x['score']} | {x['status']} | {dv(x['days_since_fria'])} | {dv(x['days_since_tech_doc'])} | "
+            f"{dv(x['days_since_pmm'])} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["systems"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['system_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/eu-ai-act-highrisk-audit")
+def api_contracts_eu_ai_act_highrisk_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    raw_cid = p.get("contract_id")
+    try:
+        cid = int(raw_cid) if raw_cid not in (None, "") else 0
+    except (TypeError, ValueError):
+        cid = 0
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_eu_ai_act_highrisk_audit(
+        risk_tier=p.get("risk_tier") or "", operator_role=p.get("operator_role") or "",
+        status=p.get("status") or "", high_risk_only=p.get("high_risk_only"), fria_gap_only=p.get("fria_gap_only"),
+        contract_id=cid,
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_eu_ai_act_highrisk_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-eu-ai-act-highrisk-audit.md"'},
         )
     return JSONResponse(rep)
