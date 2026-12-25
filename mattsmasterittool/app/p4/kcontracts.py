@@ -647,6 +647,7 @@ def migrate():
         ensure_fedramp_conmon_poam_packages_table()
         c.executescript(PCI_V4_CDE_ENCLAVES_SCHEMA)
         ensure_hipaa_ephi_systems_table()
+        ensure_govcon_ip_data_rights_assets_table()
         ensure_govcon_contract_closeout_cases_table()
         ensure_govcon_tina_pricing_submissions_table()
         ensure_govcon_cas_disclosure_units_table()
@@ -51942,3 +51943,304 @@ def api_contracts_govcon_far4804_closeout_audit(request: Request):
     p = request.query_params
     return JSONResponse(build_govcon_far4804_closeout_audit(
         org_id=org_id, contract_type=p.get("contract_type") or "", status=p.get("status") or ""))
+
+
+
+
+# ---------------- v24.20 enterprise GovCon intellectual property, technical data rights (DFARS 252.227-7013 / 7014 / 7017), SBIR data rights and restrictive markings auditor ----------------
+GOVCON_IP_DATA_RIGHTS_ASSETS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_ip_data_rights_assets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    asset_code TEXT NOT NULL,
+    contract_number TEXT NOT NULL,
+    ip_asset_name TEXT NOT NULL,
+    asset_type TEXT NOT NULL,
+    asserted_rights_tier TEXT NOT NULL,
+    pre_award_assertion_filed INTEGER NOT NULL DEFAULT 1,
+    restrictive_legend_verified INTEGER NOT NULL DEFAULT 1,
+    private_expense_proof_on_file INTEGER NOT NULL DEFAULT 1,
+    sbir_protection_expiry_date TEXT,
+    open_gov_rights_challenge INTEGER NOT NULL DEFAULT 0,
+    subcontractor_ip_flowdown_ok INTEGER NOT NULL DEFAULT 1,
+    estimated_ip_value_usd REAL NOT NULL,
+    ip_counsel_owner TEXT NOT NULL,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_ip_data_rights_assets_org_code
+    ON k_govcon_ip_data_rights_assets (org_id, asset_code);
+"""
+
+
+GOVCON_IP_ASSET_TYPES = ("TECH_DATA", "NONCOMM_SW", "COMM_SW", "SBIR")
+
+
+GOVCON_IP_RIGHTS_TIERS = ("LIMITED", "RESTRICTED", "GPR", "SBIR_RIGHTS", "COMMERCIAL", "UNLIMITED")
+
+
+GOVCON_IP_PRIVATE_EXPENSE_TIERS = ("LIMITED", "RESTRICTED", "GPR")
+
+
+GOVCON_IP_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_IP_SBIR_WARN_DAYS = 180
+
+
+GOVCON_IP_PENALTIES = {
+    "pre_award_assertion_missing": 35,
+    "restrictive_legend_missing": 30,
+    "private_expense_proof_missing": 25,
+    "sbir_protection_expired": 35,
+    "sbir_protection_expiring_soon": 15,
+    "open_government_rights_challenge": 40,
+    "subcontractor_ip_flowdown_missing": 20,
+}
+
+
+GOVCON_IP_NONCOMPLIANT_FLAGS = (
+    "pre_award_assertion_missing", "restrictive_legend_missing", "private_expense_proof_missing",
+    "sbir_protection_expired", "open_government_rights_challenge",
+)
+
+
+GOVCON_IP_DFARS_CLAUSES = [
+    "DFARS 252.227-7013 Rights in Technical Data-Other Than Commercial Products and Commercial Services",
+    "DFARS 252.227-7014 Rights in Other Than Commercial Computer Software and Other Than Commercial Computer Software Documentation",
+    "DFARS 252.227-7015 Technical Data-Commercial Products and Commercial Services",
+    "DFARS 252.227-7017 Identification and Assertion of Use, Release, or Disclosure Restrictions",
+    "DFARS 252.227-7018 Rights in Other Than Commercial Technical Data and Computer Software-Small Business Innovation Research Program and Small Business Technology Transfer Program",
+    "DFARS 252.227-7019 Validation of Asserted Restrictions-Computer Software",
+    "DFARS 252.227-7037 Validation of Restrictive Markings on Technical Data",
+]
+
+
+def ensure_govcon_ip_data_rights_assets_table() -> None:
+    """Create k_govcon_ip_data_rights_assets if missing."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_IP_DATA_RIGHTS_ASSETS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _ipr_org_int(org_id):
+    if org_id is None or str(org_id).strip() == "":
+        return None
+    try:
+        return int(str(org_id).strip())
+    except (TypeError, ValueError):
+        return -1
+
+
+def _ipr_flag(v, default: int = 0) -> int:
+    return 1 if _ci_int(v, default) == 1 else 0
+
+
+def _ipr_float(v, default: float = 0.0) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def _ipr_upper(v) -> str:
+    return str(v or "").strip().upper().replace("-", "_").replace(" ", "_")
+
+
+def _ipr_date(v):
+    """Parse a strict YYYY-MM-DD date string; return None when empty or invalid."""
+    s = str(v or "").strip()
+    if len(s) != 10 or s[4] != "-" or s[7] != "-":
+        return None
+    try:
+        d = dt.date.fromisoformat(s)
+    except ValueError:
+        return None
+    return d if d.isoformat() == s else None
+
+
+def build_govcon_dfars227_ip_rights_audit(org_id=None, asset_type: str = "", status: str = "") -> dict:
+    """Audit GovCon intellectual property and technical data rights assets for restricted-rights tiers missing a pre-award DFARS 252.227-7017 assertion, missing restrictive marking legends, missing private-expense development proof for limited, restricted or government purpose rights, SBIR protection periods expired or ending within 180 days, open Government rights challenges, and missing subcontractor IP flow-down clauses."""
+    ensure_govcon_ip_data_rights_assets_table()
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _ipr_org_int(org_id)
+    type_filter = _ipr_upper(asset_type)
+    if type_filter not in GOVCON_IP_ASSET_TYPES:
+        type_filter = ""
+    status_filter = str(status or "").strip().lower().replace("-", "_")
+    if status_filter not in GOVCON_IP_STATUSES:
+        status_filter = ""
+    if org_filter is None:
+        rows = []
+    else:
+        rows = _safe_rows(
+            "SELECT id, org_id, asset_code, contract_number, ip_asset_name, asset_type, asserted_rights_tier, "
+            "pre_award_assertion_filed, restrictive_legend_verified, private_expense_proof_on_file, "
+            "sbir_protection_expiry_date, open_gov_rights_challenge, subcontractor_ip_flowdown_ok, "
+            "estimated_ip_value_usd, ip_counsel_owner, notes, updated_at "
+            "FROM k_govcon_ip_data_rights_assets WHERE org_id = ? ORDER BY asset_code, id",
+            (org_filter,),
+        )
+
+    assets: list[dict] = []
+    for r in rows:
+        code = str(r.get("asset_code") or "").strip()
+        contract = str(r.get("contract_number") or "").strip()
+        name = str(r.get("ip_asset_name") or "").strip()
+        label = f"{code} {name}".strip()
+        atype = _ipr_upper(r.get("asset_type"))
+        tier = _ipr_upper(r.get("asserted_rights_tier"))
+        restricted = tier != "UNLIMITED"
+        assertion = _ipr_flag(r.get("pre_award_assertion_filed"), 1)
+        legend = _ipr_flag(r.get("restrictive_legend_verified"), 1)
+        expense = _ipr_flag(r.get("private_expense_proof_on_file"), 1)
+        expiry_raw = str(r.get("sbir_protection_expiry_date") or "").strip()
+        expiry_d = _ipr_date(expiry_raw)
+        days_to_expiry = (expiry_d - today).days if expiry_d is not None else None
+        challenge = _ipr_flag(r.get("open_gov_rights_challenge"), 0)
+        flowdown = _ipr_flag(r.get("subcontractor_ip_flowdown_ok"), 1)
+        value = max(0.0, _ipr_float(r.get("estimated_ip_value_usd")))
+
+        flags = {
+            "pre_award_assertion_missing": bool(restricted and assertion == 0),
+            "restrictive_legend_missing": bool(restricted and legend == 0),
+            "private_expense_proof_missing": bool(tier in GOVCON_IP_PRIVATE_EXPENSE_TIERS and expense == 0),
+            "sbir_protection_expired": bool(atype == "SBIR" and days_to_expiry is not None and days_to_expiry < 0),
+            "sbir_protection_expiring_soon": bool(
+                atype == "SBIR" and days_to_expiry is not None and 0 <= days_to_expiry <= GOVCON_IP_SBIR_WARN_DAYS),
+            "open_government_rights_challenge": bool(challenge == 1),
+            "subcontractor_ip_flowdown_missing": bool(flowdown == 0),
+        }
+
+        found: list[dict] = []
+
+        def add(flag, severity, message, clause_ref):
+            found.append({"code": flag, "severity": severity, "asset_code": code, "contract_number": contract,
+                          "ip_asset_name": name, "message": message, "clause_ref": clause_ref,
+                          "penalty": GOVCON_IP_PENALTIES[flag]})
+
+        if flags["pre_award_assertion_missing"]:
+            add("pre_award_assertion_missing", "high",
+                f"{label}: {tier} rights asserted but the pre-award identification and assertion of restrictions is not filed",
+                "DFARS 252.227-7017 Identification and Assertion of Use, Release, or Disclosure Restrictions")
+        if flags["restrictive_legend_missing"]:
+            add("restrictive_legend_missing", "high",
+                f"{label}: {tier} rights asserted but the restrictive marking legend is not verified on the deliverable",
+                "DFARS 252.227-7013(f) / 252.227-7014(f) Marking requirements")
+        if flags["private_expense_proof_missing"]:
+            add("private_expense_proof_missing", "high",
+                f"{label}: {tier} rights asserted without documented private-expense development proof on file",
+                "DFARS 252.227-7019 / 252.227-7037 Validation of asserted restrictions")
+        if flags["sbir_protection_expired"]:
+            add("sbir_protection_expired", "high",
+                f"{label}: SBIR data rights protection period ended on {expiry_raw}, {abs(days_to_expiry)} days ago",
+                "DFARS 252.227-7018 SBIR/STTR data rights")
+        if flags["sbir_protection_expiring_soon"]:
+            add("sbir_protection_expiring_soon", "medium",
+                f"{label}: SBIR data rights protection period ends on {expiry_raw}, in {days_to_expiry} days "
+                f"(within {GOVCON_IP_SBIR_WARN_DAYS} days)",
+                "DFARS 252.227-7018 SBIR/STTR data rights")
+        if flags["open_government_rights_challenge"]:
+            add("open_government_rights_challenge", "critical",
+                f"{label}: active Government challenge to the asserted {tier} rights restrictions",
+                "DFARS 252.227-7019 / 252.227-7037 Validation of asserted restrictions")
+        if flags["subcontractor_ip_flowdown_missing"]:
+            add("subcontractor_ip_flowdown_missing", "medium",
+                f"{label}: subcontractor data rights and restrictive marking flow-down clause missing",
+                "DFARS 252.227-7013 / 252.227-7014 Rights in technical data and computer software")
+
+        risk = min(100, sum(f["penalty"] for f in found))
+        if any(flags[k] for k in GOVCON_IP_NONCOMPLIANT_FLAGS):
+            comp = "non_compliant"
+        elif found:
+            comp = "at_risk"
+        else:
+            comp = "compliant"
+
+        asset = {
+            "id": int(r["id"]),
+            "org_id": _ipr_org_int(r.get("org_id")),
+            "asset_code": code,
+            "contract_number": contract,
+            "ip_asset_name": name,
+            "asset_type": atype,
+            "asserted_rights_tier": tier,
+            "restricted_rights_tier": restricted,
+            "pre_award_assertion_filed": assertion,
+            "restrictive_legend_verified": legend,
+            "private_expense_proof_on_file": expense,
+            "sbir_protection_expiry_date": expiry_raw or None,
+            "days_until_sbir_protection_expiry": days_to_expiry,
+            "open_gov_rights_challenge": challenge,
+            "subcontractor_ip_flowdown_ok": flowdown,
+            "estimated_ip_value_usd": value,
+            "ip_counsel_owner": str(r.get("ip_counsel_owner") or "").strip(),
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        asset.update(flags)
+        asset["findings"] = found
+        asset["finding_count"] = len(found)
+        asset["risk_score"] = risk
+        asset["compliance_status"] = comp
+        assets.append(asset)
+
+    if type_filter:
+        assets = [a for a in assets if a["asset_type"] == type_filter]
+    if status_filter:
+        assets = [a for a in assets if a["compliance_status"] == status_filter]
+
+    findings = [f for a in assets for f in a["findings"]]
+    n = len(assets)
+    compliant_n = sum(1 for a in assets if a["compliance_status"] == "compliant")
+    at_risk_n = sum(1 for a in assets if a["compliance_status"] == "at_risk")
+    non_compliant_n = sum(1 for a in assets if a["compliance_status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "non_compliant"
+    elif at_risk_n:
+        overall = "at_risk"
+    else:
+        overall = "compliant"
+    summary = {
+        "total_assets": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "tech_data_count": sum(1 for a in assets if a["asset_type"] == "TECH_DATA"),
+        "noncomm_sw_count": sum(1 for a in assets if a["asset_type"] == "NONCOMM_SW"),
+        "comm_sw_count": sum(1 for a in assets if a["asset_type"] == "COMM_SW"),
+        "sbir_count": sum(1 for a in assets if a["asset_type"] == "SBIR"),
+        "assertion_gap_count": sum(1 for a in assets if a["pre_award_assertion_missing"]),
+        "legend_gap_count": sum(1 for a in assets if a["restrictive_legend_missing"]),
+        "expense_proof_gap_count": sum(1 for a in assets if a["private_expense_proof_missing"]),
+        "active_challenge_count": sum(1 for a in assets if a["open_government_rights_challenge"]),
+        "total_ip_value_usd": round(sum(a["estimated_ip_value_usd"] for a in assets), 2),
+        "at_risk_ip_value_usd": round(sum(
+            a["estimated_ip_value_usd"] for a in assets if a["compliance_status"] != "compliant"), 2),
+        "overall_readiness_pct": round(sum(100 - a["risk_score"] for a in assets) / n, 1) if n else 100.0,
+        "overall_status": overall,
+        "dfars_clauses": list(GOVCON_IP_DFARS_CLAUSES),
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"asset_type": type_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "assets": assets,
+        "findings": findings,
+        "dfars_clauses": list(GOVCON_IP_DFARS_CLAUSES),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-dfars227-ip-rights-audit")
+def api_contracts_govcon_dfars227_ip_rights_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_dfars227_ip_rights_audit(
+        org_id=org_id, asset_type=p.get("asset_type") or "", status=p.get("status") or ""))

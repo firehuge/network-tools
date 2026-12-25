@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 26.0.0-beta.1 (2026-12-25)
+
+### Highlights (Ed25519-Signed Landmark Release)
+- **1,550 Server + 100 Network = 1,650 Combined Posture (`v2530-server-posture-1550p-deep-compliance-cloud-govcon-ops`):**
+  - Added `+25` live operational Server Posture pillars (`1526`–`1550`) covering deep compliance, cloud, and GovCon operations (building on the **HISTORIC 1,500 Server / 1,600 Combined Posture Landmark** in `25.7.0-beta.1`).
+- **Enterprise GovCon DFARS Part 227 IP & Technical Data Rights Auditor (`v2420-govcon-dfars227-ip-data-rights-audit`):**
+  - Added DFARS 252.227-7013 / 7014 / 7017 assertions, legend markings, background IP disclosures, and data-rights audit coverage.
+- **Enterprise Firewall Suite `FWV147A`–`FWV147D` (`v2570-fw-slp427-ssiesi97-upload434-csptrusted-suite`):**
+  - Added Legacy SLP (`UDP/TCP 427`, `CVE-2023-29552` 2200x Amp) & RIPv1 (`UDP 520`) FW, SSI/ESI Template (`CWE-97`) WAF, Polyglot Magic-Byte & Double-Extension Upload (`CWE-434`) WAF, and Strict Nonce `strict-dynamic` CSP & Trusted-Types DOM-XSS WAF guards.
+
 ## 25.9.0-beta.1 (2026-12-25)
 
 ### Highlights

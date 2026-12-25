@@ -99,9 +99,9 @@ def test_v2500_server_posture_1475p_legal_hr_cyber():
             con.close()
 
             rollup = grc.audit_enterprise_server_posture()
-            assert rollup["summary"]["pillars_total"] == 1525
-            assert rollup["summary"]["pillars_total"] + 100 == 1625
-            assert len(rollup["pillars"]) == 1525
+            assert rollup["summary"]["pillars_total"] == 1550
+            assert rollup["summary"]["pillars_total"] + 100 == 1650
+            assert len(rollup["pillars"]) == 1550
             pillar_map = {p["key"]: p for p in rollup["pillars"]}
             for k in NEW_KEYS:
                 assert k in pillar_map, f"Missing pillar {k}"
