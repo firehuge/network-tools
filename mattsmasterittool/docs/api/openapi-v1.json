@@ -33948,7 +33948,7 @@
     },
     "/api/v1/exec/enterprise-certification-pack": {
       "get": {
-        "description": "Rolls live instance data into 8 executive & regulatory readiness pillars with per-pillar score/status/evidence, overall certification score, grade and tier, attestation manifest, blockers and executive next actions (?format=md|markdown&org_label=...).",
+        "description": "Rolls live instance data into 8 executive & regulatory readiness pillars with per-pillar score/status/evidence, overall certification score, grade and tier, an attestation manifest spanning the 1.1.0-2.0.0 GovCon, firewall and server audit endpoints, live 1.1.0-1.9.0 GovCon suite metrics (labor/clearance, export/FOCI, CAS/ICS, ethics, data rights, supply origin, closeout), blockers and executive next actions (?format=md|markdown&org_label=...).",
         "operationId": "getEnterpriseCertificationPack",
         "parameters": [],
         "responses": {
@@ -34008,7 +34008,7 @@
             "bearer": []
           }
         ],
-        "summary": "1.0.0-beta.1 Unified Enterprise & GovCon Go-Live Certification Pack & Executive Evidence Manifest across 8 readiness pillars (JSON or Markdown)",
+        "summary": "Unified Enterprise & GovCon Go-Live Certification Pack & Executive Evidence Manifest across 8 readiness pillars, refreshed for the 2.0.0-beta.1 enterprise suite (JSON or Markdown)",
         "tags": [
           "Executive"
         ]

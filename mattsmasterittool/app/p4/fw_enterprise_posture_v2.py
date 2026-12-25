@@ -1,6 +1,6 @@
-"""Unified 27-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Posture Index.
+"""Unified 32-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Posture Index.
 
-Aggregates all 27 MMIT multi-vendor network and firewall security auditors into a single
+Aggregates all 32 MMIT multi-vendor network and firewall security auditors into a single
 boardroom-ready executive posture index (supporting either a unified config export,
 a domain subset, or per-domain exports via `configs_by_domain`):
 1. Zero-Trust Micro-Segmentation (NIST SP 800-207)
@@ -60,6 +60,11 @@ from . import (
     fw_netflow_ndr,
     fw_pki_cert_lifecycle,
     fw_swg_egress_proxy,
+    fw_change_blast_radius,
+    fw_config_backup_dr,
+    fw_dnssec_zone_security,
+    fw_evpn_vxlan_fabric,
+    fw_voip_sip_sbc,
     fw_ztna_remote_access,
 )
 from .apiq import ApiError
@@ -120,6 +125,11 @@ _DOMAIN_REGISTRY: list[tuple[str, str, Callable[[str, str], dict[str, Any]], str
     ("aaa_radius_tacacs", "Network AAA, TACACS+, RadSec & 802.1X (DISA STIG)", lambda t, v: fw_aaa_radius_tacacs.audit_aaa_radius_tacacs(t, vendor=v), "aaa_score", "stig_aaa_ready"),
     ("pki_cert_lifecycle", "Network PKI, ACME/EST & CNSA 2.0 PQC (NIST 800-52r2)", lambda t, v: fw_pki_cert_lifecycle.audit_pki_cert_lifecycle(t, vendor=v), "pki_score", "cert_automation_ready"),
     ("ips_threat_prev", "NGFW IDS/IPS & C2 DNS Sinkhole (PCI-DSS 4.0 / SI-4)", lambda t, v: fw_ips_threat_prev.audit_ips_threat_prev(t, vendor=v), "ips_score", "inline_prevention_ready"),
+    ("evpn_vxlan_fabric", "Spine-Leaf & EVPN-VXLAN DC Fabric (RFC 7432 / SC-7)", lambda t, v: fw_evpn_vxlan_fabric.audit_evpn_vxlan_fabric(t, vendor=v), "fabric_score", "dc_fabric_ready"),
+    ("change_blast_radius", "Pre-Change Blast-Radius & CAB Risk Gate (NIST CM-3)", lambda t, v: fw_change_blast_radius.audit_change_blast_radius(t, vendor=v), "change_safety_score", "safe_for_cab_approval"),
+    ("config_backup_dr", "Config Backup, Drift & Ransomware DR (NIST CP-9)", lambda t, v: fw_config_backup_dr.audit_config_backup_dr(t, vendor=v), "backup_dr_score", "ransomware_recovery_ready"),
+    ("voip_sip_sbc", "VoIP, SIP Trunking, SRTP & SBC Firewall (NIST 800-58)", lambda t, v: fw_voip_sip_sbc.audit_voip_sip_sbc(t, vendor=v), "voip_score", "nist_800_58_ready"),
+    ("dnssec_zone_security", "Authoritative DNS, DNSSEC, TSIG & RRL (NIST 800-81-2)", lambda t, v: fw_dnssec_zone_security.audit_dnssec_zone_security(t, vendor=v), "dnssec_score", "nist_800_81_ready"),
 ]
 
 _DOMAIN_MAP = {row[0]: row for row in _DOMAIN_REGISTRY}
@@ -132,7 +142,7 @@ def build_enterprise_network_posture(
     domains: list[str] | None = None,
     configs_by_domain: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    """Run up to 27 multi-vendor network/firewall security auditors and return a unified posture index."""
+    """Run up to 32 multi-vendor network/firewall security auditors and return a unified posture index."""
     base_text = (config_text or "").strip()
     by_dom = {str(k).strip().lower(): str(v or "").strip() for k, v in (configs_by_domain or {}).items() if str(v or "").strip()}
 
@@ -200,7 +210,7 @@ def build_enterprise_network_posture(
 
 def render_enterprise_network_posture_markdown(res: dict[str, Any]) -> str:
     lines = [
-        "# Unified 27-Domain Enterprise Network & Firewall Security Posture Index",
+        "# Unified 32-Domain Enterprise Network & Firewall Security Posture Index",
         "",
         f"- **Overall Posture Score:** **{res['overall_score']} / 100 ({res['overall_grade']})** across `{res['domains_evaluated']}` domains",
         f"- **Enterprise Ready:** `{'YES' if res['enterprise_ready'] else 'NO'}` | **Passing Domains:** `{res['ready_domains']}` | **At-Risk (<80):** `{res['at_risk_domains']}`",
@@ -252,7 +262,7 @@ async def ui_network_enterprise_posture_md(request: Request, u=Depends(user)):
         str(form.get("config_text") or ""),
         vendor=str(form.get("vendor") or ""),
     )
-    audit(u, f"Exported 27-Domain Enterprise Network Posture Index ({res['overall_score']}/100, {res['domains_evaluated']} domains)")
+    audit(u, f"Exported 32-Domain Enterprise Network Posture Index ({res['overall_score']}/100, {res['domains_evaluated']} domains)")
     return Response(
         render_enterprise_network_posture_markdown(res),
         media_type="text/markdown; charset=utf-8",

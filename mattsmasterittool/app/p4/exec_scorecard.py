@@ -17,6 +17,7 @@ from . import apiq
 router = APIRouter()
 
 RELEASE_MILESTONE = "1.0.0-beta.1"
+SUITE_MILESTONE = "2.0.0-beta.1"
 DEFAULT_ORG_LABEL = "MMIT Enterprise"
 BT = chr(96)
 
@@ -57,12 +58,59 @@ ATTESTATION_MANIFEST = [
     {"endpoint": "GET /api/v1/exec/board-risk-register", "domain": "Cross-domain board risk register", "frameworks": ["Board governance"]},
     {"endpoint": "GET /api/v1/exec/enterprise-tco-pack", "domain": "Tool-consolidation TCO & ROI", "frameworks": ["FinOps / TBM"]},
     {"endpoint": "GET /api/v1/exec/buyer-readiness-dossier", "domain": "Executive buyer & audit readiness dossier", "frameworks": ["NIST SP 800-171", "CMMC 2.0"]},
+    # GovCon lane 1.1.0 - 1.9.0
+    {"endpoint": "GET /api/v1/contracts/labor-clearance-audit", "domain": "FAR 52.222-41 SCA wage determination, NISPOM/DCSA clearance & key personnel", "frameworks": ["FAR 52.222-41", "NISPOM 32 CFR 117", "DCSA"]},
+    {"endpoint": "GET /api/v1/contracts/export-foci-audit", "domain": "ITAR / EAR export control, DFARS 252.204-7012/7021 CUI & DCSA FOCI", "frameworks": ["ITAR", "EAR", "DFARS 252.204-7012", "DFARS 252.204-7021", "DCSA FOCI"]},
+    {"endpoint": "GET /api/v1/contracts/cas-ics-audit", "domain": "FAR Part 30 CAS 401-420, DS-1 disclosure statement & DCAA incurred cost submissions", "frameworks": ["FAR Part 30", "FAR 52.216-7", "DCAA"]},
+    {"endpoint": "GET /api/v1/contracts/ethics-mandatory-disclosure-audit", "domain": "Contractor ethics program, OIG mandatory disclosure & SAM exclusion screening", "frameworks": ["FAR 52.203-13", "FAR 52.209-6", "FAR 3.1003"]},
+    {"endpoint": "GET /api/v1/contracts/data-rights-ip-audit", "domain": "Technical data & software rights, restrictive markings, pre-award assertions & SBIR data", "frameworks": ["FAR 52.227", "DFARS 252.227-7013", "DFARS 252.227-7014", "DFARS 252.227-7017"]},
+    {"endpoint": "GET /api/v1/contracts/supply-origin-889-audit", "domain": "Buy American Act, Trade Agreements Act, NDAA Section 889 & specialty metals origin", "frameworks": ["FAR 52.225-1", "FAR 52.225-5", "FAR 52.204-25", "DFARS 252.225-7009"]},
+    {"endpoint": "GET /api/v1/contracts/closeout-claims-audit", "domain": "Contract closeout timeliness, fee-holdback receivables, release of claims & quick-closeout", "frameworks": ["FAR 4.804", "FAR 42.708", "FAR 52.216-7"]},
+    {"endpoint": "GET /api/v1/contracts/vehicle-ceiling-audit", "domain": "GWAC / IDIQ / GSA MAS vehicle ceiling burn, headroom & option windows", "frameworks": ["FAR Part 16", "FAR 17.207"]},
+    # Firewall & network lane
+    {"endpoint": "POST /api/v1/network/segmentation/audit", "domain": "Zero-trust micro-segmentation & zone matrix", "frameworks": ["NIST SP 800-207"]},
+    {"endpoint": "POST /api/v1/network/vpn-fips/audit", "domain": "IPsec / IKEv2 VPN cryptography", "frameworks": ["NIST SP 800-77r1", "FIPS 140-3"]},
+    {"endpoint": "POST /api/v1/network/nat-exposure/audit", "domain": "NAT / VIP port-forwarding exposure", "frameworks": ["CISA BOD 23-02"]},
+    {"endpoint": "POST /api/v1/network/ha-dr/audit", "domain": "Firewall HA, failover, VRRP / HSRP readiness", "frameworks": ["NIST SP 800-34", "NIST SP 800-53 CP-10"]},
+    {"endpoint": "POST /api/v1/network/siem-logging/audit", "domain": "Firewall logging & SIEM telemetry", "frameworks": ["OMB M-21-31", "NIST SP 800-92"]},
+    {"endpoint": "POST /api/v1/network/tls-inspect/audit", "domain": "TLS / SSL decryption & cipher compliance", "frameworks": ["NIST SP 800-52r2"]},
+    {"endpoint": "POST /api/v1/network/dns-egress/audit", "domain": "DNS security, DoT / DoH & egress filtering", "frameworks": ["CISA Protective DNS", "NIST SP 800-81-2"]},
+    {"endpoint": "POST /api/v1/network/bgp-routing/audit", "domain": "BGP & routing security", "frameworks": ["RFC 7454", "NIST SP 800-189", "MANRS"]},
+    {"endpoint": "POST /api/v1/network/l2-nac/audit", "domain": "L2 switch, 802.1X NAC & VLAN hopping security", "frameworks": ["DISA STIG L2S"]},
+    {"endpoint": "POST /api/v1/network/ot-ics-purdue/audit", "domain": "OT / ICS / SCADA Purdue-model segmentation", "frameworks": ["NIST SP 800-82r3", "IEC 62443-3-3"]},
+    {"endpoint": "POST /api/v1/network/wifi-wpa3/audit", "domain": "Enterprise Wi-Fi & WPA3-Enterprise WLAN security", "frameworks": ["NIST SP 800-153", "PCI-DSS 4.0"]},
+    {"endpoint": "POST /api/v1/network/ipv6-dualstack/audit", "domain": "IPv6 & dual-stack firewall security", "frameworks": ["OMB M-21-07", "NIST SP 800-119", "RFC 4890"]},
+    {"endpoint": "POST /api/v1/network/mgmt-plane/audit", "domain": "Management plane, SNMPv3, NTP authentication & out-of-band hardening", "frameworks": ["DISA STIG", "NIST SP 800-53 CM-7/AU-8"]},
+    {"endpoint": "POST /api/v1/network/k8s-netpol-mesh/audit", "domain": "Kubernetes NetworkPolicy, Ingress TLS & service-mesh mTLS", "frameworks": ["NSA/CISA Kubernetes Hardening", "NIST SP 800-204"]},
+    {"endpoint": "POST /api/v1/network/adc-loadbalancer/audit", "domain": "Load balancer, ADC & reverse-proxy security", "frameworks": ["NIST SP 800-52r2", "PCI-DSS 4.0"]},
+    {"endpoint": "POST /api/v1/network/netflow-ndr/audit", "domain": "NetFlow / IPFIX, sFlow, SPAN / TAP & NDR sensor readiness", "frameworks": ["OMB M-21-31", "NIST SP 800-53 SI-4"]},
+    {"endpoint": "POST /api/v1/network/swg-egress-proxy/audit", "domain": "Secure web gateway, egress proxy & CASB URL filtering", "frameworks": ["NIST SP 800-53 SC-7", "CISA TIC 3.0"]},
+    {"endpoint": "POST /api/v1/network/microseg-east-west/audit", "domain": "East-west microsegmentation & lateral-movement policy", "frameworks": ["NIST SP 800-207", "CISA ZTMM"]},
+    {"endpoint": "POST /api/v1/network/aaa-radius-tacacs/audit", "domain": "Network AAA, TACACS+, RADIUS / RadSec & 802.1X policy servers", "frameworks": ["NIST SP 800-53 IA-2/AC-2", "DISA STIG"]},
+    {"endpoint": "POST /api/v1/network/ips-threat-prev/audit", "domain": "NGFW IDS / IPS, threat prevention & C2 DNS sinkhole", "frameworks": ["NIST SP 800-53 SI-3/SI-4", "PCI-DSS 4.0"]},
+    {"endpoint": "POST /api/v1/network/pki-cert-lifecycle/audit", "domain": "Network PKI, TLS certificate lifecycle, ACME / EST automation & PQC readiness", "frameworks": ["NIST SP 800-52r2", "CNSA 2.0"]},
+    {"endpoint": "POST /api/v1/network/ciso-scorecard/audit", "domain": "Multi-vendor firewall & network CISO executive scorecard", "frameworks": ["NIST SP 800-207", "FIPS 140-3", "OMB M-21-31"]},
+    {"endpoint": "POST /api/v1/network/enterprise-posture/audit", "domain": "Unified 19-domain enterprise network, perimeter, cloud, OT & wireless posture index", "frameworks": ["NIST SP 800-53", "NIST SP 800-207", "CIS v8"]},
+    # Server & compliance lane
+    {"endpoint": "GET /api/v1/compliance/dcim-physical-power-audit", "domain": "DCIM physical infrastructure, rack power redundancy & thermal readiness", "frameworks": ["NIST SP 800-53 PE-2/PE-9/PE-14", "SOC 2 CC6.4/A1.2"]},
+    {"endpoint": "GET /api/v1/sbom/fim-hostfw-patching-audit", "domain": "File integrity monitoring, host firewall enforcement & patch compliance", "frameworks": ["NIST SP 800-53 SI-2/SI-7/SC-7(12)", "PCI-DSS 4.0", "CIS v8"]},
+    {"endpoint": "GET /api/v1/compliance/monitoring-availability-audit", "domain": "Watched critical services, alert routing, maintenance windows & backup RPO", "frameworks": ["NIST SP 800-53 SI-4/AU-6/CA-7/CP-9", "SOC 2 CC7.2"]},
+    {"endpoint": "GET /api/v1/sbom/pam-waiver-poam-audit", "domain": "PAM break-glass checkouts, risk waiver expiry, POA&M SLAs & cloud posture", "frameworks": ["NIST SP 800-53 AC-6(2)/CA-5/RA-3", "FedRAMP ConMon", "SOC 2"]},
+    {"endpoint": "GET /api/v1/compliance/privacy-training-ato-audit", "domain": "Privacy impact assessments, security awareness training & ATO readiness", "frameworks": ["NIST SP 800-53 AT-2/PT-2/CA-6", "SOC 2"]},
+    {"endpoint": "GET /api/v1/compliance/incident-sla-audit", "domain": "Incident response SLAs, DFARS 7012 / CIRCIA 72-hour reporting & remediation windows", "frameworks": ["DFARS 252.204-7012", "CIRCIA", "FedRAMP"]},
+    {"endpoint": "GET /api/v1/compliance/identity-zero-trust-audit", "domain": "Identity, MFA enforcement, privileged sprawl & API token lifetimes", "frameworks": ["NIST SP 800-53 AC-2/AC-6/IA-2(1)", "CISA ZTMM"]},
+    {"endpoint": "GET /api/v1/compliance/change-control-audit", "domain": "Change management, CAB linkage & rollback plans", "frameworks": ["NIST SP 800-53 CM-3/CM-4/CM-5", "SOC 2 CC8.1"]},
+    {"endpoint": "GET /api/v1/compliance/pki-tls-audit", "domain": "Server PKI and TLS certificate lifecycle", "frameworks": ["NIST SP 800-52r2", "CNSA 2.0"]},
+    {"endpoint": "GET /api/v1/sbom/software-license-cmdb-audit", "domain": "Software license true-up, prohibited software, CMDB freshness & EOL", "frameworks": ["NIST SP 800-53 CM-8/SA-22", "ISO 19770-1"]},
+    {"endpoint": "GET /api/v1/sbom/fleet-drift-audit", "domain": "Server fleet compliance & patch-posture drift", "frameworks": ["NIST SP 800-53 CM-6", "CIS v8"]},
 ]
 
 FRAMEWORKS = [
     "FAR Part 15", "FAR Part 19", "FAR Part 45", "DFARS 252.242-7005", "DFARS 252.245-7003", "DCAA", "EIA-748",
     "NIST SP 800-53", "NIST SP 800-161", "NIST SP 800-171", "NIST SP 800-190", "NIST SP 800-207", "CMMC 2.0",
     "CIS v8", "PCI-DSS 4.0", "SOC 2", "ISO 27001", "ISO 22301",
+    "FAR 52.222-41", "FAR Part 30", "FAR 52.203-13", "FAR 52.227", "FAR 52.225-1", "FAR 52.204-25", "FAR 4.804",
+    "ITAR", "EAR", "DFARS 252.227-7013", "CISA TIC 3.0", "CNSA 2.0",
 ]
 
 
@@ -144,6 +192,183 @@ def _tier(score):
     if score >= 70:
         return "Conditional Go-Live"
     return "Remediation Required"
+
+
+GOVCON_SUITE_TABLES = (
+    "k_labor_clearance_roster", "k_export_foci_controls", "k_cas_ics_filings", "k_ethics_compliance_controls",
+    "k_ip_data_rights", "k_supply_origin_889", "k_contract_closeout_pkg",
+)
+
+
+def _table_rows(table):
+    """Read a GovCon suite table only when it exists; any failure yields no rows."""
+    if table not in GOVCON_SUITE_TABLES:
+        return []
+    if not _rows("SELECT name FROM sqlite_master WHERE type='table' AND name=?", (table,)):
+        return []
+    statements = {
+        "k_labor_clearance_roster": "SELECT * FROM k_labor_clearance_roster",
+        "k_export_foci_controls": "SELECT * FROM k_export_foci_controls",
+        "k_cas_ics_filings": "SELECT * FROM k_cas_ics_filings",
+        "k_ethics_compliance_controls": "SELECT * FROM k_ethics_compliance_controls",
+        "k_ip_data_rights": "SELECT * FROM k_ip_data_rights",
+        "k_supply_origin_889": "SELECT * FROM k_supply_origin_889",
+        "k_contract_closeout_pkg": "SELECT * FROM k_contract_closeout_pkg",
+    }
+    return _rows(statements[table])
+
+
+def _flag(v, default=0):
+    if v is None or str(v).strip() == "":
+        return default
+    return 1 if _f(v) != 0 else 0
+
+
+def govcon_suite_metrics(today):
+    """Live metrics from the 1.1.0-1.9.0 GovCon audit tables (labor, export/FOCI, CAS/ICS, ethics, IP, supply origin, closeout)."""
+    labor = _table_rows("k_labor_clearance_roster")
+    foci = _table_rows("k_export_foci_controls")
+    cas = _table_rows("k_cas_ics_filings")
+    ethics = _table_rows("k_ethics_compliance_controls")
+    ipr = _table_rows("k_ip_data_rights")
+    supply = _table_rows("k_supply_origin_889")
+    closeout = _table_rows("k_contract_closeout_pkg")
+
+    labor_gaps = 0
+    for r in labor:
+        vacant = _s(r.get("slot_status")) in ("vacant", "open", "unfilled", "vacancy")
+        exp = _date(r.get("clearance_expiry_ts"))
+        expired = exp is not None and exp < today
+        underpaid = (_flag(r.get("sca_applicable")) == 1 and _f(r.get("wd_min_hourly_rate")) > 0
+                     and _f(r.get("actual_hourly_rate")) + 1e-9 < _f(r.get("wd_min_hourly_rate")))
+        req = _s(r.get("required_clearance"))
+        held = _s(r.get("held_clearance"))
+        uncleared = req not in ("", "none", "n/a", "na") and held in ("", "none")
+        if vacant or expired or underpaid or uncleared:
+            labor_gaps += 1
+
+    foci_gaps = 0
+    for r in foci:
+        regime = _s(r.get("export_regime"))
+        controlled = regime not in ("", "none", "n/a", "ear99")
+        no_tcp = controlled and _flag(r.get("tcp_in_place"), 1) == 0
+        unscreened = _flag(r.get("unscreened_foreign_access")) == 1
+        cui_gap = _flag(r.get("handles_cui_cdi")) == 1 and _flag(r.get("cui_enclave_fedramp_mod"), 1) == 0
+        lic = _date(r.get("export_license_expiry_ts"))
+        lic_expired = lic is not None and lic < today
+        foci_open = _f(r.get("foreign_ownership_pct")) >= 5 and _s(r.get("foci_mitigation_type")) in ("", "none")
+        if no_tcp or unscreened or cui_gap or lic_expired or foci_open:
+            foci_gaps += 1
+
+    cas_gaps = 0
+    questioned = 0.0
+    for r in cas:
+        ics = _s(r.get("ics_status"))
+        due = _date(r.get("ics_due_ts"))
+        late = ics in ("overdue", "rejected") or (ics not in _SUBMITTED and due is not None and due < today)
+        questioned += _f(r.get("questioned_costs_dollars"))
+        if (late or _flag(r.get("cas_noncompliance_open")) == 1 or _flag(r.get("exec_comp_cap_breach")) == 1
+                or _flag(r.get("unallowable_segregated"), 1) == 0):
+            cas_gaps += 1
+
+    ethics_gaps = 0
+    exclusions = 0
+    for r in ethics:
+        ex = int(_f(r.get("sam_active_exclusions")))
+        exclusions += ex
+        oig = _s(r.get("oig_disclosure_status"))
+        if (_flag(r.get("code_of_ethics_current"), 1) == 0 or _flag(r.get("hotline_verified"), 1) == 0 or ex > 0
+                or oig in ("pending", "overdue", "open", "not_disclosed", "late")
+                or _flag(r.get("anti_kickback_certified"), 1) == 0 or _f(r.get("overpayment_unrefunded_dollars")) > 0):
+            ethics_gaps += 1
+
+    ip_gaps = 0
+    for r in ipr:
+        rights = _s(r.get("asserted_rights"))
+        restricted = rights not in ("", "unlimited")
+        if ((restricted and _flag(r.get("preaward_7017_filed"), 1) == 0)
+                or (restricted and _flag(r.get("marking_legend_verified"), 1) == 0)
+                or _flag(r.get("copyleft_oss_conflict")) == 1
+                or _s(r.get("challenge_status")) in ("open_challenge", "open", "challenged")):
+            ip_gaps += 1
+
+    supply_gaps = 0
+    hits_889 = 0
+    for r in supply:
+        hit = _flag(r.get("ndaa_889_part_a_hit")) == 1 or _flag(r.get("ndaa_889_part_b_hit")) == 1
+        hits_889 += 1 if hit else 0
+        metals = _flag(r.get("specialty_metals_applicable")) == 1 and _flag(r.get("specialty_metals_compliant"), 1) == 0
+        baa = (_flag(r.get("baa_applicable")) == 1 and _flag(r.get("baa_waiver_approved")) == 0
+               and r.get("domestic_content_pct") is not None and _f(r.get("domestic_content_pct")) < 55)
+        if hit or metals or baa:
+            supply_gaps += 1
+
+    closeout_overdue = 0
+    holdback = 0.0
+    claims = 0.0
+    windows = {"ffp": 180, "fp": 180, "fixed": 180, "fixed_price": 180}
+    for r in closeout:
+        status = _s(r.get("closeout_status"))
+        if status == "closed":
+            continue
+        holdback += _f(r.get("fee_holdback_dollars"))
+        claims += _f(r.get("open_rea_cda_claim_dollars"))
+        pc = _date(r.get("physical_complete_ts"))
+        window = windows.get(_s(r.get("contract_type")).replace("-", "_").replace(" ", "_"), 1080)
+        if status == "overdue" or (pc is not None and (today - pc).days > window):
+            closeout_overdue += 1
+
+    domains = [
+        {"domain": "Labor, SCA wage & clearance", "table": "k_labor_clearance_roster", "records": len(labor), "gaps": labor_gaps,
+         "endpoint": "GET /api/v1/contracts/labor-clearance-audit"},
+        {"domain": "Export control, CUI & FOCI", "table": "k_export_foci_controls", "records": len(foci), "gaps": foci_gaps,
+         "endpoint": "GET /api/v1/contracts/export-foci-audit"},
+        {"domain": "CAS & incurred cost submissions", "table": "k_cas_ics_filings", "records": len(cas), "gaps": cas_gaps,
+         "endpoint": "GET /api/v1/contracts/cas-ics-audit"},
+        {"domain": "Ethics, mandatory disclosure & SAM", "table": "k_ethics_compliance_controls", "records": len(ethics), "gaps": ethics_gaps,
+         "endpoint": "GET /api/v1/contracts/ethics-mandatory-disclosure-audit"},
+        {"domain": "Data rights & intellectual property", "table": "k_ip_data_rights", "records": len(ipr), "gaps": ip_gaps,
+         "endpoint": "GET /api/v1/contracts/data-rights-ip-audit"},
+        {"domain": "Supply-chain origin, BAA/TAA & Section 889", "table": "k_supply_origin_889", "records": len(supply), "gaps": supply_gaps,
+         "endpoint": "GET /api/v1/contracts/supply-origin-889-audit"},
+        {"domain": "Contract closeout, holdback & claims", "table": "k_contract_closeout_pkg", "records": len(closeout), "gaps": closeout_overdue,
+         "endpoint": "GET /api/v1/contracts/closeout-claims-audit"},
+    ]
+    return {
+        "domains": domains,
+        "records_total": sum(d["records"] for d in domains),
+        "gaps_total": sum(d["gaps"] for d in domains),
+        "labor_records": len(labor), "labor_gaps": labor_gaps,
+        "export_foci_records": len(foci), "export_foci_gaps": foci_gaps,
+        "cas_ics_records": len(cas), "cas_ics_gaps": cas_gaps, "cas_questioned_costs_dollars": round(questioned, 2),
+        "ethics_records": len(ethics), "ethics_gaps": ethics_gaps, "sam_active_exclusions": exclusions,
+        "ip_records": len(ipr), "ip_gaps": ip_gaps,
+        "supply_records": len(supply), "supply_gaps": supply_gaps, "ndaa_889_hits": hits_889,
+        "closeout_records": len(closeout), "closeout_overdue": closeout_overdue,
+        "fee_holdback_dollars": round(holdback, 2), "open_claim_dollars": round(claims, 2),
+    }
+
+
+def _apply_suite(pillar, evidence_add, penalty, issues, blockers, metric_suffix):
+    pillar["evidence_count"] = int(pillar["evidence_count"] + evidence_add)
+    if evidence_add or penalty:
+        base = pillar["score"]
+        fresh = evidence_add and pillar["evidence_count"] == evidence_add and base == 70
+        if fresh:
+            base = 100  # pillar had no legacy records; score the suite records on their own merits
+        new_score = _clamp(base - penalty)
+        if fresh and penalty:
+            # Suite gaps must never lift a pillar that previously had no evidence above its neutral default.
+            new_score = min(new_score, 69)
+        elif not fresh:
+            new_score = min(new_score, pillar["score"])
+        pillar["score"] = new_score
+        pillar["issues"].extend(issues)
+        pillar["blockers"].extend(blockers)
+        pillar["status"] = _status(pillar["score"], pillar["evidence_count"], pillar["blockers"])
+    if metric_suffix:
+        pillar["key_metric"] = pillar["key_metric"] + "; " + metric_suffix
+    return pillar
 
 
 def pillar_financial(today):
@@ -558,6 +783,57 @@ def pillar_governance(other_pillars):
                    issues, blockers, ["FinOps / TBM", "Board governance", "SOC 2"])
 
 
+def _fold_suite_into_pillars(pillars, m):
+    by_id = {p["id"]: p for p in pillars}
+    # Financial: CAS / ICS and closeout
+    issues, blockers = [], []
+    if m["cas_ics_gaps"]:
+        issues.append(f"{m['cas_ics_gaps']} CAS / incurred-cost filing(s) late, noncompliant or with unallowable costs not segregated (FAR Part 30, FAR 52.216-7)")
+    if m["closeout_overdue"]:
+        issues.append(f"{m['closeout_overdue']} contract closeout package(s) past the FAR 4.804 closeout window")
+    fin_n = m["cas_ics_records"] + m["closeout_records"]
+    suffix = ""
+    if fin_n:
+        suffix = (f"{m['cas_ics_records']} CAS/ICS filings ({m['cas_ics_gaps']} gaps), {m['closeout_records']} closeout packages "
+                  f"({m['closeout_overdue']} overdue, ${m['fee_holdback_dollars']:,.0f} fee holdback outstanding)")
+    _apply_suite(by_id["govcon_financial_dcaa"], fin_n, 6 * m["cas_ics_gaps"] + 5 * m["closeout_overdue"], issues, blockers, suffix)
+
+    # Property / business systems: labor & clearance, IP rights, supply origin
+    issues, blockers = [], []
+    if m["ndaa_889_hits"]:
+        blockers.append(f"{m['ndaa_889_hits']} supply item(s) flagged under NDAA Section 889 (FAR 52.204-25)")
+    if m["labor_gaps"]:
+        issues.append(f"{m['labor_gaps']} labor roster slot(s) vacant, underpaid against the SCA wage determination, or with clearance gaps")
+    if m["ip_gaps"]:
+        issues.append(f"{m['ip_gaps']} data-rights asset(s) missing assertions or markings, with copyleft conflicts, or under challenge")
+    if m["supply_gaps"] and not m["ndaa_889_hits"]:
+        issues.append(f"{m['supply_gaps']} supply item(s) with BAA domestic-content or specialty-metals gaps")
+    prop_n = m["labor_records"] + m["ip_records"] + m["supply_records"]
+    suffix = ""
+    if prop_n:
+        suffix = (f"{m['labor_records']} labor/clearance slots ({m['labor_gaps']} gaps), {m['ip_records']} data-rights assets ({m['ip_gaps']} gaps), "
+                  f"{m['supply_records']} supply-origin items ({m['supply_gaps']} gaps)")
+    _apply_suite(by_id["dcma_business_systems_property"], prop_n,
+                 4 * m["labor_gaps"] + 4 * m["ip_gaps"] + 5 * m["supply_gaps"], issues, blockers, suffix)
+
+    # Cyber: export control / CUI / FOCI
+    issues, blockers = [], []
+    if m["export_foci_gaps"]:
+        issues.append(f"{m['export_foci_gaps']} export-control / CUI / FOCI control record(s) with gaps (ITAR/EAR TCP, DFARS 252.204-7012, DCSA FOCI)")
+    suffix = f"{m['export_foci_records']} export/FOCI controls ({m['export_foci_gaps']} gaps)" if m["export_foci_records"] else ""
+    _apply_suite(by_id["cyber_cmmc_nist"], m["export_foci_records"], 6 * m["export_foci_gaps"], issues, blockers, suffix)
+
+    # Capture / governance of ethics: ethics controls
+    issues, blockers = [], []
+    if m["sam_active_exclusions"]:
+        blockers.append(f"{m['sam_active_exclusions']} active SAM suspension/debarment exclusion(s) (FAR 52.209-6)")
+    elif m["ethics_gaps"]:
+        issues.append(f"{m['ethics_gaps']} business unit(s) with ethics, hotline, disclosure or overpayment gaps (FAR 52.203-13)")
+    suffix = f"{m['ethics_records']} ethics compliance records ({m['ethics_gaps']} gaps)" if m["ethics_records"] else ""
+    _apply_suite(by_id["capture_proposal_protest"], m["ethics_records"], 6 * m["ethics_gaps"] + 10 * m["sam_active_exclusions"],
+                 issues, blockers, suffix)
+
+
 def build_enterprise_certification_pack(org_label=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -571,6 +847,8 @@ def build_enterprise_certification_pack(org_label=None):
         pillar_network(today),
         pillar_resilience(today),
     ]
+    suite = govcon_suite_metrics(today)
+    _fold_suite_into_pillars(pillars, suite)
     pillars.append(pillar_governance(pillars))
     wsum = sum(p["weight"] for p in pillars) or 1.0
     score = _clamp(sum(p["score"] * p["weight"] for p in pillars) / wsum)
@@ -593,6 +871,7 @@ def build_enterprise_certification_pack(org_label=None):
     return {
         "generated_at": now.strftime("%Y-%m-%d %H:%M:%S UTC"),
         "release_milestone": RELEASE_MILESTONE,
+        "suite_milestone": SUITE_MILESTONE,
         "org_label": label,
         "certification_score": score,
         "grade": _grade(score),
@@ -604,9 +883,13 @@ def build_enterprise_certification_pack(org_label=None):
             "critical_blocker": counts["critical_blocker"],
             "evidence_total": sum(p["evidence_count"] for p in pillars),
             "blockers_total": len(blockers),
+            "attestation_endpoints": len(ATTESTATION_MANIFEST),
+            "govcon_suite_records": suite["records_total"],
+            "govcon_suite_gaps": suite["gaps_total"],
         },
         "pillars": pillars,
         "attestation_manifest": ATTESTATION_MANIFEST,
+        "govcon_suite_metrics": suite,
         "frameworks": FRAMEWORKS,
         "blockers": blockers,
         "executive_next_actions": actions,
@@ -625,7 +908,8 @@ def render_certification_pack_markdown(rep):
         f"**Organization:** {_md(rep['org_label'])}  ",
         f"**Generated:** {rep['generated_at']}  ",
         f"**Certification Score:** {rep['certification_score']}/100 (Grade {rep['grade']})  ",
-        f"**Certification Tier:** {rep['certification_tier']}",
+        f"**Certification Tier:** {rep['certification_tier']}  ",
+        f"**Enterprise Suite Milestone:** {rep.get('suite_milestone', SUITE_MILESTONE)} ({len(rep['attestation_manifest'])} attestation endpoints)",
         "",
         f"Pillars: {s['pillars_total']} | Certified ready: {s['certified_ready']} | Remediation required: {s['remediation_required']} | "
         f"Critical blockers: {s['critical_blocker']} | Evidence records: {s['evidence_total']}",
@@ -637,6 +921,16 @@ def render_certification_pack_markdown(rep):
     ]
     for i, p in enumerate(rep["pillars"], 1):
         lines.append(f"| {i} | {_md(p['name'])} | {p['score']} | {p['status']} | {p['evidence_count']} | {_md(p['key_metric'])} |")
+    suite = rep.get("govcon_suite_metrics") or {}
+    if suite.get("domains"):
+        lines += ["", f"## GovCon Suite Live Metrics ({rep.get('suite_milestone', SUITE_MILESTONE)})", "",
+                  "| Domain | Evidence Endpoint | Records | Gaps |", "|---|---|---|---|"]
+        for d in suite["domains"]:
+            lines.append(f"| {_md(d['domain'])} | {BT}{d['endpoint']}{BT} | {d['records']} | {d['gaps']} |")
+        lines += ["", f"CAS questioned costs: ${suite.get('cas_questioned_costs_dollars', 0):,.2f} | "
+                  f"Fee holdback outstanding: ${suite.get('fee_holdback_dollars', 0):,.2f} | "
+                  f"Open REA/CDA claims: ${suite.get('open_claim_dollars', 0):,.2f} | "
+                  f"NDAA 889 hits: {suite.get('ndaa_889_hits', 0)} | SAM active exclusions: {suite.get('sam_active_exclusions', 0)}"]
     lines += ["", "## Attestation Manifest", "", "| Evidence Endpoint | Domain | Frameworks |", "|---|---|---|"]
     for a in rep["attestation_manifest"]:
         lines.append(f"| {BT}{a['endpoint']}{BT} | {_md(a['domain'])} | {_md(', '.join(a['frameworks']))} |")

@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 2.5.0-beta.1 (2026-12-25)
+- Upgraded Enterprise Certification Pack (`GET /api/v1/exec/enterprise-certification-pack`) attestation manifest from 26 to 67 live endpoints with live GovCon metrics, and refreshed `docs/GOVCON-CAPTURE-TO-DELIVERY.md`, `docs/EXECUTIVE-OVERVIEW.md`, `docs/COMPETITIVE-BATTLECARD.md`, and `docs/TESTING-MATRIX.md`.
+- Signed milestone release consolidating `2.1.0-beta.1` through `2.5.0-beta.1` (32-domain network posture & auditors, 20-pillar server posture & cloud/token/endpoint hygiene auditors, and DFARS/CIRCIA/SEC 8-K cyber incident SLA auditor).
+
 ## 2.4.0-beta.1 (2026-12-25)
 - Added VoIP, SIP, SRTP & Session Border Controller (SBC) Security Auditor (`v230-fw-voip-sip-sbc-auditor`).
 - Added 20-Pillar Enterprise Server & Governance Posture Index (`v230-server-enterprise-posture-20p`).

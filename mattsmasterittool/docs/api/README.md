@@ -252,7 +252,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/exec/board-packs/{pack_id}` | `exec:read` | Get one executive board pack snapshot with full payload |
 | `GET /api/v1/exec/board-risk-register` | `compliance:read` | Unified severity-ranked Enterprise & GovCon Board Risk Register across funding, ceilings, proposals, transitions & OCI (JSON or Markdown) |
 | `GET /api/v1/exec/buyer-readiness-dossier` | `compliance:read` | Unified 1-click C-suite Executive Buyer & Audit Readiness Dossier across GovCon, Capture ROI, Vehicle Ceilings, Teaming/OCI & Enterprise TCO (JSON or Markdown) |
-| `GET /api/v1/exec/enterprise-certification-pack` | `compliance:read` | 1.0.0-beta.1 Unified Enterprise & GovCon Go-Live Certification Pack & Executive Evidence Manifest across 8 readiness pillars (JSON or Markdown) |
+| `GET /api/v1/exec/enterprise-certification-pack` | `compliance:read` | Unified Enterprise & GovCon Go-Live Certification Pack & Executive Evidence Manifest across 8 readiness pillars, refreshed for the 2.0.0-beta.1 enterprise suite (JSON or Markdown) |
 | `GET /api/v1/exec/enterprise-tco-pack` | `compliance:read` | Enterprise tool-consolidation TCO & 3-year ROI proof-pack exporter backed by live instance counts (JSON or Markdown) |
 | `GET /api/v1/exec/govcon-scorecard` | `exec:read` | Unified CISO / CFO / Capture Executive Scorecard (JSON or Markdown board brief) |
 | `GET /api/v1/exec/personas/{persona}` | `exec:read` | Get live role-tailored persona dashboard tiles |
