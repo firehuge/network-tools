@@ -21,6 +21,8 @@ RELEASE_MILESTONE = "1.0.0-beta.1"
 SUITE_MILESTONE = "2.0.0-beta.1"
 REFRESH_MILESTONE = "3.0.0-beta.1"
 V5_MILESTONE = "5.0.0-beta.1"
+V6_MILESTONE = "6.5.0-beta.1"
+CERT_PACK_VERSION = "v6"
 DEFAULT_ORG_LABEL = "MMIT Enterprise"
 BT = chr(96)
 
@@ -180,6 +182,14 @@ ATTESTATION_MANIFEST = [
     {"endpoint": "GET /api/v1/compliance/ad-directory-hygiene-audit", "domain": "Active Directory LDAPS transport, bind least privilege, OU delegation & SSO hygiene", "frameworks": ["NIST SP 800-53 AC-2/AC-6/SC-8/AU-12", "CIS AD Benchmark", "DISA AD STIG"]},
     {"endpoint": "GET /api/v1/compliance/sso-federation-security-audit", "domain": "SSO federation security for OIDC, SAML 2.0, CAC / PIV & SCIM 2.0", "frameworks": ["NIST SP 800-53 IA-2/IA-8/AC-6/SC-8", "FedRAMP IA-2", "OWASP Authentication"]},
     {"endpoint": "GET /api/v1/compliance/eol-lifecycle-risk-audit", "domain": "End-of-life & unsupported system lifecycle risk, catalog freshness & feed trust", "frameworks": ["NIST SP 800-53 SA-22/CM-8/SI-2", "CIS Controls v8"]},
+    # 5.1.0 - 6.6.0 Enterprise & GovCon governance lane (folded into the 6.5.0-beta.1 v6 catalog)
+    {"endpoint": "GET /api/v1/contracts/ma-novation-legal-hold-audit", "domain": "M&A integration, FAR 42.1204 novation agreements, CO consent, OCI firewalls & FRCP 37(e) legal-hold preservation", "frameworks": ["FAR 42.1204", "FRCP 37(e)", "FAR 9.5"]},
+    {"endpoint": "GET /api/v1/contracts/esg-sustainability-audit", "domain": "ESG sustainability, GHG Scope 1/2/3 carbon accounting, CSRD / ISSB disclosure, third-party assurance & FAR Part 23 EPEAT procurement", "frameworks": ["GHG Protocol", "CSRD", "ISSB IFRS S2", "FAR Part 23", "EPEAT"]},
+    {"endpoint": "GET /api/v1/contracts/sam-license-trueup-audit", "domain": "Software asset management, license true-up exposure, shelfware reclamation, vendor audit notices & open-source copyleft risk", "frameworks": ["ISO/IEC 19770-1", "FAR 27.405-3", "OMB M-16-12"]},
+    {"endpoint": "GET /api/v1/contracts/cyber-insurance-liability-audit", "domain": "Cyber insurance limits, contractual liability caps, MFA / EDR / immutable-backup underwriting warranties & FAR 52.228-5 certificates of insurance", "frameworks": ["FAR 52.228-5", "NIST SP 800-53 IR-4", "Underwriting warranties"]},
+    {"endpoint": "GET /api/v1/contracts/sbom-eo14028-assurance-audit", "domain": "Supply-chain SBOM, EO 14028 / OMB M-22-18 / M-23-16 self-attestation, VEX, SLSA provenance & NIST SSDF software assurance", "frameworks": ["EO 14028", "OMB M-22-18", "OMB M-23-16", "NIST SP 800-218 SSDF"]},
+    {"endpoint": "GET /api/v1/contracts/nispom-fcl-physical-audit", "domain": "Physical security, NISPOM 32 CFR Part 117 facility clearances, ICD 705 SCIF accreditation, UL 2050 alarms & badge-access reconciliation", "frameworks": ["NISPOM 32 CFR Part 117", "ICD 705", "UL 2050", "DCSA"]},
+    {"endpoint": "GET /api/v1/contracts/insider-threat-vetting-audit", "domain": "Insider threat program, Trusted Workforce 2.0 continuous vetting (SEAD 3 / SEAD 4), PAM session review & privileged offboarding revocation SLAs", "frameworks": ["NISPOM 32 CFR Part 117", "SEAD 3", "SEAD 4", "NIST SP 800-53 PS-4/AC-2", "EO 13587"]},
 ]
 
 FRAMEWORKS = [
@@ -684,6 +694,320 @@ def v5_milestone_metrics():
         "bcp_exercise_not_passed": exercise_failed,
         "bcp_alternate_site_not_ready": no_alt_site,
         "bcp_coop_gaps": bcp_gaps,
+        "network_posture_domains": net,
+        "server_posture_pillars": srv,
+        "combined_posture_domains_and_pillars": net + srv,
+        "attestation_endpoints": len(ATTESTATION_MANIFEST),
+    }
+
+
+V6_GOVERNANCE_TABLES = (
+    "k_ma_novation_legal_holds", "k_esg_sustainability_records", "k_sam_license_entitlements",
+    "k_cyber_insurance_policies", "k_sbom_software_attestations", "k_nispom_fcl_facilities",
+    "k_insider_threat_programs",
+)
+V6_GOVERNANCE_ENDPOINTS = (
+    "GET /api/v1/contracts/ma-novation-legal-hold-audit",
+    "GET /api/v1/contracts/esg-sustainability-audit",
+    "GET /api/v1/contracts/sam-license-trueup-audit",
+    "GET /api/v1/contracts/cyber-insurance-liability-audit",
+    "GET /api/v1/contracts/sbom-eo14028-assurance-audit",
+    "GET /api/v1/contracts/nispom-fcl-physical-audit",
+    "GET /api/v1/contracts/insider-threat-vetting-audit",
+)
+
+
+def v6_milestone_metrics():
+    """Live 5.1.0-6.7.0 metrics: M&A / novation / legal hold, ESG, SAM, cyber insurance, SBOM assurance, NISPOM FCL, insider threat."""
+    ma = _static_rows(
+        "SELECT matter_type, novation_pkg_complete, co_consent_status, oci_firewall_verified, legal_hold_issued, "
+        "custodians_total, custodians_acked, auto_delete_suspended, collection_sla_days, actual_collection_days, "
+        "spoliation_risk_flag FROM k_ma_novation_legal_holds"
+    )
+    esg = _static_rows(
+        "SELECT reporting_regime, scope1_tco2e, scope2_tco2e, scope3_tco2e, scope3_tracked, emission_target_tco2e, "
+        "epeat_compliant_pct, far23_clause_applicable, third_party_assured, ewaste_certified_disposal "
+        "FROM k_esg_sustainability_records"
+    )
+    sam = _static_rows(
+        "SELECT entitled_units, deployed_units, active_90d_units, unit_annual_cost_usd, trueup_penalty_multiplier, "
+        "vendor_audit_notice, copyleft_risk_flag, federal_esi_compliant, sbom_license_verified FROM k_sam_license_entitlements"
+    )
+    ins = _static_rows(
+        "SELECT annual_premium_usd, aggregate_limit_usd, contractual_liability_cap_usd, mfa_warranty_met, edr_warranty_met, "
+        "immutable_backup_warranty_met, war_exclusion_carveout_verified, far_52_228_5_coi_on_file, status "
+        "FROM k_cyber_insurance_policies"
+    )
+    sbom = _static_rows(
+        "SELECT component_count, kev_vuln_count, critical_cve_count, vex_statement_present, eo14028_attestation_signed, "
+        "slsa_provenance_level, artifact_signature_verified, ssdf_poam_open_count FROM k_sbom_software_attestations"
+    )
+    nispom = _static_rows(
+        "SELECT fcl_status, fso_certified, kmp_vetted_complete, ul2050_alarm_certified, terminated_badge_overdue_count, "
+        "unescorted_visitor_exceptions, nsa_epl_media_destruction_verified, annual_security_briefing_pct "
+        "FROM k_nispom_fcl_facilities"
+    )
+    itp = _static_rows(
+        "SELECT itpso_appointed, total_cleared_or_priv_staff, cv_enrolled_count, pam_session_recorded_pct, "
+        "breakglass_unreviewed_count, sead3_overdue_reports, offboarding_revocation_sla_breaches, dlp_high_alerts_open, "
+        "annual_itp_training_pct, status FROM k_insider_threat_programs"
+    )
+
+    ma_novation = ma_novation_open = ma_consent_pending = ma_oci = ma_hold = ma_ack = ma_delete = 0
+    ma_sla = ma_spoliation = ma_gaps = 0
+    for r in ma:
+        nov = "NOVATION" in str(r.get("matter_type") or "").upper()
+        hold = _flag(r.get("legal_hold_issued")) == 1
+        nov_open = nov and _flag(r.get("novation_pkg_complete")) == 0
+        consent = nov and _s(r.get("co_consent_status")) not in (
+            "approved", "granted", "consented", "complete", "completed", "not_applicable", "")
+        oci = nov and _flag(r.get("oci_firewall_verified"), 1) == 0
+        ack = hold and int(_f(r.get("custodians_acked"))) < int(_f(r.get("custodians_total")))
+        dele = hold and _flag(r.get("auto_delete_suspended"), 1) == 0
+        sla = (r.get("actual_collection_days") is not None and _f(r.get("collection_sla_days")) > 0
+               and _f(r.get("actual_collection_days")) > _f(r.get("collection_sla_days")))
+        spol = _flag(r.get("spoliation_risk_flag")) == 1
+        ma_novation += 1 if nov else 0
+        ma_novation_open += 1 if nov_open else 0
+        ma_consent_pending += 1 if consent else 0
+        ma_oci += 1 if oci else 0
+        ma_hold += 1 if hold else 0
+        ma_ack += 1 if ack else 0
+        ma_delete += 1 if dele else 0
+        ma_sla += 1 if sla else 0
+        ma_spoliation += 1 if spol else 0
+        ma_gaps += 1 if (nov_open or consent or oci or ack or dele or sla or spol) else 0
+
+    esg_s1 = esg_s2 = esg_s3 = 0.0
+    esg_s3_untracked = esg_over_target = esg_unassured = esg_epeat = esg_ewaste = esg_gaps = 0
+    for r in esg:
+        s1, s2, s3 = _f(r.get("scope1_tco2e")), _f(r.get("scope2_tco2e")), _f(r.get("scope3_tco2e"))
+        esg_s1 += s1
+        esg_s2 += s2
+        esg_s3 += s3
+        untracked = _flag(r.get("scope3_tracked"), 1) == 0
+        target = _f(r.get("emission_target_tco2e"))
+        over = target > 0 and (s1 + s2 + s3) > target
+        unassured = _flag(r.get("third_party_assured"), 1) == 0
+        epeat = _flag(r.get("far23_clause_applicable")) == 1 and _f(r.get("epeat_compliant_pct")) < 95.0
+        ewaste = _flag(r.get("ewaste_certified_disposal"), 1) == 0
+        esg_s3_untracked += 1 if untracked else 0
+        esg_over_target += 1 if over else 0
+        esg_unassured += 1 if unassured else 0
+        esg_epeat += 1 if epeat else 0
+        esg_ewaste += 1 if ewaste else 0
+        esg_gaps += 1 if (untracked or over or unassured or epeat or ewaste) else 0
+
+    sam_over = sam_shelf = sam_notice = sam_copyleft = sam_esi = sam_sbom = sam_gaps = 0
+    sam_trueup = sam_shelf_usd = 0.0
+    for r in sam:
+        ent, dep, act = _f(r.get("entitled_units")), _f(r.get("deployed_units")), _f(r.get("active_90d_units"))
+        unit = _f(r.get("unit_annual_cost_usd"))
+        mult = _f(r.get("trueup_penalty_multiplier")) or 1.0
+        over = dep > ent
+        shelf_units = max(ent - act, 0.0) if ent > 0 and act < ent * 0.70 else 0.0
+        notice = _flag(r.get("vendor_audit_notice")) == 1
+        copyleft = _flag(r.get("copyleft_risk_flag")) == 1
+        esi = _flag(r.get("federal_esi_compliant"), 1) == 0
+        sb = _flag(r.get("sbom_license_verified"), 1) == 0
+        if over:
+            sam_trueup += (dep - ent) * unit * mult
+        sam_shelf_usd += shelf_units * unit
+        sam_over += 1 if over else 0
+        sam_shelf += 1 if shelf_units else 0
+        sam_notice += 1 if notice else 0
+        sam_copyleft += 1 if copyleft else 0
+        sam_esi += 1 if esi else 0
+        sam_sbom += 1 if sb else 0
+        sam_gaps += 1 if (over or shelf_units or notice or copyleft or esi or sb) else 0
+
+    ins_premium = ins_limit = 0.0
+    ins_warranty = ins_war = ins_coi = ins_cap = ins_inactive = ins_gaps = 0
+    for r in ins:
+        ins_premium += _f(r.get("annual_premium_usd"))
+        ins_limit += _f(r.get("aggregate_limit_usd"))
+        warranty = (_flag(r.get("mfa_warranty_met"), 1) == 0 or _flag(r.get("edr_warranty_met"), 1) == 0
+                    or _flag(r.get("immutable_backup_warranty_met"), 1) == 0)
+        war = _flag(r.get("war_exclusion_carveout_verified"), 1) == 0
+        coi = _flag(r.get("far_52_228_5_coi_on_file"), 1) == 0
+        cap = _f(r.get("contractual_liability_cap_usd")) > _f(r.get("aggregate_limit_usd")) > 0
+        inactive = _s(r.get("status")) not in ("active", "")
+        ins_warranty += 1 if warranty else 0
+        ins_war += 1 if war else 0
+        ins_coi += 1 if coi else 0
+        ins_cap += 1 if cap else 0
+        ins_inactive += 1 if inactive else 0
+        ins_gaps += 1 if (warranty or war or coi or cap or inactive) else 0
+
+    sbom_components = sbom_kev = sbom_crit = sbom_vex = sbom_unsigned = sbom_slsa = sbom_sig = sbom_poam = sbom_gaps = 0
+    for r in sbom:
+        sbom_components += int(_f(r.get("component_count")))
+        kev = _f(r.get("kev_vuln_count")) > 0
+        crit = _f(r.get("critical_cve_count")) > 0
+        vex = _flag(r.get("vex_statement_present"), 1) == 0
+        unsigned = _flag(r.get("eo14028_attestation_signed"), 1) == 0
+        slsa = _f(r.get("slsa_provenance_level")) < 2
+        sig = _flag(r.get("artifact_signature_verified"), 1) == 0
+        poam = _f(r.get("ssdf_poam_open_count")) > 0
+        sbom_kev += 1 if kev else 0
+        sbom_crit += 1 if crit else 0
+        sbom_vex += 1 if vex else 0
+        sbom_unsigned += 1 if unsigned else 0
+        sbom_slsa += 1 if slsa else 0
+        sbom_sig += 1 if sig else 0
+        sbom_poam += 1 if poam else 0
+        sbom_gaps += 1 if (kev or crit or vex or unsigned or slsa or sig or poam) else 0
+
+    nispom_fcl_bad = nispom_fso = nispom_kmp = nispom_alarm = nispom_badges = nispom_visitors = 0
+    nispom_media = nispom_brief = nispom_gaps = 0
+    for r in nispom:
+        fcl = _s(r.get("fcl_status")) not in ("active", "")
+        fso = _flag(r.get("fso_certified"), 1) == 0
+        kmp = _flag(r.get("kmp_vetted_complete"), 1) == 0
+        alarm = _flag(r.get("ul2050_alarm_certified"), 1) == 0
+        badges = _f(r.get("terminated_badge_overdue_count")) > 0
+        visitors = _f(r.get("unescorted_visitor_exceptions")) > 0
+        media = _flag(r.get("nsa_epl_media_destruction_verified"), 1) == 0
+        brief = _f(r.get("annual_security_briefing_pct")) < 100.0
+        nispom_fcl_bad += 1 if fcl else 0
+        nispom_fso += 1 if fso else 0
+        nispom_kmp += 1 if kmp else 0
+        nispom_alarm += 1 if alarm else 0
+        nispom_badges += 1 if badges else 0
+        nispom_visitors += 1 if visitors else 0
+        nispom_media += 1 if media else 0
+        nispom_brief += 1 if brief else 0
+        nispom_gaps += 1 if (fcl or fso or kmp or alarm or badges or visitors or media or brief) else 0
+
+    itp_staff = itp_cv = 0
+    itp_no_officer = itp_cv_gap = itp_pam = itp_breakglass = itp_sead3 = itp_offboard = itp_dlp = itp_training = itp_gaps = 0
+    for r in itp:
+        staff, cv = int(_f(r.get("total_cleared_or_priv_staff"))), int(_f(r.get("cv_enrolled_count")))
+        itp_staff += staff
+        itp_cv += cv
+        no_officer = _flag(r.get("itpso_appointed"), 1) == 0
+        cv_gap = staff > 0 and cv < staff
+        pam = _f(r.get("pam_session_recorded_pct")) < 100.0
+        bg = _f(r.get("breakglass_unreviewed_count")) > 0
+        sead3 = _f(r.get("sead3_overdue_reports")) > 0
+        offb = _f(r.get("offboarding_revocation_sla_breaches")) > 0
+        dlp = _f(r.get("dlp_high_alerts_open")) > 0
+        train = _f(r.get("annual_itp_training_pct")) < 100.0
+        itp_no_officer += 1 if no_officer else 0
+        itp_cv_gap += 1 if cv_gap else 0
+        itp_pam += 1 if pam else 0
+        itp_breakglass += 1 if bg else 0
+        itp_sead3 += 1 if sead3 else 0
+        itp_offboard += 1 if offb else 0
+        itp_dlp += 1 if dlp else 0
+        itp_training += 1 if train else 0
+        itp_gaps += 1 if (no_officer or cv_gap or pam or bg or sead3 or offb or dlp or train) else 0
+
+    net = _network_posture_domains()
+    srv = _server_posture_pillars()
+    listed = {a["endpoint"] for a in ATTESTATION_MANIFEST}
+    domains = [
+        {"domain": "M&A, FAR 42.1204 Novation & FRCP 37(e) Legal Hold", "table": "k_ma_novation_legal_holds",
+         "endpoint": V6_GOVERNANCE_ENDPOINTS[0], "records": len(ma), "gaps": ma_gaps},
+        {"domain": "ESG, GHG Scope 1/2/3, CSRD / ISSB & FAR Part 23 EPEAT", "table": "k_esg_sustainability_records",
+         "endpoint": V6_GOVERNANCE_ENDPOINTS[1], "records": len(esg), "gaps": esg_gaps},
+        {"domain": "SAM, License True-Up, Shelfware & Copyleft Risk", "table": "k_sam_license_entitlements",
+         "endpoint": V6_GOVERNANCE_ENDPOINTS[2], "records": len(sam), "gaps": sam_gaps},
+        {"domain": "Cyber Insurance, Contractual Liability Cap & Underwriting Warranties", "table": "k_cyber_insurance_policies",
+         "endpoint": V6_GOVERNANCE_ENDPOINTS[3], "records": len(ins), "gaps": ins_gaps},
+        {"domain": "Supply-Chain SBOM, EO 14028 / OMB M-22-18 & NIST SSDF", "table": "k_sbom_software_attestations",
+         "endpoint": V6_GOVERNANCE_ENDPOINTS[4], "records": len(sbom), "gaps": sbom_gaps},
+        {"domain": "Physical Security, NISPOM 32 CFR Part 117 FCL & ICD 705 SCIF", "table": "k_nispom_fcl_facilities",
+         "endpoint": V6_GOVERNANCE_ENDPOINTS[5], "records": len(nispom), "gaps": nispom_gaps},
+        {"domain": "Insider Threat, Trusted Workforce 2.0 Continuous Vetting & Privileged Offboarding", "table": "k_insider_threat_programs",
+         "endpoint": V6_GOVERNANCE_ENDPOINTS[6], "records": len(itp), "gaps": itp_gaps},
+    ]
+    return {
+        "v6_milestone": V6_MILESTONE,
+        "cert_pack_version": CERT_PACK_VERSION,
+        "ma_novation_table": "k_ma_novation_legal_holds",
+        "ma_novation_matters": len(ma),
+        "ma_novation_agreements": ma_novation,
+        "ma_novation_packages_incomplete": ma_novation_open,
+        "ma_co_consent_pending": ma_consent_pending,
+        "ma_oci_firewall_unverified": ma_oci,
+        "ma_legal_holds_issued": ma_hold,
+        "ma_custodian_ack_gaps": ma_ack,
+        "ma_auto_delete_not_suspended": ma_delete,
+        "ma_collection_sla_missed": ma_sla,
+        "ma_spoliation_risk_matters": ma_spoliation,
+        "ma_novation_legal_hold_gaps": ma_gaps,
+        "esg_table": "k_esg_sustainability_records",
+        "esg_programs": len(esg),
+        "esg_scope1_tco2e": round(esg_s1, 2),
+        "esg_scope2_tco2e": round(esg_s2, 2),
+        "esg_scope3_tco2e": round(esg_s3, 2),
+        "esg_scope3_untracked": esg_s3_untracked,
+        "esg_over_emission_target": esg_over_target,
+        "esg_third_party_unassured": esg_unassured,
+        "esg_far23_epeat_gaps": esg_epeat,
+        "esg_ewaste_uncertified": esg_ewaste,
+        "esg_gaps": esg_gaps,
+        "sam_table": "k_sam_license_entitlements",
+        "sam_entitlements": len(sam),
+        "sam_over_deployed_entitlements": sam_over,
+        "sam_trueup_exposure_usd": round(sam_trueup, 2),
+        "sam_shelfware_entitlements": sam_shelf,
+        "sam_shelfware_annual_usd": round(sam_shelf_usd, 2),
+        "sam_vendor_audit_notices": sam_notice,
+        "sam_copyleft_risk_entitlements": sam_copyleft,
+        "sam_federal_esi_gaps": sam_esi,
+        "sam_sbom_license_unverified": sam_sbom,
+        "sam_gaps": sam_gaps,
+        "cyber_insurance_table": "k_cyber_insurance_policies",
+        "cyber_insurance_policies": len(ins),
+        "cyber_insurance_annual_premium_usd": round(ins_premium, 2),
+        "cyber_insurance_aggregate_limit_usd": round(ins_limit, 2),
+        "cyber_insurance_warranty_breaches": ins_warranty,
+        "cyber_insurance_war_exclusion_unverified": ins_war,
+        "cyber_insurance_coi_missing": ins_coi,
+        "cyber_insurance_liability_cap_exceeds_limit": ins_cap,
+        "cyber_insurance_inactive_policies": ins_inactive,
+        "cyber_insurance_gaps": ins_gaps,
+        "sbom_table": "k_sbom_software_attestations",
+        "sbom_artifacts": len(sbom),
+        "sbom_components": sbom_components,
+        "sbom_kev_artifacts": sbom_kev,
+        "sbom_critical_cve_artifacts": sbom_crit,
+        "sbom_vex_missing": sbom_vex,
+        "sbom_eo14028_unsigned": sbom_unsigned,
+        "sbom_slsa_below_level2": sbom_slsa,
+        "sbom_signature_unverified": sbom_sig,
+        "sbom_ssdf_poam_open_artifacts": sbom_poam,
+        "sbom_gaps": sbom_gaps,
+        "nispom_table": "k_nispom_fcl_facilities",
+        "nispom_facilities": len(nispom),
+        "nispom_fcl_not_active": nispom_fcl_bad,
+        "nispom_fso_uncertified": nispom_fso,
+        "nispom_kmp_vetting_incomplete": nispom_kmp,
+        "nispom_ul2050_alarm_uncertified": nispom_alarm,
+        "nispom_terminated_badge_overdue_facilities": nispom_badges,
+        "nispom_unescorted_visitor_facilities": nispom_visitors,
+        "nispom_media_destruction_unverified": nispom_media,
+        "nispom_briefing_incomplete_facilities": nispom_brief,
+        "nispom_gaps": nispom_gaps,
+        "insider_threat_table": "k_insider_threat_programs",
+        "insider_threat_programs": len(itp),
+        "insider_threat_cleared_or_privileged_staff": itp_staff,
+        "insider_threat_cv_enrolled_staff": itp_cv,
+        "insider_threat_no_program_officer": itp_no_officer,
+        "insider_threat_cv_enrollment_gaps": itp_cv_gap,
+        "insider_threat_pam_recording_gaps": itp_pam,
+        "insider_threat_breakglass_unreviewed": itp_breakglass,
+        "insider_threat_sead3_overdue": itp_sead3,
+        "insider_threat_offboarding_sla_breaches": itp_offboard,
+        "insider_threat_dlp_high_alerts_open": itp_dlp,
+        "insider_threat_training_incomplete": itp_training,
+        "insider_threat_gaps": itp_gaps,
+        "domains": domains,
+        "governance_records_total": len(ma) + len(esg) + len(sam) + len(ins) + len(sbom) + len(nispom) + len(itp),
+        "governance_gaps_total": ma_gaps + esg_gaps + sam_gaps + ins_gaps + sbom_gaps + nispom_gaps + itp_gaps,
+        "governance_endpoints_in_catalog": sum(1 for e in V6_GOVERNANCE_ENDPOINTS if e in listed),
         "network_posture_domains": net,
         "server_posture_pillars": srv,
         "combined_posture_domains_and_pillars": net + srv,
@@ -1231,6 +1555,7 @@ def build_enterprise_certification_pack(org_label=None):
     milestone = milestone_suite_metrics(today)
     _fold_milestone_into_pillars(pillars, milestone)
     v5 = v5_milestone_metrics()
+    v6 = v6_milestone_metrics()
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -1272,6 +1597,8 @@ def build_enterprise_certification_pack(org_label=None):
         "suite_milestone": SUITE_MILESTONE,
         "refresh_milestone": REFRESH_MILESTONE,
         "v5_milestone": V5_MILESTONE,
+        "v6_milestone": V6_MILESTONE,
+        "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
         "grade": _grade(score),
@@ -1292,6 +1619,19 @@ def build_enterprise_certification_pack(org_label=None):
         "govcon_suite_metrics": suite,
         "milestone_suite_metrics": milestone,
         "v5_milestone_metrics": v5,
+        "v6_milestone_metrics": v6,
+        "v6_summary": {
+            "v6_milestone": V6_MILESTONE,
+            "cert_pack_version": CERT_PACK_VERSION,
+            "governance_pillars": [d["domain"] for d in v6["domains"]],
+            "governance_records_total": v6["governance_records_total"],
+            "governance_gaps_total": v6["governance_gaps_total"],
+            "governance_endpoints_in_catalog": v6["governance_endpoints_in_catalog"],
+            "network_posture_domains": v6["network_posture_domains"],
+            "server_posture_pillars": v6["server_posture_pillars"],
+            "combined_posture_domains_and_pillars": v6["combined_posture_domains_and_pillars"],
+            "attestation_endpoints": len(ATTESTATION_MANIFEST),
+        },
         "frameworks": FRAMEWORKS,
         "blockers": blockers,
         "executive_next_actions": actions,
@@ -1313,7 +1653,8 @@ def render_certification_pack_markdown(rep):
         f"**Certification Tier:** {rep['certification_tier']}  ",
         f"**Enterprise Suite Milestone:** {rep.get('suite_milestone', SUITE_MILESTONE)} ({len(rep['attestation_manifest'])} attestation endpoints)  ",
         f"**Certification Pack Refresh:** {rep.get('refresh_milestone', REFRESH_MILESTONE)}  ",
-        f"**Certification Pack v5 Milestone:** {rep.get('v5_milestone', V5_MILESTONE)} ({len(rep['attestation_manifest'])} attestation endpoints)",
+        f"**Certification Pack v5 Milestone:** {rep.get('v5_milestone', V5_MILESTONE)} ({len(rep['attestation_manifest'])} attestation endpoints)  ",
+        f"**Certification Pack v6 Milestone:** {rep.get('v6_milestone', V6_MILESTONE)} ({len(rep['attestation_manifest'])} attestation endpoints)",
         "",
         f"Pillars: {s['pillars_total']} | Certified ready: {s['certified_ready']} | Remediation required: {s['remediation_required']} | "
         f"Critical blockers: {s['critical_blocker']} | Evidence records: {s['evidence_total']}",
@@ -1365,6 +1706,33 @@ def render_certification_pack_markdown(rep):
                   f"| Network & firewall posture index domains | {v5.get('network_posture_domains', 0)} |",
                   f"| Server & infrastructure posture index pillars | {v5.get('server_posture_pillars', 0)} |",
                   f"| Combined enterprise security posture domains & pillars | {v5.get('combined_posture_domains_and_pillars', 0)} |"]
+    v6 = rep.get("v6_milestone_metrics") or {}
+    if v6:
+        lines += ["", f"## {rep.get('v6_milestone', V6_MILESTONE)} Certification Pack v6 Enterprise & GovCon Compliance Pillars", "",
+                  "| Enterprise / GovCon Pillar | Live Table | Evidence Endpoint | Records | Gaps |", "|---|---|---|---|---|"]
+        for d in v6.get("domains") or []:
+            lines.append(f"| {_md(d['domain'])} | {BT}{d['table']}{BT} | {BT}{d['endpoint']}{BT} | {d['records']} | {d['gaps']} |")
+        lines += ["", "| Metric | Live Value |", "|---|---|",
+                  f"| M&A / novation / legal-hold matters ({BT}k_ma_novation_legal_holds{BT}) | {v6.get('ma_novation_matters', 0)} |",
+                  f"| FRCP 37(e) spoliation-risk matters | {v6.get('ma_spoliation_risk_matters', 0)} |",
+                  f"| ESG sustainability programs ({BT}k_esg_sustainability_records{BT}) | {v6.get('esg_programs', 0)} |",
+                  f"| GHG Scope 1 + 2 + 3 emissions (tCO2e) | {v6.get('esg_scope1_tco2e', 0) + v6.get('esg_scope2_tco2e', 0) + v6.get('esg_scope3_tco2e', 0):,.2f} |",
+                  f"| SAM license entitlements ({BT}k_sam_license_entitlements{BT}) | {v6.get('sam_entitlements', 0)} |",
+                  f"| SAM license true-up exposure | ${v6.get('sam_trueup_exposure_usd', 0):,.2f} |",
+                  f"| SAM shelfware annual cost | ${v6.get('sam_shelfware_annual_usd', 0):,.2f} |",
+                  f"| Cyber insurance policies ({BT}k_cyber_insurance_policies{BT}) | {v6.get('cyber_insurance_policies', 0)} |",
+                  f"| Cyber insurance underwriting warranty breaches | {v6.get('cyber_insurance_warranty_breaches', 0)} |",
+                  f"| SBOM software artifacts ({BT}k_sbom_software_attestations{BT}) | {v6.get('sbom_artifacts', 0)} |",
+                  f"| SBOM artifacts with known exploited vulnerabilities | {v6.get('sbom_kev_artifacts', 0)} |",
+                  f"| NISPOM FCL facilities ({BT}k_nispom_fcl_facilities{BT}) | {v6.get('nispom_facilities', 0)} |",
+                  f"| NISPOM facilities with overdue terminated badges | {v6.get('nispom_terminated_badge_overdue_facilities', 0)} |",
+                  f"| Insider threat programs ({BT}k_insider_threat_programs{BT}) | {v6.get('insider_threat_programs', 0)} |",
+                  f"| Insider threat programs with overdue SEAD 3 reports | {v6.get('insider_threat_sead3_overdue', 0)} |",
+                  f"| Enterprise & GovCon governance records (v6) | {v6.get('governance_records_total', 0)} |",
+                  f"| Enterprise & GovCon governance gaps (v6) | {v6.get('governance_gaps_total', 0)} |",
+                  f"| Network & firewall posture index domains (live) | {v6.get('network_posture_domains', 0)} |",
+                  f"| Server & infrastructure posture index pillars (live) | {v6.get('server_posture_pillars', 0)} |",
+                  f"| Combined enterprise security posture domains & pillars (live) | {v6.get('combined_posture_domains_and_pillars', 0)} |"]
     lines += ["", "## Attestation Manifest", "", "| Evidence Endpoint | Domain | Frameworks |", "|---|---|---|"]
     for a in rep["attestation_manifest"]:
         lines.append(f"| {BT}{a['endpoint']}{BT} | {_md(a['domain'])} | {_md(', '.join(a['frameworks']))} |")

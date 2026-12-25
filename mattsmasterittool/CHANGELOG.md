@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 7.4.0-beta.1 (2026-12-25)
+- **Cloud Transit Peering, Egress DLP/C2 Beaconing & OT/ICS Purdue Zone Auditors (`v730-fw-cloud-ot-egress-suite`):** Added `fw_cloud_transit_peering_auditor.py`, `fw_egress_dlp_c2_beaconing_auditor.py`, and `fw_ot_ics_purdue_zone_auditor.py` with full JSON + Markdown reporting.
+- **Enterprise Certification Pack v6 & Buyer GTM/Testing Matrix Refresh (`v660-cert-pack-v6-refresh`):** Upgraded `GET /api/v1/exec/enterprise-certification-pack` to Certification Pack v6 (`137`-endpoint attestation manifest, live M&A/ESG/SAM/Cyber-Insurance/SBOM/NISPOM/Insider-Threat rollups, dynamic 170+ combined posture counts) and refreshed `docs/GOVCON-CAPTURE-TO-DELIVERY.md`, `docs/EXECUTIVE-OVERVIEW.md`, `docs/COMPETITIVE-BATTLECARD.md`, and `docs/TESTING-MATRIX.md`.
+
 ## 7.3.0-beta.1 (2026-12-25)
 - **70-Pillar Enterprise Server Posture Milestone (170 Combined Posture Domains & Pillars: 100 Network + 70 Server):** Expanded `/api/v1/compliance/enterprise-server-posture` with Pillars 67–70: Agency Custom Benchmark & Checklist Compliance (`agency-checklist-audit`), CMDB Discovery Reconciliation & Sync Integrity (`cmdb-sync-integrity-audit`), ChatOps & ITSM Alert Delivery Reliability (`chatops-itsm-delivery-audit`), and Third-Party Vendor Risk & Attestation Freshness (`vendor-risk-attestation-audit`).
 

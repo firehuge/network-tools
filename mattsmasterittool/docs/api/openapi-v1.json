@@ -38766,7 +38766,7 @@
     },
     "/api/v1/exec/enterprise-certification-pack": {
       "get": {
-        "description": "Rolls live instance data into 8 executive & regulatory readiness pillars with per-pillar score/status/evidence, overall certification score, grade and tier, an attestation manifest spanning the 1.1.0-3.0.0 GovCon, firewall and server audit endpoints, live 1.1.0-1.9.0 GovCon suite metrics (labor/clearance, export/FOCI, CAS/ICS, ethics, data rights, supply origin, closeout) plus live 2.1.0-3.0.0 GovCon metrics (DFARS 7012 / CIRCIA / SEC 8-K cyber incident SLAs, DCAA timekeeping and floor checks, vendor TPRM when present), v5_milestone 5.0.0-beta.1 with live v5_milestone_metrics (FinOps FOCUS 1.0 cloud accounts from k_finops_cloud_budgets, AI governance systems from k_ai_governance_systems, Privacy / PIA / SORN data systems from k_privacy_data_systems, BCP / COOP plans from k_bcp_coop_plans, 60-domain network posture, 40-pillar server posture and 100 combined posture domains and pillars) across a 130-endpoint attestation manifest, blockers and executive next actions (?format=md|markdown&org_label=...).",
+        "description": "Rolls live instance data into 8 executive & regulatory readiness pillars with per-pillar score/status/evidence, overall certification score, grade and tier, an attestation manifest spanning the 1.1.0-3.0.0 GovCon, firewall and server audit endpoints, live 1.1.0-1.9.0 GovCon suite metrics (labor/clearance, export/FOCI, CAS/ICS, ethics, data rights, supply origin, closeout) plus live 2.1.0-3.0.0 GovCon metrics (DFARS 7012 / CIRCIA / SEC 8-K cyber incident SLAs, DCAA timekeeping and floor checks, vendor TPRM when present), v5_milestone 5.0.0-beta.1 with live v5_milestone_metrics (FinOps FOCUS 1.0 cloud accounts from k_finops_cloud_budgets, AI governance systems from k_ai_governance_systems, Privacy / PIA / SORN data systems from k_privacy_data_systems, BCP / COOP plans from k_bcp_coop_plans, 60-domain network posture, 40-pillar server posture and 100 combined posture domains and pillars) across a 130-endpoint attestation manifest, plus v6_milestone 6.5.0-beta.1, cert_pack_version v6, v6_summary and live v6_milestone_metrics (M&A / FAR 42.1204 novation & FRCP 37(e) legal holds from k_ma_novation_legal_holds, ESG / GHG Scope 1-2-3 / CSRD-ISSB / FAR Part 23 EPEAT from k_esg_sustainability_records, SAM / license true-up / shelfware & copyleft from k_sam_license_entitlements, cyber insurance & contractual liability caps from k_cyber_insurance_policies, supply-chain SBOM / EO 14028 / NIST SSDF from k_sbom_software_attestations, NISPOM 32 CFR Part 117 FCL & ICD 705 SCIF from k_nispom_fcl_facilities, insider threat & Trusted Workforce 2.0 continuous vetting from k_insider_threat_programs, live network and server posture index sizes) with the attestation manifest expanded to 137 live evidence endpoints, blockers and executive next actions (?format=md|markdown&org_label=...).",
         "operationId": "getEnterpriseCertificationPack",
         "parameters": [],
         "responses": {
@@ -38826,7 +38826,7 @@
             "bearer": []
           }
         ],
-        "summary": "Unified Enterprise & GovCon Go-Live Certification Pack & Executive Evidence Manifest across 8 readiness pillars, refreshed for the 3.0.0-beta.1 suite and the Ed25519-signed 5.0.0-beta.1 v5 milestone (JSON or Markdown)",
+        "summary": "Unified Enterprise & GovCon Go-Live Certification Pack & Executive Evidence Manifest across 8 readiness pillars, refreshed for the 3.0.0-beta.1 suite, the Ed25519-signed 5.0.0-beta.1 v5 milestone and the 6.5.0-beta.1 v6 milestone (JSON or Markdown)",
         "tags": [
           "Executive"
         ]
@@ -55726,6 +55726,97 @@
         ]
       }
     },
+    "/api/v1/network/cloud-transit-peering/audit": {
+      "post": {
+        "description": "Audits multi-cloud transit gateways and VPC/VNet peering for non-prod to prod inspection bypasses, uninspected internet egress, transit encryption, and flow logs.",
+        "operationId": "auditCloudTransitPeering",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "attachments_evaluated": {
+                      "description": "Total cloud transit/peering attachments audited",
+                      "type": "integer"
+                    },
+                    "missing_flow_logs": {
+                      "description": "Attachments missing VPC/VNet flow logging",
+                      "type": "integer"
+                    },
+                    "transit_compliant": {
+                      "description": "True when transit_score >= 85 and zero uninspected prod paths",
+                      "type": "boolean"
+                    },
+                    "transit_score": {
+                      "description": "Multi-cloud transit segmentation & inspection score (0-100)",
+                      "type": "integer"
+                    },
+                    "uninspected_egress_count": {
+                      "description": "Attachments with uninspected internet egress",
+                      "type": "integer"
+                    },
+                    "uninspected_prod_paths": {
+                      "description": "Non-prod -> prod transit paths lacking inline firewall inspection",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit AWS TGW, Azure Virtual WAN & VPC peering attachments for transitive route leaks & uninspected egress",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/cloud-vpc-sg/audit": {
       "post": {
         "description": "Audits AWS Security Groups/NACLs, Azure NSGs, GCP VPC Firewalls, and OCI Security Lists for public admin/DB port exposure, wildcard ingress/egress, VPC/NSG flow logging, and default SG hygiene.",
@@ -56983,6 +57074,97 @@
           }
         ],
         "summary": "Audit Cloud-Native eBPF / Cilium Host-Firewall & Tetragon runtime network security against NIST SP 800-190",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/egress-dlp-c2-beaconing/audit": {
+      "post": {
+        "description": "Evaluates outbound firewall zones for C2 beaconing containment, DoH/DoT & Tor bypass prevention, high-risk exfiltration ports, TLS inspection, and DLP.",
+        "operationId": "auditEgressDlpC2Containment",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "doh_tor_bypass_zones": {
+                      "description": "Zones allowing DoH/DoT or Tor anonymizer bypass",
+                      "type": "integer"
+                    },
+                    "egress_containment_score": {
+                      "description": "Outbound C2 & DLP exfiltration containment score (0-100)",
+                      "type": "integer"
+                    },
+                    "egress_hardened": {
+                      "description": "True when score >= 85 and zero open-egress criticals",
+                      "type": "boolean"
+                    },
+                    "missing_c2_sinkhole": {
+                      "description": "Zones without C2 EDL/DNS sinkhole enforcement",
+                      "type": "integer"
+                    },
+                    "open_egress_zones": {
+                      "description": "Zones lacking default-deny outbound policy",
+                      "type": "integer"
+                    },
+                    "zones_evaluated": {
+                      "description": "Total outbound egress zones audited",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit outbound egress zones for NIST SC-7(5) default-deny, DoH/Tor bypass, C2 EDL sinkhole & DLP",
         "tags": [
           "Firewall"
         ]
@@ -64300,6 +64482,97 @@
           }
         ],
         "summary": "Audit Optical DWDM / OTN Layer-1 Transport Encryption & Fiber-Tap Security (NIST SC-8 / CSfC)",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/ot-ics-purdue-zone/audit": {
+      "post": {
+        "description": "Flags direct IT-to-PLC/SCADA conduits bypassing Level 3.5 Industrial DMZ, uninspected ICS protocols (Modbus/DNP3/S7comm/OPC-UA), and unmediated remote OT access.",
+        "operationId": "auditOtIcsPurdueZones",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "conduits_evaluated": {
+                      "description": "Total IT/OT firewall conduits audited",
+                      "type": "integer"
+                    },
+                    "idmz_bypass_violations": {
+                      "description": "Direct IT -> Level 0/1/2 OT conduits bypassing Level 3.5 IDMZ",
+                      "type": "integer"
+                    },
+                    "iec62443_ready": {
+                      "description": "True when purdue_score >= 85 and zero IDMZ bypass violations",
+                      "type": "boolean"
+                    },
+                    "purdue_score": {
+                      "description": "IEC 62443 / NIST SP 800-82r3 Purdue compliance score (0-100)",
+                      "type": "integer"
+                    },
+                    "uninspected_ics_protocols": {
+                      "description": "ICS protocol conduits lacking deep-packet inspection or data diode",
+                      "type": "integer"
+                    },
+                    "unmediated_remote_access": {
+                      "description": "Remote OT conduits lacking MFA jump-host mediation",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit IT/OT firewall conduits against IEC 62443 & NIST SP 800-82r3 Purdue Model IDMZ boundaries",
         "tags": [
           "Firewall"
         ]
