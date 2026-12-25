@@ -58966,6 +58966,105 @@
         ]
       }
     },
+    "/api/v1/network/dns-exfiltration-dga-tunneling/audit": {
+      "post": {
+        "description": "Evaluates DNS exfiltration and DGA defenses against CISA Protective DNS and NIST SI-4.",
+        "operationId": "auditDnsExfiltrationDgaTunneling",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "dga_sinkhole_enabled": {
+                      "description": "DGA malware domains automatically sinkholed",
+                      "type": "boolean"
+                    },
+                    "direct_udp53_doh_blocked": {
+                      "description": "Direct outbound UDP/53 & unauthorized DoH/DoT blocked at perimeter",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified DNS exfiltration gaps",
+                      "type": "array"
+                    },
+                    "nrd_30d_blocked": {
+                      "description": "Newly-registered domains (<30d) blocked or quarantined",
+                      "type": "boolean"
+                    },
+                    "resolver_zone": {
+                      "description": "DNS resolver cluster or site identifier",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "DNS exfiltration & DGA defense score (0-100)",
+                      "type": "integer"
+                    },
+                    "status": {
+                      "description": "Compliance status (PASS/WARN/FAIL)",
+                      "type": "string"
+                    },
+                    "tunneling_entropy_block": {
+                      "description": "High-entropy TXT/NULL/CNAME DNS tunneling blocked",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Protective DNS for tunneling entropy blocks, DGA sinkholing, NRD <30d & UDP/53/DoH blocking",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/dns-rpz-tunneling-defense/audit": {
       "post": {
         "description": "Audits BIND/Infoblox RPZ, Unbound, PAN-OS DNS Security, and FortiGuard DNS Filter for open-recursion/port-53 bypass prevention, RPZ malware/C2 sinkholing, DGA/tunneling/NRD blocks, RRL amplification defense, and dnstap/SIEM logging.",
@@ -60101,6 +60200,105 @@
           }
         ],
         "summary": "CISO & Boardroom 100-Domain Enterprise Network Security Executive Scorecard across 8 risk categories",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/firewall-change-governance-cab/audit": {
+      "post": {
+        "description": "Evaluates firewall change governance against PCI-DSS 4.0 Req 1.2 and NIST CM-3.",
+        "operationId": "auditFirewallChangeGovernanceCab",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "change_id": {
+                      "description": "Firewall change batch or device-group identifier",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "Identified change governance gaps",
+                      "type": "array"
+                    },
+                    "itsm_ticket_linked": {
+                      "description": "Approved ITSM/CAB change ticket linked to rule push",
+                      "type": "boolean"
+                    },
+                    "prechange_risk_gate_passed": {
+                      "description": "Automated pre-change risky-rule check passed before commit",
+                      "type": "boolean"
+                    },
+                    "score": {
+                      "description": "Firewall change governance score (0-100)",
+                      "type": "integer"
+                    },
+                    "sod_enforced": {
+                      "description": "Requester and implementer are distinct identities (SoD)",
+                      "type": "boolean"
+                    },
+                    "status": {
+                      "description": "Compliance status (PASS/WARN/FAIL)",
+                      "type": "string"
+                    },
+                    "temp_exceptions_expiring": {
+                      "description": "All temporary/emergency rules carry enforced expiry dates",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit firewall rule pushes for ITSM/CAB tickets, SoD, temp-rule expiry & pre-change risk gates",
         "tags": [
           "Firewall"
         ]
@@ -68140,6 +68338,105 @@
         ]
       }
     },
+    "/api/v1/network/packet-broker-ndr-tap/audit": {
+      "post": {
+        "description": "Evaluates packet visibility and NDR blind spots against OMB M-21-31 (EL3) and NIST AU-12.",
+        "operationId": "auditPacketBrokerNdrTap",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "fabric_site": {
+                      "description": "Data center or visibility fabric identifier",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "Identified NDR/TAP blind spots",
+                      "type": "array"
+                    },
+                    "ja4_metadata_enabled": {
+                      "description": "TLS 1.3 JA4 / Zeek connection metadata extraction enabled",
+                      "type": "boolean"
+                    },
+                    "packet_drop_pct": {
+                      "description": "Observed NPB/NDR sensor packet drop rate (%)",
+                      "type": "number"
+                    },
+                    "pcap_retention_hours": {
+                      "description": "Full-packet forensic PCAP rolling retention in hours",
+                      "type": "integer"
+                    },
+                    "score": {
+                      "description": "Packet visibility & NDR health score (0-100)",
+                      "type": "integer"
+                    },
+                    "status": {
+                      "description": "Compliance status (PASS/WARN/FAIL)",
+                      "type": "string"
+                    },
+                    "tap_visibility_pct": {
+                      "description": "Percentage of critical links covered by optical/virtual TAP",
+                      "type": "number"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit NPB/TAP visibility %, <=0.5% NDR drop rate, >=72h PCAP retention & TLS 1.3 JA4 metadata",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/packet-broker-tap/audit": {
       "post": {
         "description": "Audits Gigamon GigaVUE, Arista DANZ, Keysight Vision, and Cisco SPAN/ERSPAN visibility fabrics for passive TAP mirroring, deduplication & tool-farm load balancing, unidirectional rx-only tool ports, OOB TLS decryption & PII masking, OOB TACACS+/RBAC, and SIEM drop alerting.",
@@ -76131,6 +76428,109 @@
           }
         ],
         "summary": "Audit clientless ZTNA, browser-isolated RDP/SSH bastions & session recording against NIST 800-207",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/ztna-iap-device-trust/audit": {
+      "post": {
+        "description": "Evaluates ZTNA/IAP authorization posture against CISA ZTMM 2.0 and NIST SP 800-207.",
+        "operationId": "auditZtnaIapDeviceTrust",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "app_policy_id": {
+                      "description": "ZTNA/IAP application policy identifier",
+                      "type": "string"
+                    },
+                    "device_cert_attested": {
+                      "description": "Managed device mTLS certificate attestation enforced",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified ZTNA/IAP gaps",
+                      "type": "array"
+                    },
+                    "per_app_scoped": {
+                      "description": "Access scoped to single FQDN/port rather than broad CIDR subnet",
+                      "type": "boolean"
+                    },
+                    "provider": {
+                      "description": "ZTNA/IAP provider (ZPA/Cloudflare/Prisma/BeyondCorp)",
+                      "type": "string"
+                    },
+                    "scim_instant_revoke": {
+                      "description": "IdP SCIM instant session revocation enabled",
+                      "type": "boolean"
+                    },
+                    "score": {
+                      "description": "ZTNA/IAP Zero Trust score (0-100)",
+                      "type": "integer"
+                    },
+                    "session_ttl_hours": {
+                      "description": "Continuous re-authentication session TTL in hours",
+                      "type": "integer"
+                    },
+                    "status": {
+                      "description": "Compliance status (PASS/WARN/FAIL)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit ZTNA/IAP per-app scoping, mTLS device attestation, <=12h TTL & SCIM instant revoke",
         "tags": [
           "Firewall"
         ]
