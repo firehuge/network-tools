@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 13.7.0-beta.1 (2026-12-25) — CISA SSDF/EO 14028 SBOM Attestation Auditor & AD-Protocol/K8s-CNI/DDI/B2B-VPN FW Suite
+
+### Highlights
+- **CISA Secure Software Development Attestation (EO 14028 / OMB M-22-18 / M-23-16 / NIST SP 800-218 SSDF), SBOM/VEX & SLSA Provenance Supply-Chain Auditor (`v1340-ssdf-eo14028-sbom-attest-audit`):**
+  - Added supply-chain attestation auditor (`GET /api/v1/contracts/ssdf-eo14028-sbom-attest-audit` + `?format=md`), backed by `k_ssdf_eo14028_attestations` and demo seed data.
+- **Enterprise Network & Firewall Suite (`v1370-fw-adproto-k8scni-ddi-b2bvpn-suite`):**
+  - AD LDAPS, SMBv3 Signing & NTLMv1/LLMNR/WPAD Protocol Security Auditor.
+  - Kubernetes CNI Cilium/Calico Default-Deny NetworkPolicy & Ingress WAF/TLS 1.3 Auditor.
+  - DDI DHCP/IPAM Failover HA, TSIG DDNS & Rogue-Lease Exhaustion Auditor.
+  - Third-Party B2B Extranet Partner VPN VRF & Double-NAT Isolation Auditor.
+
 ## 13.6.0-beta.1 (2026-12-25) — 340 Combined Posture Domains & Pillars (240 Server + 100 Network), NISPOM FCL/FOCI/Insider Threat Auditor & Private-5G/SEG/Bastion/Mgmt-Plane FW Suite
 
 ### Highlights

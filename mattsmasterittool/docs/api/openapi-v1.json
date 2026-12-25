@@ -48737,6 +48737,74 @@
         ]
       }
     },
+    "/api/v1/contracts/ssdf-eo14028-sbom-attest-audit": {
+      "get": {
+        "description": "Audits k_ssdf_eo14028_attestations of federal and enterprise software products against the CISA Secure Software Development Attestation Form required by EO 14028 and OMB M-22-18, OMB M-23-16 POA&M extensions, NIST SP 800-218 SSDF v1.1 practices, CycloneDX or SPDX SBOM freshness, OpenVEX/CSAF exploitability statements, SLSA build provenance and cryptographic release signing; stores only regulation and crosswalk identifiers, with no licensed text; flags an unsigned CISA self-attestation, an expired CISA self-attestation, active CISA KEV vulnerabilities unpatched in the release and a missing CycloneDX/SPDX SBOM as critical, an SBOM missing its generation date or older than 90 days, an unisolated SSDF PS.1/PW.6 CI/CD build environment, absent cryptographic release signing and SLSA level 0 as high, and a CISA self-attestation expiring within 45 days, a missing OpenVEX/CSAF statement, SLSA level 1 and an active OMB M-23-16 POA&M extension as medium; returns per-product readiness score (starts at 100 minus finding penalties, floor 0), pass/warn/fail status, findings, days to attestation expiry and days since SBOM generation, summary rollups and crosswalk identifiers (?software_tier=critical_federal|enterprise_saas|embedded_firmware|open_source_commercial&status=pass|warn|fail&sbom_format=cyclonedx|spdx|none&cisa_form_signed=true|false&has_open_kev=true|false&q=&format=md).",
+        "operationId": "getSsdfEo14028SbomAttestAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "CISA Secure Software Development Attestation (EO 14028 / OMB M-22-18 / M-23-16 / NIST SP 800-218 SSDF), SBOM/VEX & SLSA Provenance Supply-Chain auditor (JSON or Markdown)",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/subcontractor-audit": {
       "get": {
         "description": "Audits active subcontractors in k_subs for valid 12-char SAM.gov UEI, mandatory FAR 52.204-21/25 & DFARS 252.204-7012/7021 flowdowns, and SBA FAR 52.219-9 small-business subcontracting goals (?contract_id=&format=markdown).",
@@ -69534,6 +69602,113 @@
         ]
       }
     },
+    "/api/v1/network/ad-smb-ldaps-ntlm-protocol-sec/audit": {
+      "post": {
+        "description": "Evaluates internal Active Directory network protocol hardening against CISA AD Hardening and DISA STIG.",
+        "operationId": "auditAdSmbLdapsNtlmProtocolSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "ad_network_segment": {
+                      "description": "Enterprise internal AD/Windows VLAN or domain network segment",
+                      "type": "string"
+                    },
+                    "enforcement_stack": {
+                      "description": "Protocol Enforcement Stack (GPO + PAN-OS App-ID + NDR/Responder Detection)",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "Identified internal AD/SMB/LDAPS/NTLM network protocol findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "ldaps_channel_binding_enforced": {
+                      "description": "Cleartext LDAP (TCP/389) simple binds blocked; LDAPS/signing + channel-binding enforced",
+                      "type": "boolean"
+                    },
+                    "llmnr_nbtns_wpad_disabled": {
+                      "description": "LLMNR, NBT-NS and rogue WPAD multicast name-poisoning protocols disabled across VLANs",
+                      "type": "boolean"
+                    },
+                    "ntlm_relay_responder_siem": {
+                      "description": "NTLM relay attempts, SMB signing downgrades and LLMNR/NBT-NS poisoning alert SIEM",
+                      "type": "boolean"
+                    },
+                    "ntlmv1_blocked_kerberos_aes": {
+                      "description": "NTLMv1 disabled and NTLMv2 restricted in favor of Kerberos AES-256 auth",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "smbv1_disabled_smbv3_signed": {
+                      "description": "SMBv1 disabled fleet-wide and SMBv3 signing/encryption required on all servers",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit internal AD/Windows VLANs for SMBv3 signing/encryption, LDAPS channel-binding, NTLMv1 block & LLMNR/NBT-NS/WPAD poisoning suppression",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/adc-lb-smuggling-ssl-mtls/audit": {
       "post": {
         "description": "Evaluates enterprise ADC/Load Balancer security posture against NIST SP 800-52 Rev 2, OWASP HTTP Request Smuggling and CISA KEV.",
@@ -71030,6 +71205,113 @@
           }
         ],
         "summary": "Firewall zone & east-west transitive attack-path / lateral-movement graph analyzer with Mermaid export",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/b2b-partner-extranet-vpn-isolation/audit": {
+      "post": {
+        "description": "Evaluates third-party B2B partner VPN isolation and supply-chain network risk against NIST SP 800-53 CA-3/SC-7.",
+        "operationId": "auditB2bPartnerExtranetVpnIsolation",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "annual_recert_contract_linked": {
+                      "description": "Every B2B tunnel linked to active vendor contract with annual recert & auto-teardown",
+                      "type": "boolean"
+                    },
+                    "double_nat_internal_ip_hidden": {
+                      "description": "Strict Double-NAT hides internal RFC1918 subnets and prevents partner IP overlap",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified B2B third-party extranet VPN isolation & crypto findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "ikev2_aes256_gcm_pfs_only": {
+                      "description": "All B2B tunnels enforce IKEv2 + AES-256-GCM/CBC + PFS Group 14+ (zero IKEv1/3DES)",
+                      "type": "boolean"
+                    },
+                    "isolated_partner_dmz_vrf": {
+                      "description": "Partner VPNs terminate in isolated Extranet DMZ VRF (zero direct corp LAN routing)",
+                      "type": "boolean"
+                    },
+                    "partner_lateral_probes_siem": {
+                      "description": "Out-of-scope partner port-scans and tunnel auth failures alert SOC via SIEM",
+                      "type": "boolean"
+                    },
+                    "partner_vpn_gateway": {
+                      "description": "Enterprise B2B partner extranet VPN gateway or vendor enclave",
+                      "type": "string"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "vpn_stack": {
+                      "description": "B2B VPN Stack (PAN-OS Extranet Vsys, FortiGate Partner VDOM, Cisco FTD)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit B2B third-party partner extranet VPNs for isolated DMZ VRF termination, Double-NAT hiding, IKEv2 AES-256-GCM crypto & annual contract recertification",
         "tags": [
           "Firewall"
         ]
@@ -76860,6 +77142,113 @@
           }
         ],
         "summary": "Audit Data-Center Interconnect (DCI) & multi-site EVPN/VXLAN stretch security against RFC 9014",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/ddi-dhcp-ipam-failover-rogue-lease/audit": {
+      "post": {
+        "description": "Evaluates enterprise DDI infrastructure resilience and anti-spoofing posture against NIST SP 800-53 CP-10/CM-8.",
+        "operationId": "auditDdiDhcpIpamFailoverRogueLease",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "all_scopes_under_80pct_util": {
+                      "description": "Zero active DHCP scopes exceed 80% lease utilization (preventing exhaustion outages)",
+                      "type": "boolean"
+                    },
+                    "ddi_grid_cluster": {
+                      "description": "Enterprise DDI (DHCP/DNS/IPAM) grid or regional scope cluster",
+                      "type": "string"
+                    },
+                    "ddi_platform": {
+                      "description": "DDI Stack (Infoblox NIOS Grid, BlueCat Integrity, Windows DHCP HA)",
+                      "type": "string"
+                    },
+                    "dhcp_failover_ha_active": {
+                      "description": "All campus and branch DHCP scopes protected by redundant failover HA pairs",
+                      "type": "boolean"
+                    },
+                    "exhaustion_rogue_dhcp_siem": {
+                      "description": "DHCP scope exhaustion (>80%), failover breaks and rogue-DHCP servers alert SIEM",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified DDI (DHCP/DNS/IPAM) failover, exhaustion & rogue-lease findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "ipam_rogue_mac_conflict_synced": {
+                      "description": "IPAM tracks IP conflicts and unmanaged MAC leases with automated CMDB/NAC sync",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "secure_ddns_tsig_only": {
+                      "description": "Dynamic DNS updates strictly authenticated via TSIG/GSS-TSIG (zero unsecured DDNS)",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit DDI (DHCP/DNS/IPAM) grids for redundant DHCP failover HA, <80% scope utilization, TSIG-authenticated DDNS & rogue-MAC IPAM/NAC sync",
         "tags": [
           "Firewall"
         ]
@@ -87829,6 +88218,113 @@
           }
         ],
         "summary": "Audit Kubernetes CNI NetworkPolicies for namespace default-deny, cloud IMDS egress blocking, FQDN egress allowlists & hostNetwork admission blocks",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/k8s-cni-networkpolicy-ingress-sec/audit": {
+      "post": {
+        "description": "Evaluates enterprise Kubernetes CNI NetworkPolicy and Ingress posture against CIS K8s Benchmark and NSA/CISA Hardening.",
+        "operationId": "auditK8sCniNetworkpolicyIngressSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "apiserver_etcd_cidr_isolated": {
+                      "description": "Kube-API (6443) and etcd (2379) strictly restricted to control-plane & admin CIDRs",
+                      "type": "boolean"
+                    },
+                    "cni_network_stack": {
+                      "description": "CNI & Ingress Stack (Cilium eBPF + Hubble, Calico Enterprise, Envoy Gateway)",
+                      "type": "string"
+                    },
+                    "cni_policy_drops_hubble_siem": {
+                      "description": "Cilium Hubble / Calico L3-L7 policy drops and API-server denies stream to SIEM",
+                      "type": "boolean"
+                    },
+                    "default_deny_netpol_all_ns": {
+                      "description": "100% of workload namespaces enforce default-deny ingress & egress NetworkPolicies",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified Kubernetes CNI NetworkPolicy & Ingress security findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "ingress_waf_tls13_enforced": {
+                      "description": "All Ingress / Gateway API controllers enforce TLS 1.3 and inline WAF inspection",
+                      "type": "boolean"
+                    },
+                    "k8s_cluster_name": {
+                      "description": "Enterprise Kubernetes cluster name (EKS, AKS, GKE, OpenShift, Rancher)",
+                      "type": "string"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "zero_hostnetwork_nodeport_bypass": {
+                      "description": "Pod Security Admission blocks hostNetwork:true and NodePort exposure in app namespaces",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Kubernetes CNI (Cilium/Calico) clusters for default-deny NetworkPolicies, API-server/etcd CIDR isolation, zero hostNetwork & Ingress WAF/TLS 1.3",
         "tags": [
           "Firewall"
         ]

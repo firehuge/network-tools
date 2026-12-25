@@ -559,6 +559,7 @@ def migrate():
         c.executescript(DORA_ICT_SCHEMA)
         c.executescript(ITAR_EAR_SCHEMA)
         c.executescript(NISPOM_FOCI_SCHEMA)
+        c.executescript(SSDF_ATTEST_SCHEMA)
         c.execute("CREATE TABLE IF NOT EXISTS fin_customer_contracts(id INTEGER PRIMARY KEY, org_id INTEGER, opp_id INTEGER, name TEXT, kind TEXT, start TEXT, end_date TEXT, value REAL, status TEXT DEFAULT 'Active', notes TEXT, created TEXT)")
         have = {r[1] for r in c.execute("PRAGMA table_info(fin_customer_contracts)").fetchall()}
         for col, decl in K_COLS:
@@ -24763,5 +24764,348 @@ def api_contracts_nispom_fcl_foci_insider_audit(request: Request):
             render_nispom_fcl_foci_insider_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-nispom-fcl-foci-insider-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+SSDF_ATTEST_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_ssdf_eo14028_attestations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER,
+    product_code TEXT NOT NULL,
+    product_name TEXT NOT NULL,
+    vendor_name TEXT,
+    software_tier TEXT NOT NULL DEFAULT 'enterprise_saas',
+    cisa_form_signed INTEGER NOT NULL DEFAULT 0,
+    attestation_expiry_date TEXT,
+    poam_extension_active INTEGER NOT NULL DEFAULT 0,
+    sbom_format TEXT NOT NULL DEFAULT 'none',
+    sbom_last_generated_date TEXT,
+    vex_published INTEGER NOT NULL DEFAULT 0,
+    slsa_level INTEGER NOT NULL DEFAULT 0,
+    release_signed_crypto INTEGER NOT NULL DEFAULT 0,
+    open_cisa_kev_count INTEGER NOT NULL DEFAULT 0,
+    build_env_isolated INTEGER NOT NULL DEFAULT 0,
+    owner_name TEXT,
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (org_id, product_code)
+);
+"""
+
+
+SSDF_ATTEST_TIERS = ("critical_federal", "enterprise_saas", "embedded_firmware", "open_source_commercial")
+
+
+SSDF_ATTEST_SBOM_FORMATS = ("cyclonedx", "spdx", "none")
+
+
+SSDF_ATTEST_STATUSES = ("pass", "warn", "fail")
+
+
+SSDF_ATTEST_CROSSWALK_IDS = [
+    "EO14028-Sec4-Software-SupplyChain",
+    "OMB-M-22-18-CISA-Attestation",
+    "OMB-M-23-16-POAM-Extension",
+    "NIST-SP-800-218-SSDF-v1.1",
+    "CISA-SBOM-VEX-SLSA",
+]
+
+
+SSDF_ATTEST_EXPIRY_WARN_DAYS = 45
+
+
+SSDF_ATTEST_SBOM_STALE_DAYS = 90
+
+
+def ensure_ssdf_eo14028_attest_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(SSDF_ATTEST_SCHEMA)
+    except Exception:
+        pass
+
+
+def _ssdf_attest_days_to(raw, today):
+    d = _vt_date(raw)
+    if d is None:
+        return None
+    return (d - today).days
+
+
+def _ssdf_attest_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def build_ssdf_eo14028_sbom_attest_audit(software_tier: str = "", status: str = "", sbom_format: str = "",
+                                        cisa_form_signed=None, has_open_kev=None, q: str = "") -> dict:
+    """Audit software products against the CISA Secure Software Development Attestation (EO 14028, OMB M-22-18, OMB M-23-16, NIST SP 800-218 SSDF), SBOM/VEX publication and SLSA build provenance."""
+    ensure_ssdf_eo14028_attest_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    tier_filter = str(software_tier or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if tier_filter not in SSDF_ATTEST_TIERS:
+        tier_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in SSDF_ATTEST_STATUSES:
+        status_filter = ""
+    sbom_filter = str(sbom_format or "").strip().lower().replace("-", "")
+    if sbom_filter not in SSDF_ATTEST_SBOM_FORMATS:
+        sbom_filter = ""
+    signed_filter = _vt_bool_filter(cisa_form_signed)
+    kev_filter = _vt_bool_filter(has_open_kev)
+    q_filter = str(q or "").strip().lower()
+
+    rows = _safe_rows(
+        "SELECT id, org_id, product_code, product_name, vendor_name, software_tier, cisa_form_signed, "
+        "attestation_expiry_date, poam_extension_active, sbom_format, sbom_last_generated_date, vex_published, "
+        "slsa_level, release_signed_crypto, open_cisa_kev_count, build_env_isolated, "
+        "owner_name, notes, created_at FROM k_ssdf_eo14028_attestations ORDER BY product_code, id"
+    )
+
+    products: list[dict] = []
+    for r in rows:
+        code = str(r.get("product_code") or "").strip()
+        name = str(r.get("product_name") or "").strip()
+        vendor = str(r.get("vendor_name") or "").strip()
+        tier = str(r.get("software_tier") or "").strip().lower()
+        label = f"{code} {name}".strip()
+        found: list[dict] = []
+
+        def add(severity, fcode, crosswalk, penalty, detail):
+            found.append({"severity": severity, "code": fcode, "crosswalk_id": crosswalk, "penalty": penalty, "detail": detail})
+
+        signed = 1 if _bcp_flag(r.get("cisa_form_signed"), 0) else 0
+        if signed == 0:
+            add("critical", "cisa_self_attestation_unsigned", "OMB-M-22-18-CISA-Attestation", 30,
+                f"{label}: OMB M-22-18 CISA Secure Software Development Self-Attestation is unsigned")
+
+        exp_raw = str(r.get("attestation_expiry_date") or "").strip()
+        days_exp = _ssdf_attest_days_to(exp_raw, today)
+        exp_expired = days_exp is not None and days_exp < 0
+        exp_soon = days_exp is not None and 0 <= days_exp <= SSDF_ATTEST_EXPIRY_WARN_DAYS
+        if exp_expired:
+            add("critical", "cisa_self_attestation_expired", "OMB-M-22-18-CISA-Attestation", 25,
+                f"{label}: CISA Secure Software Development Self-Attestation expired {-days_exp} day(s) ago")
+        elif exp_soon:
+            add("medium", "cisa_self_attestation_expiring_soon", "OMB-M-22-18-CISA-Attestation", 10,
+                f"{label}: CISA Secure Software Development Self-Attestation expires in {days_exp} day(s), within 45 days")
+
+        kev = max(0, _ci_int(r.get("open_cisa_kev_count"), 0))
+        if kev > 0:
+            add("critical", "open_cisa_kev_in_release", "EO14028-Sec4-Software-SupplyChain", 30,
+                f"{label}: {kev} active CISA KEV vulnerability(ies) unpatched in the release")
+
+        fmt = str(r.get("sbom_format") or "").strip().lower().replace("-", "")
+        if fmt not in ("cyclonedx", "spdx"):
+            fmt = "none"
+        sbom_raw = str(r.get("sbom_last_generated_date") or "").strip()
+        sbom_d = _vt_date(sbom_raw)
+        days_sbom = max(0, (today - sbom_d).days) if sbom_d is not None else None
+        sbom_missing = fmt == "none"
+        sbom_stale = False
+        if sbom_missing:
+            add("critical", "sbom_missing", "EO14028-Sec4-Software-SupplyChain", 25,
+                f"{label}: EO 14028 CycloneDX/SPDX SBOM is missing")
+        elif days_sbom is None or days_sbom > SSDF_ATTEST_SBOM_STALE_DAYS:
+            sbom_stale = True
+            if days_sbom is None:
+                add("high", "sbom_stale_over_90_days", "CISA-SBOM-VEX-SLSA", 15,
+                    f"{label}: {fmt.upper()} SBOM generation date is missing")
+            else:
+                add("high", "sbom_stale_over_90_days", "CISA-SBOM-VEX-SLSA", 15,
+                    f"{label}: {fmt.upper()} SBOM was last generated {days_sbom} days ago, more than 90 days")
+
+        isolated = 1 if _bcp_flag(r.get("build_env_isolated"), 0) else 0
+        if isolated == 0:
+            add("high", "build_env_not_isolated", "NIST-SP-800-218-SSDF-v1.1", 20,
+                f"{label}: SSDF PS.1/PW.6 CI/CD build environment is not isolated and hardened")
+
+        rel_signed = 1 if _bcp_flag(r.get("release_signed_crypto"), 0) else 0
+        if rel_signed == 0:
+            add("high", "release_signing_absent", "CISA-SBOM-VEX-SLSA", 15,
+                f"{label}: cryptographic release signing (Ed25519 / Sigstore) is absent")
+
+        vex = 1 if _bcp_flag(r.get("vex_published"), 0) else 0
+        if vex == 0:
+            add("medium", "vex_statement_missing", "CISA-SBOM-VEX-SLSA", 10,
+                f"{label}: OpenVEX/CSAF exploitability statement is not published")
+
+        slsa = max(0, min(3, _ci_int(r.get("slsa_level"), 0)))
+        if slsa == 0:
+            add("high", "slsa_provenance_absent", "CISA-SBOM-VEX-SLSA", 15,
+                f"{label}: SLSA build provenance level is 0 (no provenance)")
+        elif slsa == 1:
+            add("medium", "slsa_provenance_level_1", "CISA-SBOM-VEX-SLSA", 5,
+                f"{label}: SLSA build provenance level is 1, below level 2")
+
+        poam = 1 if _bcp_flag(r.get("poam_extension_active"), 0) else 0
+        if poam == 1:
+            add("medium", "poam_extension_active", "OMB-M-23-16-POAM-Extension", 5,
+                f"{label}: operating under an OMB M-23-16 temporary 180-day POA&M extension")
+
+        score = max(0, 100 - sum(f["penalty"] for f in found))
+        crit = sum(1 for f in found if f["severity"] == "critical")
+        high = sum(1 for f in found if f["severity"] == "high")
+        med = sum(1 for f in found if f["severity"] == "medium")
+        if crit > 0 or score < 60:
+            computed = "fail"
+        elif score < 85 or high > 0 or med > 0:
+            computed = "warn"
+        else:
+            computed = "pass"
+
+        products.append({
+            "product_id": int(r["id"]), "org_id": r.get("org_id"),
+            "product_code": code, "product_name": name, "vendor_name": vendor,
+            "software_tier": tier,
+            "cisa_form_signed": signed,
+            "attestation_expiry_date": exp_raw or None,
+            "days_to_attestation_expiry": days_exp,
+            "attestation_expired": bool(exp_expired),
+            "attestation_expiring_soon": bool(exp_soon),
+            "poam_extension_active": poam,
+            "sbom_format": fmt,
+            "sbom_last_generated_date": sbom_raw or None,
+            "days_since_sbom": days_sbom,
+            "sbom_missing": bool(sbom_missing),
+            "sbom_stale": bool(sbom_stale),
+            "vex_published": vex,
+            "slsa_level": slsa,
+            "release_signed_crypto": rel_signed,
+            "open_cisa_kev_count": kev,
+            "build_env_isolated": isolated,
+            "owner_name": str(r.get("owner_name") or "").strip(),
+            "notes": str(r.get("notes") or ""),
+            "created_at": str(r.get("created_at") or "") or None,
+            "critical_findings": crit, "high_findings": high, "medium_findings": med,
+            "score": score, "status": computed,
+            "findings": found,
+        })
+
+    if tier_filter:
+        products = [x for x in products if x["software_tier"] == tier_filter]
+    if status_filter:
+        products = [x for x in products if x["status"] == status_filter]
+    if sbom_filter:
+        products = [x for x in products if x["sbom_format"] == sbom_filter]
+    if signed_filter is not None:
+        products = [x for x in products if x["cisa_form_signed"] == signed_filter]
+    if kev_filter is not None:
+        products = [x for x in products if (1 if x["open_cisa_kev_count"] > 0 else 0) == kev_filter]
+    if q_filter:
+        products = [x for x in products if any(
+            q_filter in str(x.get(k) or "").lower()
+            for k in ("product_code", "product_name", "vendor_name", "owner_name"))]
+
+    n = len(products)
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "software_tier": tier_filter or None,
+            "status": status_filter or None,
+            "sbom_format": sbom_filter or None,
+            "cisa_form_signed": None if signed_filter is None else bool(signed_filter),
+            "has_open_kev": None if kev_filter is None else bool(kev_filter),
+            "q": q_filter or None,
+        },
+        "summary": {
+            "total_products": n,
+            "pass_count": sum(1 for x in products if x["status"] == "pass"),
+            "warn_count": sum(1 for x in products if x["status"] == "warn"),
+            "fail_count": sum(1 for x in products if x["status"] == "fail"),
+            "unsigned_attestation_count": sum(1 for x in products if x["cisa_form_signed"] == 0),
+            "expired_attestation_count": sum(1 for x in products if x["attestation_expired"]),
+            "missing_sbom_count": sum(1 for x in products if x["sbom_missing"]),
+            "stale_sbom_count": sum(1 for x in products if x["sbom_stale"]),
+            "open_kev_total": sum(x["open_cisa_kev_count"] for x in products),
+            "unisolated_build_count": sum(1 for x in products if x["build_env_isolated"] == 0),
+            "unsigned_release_count": sum(1 for x in products if x["release_signed_crypto"] == 0),
+            "poam_extension_count": sum(1 for x in products if x["poam_extension_active"] == 1),
+            "avg_readiness_score": round(sum(x["score"] for x in products) / n, 1) if n else 100.0,
+        },
+        "products": products,
+        "crosswalk_ids": list(SSDF_ATTEST_CROSSWALK_IDS),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "score starts at 100 and subtracts the penalty of each finding, floored at 0",
+            "status is fail when any critical finding exists or score is below 60, warn when score is 60 to 84 or any high or medium finding exists, else pass",
+            "an unsigned CISA Secure Software Development Self-Attestation is critical; an expiry date in the past is critical; an expiry within 45 days is medium",
+            "any open CISA KEV vulnerability in the release is critical",
+            "a missing CycloneDX or SPDX SBOM is critical; an SBOM with a missing generation date or one more than 90 days old is high",
+            "an unisolated CI/CD build environment and absent cryptographic release signing are high",
+            "a missing OpenVEX/CSAF statement, SLSA level 1 and an active OMB M-23-16 POA&M extension are medium; SLSA level 0 is high",
+        ],
+    }
+
+
+def render_ssdf_eo14028_sbom_attest_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _ssdf_attest_md
+    lines = [
+        "# Executive CISA Secure Software Development Attestation, SBOM/VEX & SLSA Provenance Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Software products audited: {s['total_products']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Average readiness score: {s['avg_readiness_score']} / 100",
+        f"- Unsigned CISA self-attestations: {s['unsigned_attestation_count']}",
+        f"- Expired CISA self-attestations: {s['expired_attestation_count']}",
+        f"- Products missing a CycloneDX/SPDX SBOM: {s['missing_sbom_count']}",
+        f"- Products with a stale SBOM (over 90 days): {s['stale_sbom_count']}",
+        f"- Open CISA KEV vulnerabilities: {s['open_kev_total']}",
+        f"- Products with an unisolated build environment: {s['unisolated_build_count']}",
+        f"- Products without cryptographic release signing: {s['unsigned_release_count']}",
+        f"- Products under an OMB M-23-16 POA&M extension: {s['poam_extension_count']}",
+        "",
+        "## Products",
+        "",
+        "| Product | Name | Vendor | Tier | SBOM | SLSA | Score | Status | Days to attestation expiry | Days since SBOM |",
+        "|---|---|---|---|---|---|---|---|---|---|",
+    ]
+
+    def dv(v):
+        return md(v) if v is not None else "-"
+
+    for x in rep["products"]:
+        lines.append(
+            f"| {md(x['product_code'])} | {md(x['product_name'])} | {md(x['vendor_name'])} | {md(x['software_tier'])} | "
+            f"{md(x['sbom_format'])} | {x['slsa_level']} | {x['score']} | {x['status']} | "
+            f"{dv(x['days_to_attestation_expiry'])} | {dv(x['days_since_sbom'])} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["products"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['product_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/ssdf-eo14028-sbom-attest-audit")
+def api_contracts_ssdf_eo14028_sbom_attest_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_ssdf_eo14028_sbom_attest_audit(
+        software_tier=p.get("software_tier") or "", status=p.get("status") or "",
+        sbom_format=p.get("sbom_format") or "",
+        cisa_form_signed=p.get("cisa_form_signed"),
+        has_open_kev=p.get("has_open_kev"), q=p.get("q") or "",
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_ssdf_eo14028_sbom_attest_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-ssdf-eo14028-sbom-attest-audit.md"'},
         )
     return JSONResponse(rep)
