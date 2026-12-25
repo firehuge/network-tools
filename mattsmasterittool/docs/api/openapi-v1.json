@@ -20996,6 +20996,101 @@
         ]
       }
     },
+    "/api/v1/compliance/privacy-training-ato-audit": {
+      "get": {
+        "operationId": "auditPrivacyTrainingAto",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "ato_warning_days",
+            "required": false,
+            "schema": {
+              "default": 60,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_training_score_pct",
+            "required": false,
+            "schema": {
+              "default": 80,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Privacy Impact Assessments (PIA), Security Awareness Training & ATO System Readiness (NIST AT-2/PT-2/CA-6, E-Gov Act, GDPR Art 35, SOC 2)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/risk-waivers": {
       "get": {
         "description": "Returns organization-scoped policy exceptions and risk waivers with mandatory compensating controls, hard expiration buckets (expired, expiring_14d, expiring_30d, active), POA&M links, Evidence Vault artifact links, and a summary rollup. Filter with org_id, status, expiry_bucket, severity, and q.",
@@ -52273,6 +52368,101 @@
         ]
       }
     },
+    "/api/v1/network/ips-threat-prev/audit": {
+      "post": {
+        "description": "Audits PAN-OS Threat Prevention, FortiGate IPS, Cisco Firepower/Snort 3, Suricata, and Check Point IPS for inline Critical/High prevention, Anti-Spyware C2 DNS sinkholing, inline AV/Sandbox, automated signature updates, forensic pcap/SIEM logging, and absence of blanket IPS bypass rules.",
+        "operationId": "auditIpsThreatPrev",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "checks": {
+                      "description": "Per-control IPS & threat-prevention check outcomes",
+                      "type": "array"
+                    },
+                    "generated_at": {
+                      "description": "UTC ISO timestamp of evaluation",
+                      "type": "string"
+                    },
+                    "inline_prevention_ready": {
+                      "description": "Whether IPS profile meets inline prevention & C2 blocking baseline",
+                      "type": "boolean"
+                    },
+                    "ips_grade": {
+                      "description": "IPS threat-prevention letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "ips_score": {
+                      "description": "NIST SI-3/SI-4 & PCI-DSS 4.0 IPS threat-prevention score (0-100)",
+                      "type": "integer"
+                    },
+                    "recommendations": {
+                      "description": "Prioritized IPS & threat-prevention hardening actions",
+                      "type": "array"
+                    },
+                    "vendor": {
+                      "description": "Detected or specified NGFW / IPS vendor",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit NGFW IDS/IPS, threat-prevention & C2 DNS sinkhole posture (NIST SI-3/SI-4 / PCI-DSS 4.0)",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/ipv6-dualstack/audit": {
       "post": {
         "description": "Audits PAN-OS, FortiGate, Cisco, pfSense, and VyOS IPv6/dual-stack policies for unrestricted ::/0 ingress, RFC 4890 ICMPv6 filtering, RA-Guard/DHCPv6-Guard first-hop security, transition tunnel blocking (6to4/Teredo/proto 41), IPv6 uRPF, and dual-stack logging parity.",
@@ -54419,6 +54609,101 @@
           }
         ],
         "summary": "Audit OT/ICS/SCADA Purdue-Model & IEC 62443-3-3 firewall segmentation against NIST SP 800-82r3",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/pki-cert-lifecycle/audit": {
+      "post": {
+        "description": "Audits PAN-OS, FortiGate, F5 BIG-IP, Cisco IOS-XE, pfSense, and NGINX/HAProxy certificate configs for ACME/EST automation, ECDSA/RSA>=2048 & SHA-256+ crypto, OCSP stapling/CRL revocation, trusted CA chains, short-lived expiry alerting, and TLS 1.3/ML-KEM CNSA 2.0 readiness.",
+        "operationId": "auditPkiCertLifecycle",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "cert_automation_ready": {
+                      "description": "Whether PKI config meets NIST 800-52r2 & automated cert-lifecycle baseline",
+                      "type": "boolean"
+                    },
+                    "checks": {
+                      "description": "Per-control PKI & certificate lifecycle check outcomes",
+                      "type": "array"
+                    },
+                    "generated_at": {
+                      "description": "UTC ISO timestamp of evaluation",
+                      "type": "string"
+                    },
+                    "pki_grade": {
+                      "description": "Network PKI readiness letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "pki_score": {
+                      "description": "NIST SP 800-52r2 & CNSA 2.0 network PKI lifecycle score (0-100)",
+                      "type": "integer"
+                    },
+                    "recommendations": {
+                      "description": "Prioritized PKI, ACME/EST & PQC hardening actions",
+                      "type": "array"
+                    },
+                    "vendor": {
+                      "description": "Detected or specified network device / PKI vendor",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit network PKI, TLS certificate lifecycle, ACME/EST automation & PQC readiness (NIST 800-52r2 / CNSA 2.0)",
         "tags": [
           "Firewall"
         ]

@@ -3343,3 +3343,324 @@ def api_monitoring_availability_audit(
     if str(format or "").lower() in ("md", "markdown"):
         return PlainTextResponse(_monitoring_availability_markdown(report), media_type="text/markdown; charset=utf-8")
     return JSONResponse(report)
+
+
+def audit_privacy_training_ato(
+    ato_warning_days: int = 60,
+    min_training_score_pct: int = 80,
+) -> dict:
+    """NIST SP 800-53 AT-2/AT-3/PT-2/CA-6, E-Gov Act Sec 208, GDPR Art 35 & SOC 2 CC1.4 Privacy, Training & ATO Readiness Auditor."""
+    from datetime import datetime, timezone
+
+    now = datetime.now(timezone.utc)
+    now_iso = now.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    ato_warning_days = max(1, min(int(ato_warning_days or 60), 365))
+    min_training_score_pct = max(50, min(int(min_training_score_pct or 80), 100))
+
+    def _safe_rows(sql: str) -> list:
+        try:
+            return q(sql) or []
+        except Exception:
+            return []
+
+    def _parse_ts(val: str):
+        s = str(val or "").strip()
+        if not s:
+            return None
+        try:
+            if len(s) == 10 and s[4] == "-" and s[7] == "-":
+                return datetime.fromisoformat(s + "T23:59:59+00:00")
+            dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
+            return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+        except Exception:
+            return None
+
+    pias = _safe_rows(
+        "SELECT id, pia_code, system_name, data_classes, encryption_at_rest, encryption_in_transit, privacy_risk_level, next_review_due, status, decided_by FROM pia_records ORDER BY id"
+    )
+    courses = _safe_rows(
+        "SELECT id, course_code, title, control_id, required, status FROM training_courses WHERE LOWER(COALESCE(status, 'active')) = 'active' ORDER BY id"
+    )
+    completions = _safe_rows(
+        "SELECT id, course_id, learner_name, completed_at, expires_at, score_pct FROM training_completions ORDER BY id"
+    )
+    systems = _safe_rows(
+        "SELECT id, name, acronym, baseline, isso, ao, ato_date, ato_exp, state FROM grc_systems ORDER BY id"
+    )
+    impls = _safe_rows(
+        "SELECT system_id, control_id, status FROM grc_impl"
+    )
+
+    findings: list[dict] = []
+    penalty = 0
+
+    def _add(severity: str, control: str, code: str, resource: str, detail: str, remediation: str):
+        nonlocal penalty
+        weights = {"critical": 15, "high": 10, "medium": 5, "low": 2}
+        penalty += weights.get(severity, 2)
+        findings.append(
+            {
+                "severity": severity,
+                "control": control,
+                "code": code,
+                "resource": resource,
+                "detail": detail,
+                "remediation": remediation,
+            }
+        )
+
+    # 1. Privacy Impact Assessment (PIA) Register (PT-2 / E-Gov Act Sec 208 / GDPR Art 35)
+    pia_overdue = 0
+    pia_unapproved_high = 0
+    pia_unencrypted = 0
+    for p in pias:
+        pcode = str(p.get("pia_code") or f"pia-{p['id']}")
+        sname = str(p.get("system_name") or pcode)
+        st = str(p.get("status") or "in_review").strip().lower()
+        risk = str(p.get("privacy_risk_level") or "medium").strip().lower()
+        if st in ("retired", "archived"):
+            continue
+        if risk in ("high", "critical") and st != "approved":
+            pia_unapproved_high += 1
+            _add(
+                "critical",
+                "PT-2 / GDPR Art 35",
+                "PIA_UNAPPROVED_HIGH_RISK",
+                f"{pcode}:{sname}",
+                f"High-risk privacy system '{sname}' ({p.get('data_classes')}) has PIA status '{st}' instead of approved.",
+                "Complete privacy review and obtain Senior Agency Official for Privacy / DPO approval before processing PII.",
+            )
+        due_dt = _parse_ts(p.get("next_review_due"))
+        if due_dt is not None and due_dt < now:
+            pia_overdue += 1
+            _add(
+                "high",
+                "PT-2 / OMB M-03-22",
+                "PIA_REVIEW_OVERDUE",
+                f"{pcode}:{sname}",
+                f"PIA '{pcode}' for '{sname}' missed its periodic review date ({p.get('next_review_due')}).",
+                "Conduct annual/triennial PIA review and update next_review_due.",
+            )
+        if str(p.get("encryption_at_rest") or "yes").strip().lower() in ("no", "false", "0", "none") or str(
+            p.get("encryption_in_transit") or "yes"
+        ).strip().lower() in ("no", "false", "0", "none"):
+            pia_unencrypted += 1
+            _add(
+                "high",
+                "SC-8 / SC-28 / PT-2",
+                "PIA_PII_UNENCRYPTED",
+                f"{pcode}:{sname}",
+                f"System '{sname}' handles PII ({p.get('data_classes')}) with encryption_at_rest={p.get('encryption_at_rest')} / encryption_in_transit={p.get('encryption_in_transit')}.",
+                "Enable FIPS-validated encryption at rest and TLS 1.2+/1.3 in transit for all PII stores.",
+            )
+
+    # 2. Security Awareness & Role-Based Training Compliance (AT-2 / AT-3 / SOC 2 CC1.4 / CMMC 3.2.1)
+    comp_by_course: dict[int, list] = {}
+    training_expired = 0
+    training_low_score = 0
+    for c in completions:
+        cid = int(c["course_id"])
+        comp_by_course.setdefault(cid, []).append(c)
+        exp_dt = _parse_ts(c.get("expires_at"))
+        if exp_dt is not None and exp_dt < now:
+            training_expired += 1
+            _add(
+                "high",
+                "AT-2 / CMMC 3.2.1",
+                "TRAINING_COMPLETION_EXPIRED",
+                f"course-{cid}:{c.get('learner_name') or 'learner'}",
+                f"Security training completion for {c.get('learner_name')} (course #{cid}) expired on {c.get('expires_at')}.",
+                "Reassign mandatory annual security awareness training and verify completion within 14 days.",
+            )
+        sc = c.get("score_pct")
+        if sc is not None and int(sc) < min_training_score_pct:
+            training_low_score += 1
+            _add(
+                "medium",
+                "AT-2 / AT-3",
+                "TRAINING_BELOW_PASSING_SCORE",
+                f"course-{cid}:{c.get('learner_name') or 'learner'}",
+                f"Learner {c.get('learner_name')} scored {sc}% on course #{cid} (minimum passing threshold {min_training_score_pct}%).",
+                "Require retake until learner achieves passing compliance score.",
+            )
+
+    courses_zero_comp = 0
+    for cr in courses:
+        if int(cr.get("required") or 0) and not comp_by_course.get(int(cr["id"])):
+            courses_zero_comp += 1
+            _add(
+                "medium",
+                f"{cr.get('control_id') or 'AT-2'} / SOC 2 CC1.4",
+                "TRAINING_COURSE_ZERO_COMPLETIONS",
+                str(cr.get("course_code") or f"course-{cr['id']}"),
+                f"Active mandatory course '{cr.get('title')}' has zero recorded completions.",
+                "Assign course to target personnel and import completion certificates.",
+            )
+
+    # 3. ATO Authorization & System Control Implementation Readiness (CA-6 / PL-2 / FedRAMP)
+    impl_by_sys: dict[int, list] = {}
+    for im in impls:
+        impl_by_sys.setdefault(int(im["system_id"]), []).append(im)
+
+    ato_expired = 0
+    ato_expiring_soon = 0
+    ato_missing_roles = 0
+    ato_low_coverage = 0
+    for sys_rec in systems:
+        sid = int(sys_rec["id"])
+        st = str(sys_rec.get("state") or "operational").strip().lower()
+        if st in ("retired", "decommissioned"):
+            continue
+        sname = str(sys_rec.get("acronym") or sys_rec.get("name") or f"sys-{sid}")
+        exp_dt = _parse_ts(sys_rec.get("ato_exp"))
+        if exp_dt is not None:
+            days_left = (exp_dt - now).days
+            if exp_dt < now:
+                ato_expired += 1
+                _add(
+                    "critical",
+                    "CA-6 / FedRAMP",
+                    "ATO_EXPIRED",
+                    sname,
+                    f"Operational system '{sname}' ATO expired on {sys_rec.get('ato_exp')}.",
+                    "Initiate immediate re-authorization package submission to the Authorizing Official.",
+                )
+            elif days_left <= ato_warning_days:
+                ato_expiring_soon += 1
+                _add(
+                    "medium",
+                    "CA-6",
+                    "ATO_EXPIRING_SOON",
+                    sname,
+                    f"Operational system '{sname}' ATO expires in {days_left} day(s) ({sys_rec.get('ato_exp')}).",
+                    "Schedule Security Assessment Report (SAR) and ATO renewal review.",
+                )
+        if not str(sys_rec.get("isso") or "").strip() or not str(sys_rec.get("ao") or "").strip():
+            ato_missing_roles += 1
+            _add(
+                "medium",
+                "CA-6 / PL-2",
+                "ATO_MISSING_ISSO_OR_AO",
+                sname,
+                f"System '{sname}' is missing assigned ISSO or Authorizing Official (AO) in GRC register.",
+                "Assign named ISSO and Authorizing Official for system accountability.",
+            )
+        sys_impls = impl_by_sys.get(sid, [])
+        if not sys_impls:
+            ato_low_coverage += 1
+            _add(
+                "high",
+                "PL-2 / CA-2",
+                "ATO_NO_CONTROLS_MAPPED",
+                sname,
+                f"Operational system '{sname}' ({sys_rec.get('baseline') or 'MODERATE'}) has zero security controls mapped in grc_impl.",
+                "Import baseline control set and document control implementation narratives.",
+            )
+        else:
+            done = sum(
+                1
+                for x in sys_impls
+                if str(x.get("status") or "").strip().lower() in ("implemented", "alternative implementation", "not applicable")
+            )
+            pct = (done / float(len(sys_impls))) * 100.0
+            if pct < 70.0:
+                ato_low_coverage += 1
+                _add(
+                    "medium",
+                    "PL-2 / CA-2",
+                    "ATO_LOW_CONTROL_COVERAGE",
+                    sname,
+                    f"System '{sname}' has only {round(pct, 1)}% controls implemented ({done}/{len(sys_impls)}).",
+                    "Close planned/partially implemented controls or track gaps on the system POA&M.",
+                )
+
+    score = max(0, min(100, 100 - penalty))
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    sev_counts = {
+        s: sum(1 for f in findings if f["severity"] == s)
+        for s in ("critical", "high", "medium", "low")
+    }
+
+    return {
+        "audited_at": now_iso,
+        "frameworks": [
+            "NIST SP 800-53 AT-2 / AT-3 / PT-2 / CA-6 / PL-2",
+            "E-Government Act Section 208 & OMB M-03-22",
+            "GDPR Article 35 (DPIA)",
+            "SOC 2 CC1.4 & CMMC AT.L2-3.2.1",
+        ],
+        "thresholds": {
+            "ato_warning_days": ato_warning_days,
+            "min_training_score_pct": min_training_score_pct,
+        },
+        "summary": {
+            "score": score,
+            "grade": grade,
+            "pia_total": len(pias),
+            "pia_unapproved_high_risk": pia_unapproved_high,
+            "pia_review_overdue": pia_overdue,
+            "pia_unencrypted": pia_unencrypted,
+            "training_courses_active": len(courses),
+            "training_courses_zero_completions": courses_zero_comp,
+            "training_completions_total": len(completions),
+            "training_completions_expired": training_expired,
+            "training_low_score": training_low_score,
+            "ato_systems_total": len(systems),
+            "ato_expired": ato_expired,
+            "ato_expiring_soon": ato_expiring_soon,
+            "ato_missing_roles": ato_missing_roles,
+            "ato_low_coverage": ato_low_coverage,
+            "findings_total": len(findings),
+            "severity_counts": sev_counts,
+        },
+        "findings": findings,
+    }
+
+
+def _privacy_training_ato_markdown(report: dict) -> str:
+    s = report["summary"]
+    lines = [
+        "# Privacy Impact Assessment (PIA), Security Training & ATO Readiness Audit",
+        "",
+        f"- **Audited At:** {report['audited_at']}",
+        f"- **Score:** {s['score']}/100 (Grade {s['grade']})",
+        f"- **Privacy (PIA):** {s['pia_total']} records ({s['pia_unapproved_high_risk']} unapproved high-risk, {s['pia_review_overdue']} review overdue, {s['pia_unencrypted']} unencrypted PII)",
+        f"- **Security Training:** {s['training_courses_active']} active courses ({s['training_courses_zero_completions']} zero completions), {s['training_completions_total']} completions ({s['training_completions_expired']} expired, {s['training_low_score']} below passing)",
+        f"- **ATO & SSP Readiness:** {s['ato_systems_total']} systems ({s['ato_expired']} ATO expired, {s['ato_expiring_soon']} expiring soon, {s['ato_low_coverage']} low control coverage)",
+        f"- **Findings:** {s['findings_total']} total (critical: {s['severity_counts']['critical']}, high: {s['severity_counts']['high']}, medium: {s['severity_counts']['medium']}, low: {s['severity_counts']['low']})",
+        "",
+        "## Findings",
+        "",
+        "| Severity | Control | Code | Resource | Detail |",
+        "|---|---|---|---|---|",
+    ]
+    for f in report["findings"]:
+        lines.append(f"| {f['severity']} | {f['control']} | {f['code']} | {f['resource']} | {f['detail']} |")
+    if not report["findings"]:
+        lines.append("| clean | AT-2/PT-2/CA-6 | CLEAN | governance | Zero PIA, security training, or ATO readiness findings |")
+    return chr(10).join(lines) + chr(10)
+
+
+@router.get("/api/v1/compliance/privacy-training-ato-audit")
+def api_privacy_training_ato_audit(
+    request: Request,
+    ato_warning_days: int = 60,
+    min_training_score_pct: int = 80,
+    format: str = "json",
+):
+    from . import apiq
+
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        u = user(request)
+        require(u, *VIEW)
+
+    report = audit_privacy_training_ato(
+        ato_warning_days=ato_warning_days,
+        min_training_score_pct=min_training_score_pct,
+    )
+    if str(format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_privacy_training_ato_markdown(report), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(report)

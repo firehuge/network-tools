@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 2.0.0-beta.1 (2026-12-24)
+- Added Network PKI, TLS Certificate Lifecycle, ACME/EST Automation & PQC Readiness Auditor (`POST /api/v1/network/pki-cert-lifecycle/audit` & `.md`, NIST SP 800-52r2 / CNSA 2.0).
+- Added NIST AT-2/AT-3/PT-2/CA-6, E-Gov Act Sec 208, GDPR Art 35 & SOC 2 CC1.4 Privacy Impact Assessment, Security Awareness Training & ATO System Readiness Auditor (`GET /api/v1/compliance/privacy-training-ato-audit`, JSON & Markdown).
+
 ## 1.9.0-beta.1 (2026-12-24)
 - Added East-West Microsegmentation & Zero-Trust Lateral-Movement Auditor (`POST /api/v1/network/microseg-east-west/audit` & `.md`, NIST SP 800-207 / CISA ZTMM).
 
