@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 23.3.0-beta.1 (2026-12-25)
+
+### Highlights
+- **Enterprise Server Posture 1,025P / 1,125 Combined (`v2320-server-posture-1025p-deep-cmdb-itsm`):**
+  - Added 25 deep CMDB & ITSM operational posture pillars (`1001`–`1025`), advancing MMIT to **1,125 combined posture domains & pillars (`1,025 Server + 100 Network`)**.
+- **Enterprise Cloud FinOps FOCUS v1.1 Governance Auditor (`v2190-finops-focus-v11-commitment-waste-anomaly-audit`):**
+  - Added Cloud FinOps FOCUS v1.1 unit-economics, idle-resource waste, commitment utilization (RI/SP/CUD), and multi-cloud cost-anomaly governance auditor (`k_finops_focus_v11_governance`, demo-seeded `FIN-01`..`FIN-06`, JSON + Markdown).
+- **Enterprise Firewall Suite `FWV123A`–`FWV123D` (`v2330-fw-bgporigin-dnsdname-smtpstarttls-icmpv6codes-suite`):**
+  - Added BGP `ORIGIN` (`RFC 4271`) Incomplete-Leak Guard (`FWV123A`), DNS `DNAME` (`RFC 6672`) Subtree-Loop/Amplification Guard (`FWV123B`), SMTP `STARTTLS` (`RFC 3207`) Stripping/Downgrade Guard (`FWV123C`), and ICMPv6 (`RFC 4443`) Dest-Unreach/Param-Problem Filtering Guard (`FWV123D`).
+
 ## 23.2.0-beta.1 (2026-12-25)
 
 ### Highlights

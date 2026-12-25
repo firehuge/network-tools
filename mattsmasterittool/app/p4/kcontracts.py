@@ -647,6 +647,7 @@ def migrate():
         ensure_fedramp_conmon_poam_packages_table()
         c.executescript(PCI_V4_CDE_ENCLAVES_SCHEMA)
         ensure_hipaa_ephi_systems_table()
+        ensure_finops_focus_v11_governance_table()
         ensure_pqc_cnsa2_crypto_systems_table()
         ensure_cisa_kev_remediation_sla_table()
         ensure_nist_csf2_function_profiles_table()
@@ -46888,3 +46889,266 @@ def api_contracts_pqc_cnsa2_fips203_omb_m2302_crypto_audit(request: Request):
     tok = apiq.authenticate(request, "compliance:read")
     org_id = tok.get("org_id") if isinstance(tok, dict) else None
     return JSONResponse(build_pqc_cnsa2_fips203_omb_m2302_crypto_audit(org_id=org_id))
+
+# ---------------- v21.90 enterprise cloud FinOps FOCUS v1.1 unit economics, idle resource waste, commitment utilization and multi-cloud cost anomaly governance auditor ----------------
+FINOPS_FOCUS_V11_GOVERNANCE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_finops_focus_v11_governance (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    finops_code TEXT NOT NULL,
+    account_name TEXT NOT NULL,
+    cloud_provider TEXT NOT NULL,
+    focus_schema_version TEXT NOT NULL DEFAULT '1.1',
+    monthly_billed_usd REAL DEFAULT 0.0,
+    monthly_budget_usd REAL DEFAULT 0.0,
+    monthly_effective_cost_usd REAL DEFAULT 0.0,
+    idle_waste_usd REAL DEFAULT 0.0,
+    untagged_spend_pct REAL DEFAULT 0.0,
+    commitment_utilization_pct REAL DEFAULT 100.0,
+    commitment_ratio_pct REAL DEFAULT 0.0,
+    open_cost_anomalies INTEGER DEFAULT 0,
+    anomaly_alerting_enabled INTEGER DEFAULT 1,
+    chargeback_showback_active INTEGER DEFAULT 1,
+    unit_economics_kpi_defined INTEGER DEFAULT 1,
+    last_rightsizing_date TEXT DEFAULT '',
+    notes TEXT DEFAULT '',
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(org_id, finops_code)
+);
+"""
+
+
+FINOPS_FOCUS_V11_CURRENT_SCHEMA = "1.1"
+
+
+FINOPS_FOCUS_V11_RIGHTSIZING_STALE_DAYS = 90
+
+
+FINOPS_FOCUS_V11_FRAMEWORK_REFS = [
+    "FinOps Foundation FOCUS v1.1 Specification",
+    "FinOps Framework 2024 (Inform / Optimize / Operate)",
+    "OMB TBM (Technology Business Management) Taxonomy",
+    "Cloud Unit Economics & Commitment-Based Discounts (RI/SP/CUD)",
+]
+
+
+def ensure_finops_focus_v11_governance_table() -> None:
+    """Create k_finops_focus_v11_governance if missing."""
+    try:
+        with conn() as c:
+            c.executescript(FINOPS_FOCUS_V11_GOVERNANCE_SCHEMA)
+    except Exception:
+        pass
+
+
+def _finops_v11_org_int(org_id):
+    if org_id is None or str(org_id).strip() == "":
+        return None
+    try:
+        return int(str(org_id).strip())
+    except (TypeError, ValueError):
+        return -1
+
+
+def _finops_v11_float(v, default: float = 0.0) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def _finops_v11_flag(v, default: int = 0) -> int:
+    return 1 if _ci_int(v, default) == 1 else 0
+
+
+def build_finops_focus_v11_commitment_waste_anomaly_audit(org_id=None) -> dict:
+    """Audit cloud accounts for FinOps FOCUS v1.1 schema adoption, budget overruns, idle-resource waste, allocation tag compliance, RI/SP/CUD commitment utilization, cost-anomaly alerting, chargeback/showback, unit-economics KPIs and rightsizing freshness."""
+    ensure_finops_focus_v11_governance_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _finops_v11_org_int(org_id)
+    if org_filter is None:
+        rows = []
+    else:
+        rows = _safe_rows(
+            "SELECT id, org_id, finops_code, account_name, cloud_provider, focus_schema_version, "
+            "monthly_billed_usd, monthly_budget_usd, monthly_effective_cost_usd, idle_waste_usd, "
+            "untagged_spend_pct, commitment_utilization_pct, commitment_ratio_pct, open_cost_anomalies, "
+            "anomaly_alerting_enabled, chargeback_showback_active, unit_economics_kpi_defined, "
+            "last_rightsizing_date, notes, created_at "
+            "FROM k_finops_focus_v11_governance WHERE org_id = ? ORDER BY finops_code, id",
+            (org_filter,),
+        )
+
+    accounts: list[dict] = []
+    flat: list[dict] = []
+    for r in rows:
+        code = str(r.get("finops_code") or "").strip()
+        name = str(r.get("account_name") or "").strip()
+        label = f"{code} {name}".strip()
+        provider = str(r.get("cloud_provider") or "").strip().lower()
+        schema_ver = str(r.get("focus_schema_version") or "").strip()
+        billed = _finops_v11_float(r.get("monthly_billed_usd"))
+        budget = _finops_v11_float(r.get("monthly_budget_usd"))
+        effective = _finops_v11_float(r.get("monthly_effective_cost_usd"))
+        idle = _finops_v11_float(r.get("idle_waste_usd"))
+        untagged = _finops_v11_float(r.get("untagged_spend_pct"))
+        util = _finops_v11_float(r.get("commitment_utilization_pct"), 100.0)
+        ratio = _finops_v11_float(r.get("commitment_ratio_pct"))
+        anomalies = _ci_int(r.get("open_cost_anomalies"), 0)
+        alerting = _finops_v11_flag(r.get("anomaly_alerting_enabled"), 1)
+        showback = _finops_v11_flag(r.get("chargeback_showback_active"), 1)
+        unit_kpi = _finops_v11_flag(r.get("unit_economics_kpi_defined"), 1)
+        rs_raw = str(r.get("last_rightsizing_date") or "").strip()
+        rs_d = _vt_date(rs_raw)
+        rs_age = (today - rs_d).days if rs_d is not None else None
+
+        budget_variance_pct = round((billed - budget) / budget * 100.0, 2) if budget > 0 else 0.0
+        idle_waste_pct = round(idle / billed * 100.0, 2) if billed > 0 else 0.0
+        crit_overrun = budget > 0 and billed > budget * 1.15
+        high_waste = billed > 0 and (idle / billed) >= 0.20
+        anomaly_unalerted = anomalies > 0 and alerting == 0
+        over_budget = budget > 0 and billed > budget and not crit_overrun
+        stale_rightsizing = rs_age is None or rs_age > FINOPS_FOCUS_V11_RIGHTSIZING_STALE_DAYS
+
+        found: list[dict] = []
+
+        def add(rule_id, severity, message, ref):
+            found.append({"finops_code": code, "rule_id": rule_id, "severity": severity,
+                          "message": message, "framework_ref": ref})
+
+        if crit_overrun:
+            add("FINOPS-CRIT-BUDGET-OVERRUN", "critical",
+                f"{label}: monthly billed spend {billed:.2f} USD exceeds the monthly budget {budget:.2f} USD by {budget_variance_pct:.2f}%, more than 15%",
+                "FinOps Framework 2024 (Inform / Optimize / Operate)")
+        if high_waste:
+            add("FINOPS-CRIT-IDLE-WASTE", "critical",
+                f"{label}: idle-resource waste {idle:.2f} USD is {idle_waste_pct:.2f}% of monthly billed spend, at or above 20%",
+                "FinOps Framework 2024 (Inform / Optimize / Operate)")
+        if anomaly_unalerted:
+            add("FINOPS-CRIT-ANOMALY-ALERTING-OFF", "critical",
+                f"{label}: {anomalies} open cost anomaly(ies) with cost-anomaly alerting disabled",
+                "FinOps Foundation FOCUS v1.1 Specification")
+        if untagged > 15.0:
+            add("FINOPS-HIGH-UNTAGGED-SPEND", "high",
+                f"{label}: untagged spend is {untagged:.2f}%, above the 15% allocation and tag compliance threshold",
+                "OMB TBM (Technology Business Management) Taxonomy")
+        if util < 80.0:
+            add("FINOPS-HIGH-LOW-COMMITMENT-UTILIZATION", "high",
+                f"{label}: commitment utilization is {util:.2f}%, below 80% for RI/SP/CUD commitments",
+                "Cloud Unit Economics & Commitment-Based Discounts (RI/SP/CUD)")
+        if schema_ver != FINOPS_FOCUS_V11_CURRENT_SCHEMA:
+            add("FINOPS-HIGH-STALE-FOCUS-SCHEMA", "high",
+                f"{label}: billing export uses FOCUS schema version {schema_ver or 'unset'} instead of 1.1",
+                "FinOps Foundation FOCUS v1.1 Specification")
+        if over_budget:
+            add("FINOPS-HIGH-OVER-BUDGET", "high",
+                f"{label}: monthly billed spend {billed:.2f} USD is over the monthly budget {budget:.2f} USD by {budget_variance_pct:.2f}%",
+                "FinOps Framework 2024 (Inform / Optimize / Operate)")
+        if showback != 1:
+            add("FINOPS-MED-NO-CHARGEBACK-SHOWBACK", "medium",
+                f"{label}: chargeback or showback is not active for this account",
+                "OMB TBM (Technology Business Management) Taxonomy")
+        if unit_kpi != 1:
+            add("FINOPS-MED-NO-UNIT-ECONOMICS-KPI", "medium",
+                f"{label}: no unit-economics KPI is defined for this account",
+                "Cloud Unit Economics & Commitment-Based Discounts (RI/SP/CUD)")
+        if anomalies > 0 and alerting == 1:
+            add("FINOPS-MED-OPEN-ANOMALIES", "medium",
+                f"{label}: {anomalies} open cost anomaly(ies) awaiting review with anomaly alerting enabled",
+                "FinOps Framework 2024 (Inform / Optimize / Operate)")
+        if stale_rightsizing:
+            if rs_age is None:
+                msg = f"{label}: no rightsizing review date is recorded"
+            else:
+                msg = f"{label}: last rightsizing review was {rs_age} day(s) ago, more than 90 days"
+            add("FINOPS-MED-STALE-RIGHTSIZING", "medium", msg,
+                "Cloud Unit Economics & Commitment-Based Discounts (RI/SP/CUD)")
+
+        sev_rank = {"critical": 3, "high": 2, "medium": 1}
+        severity = max((f["severity"] for f in found), key=lambda s: sev_rank[s]) if found else "none"
+        status = "fail" if severity == "critical" else ("warn" if found else "pass")
+        flat.extend(found)
+        accounts.append({
+            "account_id": int(r["id"]),
+            "org_id": _finops_v11_org_int(r.get("org_id")),
+            "finops_code": code,
+            "account_name": name,
+            "cloud_provider": provider,
+            "focus_schema_version": schema_ver,
+            "monthly_billed_usd": round(billed, 2),
+            "monthly_budget_usd": round(budget, 2),
+            "monthly_effective_cost_usd": round(effective, 2),
+            "idle_waste_usd": round(idle, 2),
+            "untagged_spend_pct": round(untagged, 2),
+            "commitment_utilization_pct": round(util, 2),
+            "commitment_ratio_pct": round(ratio, 2),
+            "open_cost_anomalies": anomalies,
+            "anomaly_alerting_enabled": alerting,
+            "chargeback_showback_active": showback,
+            "unit_economics_kpi_defined": unit_kpi,
+            "last_rightsizing_date": rs_raw,
+            "rightsizing_age_days": rs_age,
+            "budget_variance_pct": budget_variance_pct,
+            "idle_waste_pct": idle_waste_pct,
+            "budget_overrun": budget > 0 and billed > budget,
+            "high_idle_waste": high_waste,
+            "stale_rightsizing": stale_rightsizing,
+            "findings": found,
+            "severity": severity,
+            "status": status,
+            "notes": str(r.get("notes") or ""),
+        })
+
+    n = len(accounts)
+    crit_n = sum(1 for f in flat if f["severity"] == "critical")
+    high_n = sum(1 for f in flat if f["severity"] == "high")
+    med_n = sum(1 for f in flat if f["severity"] == "medium")
+    compliant = sum(1 for a in accounts if a["status"] == "pass")
+    if crit_n:
+        overall = "fail"
+    elif high_n or med_n:
+        overall = "warn"
+    else:
+        overall = "pass"
+    total_idle = round(sum(a["idle_waste_usd"] for a in accounts), 2)
+    summary = {
+        "total_accounts": n,
+        "critical_findings": crit_n,
+        "high_findings": high_n,
+        "medium_findings": med_n,
+        "compliant_accounts": compliant,
+        "total_monthly_billed_usd": round(sum(a["monthly_billed_usd"] for a in accounts), 2),
+        "total_monthly_budget_usd": round(sum(a["monthly_budget_usd"] for a in accounts), 2),
+        "total_idle_waste_usd": total_idle,
+        "budget_overrun_accounts": sum(1 for a in accounts if a["budget_overrun"]),
+        "high_waste_accounts": sum(1 for a in accounts if a["high_idle_waste"]),
+        "untagged_spend_breaches": sum(1 for a in accounts if a["untagged_spend_pct"] > 15.0),
+        "low_commitment_utilization_accounts": sum(1 for a in accounts if a["commitment_utilization_pct"] < 80.0),
+        "open_anomaly_accounts": sum(1 for a in accounts if a["open_cost_anomalies"] > 0),
+        "estimated_annual_savings_usd": round(total_idle * 12, 2),
+        "finops_maturity_score_pct": round(compliant / n * 100.0, 2) if n else 0.0,
+        "overall_status": overall,
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "org_id": org_filter,
+        "summary": summary,
+        "accounts": accounts,
+        "findings": flat,
+        "framework_refs": list(FINOPS_FOCUS_V11_FRAMEWORK_REFS),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "budget_variance_pct is (monthly billed minus monthly budget) divided by monthly budget; idle_waste_pct is idle waste divided by monthly billed spend",
+            "estimated_annual_savings_usd is total monthly idle waste multiplied by 12",
+            "finops_maturity_score_pct is the share of accounts with no findings, as a percentage",
+        ],
+    }
+
+
+@router.get("/api/v1/contracts/finops-focus-v11-commitment-waste-anomaly-audit")
+def api_contracts_finops_focus_v11_commitment_waste_anomaly_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    return JSONResponse(build_finops_focus_v11_commitment_waste_anomaly_audit(org_id=org_id))
