@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 10.9.0-beta.1 (2026-12-25)
+
+### Highlights (255 Combined Posture Domains & Pillars — 100 Network + 155 Server)
+- **155-Pillar Enterprise Server Posture Milestone (`v1070-server-posture-155p-milestone`, Pillars 151–155):**
+  - Pillar 151 — Cloud Inventory Posture Hygiene (`app/p4/cloud_posture.py`).
+  - Pillar 152 — Catalog Fulfillment Hygiene (`app/p4/catfulfill.py`).
+  - Pillar 153 — Customer Directory & Charge-Code Hygiene (`app/p4/custdir.py`).
+  - Pillar 154 — Executive Board Pack Custody Hygiene (`app/p4/execdash.py`).
+  - Pillar 155 — Milestone Notice Delivery Hygiene (`app/p4/milestones.py`).
+- **Firewall & Network Enterprise Suite (`v1080-fw-dci-quic-deception-leo5g-suite`):**
+  - DCI Dark-Fiber MACsec AES-256-GCM Auditor (`POST /api/v1/network/dci-dark-fiber-macsec-aes256/audit` + `.md`).
+  - HTTP/3 QUIC (UDP/443) Inspection Bypass Auditor (`POST /api/v1/network/http3-quic-udp443-inspection-bypass/audit` + `.md`).
+  - Network Deception Honeypot & Canary VLAN Containment Auditor (`POST /api/v1/network/deception-honeypot-canary-vlan-containment/audit` + `.md`).
+  - LEO Satellite (Starlink) & LTE/5G WAN Failover Security Auditor (`POST /api/v1/network/leo-satellite-5g-wan-failover-security/audit` + `.md`).
+
 ## 10.8.0-beta.1 (2026-12-25)
 
 ### Highlights

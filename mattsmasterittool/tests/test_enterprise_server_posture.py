@@ -172,6 +172,11 @@ def test_enterprise_server_posture_aggregates_all_12_pillars_and_markdown(monkey
         "itsm_service_sla_governance",
         "kb_runbook_currency",
         "asset_lifecycle_eos",
+        "cloud_inventory_posture",
+        "catalog_fulfillment_governance",
+        "customer_directory_chargecode",
+        "exec_board_pack_custody",
+        "milestone_notice_delivery",
         } == keys
 
         md = grc._enterprise_server_posture_markdown(rep)

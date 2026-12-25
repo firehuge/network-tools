@@ -1023,3 +1023,84 @@ def api_list_cloud_posture(
     payload["summary"] = summary
     hdrs = {k: v for k, v in resp.headers.items() if k.lower() not in ("content-length", "content-type")}
     return JSONResponse(payload, headers=hdrs)
+
+
+# ── Pillar 151: Cloud Inventory CSPM Posture Runs & Finding Hygiene ───────────
+
+def audit_cloud_inventory_posture(*, top_n: int = 25) -> dict:
+    """Audit cloud_inv_posture_runs and cloud_inv_posture_findings for runs with critical/high failures and missing evidence_artifact_id."""
+    from ..db import q as _q
+    from datetime import datetime, timezone
+    now_iso = datetime.now(timezone.utc).isoformat()
+    try:
+        runs = [dict(r) for r in _q("SELECT id, org_id, critical_failed, high_failed, failed, evidence_artifact_id FROM cloud_inv_posture_runs ORDER BY id DESC LIMIT 500")]
+    except Exception:
+        runs = []
+    try:
+        f_rows = [dict(r) for r in _q("SELECT id, run_id, provider, resource_id, rule_id, severity, status FROM cloud_inv_posture_findings WHERE lower(status)='fail' LIMIT 500")]
+    except Exception:
+        f_rows = []
+    crit_runs = [r for r in runs if int(r.get("critical_failed") or 0) > 0]
+    high_runs = [r for r in runs if int(r.get("high_failed") or 0) > 0]
+    no_ev = [r for r in runs if r.get("evidence_artifact_id") is None]
+    findings = []
+    for r in crit_runs[:top_n]:
+        findings.append({
+            "severity": "critical",
+            "category": "cloud_posture_critical_failures",
+            "run_id": r.get("id"),
+            "detail": f"Cloud CSPM posture run #{r.get('id')} (org #{r.get('org_id')}) recorded {r.get('critical_failed')} critical failures.",
+        })
+    for r in high_runs[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "cloud_posture_high_failures",
+            "run_id": r.get("id"),
+            "detail": f"Cloud CSPM posture run #{r.get('id')} (org #{r.get('org_id')}) recorded {r.get('high_failed')} high failures.",
+        })
+    for r in no_ev[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "cloud_posture_missing_evidence_artifact",
+            "run_id": r.get("id"),
+            "detail": f"Cloud CSPM posture run #{r.get('id')} has no linked evidence_artifact_id.",
+        })
+    score = 100
+    score -= min(45, len(crit_runs) * 20)
+    score -= min(35, len(high_runs) * 15)
+    score -= min(20, len(no_ev) * 10)
+    score = max(0, score)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.compliance.cloud_inventory_posture.v1",
+        "generated_at": now_iso,
+        "score": score,
+        "grade": grade,
+        "summary": {
+            "total_runs": len(runs),
+            "runs_with_critical_fail": len(crit_runs),
+            "runs_with_high_fail": len(high_runs),
+            "runs_missing_evidence": len(no_ev),
+            "open_failed_findings": len(f_rows),
+        },
+        "findings": findings[:top_n],
+        "findings_count": len(findings),
+    }
+
+
+@router.get("/api/v1/compliance/cloud-inventory-posture-audit")
+def api_cloud_inventory_posture_audit(request: Request, top_n: int = 25, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_cloud_inventory_posture(top_n=max(1, min(int(top_n), 200)))
+    if (format or "").lower() == "md":
+        sm = data["summary"]
+        lines = [
+            f"# Cloud Inventory CSPM Posture Runs & Finding Hygiene ({data['grade']} / {data['score']})",
+            f"- Runs: {sm['total_runs']} (critical fail {sm['runs_with_critical_fail']}, high fail {sm['runs_with_high_fail']}, missing evidence {sm['runs_missing_evidence']})",
+        ]
+        for f in data["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return JSONResponse(data)

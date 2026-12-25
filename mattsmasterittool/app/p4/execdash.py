@@ -1975,3 +1975,71 @@ async def api_create_exec_roi_scenario(request: Request, body: RoiScenarioCreate
         return 201, out, {}
 
     return apiq.idempotent(request, tok, payload, _run)
+
+
+# ── Pillar 154: Executive Board Pack Cryptographic Custody & Currency ─────────
+
+def audit_exec_board_pack_custody(*, top_n: int = 25) -> dict:
+    """Audit exec_board_packs for invalid/missing SHA-256 digests and stale executive reporting (>120d)."""
+    from ..db import q as _q
+    from datetime import datetime, timedelta, timezone
+    now = datetime.now(timezone.utc)
+    now_iso = now.isoformat()
+    stale_cutoff = (now - timedelta(days=120)).isoformat()
+    try:
+        packs = [dict(r) for r in _q("SELECT id, org_id, quarter, title, sha256, created_by, created_ts FROM exec_board_packs ORDER BY id DESC LIMIT 500")]
+    except Exception:
+        packs = []
+    bad_hash = [pk for pk in packs if len((pk.get("sha256") or "").strip()) != 64]
+    stale = [pk for pk in packs if (pk.get("created_ts") or "") and (pk.get("created_ts") or "") < stale_cutoff]
+    findings = []
+    for pk in bad_hash[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "exec_board_pack_invalid_sha256",
+            "pack_id": pk.get("id"),
+            "detail": f"Executive board pack #{pk.get('id')} ('{pk.get('title')}', {pk.get('quarter')}) has missing/invalid SHA-256 digest.",
+        })
+    for pk in stale[:top_n]:
+        findings.append({
+            "severity": "low",
+            "category": "exec_board_pack_stale",
+            "pack_id": pk.get("id"),
+            "detail": f"Executive board pack #{pk.get('id')} ('{pk.get('title')}') is older than 120 days ({pk.get('created_ts')}).",
+        })
+    score = 100
+    score -= min(60, len(bad_hash) * 25)
+    score -= min(30, len(stale) * 10)
+    score = max(0, score)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.compliance.exec_board_pack_custody.v1",
+        "generated_at": now_iso,
+        "score": score,
+        "grade": grade,
+        "summary": {
+            "total_board_packs": len(packs),
+            "invalid_sha256_packs": len(bad_hash),
+            "stale_board_packs": len(stale),
+        },
+        "findings": findings[:top_n],
+        "findings_count": len(findings),
+    }
+
+
+@router.get("/api/v1/compliance/exec-board-pack-custody-audit")
+def api_exec_board_pack_custody_audit(request: Request, top_n: int = 25, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_exec_board_pack_custody(top_n=max(1, min(int(top_n), 200)))
+    if (format or "").lower() == "md":
+        sm = data["summary"]
+        lines = [
+            f"# Executive Board Pack Cryptographic Custody & Currency ({data['grade']} / {data['score']})",
+            f"- Board Packs: {sm['total_board_packs']} | Invalid SHA-256: {sm['invalid_sha256_packs']} | Stale (>120d): {sm['stale_board_packs']}",
+        ]
+        for f in data["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return JSONResponse(data)

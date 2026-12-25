@@ -1188,3 +1188,83 @@ def api_fulfillment_execute(request: Request, fid: int, body: CatalogExecuteIn =
         return 200, _fulfillment_dict(rec, include_blobs=True), {}
 
     return apiq.idempotent(request, tok, body.model_dump(), _run)
+
+
+# ── Pillar 152: Service Catalog Fulfillment & Customer-Approval Policy Hygiene ─
+
+def audit_catalog_fulfillment_governance(*, top_n: int = 25) -> dict:
+    """Audit catalog_fulfillments and change_org_policy for failed fulfillments, auto-push fulfillments missing change_id, and orgs with customer approval disabled."""
+    from ..db import q as _q
+    from datetime import datetime, timezone
+    now_iso = datetime.now(timezone.utc).isoformat()
+    try:
+        ful = [dict(r) for r in _q("SELECT id, org_id, item_key, requested_mode, status, change_id, error FROM catalog_fulfillments ORDER BY id DESC LIMIT 500")]
+    except Exception:
+        ful = []
+    try:
+        pols = [dict(r) for r in _q("SELECT org_id, require_customer_approval, customer_approval_risks FROM change_org_policy LIMIT 500")]
+    except Exception:
+        pols = []
+    failed = [x for x in ful if (x.get("status") or "").lower() in ("failed", "error") or (x.get("error") or "").strip()]
+    no_chg = [x for x in ful if (x.get("requested_mode") or "").lower() in ("auto", "push", "apply") and x.get("change_id") is None]
+    no_approval = [pl for pl in pols if int(pl.get("require_customer_approval") or 0) == 0]
+    findings = []
+    for x in failed[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "catalog_fulfillment_failed",
+            "fulfillment_id": x.get("id"),
+            "detail": f"Catalog fulfillment #{x.get('id')} ('{x.get('item_key')}') failed (status='{x.get('status')}').",
+        })
+    for x in no_chg[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "catalog_fulfillment_missing_change_id",
+            "fulfillment_id": x.get("id"),
+            "detail": f"Automated catalog fulfillment #{x.get('id')} ('{x.get('item_key')}') has no linked change_id.",
+        })
+    for pl in no_approval[:top_n]:
+        findings.append({
+            "severity": "low",
+            "category": "change_org_policy_customer_approval_off",
+            "org_id": pl.get("org_id"),
+            "detail": f"Org #{pl.get('org_id')} change policy has require_customer_approval=0.",
+        })
+    score = 100
+    score -= min(45, len(failed) * 15)
+    score -= min(35, len(no_chg) * 15)
+    score -= min(20, len(no_approval) * 10)
+    score = max(0, score)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.compliance.catalog_fulfillment_governance.v1",
+        "generated_at": now_iso,
+        "score": score,
+        "grade": grade,
+        "summary": {
+            "total_fulfillments": len(ful),
+            "failed_fulfillments": len(failed),
+            "missing_change_id": len(no_chg),
+            "orgs_without_customer_approval": len(no_approval),
+        },
+        "findings": findings[:top_n],
+        "findings_count": len(findings),
+    }
+
+
+@router.get("/api/v1/compliance/catalog-fulfillment-governance-audit")
+def api_catalog_fulfillment_governance_audit(request: Request, top_n: int = 25, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_catalog_fulfillment_governance(top_n=max(1, min(int(top_n), 200)))
+    if (format or "").lower() == "md":
+        sm = data["summary"]
+        lines = [
+            f"# Service Catalog Fulfillment & Customer-Approval Policy ({data['grade']} / {data['score']})",
+            f"- Fulfillments: {sm['total_fulfillments']} (failed {sm['failed_fulfillments']}, missing change_id {sm['missing_change_id']}) | Orgs Without Approval: {sm['orgs_without_customer_approval']}",
+        ]
+        for f in data["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return JSONResponse(data)

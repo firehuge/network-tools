@@ -394,3 +394,89 @@ def reminders_run(u=Depends(user)):
 
 
 JINJA = {}
+
+
+# ── Pillar 155: Compliance Milestone Schedule & Notice Delivery Hygiene ───────
+
+def audit_milestone_notice_delivery(*, top_n: int = 25) -> dict:
+    """Audit ms_schedules, ms_notices, and ms_digests for disabled milestone schedules, overdue pending notices, and unsent/failed digests."""
+    from ..db import q as _q
+    from datetime import datetime, timezone
+    now = datetime.now(timezone.utc)
+    now_iso = now.isoformat()
+    today_ymd = now.strftime("%Y-%m-%d")
+    try:
+        scheds = [dict(r) for r in _q("SELECT kind, enabled FROM ms_schedules LIMIT 200")]
+    except Exception:
+        scheds = []
+    try:
+        notices = [dict(r) for r in _q("SELECT id, kind, due_date, milestone, label, state FROM ms_notices ORDER BY id DESC LIMIT 500")]
+    except Exception:
+        notices = []
+    try:
+        digests = [dict(r) for r in _q("SELECT id, day, state, items, sent_ts FROM ms_digests ORDER BY id DESC LIMIT 500")]
+    except Exception:
+        digests = []
+    disabled = [sc for sc in scheds if int(sc.get("enabled") or 0) == 0]
+    overdue_pending = [n for n in notices if (n.get("state") or "").lower() == "pending" and (n.get("due_date") or "")[:10] < today_ymd]
+    failed_digests = [d for d in digests if (d.get("state") or "").lower() in ("failed", "error") or ((d.get("state") or "").lower() == "claimed" and not (d.get("sent_ts") or "").strip())]
+    findings = []
+    for n in overdue_pending[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "milestone_notice_overdue_pending",
+            "notice_id": n.get("id"),
+            "detail": f"Milestone notice #{n.get('id')} ({n.get('kind')} / '{n.get('label')}') is still pending past due_date {n.get('due_date')}.",
+        })
+    for d in failed_digests[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "milestone_digest_unsent",
+            "digest_id": d.get("id"),
+            "detail": f"Milestone digest #{d.get('id')} ({d.get('day')}) is in state '{d.get('state')}' with no sent_ts.",
+        })
+    for sc in disabled[:top_n]:
+        findings.append({
+            "severity": "low",
+            "category": "milestone_schedule_disabled",
+            "kind": sc.get("kind"),
+            "detail": f"Milestone reminder schedule '{sc.get('kind')}' is disabled.",
+        })
+    score = 100
+    score -= min(45, len(overdue_pending) * 15)
+    score -= min(35, len(failed_digests) * 15)
+    score -= min(20, len(disabled) * 10)
+    score = max(0, score)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.compliance.milestone_notice_delivery.v1",
+        "generated_at": now_iso,
+        "score": score,
+        "grade": grade,
+        "summary": {
+            "total_schedules": len(scheds),
+            "disabled_schedules": len(disabled),
+            "overdue_pending_notices": len(overdue_pending),
+            "unsent_or_failed_digests": len(failed_digests),
+        },
+        "findings": findings[:top_n],
+        "findings_count": len(findings),
+    }
+
+
+@router.get("/api/v1/compliance/milestone-notice-delivery-audit")
+def api_milestone_notice_delivery_audit(request: Request, top_n: int = 25, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_milestone_notice_delivery(top_n=max(1, min(int(top_n), 200)))
+    if (format or "").lower() == "md":
+        sm = data["summary"]
+        lines = [
+            f"# Compliance Milestone Schedule & Notice Delivery ({data['grade']} / {data['score']})",
+            f"- Disabled Schedules: {sm['disabled_schedules']} | Overdue Pending Notices: {sm['overdue_pending_notices']} | Unsent/Failed Digests: {sm['unsent_or_failed_digests']}",
+        ]
+        for f in data["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return JSONResponse(data)

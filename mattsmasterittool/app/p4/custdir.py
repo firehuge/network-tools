@@ -535,3 +535,76 @@ JINJA = {
     "charge_codes_for": charge_codes_for,
     "resolve_charge_code": resolve_charge_code,
 }
+
+
+# ── Pillar 153: Customer Contact Directory & Billing Charge-Code Hygiene ──────
+
+def audit_customer_directory_chargecode(*, top_n: int = 25) -> dict:
+    """Audit customer_contacts and charge_codes for active contacts missing email/phone and active charge codes past end_date."""
+    from ..db import q as _q
+    from datetime import datetime, timezone
+    now = datetime.now(timezone.utc)
+    now_iso = now.isoformat()
+    today_ymd = now.strftime("%Y-%m-%d")
+    try:
+        contacts = [dict(r) for r in _q("SELECT id, org_id, name, email, phone, active FROM customer_contacts WHERE active=1 LIMIT 500")]
+    except Exception:
+        contacts = []
+    try:
+        codes = [dict(r) for r in _q("SELECT id, org_id, code, end_date, status FROM charge_codes LIMIT 500")]
+    except Exception:
+        codes = []
+    unreachable = [c for c in contacts if not (c.get("email") or "").strip() and not (c.get("phone") or "").strip()]
+    expired_codes = [cc for cc in codes if (cc.get("status") or "").lower() == "active" and (cc.get("end_date") or "") and (cc.get("end_date") or "")[:10] < today_ymd]
+    findings = []
+    for cc in expired_codes[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "charge_code_active_past_end_date",
+            "charge_code_id": cc.get("id"),
+            "detail": f"Active charge code '{cc.get('code')}' (org #{cc.get('org_id')}) passed end_date {cc.get('end_date')}.",
+        })
+    for c in unreachable[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "customer_contact_unreachable",
+            "contact_id": c.get("id"),
+            "detail": f"Active customer contact '{c.get('name')}' (#{c.get('id')}) has neither email nor phone.",
+        })
+    score = 100
+    score -= min(50, len(expired_codes) * 15)
+    score -= min(40, len(unreachable) * 15)
+    score = max(0, score)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.compliance.customer_directory_chargecode.v1",
+        "generated_at": now_iso,
+        "score": score,
+        "grade": grade,
+        "summary": {
+            "active_contacts": len(contacts),
+            "unreachable_contacts": len(unreachable),
+            "total_charge_codes": len(codes),
+            "expired_active_charge_codes": len(expired_codes),
+        },
+        "findings": findings[:top_n],
+        "findings_count": len(findings),
+    }
+
+
+@router.get("/api/v1/compliance/customer-directory-chargecode-audit")
+def api_customer_directory_chargecode_audit(request: Request, top_n: int = 25, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_customer_directory_chargecode(top_n=max(1, min(int(top_n), 200)))
+    if (format or "").lower() == "md":
+        sm = data["summary"]
+        lines = [
+            f"# Customer Contact Directory & Billing Charge-Code Hygiene ({data['grade']} / {data['score']})",
+            f"- Active Contacts: {sm['active_contacts']} (unreachable {sm['unreachable_contacts']}) | Expired Active Charge Codes: {sm['expired_active_charge_codes']}",
+        ]
+        for f in data["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return JSONResponse(data)
