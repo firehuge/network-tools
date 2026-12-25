@@ -647,6 +647,7 @@ def migrate():
         ensure_fedramp_conmon_poam_packages_table()
         c.executescript(PCI_V4_CDE_ENCLAVES_SCHEMA)
         ensure_hipaa_ephi_systems_table()
+        ensure_pqc_cnsa2_crypto_systems_table()
         ensure_cisa_kev_remediation_sla_table()
         ensure_nist_csf2_function_profiles_table()
         ensure_ssdf_slsa_software_releases_table()
@@ -46611,3 +46612,279 @@ def api_contracts_cisa_kev_bod2201_cve_sla_remediation_audit(request: Request):
     tok = apiq.authenticate(request, "compliance:read")
     org_id = tok.get("org_id") if isinstance(tok, dict) else None
     return JSONResponse(build_cisa_kev_bod2201_cve_sla_remediation_audit(org_id=org_id))
+
+# ---------------- v21.80 enterprise post-quantum cryptography (PQC) / NSA CNSA 2.0 / NIST FIPS 203-204-205 and OMB M-23-02 cryptographic inventory migration readiness auditor ----------------
+PQC_CNSA2_CRYPTO_SYSTEMS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_pqc_cnsa2_crypto_systems (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    crypto_code TEXT NOT NULL,
+    system_name TEXT NOT NULL,
+    system_tier TEXT NOT NULL,
+    harvest_now_decrypt_later_risk INTEGER DEFAULT 0,
+    cbom_inventory_complete INTEGER DEFAULT 1,
+    current_key_exchange TEXT NOT NULL,
+    current_signature_alg TEXT NOT NULL,
+    symmetric_cipher TEXT NOT NULL,
+    pqc_migration_status TEXT NOT NULL,
+    hsm_fips140_3_pqc_ready INTEGER DEFAULT 1,
+    crypto_agility_verified INTEGER DEFAULT 1,
+    omb_m2302_annual_reported INTEGER DEFAULT 1,
+    cnsa2_target_deadline TEXT DEFAULT '',
+    last_cbom_scan_date TEXT DEFAULT '',
+    notes TEXT DEFAULT '',
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(org_id, crypto_code)
+);
+"""
+
+
+PQC_CNSA2_DEPRECATED_ALGS = ("RSA-1024", "DH-1024", "SHA1-RSA", "3DES")
+
+
+PQC_CNSA2_KEX_MARKERS = ("ML-KEM", "KYBER")
+
+
+PQC_CNSA2_SIG_MARKERS = ("ML-DSA", "SLH-DSA", "DILITHIUM", "SPHINCS", "LMS", "XMSS")
+
+
+PQC_CNSA2_SENSITIVE_TIERS = ("nss_high_value", "federal_cui")
+
+
+PQC_CNSA2_DONE_STATUSES = ("cnsa2_compliant", "hybrid_deployed")
+
+
+PQC_CNSA2_CBOM_STALE_DAYS = 180
+
+
+PQC_CNSA2_FRAMEWORK_REFS = [
+    "NSA CNSA 2.0 (2025-2033 Quantum-Resistant Suite)",
+    "NIST FIPS 203 (ML-KEM)",
+    "NIST FIPS 204 (ML-DSA)",
+    "NIST FIPS 205 (SLH-DSA)",
+    "OMB M-23-02 (Migrating to Post-Quantum Cryptography)",
+]
+
+
+def ensure_pqc_cnsa2_crypto_systems_table() -> None:
+    """Create k_pqc_cnsa2_crypto_systems if missing."""
+    try:
+        with conn() as c:
+            c.executescript(PQC_CNSA2_CRYPTO_SYSTEMS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _pqc_org_int(org_id):
+    if org_id is None or str(org_id).strip() == "":
+        return None
+    try:
+        return int(str(org_id).strip())
+    except (TypeError, ValueError):
+        return -1
+
+
+def _pqc_flag(v, default: int = 0) -> int:
+    return 1 if _ci_int(v, default) == 1 else 0
+
+
+def _pqc_is_kex_pqc(kex: str) -> bool:
+    u = str(kex or "").upper()
+    return any(m in u for m in PQC_CNSA2_KEX_MARKERS)
+
+
+def _pqc_is_sig_pqc(sig: str) -> bool:
+    u = str(sig or "").upper()
+    return any(m in u for m in PQC_CNSA2_SIG_MARKERS)
+
+
+def _pqc_deprecated_hits(kex: str, sig: str, sym: str) -> list[str]:
+    blob = " ".join(str(x or "") for x in (kex, sig, sym)).upper()
+    return [a for a in PQC_CNSA2_DEPRECATED_ALGS if a in blob]
+
+
+def _pqc_aes256(sym: str) -> bool:
+    u = str(sym or "").strip().upper()
+    return u in ("AES-256-GCM", "AES-256") or "AES-256" in u
+
+
+def build_pqc_cnsa2_fips203_omb_m2302_crypto_audit(org_id=None) -> dict:
+    """Audit cryptographic systems for post-quantum migration readiness against NSA CNSA 2.0, NIST FIPS 203 (ML-KEM), FIPS 204 (ML-DSA), FIPS 205 (SLH-DSA) and the OMB M-23-02 cryptographic inventory."""
+    ensure_pqc_cnsa2_crypto_systems_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _pqc_org_int(org_id)
+    if org_filter is None:
+        rows = []
+    else:
+        rows = _safe_rows(
+            "SELECT id, org_id, crypto_code, system_name, system_tier, harvest_now_decrypt_later_risk, "
+            "cbom_inventory_complete, current_key_exchange, current_signature_alg, symmetric_cipher, "
+            "pqc_migration_status, hsm_fips140_3_pqc_ready, crypto_agility_verified, omb_m2302_annual_reported, "
+            "cnsa2_target_deadline, last_cbom_scan_date, notes, created_at "
+            "FROM k_pqc_cnsa2_crypto_systems WHERE org_id = ? ORDER BY crypto_code, id",
+            (org_filter,),
+        )
+
+    systems: list[dict] = []
+    flat: list[dict] = []
+    for r in rows:
+        code = str(r.get("crypto_code") or "").strip()
+        name = str(r.get("system_name") or "").strip()
+        label = f"{code} {name}".strip()
+        tier = str(r.get("system_tier") or "").strip().lower()
+        hndl = _pqc_flag(r.get("harvest_now_decrypt_later_risk"), 0)
+        cbom = _pqc_flag(r.get("cbom_inventory_complete"), 1)
+        kex = str(r.get("current_key_exchange") or "").strip()
+        sig = str(r.get("current_signature_alg") or "").strip()
+        sym = str(r.get("symmetric_cipher") or "").strip()
+        mig = str(r.get("pqc_migration_status") or "").strip().lower()
+        hsm = _pqc_flag(r.get("hsm_fips140_3_pqc_ready"), 1)
+        agility = _pqc_flag(r.get("crypto_agility_verified"), 1)
+        omb = _pqc_flag(r.get("omb_m2302_annual_reported"), 1)
+        deadline_raw = str(r.get("cnsa2_target_deadline") or "").strip()
+        deadline_d = _vt_date(deadline_raw)
+        scan_raw = str(r.get("last_cbom_scan_date") or "").strip()
+        scan_d = _vt_date(scan_raw)
+        scan_age = (today - scan_d).days if scan_d is not None else None
+
+        is_pqc_kex = _pqc_is_kex_pqc(kex)
+        is_pqc_sig = _pqc_is_sig_pqc(sig)
+        deprecated = _pqc_deprecated_hits(kex, sig, sym)
+        has_deprecated = bool(deprecated)
+        sensitive = tier in PQC_CNSA2_SENSITIVE_TIERS
+        overdue = deadline_d is not None and deadline_d < today and mig not in PQC_CNSA2_DONE_STATUSES
+        hndl_not_started = hndl == 1 and mig == "not_started" and not is_pqc_kex
+        stale_scan = scan_age is None or scan_age > PQC_CNSA2_CBOM_STALE_DAYS
+        roadmap_hndl = mig == "roadmap_funded" and hndl == 1 and not is_pqc_kex
+        weak_sym = sensitive and not _pqc_aes256(sym)
+
+        found: list[dict] = []
+
+        def add(rule_id, severity, message, ref):
+            found.append({"crypto_code": code, "rule_id": rule_id, "severity": severity,
+                          "message": message, "standard_ref": ref})
+
+        if has_deprecated:
+            add("PQC-CRIT-DEPRECATED", "critical",
+                f"{label}: deprecated or broken classical cryptography in use ({', '.join(deprecated)})",
+                "NSA CNSA 2.0 (2025-2033 Quantum-Resistant Suite)")
+        if hndl_not_started:
+            add("PQC-CRIT-HNDL-NOT-STARTED", "critical",
+                f"{label}: harvest-now-decrypt-later exposure with migration not started and classical-only key exchange {kex}",
+                "OMB M-23-02 (Migrating to Post-Quantum Cryptography)")
+        if overdue:
+            add("PQC-CRIT-DEADLINE-OVERDUE", "critical",
+                f"{label}: CNSA 2.0 target deadline {deadline_raw} has passed while migration status is {mig or 'unset'}",
+                "NSA CNSA 2.0 (2025-2033 Quantum-Resistant Suite)")
+        if cbom != 1:
+            add("PQC-HIGH-CBOM-MISSING", "high",
+                f"{label}: cryptographic bill of materials (CBOM) inventory is incomplete",
+                "OMB M-23-02 (Migrating to Post-Quantum Cryptography)")
+        if weak_sym:
+            add("PQC-HIGH-SYMMETRIC-NOT-AES256", "high",
+                f"{label}: {tier} system uses symmetric cipher {sym or 'unset'} instead of AES-256",
+                "NSA CNSA 2.0 (2025-2033 Quantum-Resistant Suite)")
+        if sensitive and hsm != 1:
+            add("PQC-HIGH-HSM-NOT-PQC", "high",
+                f"{label}: {tier} hardware security module is not FIPS 140-3 post-quantum ready",
+                "NIST FIPS 203 (ML-KEM)")
+        if sensitive and omb != 1:
+            add("PQC-HIGH-OMB-NOT-REPORTED", "high",
+                f"{label}: {tier} system is missing from the annual OMB M-23-02 cryptographic inventory report",
+                "OMB M-23-02 (Migrating to Post-Quantum Cryptography)")
+        if agility != 1:
+            add("PQC-MED-AGILITY", "medium",
+                f"{label}: cryptographic agility has not been verified",
+                "NIST FIPS 204 (ML-DSA)")
+        if stale_scan:
+            if scan_age is None:
+                msg = f"{label}: no CBOM scan date is recorded"
+            else:
+                msg = f"{label}: last CBOM scan was {scan_age} day(s) ago, more than 180 days"
+            add("PQC-MED-STALE-CBOM", "medium", msg, "OMB M-23-02 (Migrating to Post-Quantum Cryptography)")
+        if roadmap_hndl:
+            add("PQC-MED-ROADMAP-HNDL", "medium",
+                f"{label}: harvest-now-decrypt-later exposure remains on a funded roadmap with classical-only key exchange {kex}",
+                "NIST FIPS 205 (SLH-DSA)")
+
+        sev_rank = {"critical": 3, "high": 2, "medium": 1}
+        severity = max((f["severity"] for f in found), key=lambda s: sev_rank[s]) if found else "none"
+        status = "fail" if severity == "critical" else ("warn" if found else "pass")
+        flat.extend(found)
+        systems.append({
+            "system_id": int(r["id"]),
+            "org_id": _pqc_org_int(r.get("org_id")),
+            "crypto_code": code,
+            "system_name": name,
+            "system_tier": tier,
+            "harvest_now_decrypt_later_risk": hndl,
+            "cbom_inventory_complete": cbom,
+            "current_key_exchange": kex,
+            "current_signature_alg": sig,
+            "symmetric_cipher": sym,
+            "pqc_migration_status": mig,
+            "hsm_fips140_3_pqc_ready": hsm,
+            "crypto_agility_verified": agility,
+            "omb_m2302_annual_reported": omb,
+            "cnsa2_target_deadline": deadline_raw,
+            "last_cbom_scan_date": scan_raw,
+            "cbom_scan_age_days": scan_age,
+            "is_pqc_kex": is_pqc_kex,
+            "is_pqc_sig": is_pqc_sig,
+            "has_deprecated_alg": has_deprecated,
+            "deprecated_algorithms": deprecated,
+            "overdue_cnsa2_deadline": overdue,
+            "stale_cbom_scan": stale_scan,
+            "findings": found,
+            "severity": severity,
+            "status": status,
+            "notes": str(r.get("notes") or ""),
+        })
+
+    n = len(systems)
+    crit_n = sum(1 for f in flat if f["severity"] == "critical")
+    high_n = sum(1 for f in flat if f["severity"] == "high")
+    med_n = sum(1 for f in flat if f["severity"] == "medium")
+    compliant = sum(1 for s in systems if s["status"] == "pass")
+    if crit_n:
+        overall = "fail"
+    elif high_n or med_n:
+        overall = "warn"
+    else:
+        overall = "pass"
+    summary = {
+        "total_crypto_systems": n,
+        "critical_findings": crit_n,
+        "high_findings": high_n,
+        "medium_findings": med_n,
+        "compliant_systems": compliant,
+        "hndl_exposed_systems": sum(1 for s in systems if s["harvest_now_decrypt_later_risk"] == 1 and not s["is_pqc_kex"]),
+        "deprecated_crypto_systems": sum(1 for s in systems if s["has_deprecated_alg"]),
+        "missing_cbom_inventory": sum(1 for s in systems if s["cbom_inventory_complete"] != 1),
+        "hsm_not_pqc_ready": sum(1 for s in systems if s["hsm_fips140_3_pqc_ready"] != 1),
+        "overdue_cnsa2_deadlines": sum(1 for s in systems if s["overdue_cnsa2_deadline"]),
+        "pqc_readiness_score_pct": round(compliant / n * 100.0, 2) if n else 0.0,
+        "overall_status": overall,
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "org_id": org_filter,
+        "summary": summary,
+        "crypto_systems": systems,
+        "findings": flat,
+        "framework_refs": list(PQC_CNSA2_FRAMEWORK_REFS),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "a key exchange is post-quantum when it contains ML-KEM or KYBER; a signature is post-quantum when it contains ML-DSA, SLH-DSA, LMS or XMSS",
+            "pqc_readiness_score_pct is the share of cryptographic systems with no findings, as a percentage",
+        ],
+    }
+
+
+@router.get("/api/v1/contracts/pqc-cnsa2-fips203-omb-m2302-crypto-audit")
+def api_contracts_pqc_cnsa2_fips203_omb_m2302_crypto_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    return JSONResponse(build_pqc_cnsa2_fips203_omb_m2302_crypto_audit(org_id=org_id))

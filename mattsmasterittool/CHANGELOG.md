@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 23.2.0-beta.1 (2026-12-25)
+
+### Highlights
+- **HISTORIC 1,000 SERVER POSTURE PILLARS / 1,100 COMBINED LANDMARK (`v2310-server-posture-1000p-1100-combined-landmark`):**
+  - Added pillars `976`–`1000`, crossing **1,000 Server Posture Pillars** and **1,100 Combined Posture Domains & Pillars (`1,000 Server + 100 Network`)**.
+- **Enterprise PQC / NSA CNSA 2.0 / NIST FIPS 203-204-205 & OMB M-23-02 Crypto-Inventory Auditor (`v2180-pqc-cnsa2-fips203-omb-m2302-crypto-audit`):**
+  - Added Post-Quantum Cryptography (ML-KEM / ML-DSA / SLH-DSA) & OMB M-23-02 migration readiness auditor (`k_pqc_cnsa2_crypto_systems`, demo-seeded `PQC-01`..`PQC-06`, JSON + Markdown).
+- **Enterprise Firewall Suite `FWV122A`–`FWV122D` (`v2320-fw-radsec6614-ipv6ff02-tlsalpaca-sshregresshion-suite`):**
+  - Added RADIUS Shared-Secret (`RFC 2865`) & `RadSec` (`RFC 6614` TLS 1.3) Guard (`FWV122A`), IPv6 `FF02::1` All-Nodes & ICMPv6 Echo Amplification Drop Guard (`FWV122B`), TLS `ALPN` (`RFC 7301`) `ALPACA` Protocol-Confusion Guard (`FWV122C`), and SSH `CVE-2024-6387` (`regreSSHion`) Pre-Auth Guard (`FWV122D`).
+
 ## 23.1.0-beta.1 (2026-12-25)
 
 ### Highlights
