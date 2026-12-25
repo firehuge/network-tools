@@ -100,6 +100,8 @@ from . import fw_quic_http3_transport_security as FWQUIC
 from . import fw_bms_pacs_poe_isolation as FWBMS
 from . import fw_ptp_ieee1588_timing_security as FWPTP
 from . import fw_ebpf_cilium_runtime_network as FWEBPF
+from . import fw_cgnat_nat64_carrier_security as FWCGN
+from . import fw_split_tunnel_local_breakout as FWST
 from . import fw_macsec_link_encryption as FWMAC
 from . import fw_api_gateway_mtls as FWAGW
 from . import fw_snmp_telemetry_security as FWSNMP
@@ -506,6 +508,9 @@ PUBLIC = {
     ("POST", "/api/v1/network/bms-pacs-poe-isolation/audit"): _I("auditBmsPacsPoeIsolation", "Audit Smart-Building BMS, PACS/CCTV & PoE campus network isolation against NIST PE-3 & SC-7", "compliance:read", "Firewall", FWBMS.COLS_BMS_PACS_POE, desc="Audits Cisco Catalyst/ISE, Aruba CX/ClearPass, Juniper EX/Mist, and FortiSwitch facility configs for dedicated BMS/PACS/CCTV VLAN/VRF isolation, BACnet/SC TLS, PoE 802.1X/MACsec, CCTV egress-deny, and physical tamper SIEM alerts."),
     ("POST", "/api/v1/network/ptp-ieee1588-timing/audit"): _I("auditPtpIeee1588Timing", "Audit Precision Time Protocol (PTP / IEEE 1588v2) & PNT timing security against NIST SC-45 & CISA PNT", "compliance:read", "Firewall", FWPTP.COLS_PTP_IEEE1588_TIMING, desc="Audits Meinberg LANTIME, Microchip SyncServer, Cisco, and Arista PTP configs for IEEE 1588-2019 Prong A AUTHENTICATION TLV, BMCA role locking, GNSS anti-spoofing/holdover, dedicated PTP VLANs, and SIEM offset alerts."),
     ("POST", "/api/v1/network/ebpf-cilium-runtime/audit"): _I("auditEbpfCiliumRuntime", "Audit Cloud-Native eBPF / Cilium Host-Firewall & Tetragon runtime network security against NIST SP 800-190", "compliance:read", "Firewall", FWEBPF.COLS_EBPF_CILIUM_RUNTIME, desc="Audits Cilium, Hubble, Tetragon, and Calico eBPF configs for HostFirewall default-deny, workload-identity L7 toFQDNs egress, transparent WireGuard encryption, Tetragon TracingPolicy enforcement, Hubble mTLS, and unprivileged BPF disablement."),
+    ("POST", "/api/v1/network/cgnat-nat64-carrier/audit"): _I("auditCgnatNat64Carrier", "Audit Carrier-Grade NAT (CGNAT / NAT64 / DNS64) & subscriber attribution configs against RFC 6888 & NIST AU-3", "compliance:read", "Firewall", FWCGN.COLS_CGNAT_NAT64_CARRIER, desc="Audits F5 BIG-IP CGNAT, Juniper MX MS-MPC, Cisco IOS-XR CGN, and A10 Thunder CGN configs for Port-Block Allocation, RFC 6598/uRPF anti-spoofing, per-subscriber port quotas, NAT64/DNS64 DNSSEC, ALG hardening, and high-speed IPFIX export."),
+    ("POST", "/api/v1/network/split-tunnel-local-breakout/audit"): _I("auditSplitTunnelLocalBreakout", "Audit SD-Branch & SASE local-breakout split-tunnel policies against CISA TIC 3.0 & NIST SP 800-46r2", "compliance:read", "Firewall", FWST.COLS_SPLIT_TUNNEL_BREAKOUT, desc="Audits GlobalProtect/Prisma, FortiSASE, Cisco Secure Client, and Zscaler ZCC split-tunnel configs for verified SaaS-only scope, local-LAN isolation, inline CASB/DLP tenant restrictions, split-DNS leak protection, and always-on kill-switch."),
+    ("POST", "/api/v1/network/enterprise-posture/audit"): _I("auditEnterpriseNetworkPosture", "Unified 72-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Security Posture Index", "compliance:read", "Firewall", FWEP.COLS_ENTERPRISE_NET_POSTURE, desc="Aggregates up to 72 multi-vendor network and firewall security auditors into a single boardroom posture index."),
     ("POST", "/api/v1/network/enterprise-posture/audit"): _I("auditEnterpriseNetworkPosture", "Unified 70-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Security Posture Index", "compliance:read", "Firewall", FWEP.COLS_ENTERPRISE_NET_POSTURE, desc="Aggregates up to 70 multi-vendor network and firewall security auditors into a single boardroom posture index."),
     ("POST", "/api/v1/network/enterprise-posture/audit"): _I("auditEnterpriseNetworkPosture", "Unified 68-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Security Posture Index", "compliance:read", "Firewall", FWEP.COLS_ENTERPRISE_NET_POSTURE, desc="Aggregates up to 68 multi-vendor network and firewall security auditors into a single boardroom posture index."),
     ("POST", "/api/v1/network/enterprise-posture/audit"): _I("auditEnterpriseNetworkPosture", "Unified 66-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Security Posture Index", "compliance:read", "Firewall", FWEP.COLS_ENTERPRISE_NET_POSTURE, desc="Aggregates up to 66 multi-vendor network and firewall security auditors into a single boardroom posture index."),
@@ -1163,6 +1168,8 @@ _EXTRA_TREES = {
     ("POST", "/api/v1/network/bms-pacs-poe-isolation/audit"): {c[0]: True for c in FWBMS.COLS_BMS_PACS_POE},
     ("POST", "/api/v1/network/ptp-ieee1588-timing/audit"): {c[0]: True for c in FWPTP.COLS_PTP_IEEE1588_TIMING},
     ("POST", "/api/v1/network/ebpf-cilium-runtime/audit"): {c[0]: True for c in FWEBPF.COLS_EBPF_CILIUM_RUNTIME},
+    ("POST", "/api/v1/network/cgnat-nat64-carrier/audit"): {c[0]: True for c in FWCGN.COLS_CGNAT_NAT64_CARRIER},
+    ("POST", "/api/v1/network/split-tunnel-local-breakout/audit"): {c[0]: True for c in FWST.COLS_SPLIT_TUNNEL_BREAKOUT},
     ("POST", "/api/v1/network/macsec-link-encryption/audit"): {c[0]: True for c in FWMAC.COLS_MACSEC_LINK_ENCRYPTION},
     ("POST", "/api/v1/network/api-gateway-mtls/audit"): {c[0]: True for c in FWAGW.COLS_API_GATEWAY_MTLS},
     ("POST", "/api/v1/network/snmp-telemetry-security/audit"): {c[0]: True for c in FWSNMP.COLS_SNMP_TELEMETRY_SECURITY},

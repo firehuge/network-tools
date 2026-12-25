@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 5.9.0-beta.1 (2026-12-25)
+- Added **CGNAT / NAT64 Carrier-Grade Translation Security Auditor** (`fw_cgnat_nat64_carrier_security.py`), **VPN Split-Tunnel & Local Internet Breakout Security Auditor** (`fw_split_tunnel_local_breakout.py`), and upgraded **Unified Enterprise Network & Firewall Security Posture Index** to **72 domains**.
+
 ## 5.8.0-beta.1 (2026-12-25)
 - Added **Enterprise & GovCon M&A / FAR 42.1204 Novation, Divestiture, FRCP 37(e) Legal Hold & Litigation ePreservation Auditor** (`GET /api/v1/contracts/ma-novation-legal-hold-audit` JSON & `?format=md`, `k_ma_novation_legal_holds` table).
 

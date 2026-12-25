@@ -52292,6 +52292,101 @@
         ]
       }
     },
+    "/api/v1/network/cgnat-nat64-carrier/audit": {
+      "post": {
+        "description": "Audits F5 BIG-IP CGNAT, Juniper MX MS-MPC, Cisco IOS-XR CGN, and A10 Thunder CGN configs for Port-Block Allocation, RFC 6598/uRPF anti-spoofing, per-subscriber port quotas, NAT64/DNS64 DNSSEC, ALG hardening, and high-speed IPFIX export.",
+        "operationId": "auditCgnatNat64Carrier",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "cgnat_security_grade": {
+                      "description": "CGNAT/NAT64 carrier security letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "cgnat_security_score": {
+                      "description": "RFC 6888 & NIST AU-3/SC-5 CGNAT/NAT64 carrier security score (0-100)",
+                      "type": "integer"
+                    },
+                    "checks": {
+                      "description": "Per-control PBA attribution, RFC 6598/uRPF, port-quota, NAT64, ALG & IPFIX checks",
+                      "type": "array"
+                    },
+                    "generated_at": {
+                      "description": "UTC ISO timestamp of evaluation",
+                      "type": "string"
+                    },
+                    "recommendations": {
+                      "description": "Prioritized CGNAT / NAT64 carrier hardening actions",
+                      "type": "array"
+                    },
+                    "rfc6888_ready": {
+                      "description": "Whether CGNAT/NAT64 gateway meets RFC 6888 & NIST AU-3/SC-5 baseline",
+                      "type": "boolean"
+                    },
+                    "vendor": {
+                      "description": "Detected or specified CGNAT / NAT64 carrier platform",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Carrier-Grade NAT (CGNAT / NAT64 / DNS64) & subscriber attribution configs against RFC 6888 & NIST AU-3",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/change-blast-radius/audit": {
       "post": {
         "description": "Analyzes proposed PAN-OS, FortiGate, IOS-XE, Junos, and VyOS config diffs for high-risk WAN exposure, security-control regressions, permit-any-any shadowing, BGP/mgmt lockout without commit-confirmed rollback, CAB ticket governance, and rule logging.",
@@ -63805,6 +63900,101 @@
           }
         ],
         "summary": "Audit SNMPv3 authPriv, gNMI/NETCONF & Streaming Telemetry Security (NIST CM-7 / DISA STIG)",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/split-tunnel-local-breakout/audit": {
+      "post": {
+        "description": "Audits GlobalProtect/Prisma, FortiSASE, Cisco Secure Client, and Zscaler ZCC split-tunnel configs for verified SaaS-only scope, local-LAN isolation, inline CASB/DLP tenant restrictions, split-DNS leak protection, and always-on kill-switch.",
+        "operationId": "auditSplitTunnelLocalBreakout",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "checks": {
+                      "description": "Per-control SaaS-only split, LAN-isolation, CASB/DLP, split-DNS & kill-switch checks",
+                      "type": "array"
+                    },
+                    "generated_at": {
+                      "description": "UTC ISO timestamp of evaluation",
+                      "type": "string"
+                    },
+                    "recommendations": {
+                      "description": "Prioritized split-tunnel & local-breakout hardening actions",
+                      "type": "array"
+                    },
+                    "split_tunnel_grade": {
+                      "description": "Split-tunnel breakout security letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "split_tunnel_score": {
+                      "description": "CISA TIC 3.0 & NIST SP 800-46r2 split-tunnel breakout security score (0-100)",
+                      "type": "integer"
+                    },
+                    "tic3_breakout_ready": {
+                      "description": "Whether local-breakout policy meets CISA TIC 3.0 & NIST SP 800-46r2 baseline",
+                      "type": "boolean"
+                    },
+                    "vendor": {
+                      "description": "Detected or specified SASE / SD-Branch / VPN platform",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit SD-Branch & SASE local-breakout split-tunnel policies against CISA TIC 3.0 & NIST SP 800-46r2",
         "tags": [
           "Firewall"
         ]
