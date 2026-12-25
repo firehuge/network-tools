@@ -95121,6 +95121,74 @@
         ]
       }
     },
+    "/api/v1/contracts/ssdf-slsa-cisa-attestation-sbom-audit": {
+      "get": {
+        "description": "Audits k_ssdf_slsa_software_releases of software releases for NIST SP 800-218 SSDF practice verification, SLSA build provenance level (slsa_l0, slsa_l1, slsa_l2, slsa_l3), CycloneDX 1.5, CycloneDX 1.6 or SPDX 2.3 SBOM presence, CISA secure software self-attestation signature and freshness, Ed25519 or Sigstore release signatures, hermetic ephemeral builds, VEX triage currency, known exploited vulnerabilities open in the SBOM and open critical OSV vulnerabilities; stores only framework and crosswalk identifiers, with no licensed standard text; verdict is fail when the SLSA build level is slsa_l0 or slsa_l1, the SBOM is missing, the CISA self-attestation is unsigned, the release signature is missing, the build is not hermetic, a known exploited vulnerability is open in the SBOM, SSDF practices verified is below 85%, or the attestation date is missing or more than 365 days old; verdict is warn when not fail and the SLSA build level is slsa_l2, VEX triage is not current, critical OSV vulnerabilities remain open, SSDF practices verified is at least 85% and below 95%, or the attestation is more than 330 and at most 365 days old; otherwise pass; returns per-release verdict, findings, gap flags, attestation age in days, summary rollups and crosswalk identifiers (?slsa_build_level=slsa_l0|slsa_l1|slsa_l2|slsa_l3&sbom_format=cyclonedx_1_5|spdx_2_3|cyclonedx_1_6|missing_sbom&status=fail|warn|pass&signed_only=true|false&kev_in_sbom_only=true|false&attested_only=true|false&format=md).",
+        "operationId": "getSsdfSlsaCisaAttestationSbomAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Enterprise NIST SP 800-218 SSDF / EO 14028 / CISA Software Self-Attestation, SLSA Level-3 Provenance, CycloneDX/SPDX SBOM & Signed Release-Artifact auditor (JSON or Markdown)",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/ssdf-slsa-sbom-provenance-audit": {
       "get": {
         "description": "Audits k_ssdf_slsa_release_pipelines of enterprise, defense, GovCon and SaaS release pipelines for CycloneDX or SPDX SBOM generation and archival per release, SLSA v1.0 build provenance level (compliant at Level 2 or higher), cryptographic signing of release binaries and containers with Ed25519 or Sigstore and signature verification before deploy, hash-pinned third-party dependencies via lockfiles and a vetted mirror, unpatched critical or high SCA or CISA KEV CVEs in shipped releases, OMB M-22-18 / NIST SP 800-218 SSDF self-attestation signed within 365 days, and pre-merge CI secrets-scanning and SAST gates set to blocking mode; stores only framework and crosswalk identifiers, with no licensed text; flags unpatched critical or high SCA or CISA KEV CVEs in a shipped release, disabled cryptographic release signing and deployment signature verification, and SLSA v1.0 build provenance level 0 as critical, flags SLSA v1.0 build provenance level 1, a CycloneDX/SPDX SBOM missing from the release archive, third-party dependencies not hash-pinned and an SSDF self-attestation missing or more than 365 days old as high, and flags a CI pre-merge secrets-scanning and SAST gate not in blocking mode as medium; returns per-pipeline SSDF score (starts at 100 minus finding penalties, floor 0), pass/warn/fail status, findings, days since SSDF attestation, summary rollups and crosswalk identifiers (?release_tier=federal_omb_m2218|defense_mission|commercial_saas|embedded_firmware|internal_platform&status=pass|warn|fail&sbom_cyclonedx_spdx_archived=true|false&artifact_signing_enforced=true|false&has_open_sca_cves=true|false&q=&format=md).",
@@ -121264,6 +121332,100 @@
         ]
       }
     },
+    "/api/v1/network/bgp-rfc7606-error-handling-sec/audit": {
+      "post": {
+        "operationId": "auditBgpRfc7606ErrorHandlingSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "audited_count": {
+                      "description": "Number of evaluated devices/domains",
+                      "type": "integer"
+                    },
+                    "average_score": {
+                      "description": "Mean compliance score across evaluated items (0-100)",
+                      "type": "number"
+                    },
+                    "failing_count": {
+                      "description": "Number of non-compliant devices/domains (score < 85)",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Per-item compliance scores and failed controls",
+                      "type": "array"
+                    },
+                    "passing_count": {
+                      "description": "Number of compliant devices/domains (score >= 85)",
+                      "type": "integer"
+                    },
+                    "standards": {
+                      "description": "Mapped RFC/IEEE/IEC/NIST standards",
+                      "type": "array"
+                    },
+                    "status": {
+                      "description": "Audit execution status (ok)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit BGP Revised Error-Handling (RFC 7606 Treat-as-Withdraw) & malformed-UPDATE reset DoS guard",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/bgp-rfc8950-ext-nexthop-sec/audit": {
       "post": {
         "operationId": "auditBgpRfc8950ExtNexthopSec",
@@ -141132,6 +141294,100 @@
         ]
       }
     },
+    "/api/v1/network/ikev2-rfc9370-mlkem-pfs-sec/audit": {
+      "post": {
+        "operationId": "auditIkev2Rfc9370MlkemPfsSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "audited_count": {
+                      "description": "Number of evaluated devices/domains",
+                      "type": "integer"
+                    },
+                    "average_score": {
+                      "description": "Mean compliance score across evaluated items (0-100)",
+                      "type": "number"
+                    },
+                    "failing_count": {
+                      "description": "Number of non-compliant devices/domains (score < 85)",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Per-item compliance scores and failed controls",
+                      "type": "array"
+                    },
+                    "passing_count": {
+                      "description": "Number of compliant devices/domains (score >= 85)",
+                      "type": "integer"
+                    },
+                    "standards": {
+                      "description": "Mapped RFC/IEEE/IEC/NIST standards",
+                      "type": "array"
+                    },
+                    "status": {
+                      "description": "Audit execution status (ok)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit IKEv2 Multiple Key Exchanges (RFC 9370) hybrid ML-KEM PFS & Child-SA rekey guard",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/inline-ips-ids-cve-sig-freshness/audit": {
       "post": {
         "description": "Evaluates inline IPS/IDS signature freshness and CVE blocking controls against PCI-DSS v4.0.1 Req 11.5.1, NIST SP 800-94 and CISA BOD 22-01.",
@@ -146235,6 +146491,100 @@
           }
         ],
         "summary": "IPv6 First-Hop Security (RA-Guard, DHCPv6-Guard, NDP Inspection, SAVI & /64 Neighbor-Cache Exhaustion) Auditor",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/ipv6-rfc8305-dualstack-parity-sec/audit": {
+      "post": {
+        "operationId": "auditIpv6Rfc8305DualstackParitySec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "audited_count": {
+                      "description": "Number of evaluated devices/domains",
+                      "type": "integer"
+                    },
+                    "average_score": {
+                      "description": "Mean compliance score across evaluated items (0-100)",
+                      "type": "number"
+                    },
+                    "failing_count": {
+                      "description": "Number of non-compliant devices/domains (score < 85)",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Per-item compliance scores and failed controls",
+                      "type": "array"
+                    },
+                    "passing_count": {
+                      "description": "Number of compliant devices/domains (score >= 85)",
+                      "type": "integer"
+                    },
+                    "standards": {
+                      "description": "Mapped RFC/IEEE/IEC/NIST standards",
+                      "type": "array"
+                    },
+                    "status": {
+                      "description": "Audit execution status (ok)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit IPv6 Happy-Eyeballs v2 (RFC 8305) dual-stack firewall policy-parity & shadow-allow guard",
         "tags": [
           "Firewall"
         ]
@@ -166957,6 +167307,100 @@
           }
         ],
         "summary": "Enterprise QoS DSCP Trust-Boundary Remarking & CS6/EF Control-Plane Priority-Queue Starvation Guard",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/qos-dscp-trust-l4s-rfc9330-sec/audit": {
+      "post": {
+        "operationId": "auditQosDscpTrustL4sRfc9330Sec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "audited_count": {
+                      "description": "Number of evaluated devices/domains",
+                      "type": "integer"
+                    },
+                    "average_score": {
+                      "description": "Mean compliance score across evaluated items (0-100)",
+                      "type": "number"
+                    },
+                    "failing_count": {
+                      "description": "Number of non-compliant devices/domains (score < 85)",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Per-item compliance scores and failed controls",
+                      "type": "array"
+                    },
+                    "passing_count": {
+                      "description": "Number of compliant devices/domains (score >= 85)",
+                      "type": "integer"
+                    },
+                    "standards": {
+                      "description": "Mapped RFC/IEEE/IEC/NIST standards",
+                      "type": "array"
+                    },
+                    "status": {
+                      "description": "Audit execution status (ok)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit QoS DSCP trust-boundary remarking & L4S/AccECN (RFC 9330 / RFC 9331) starvation guard",
         "tags": [
           "Firewall"
         ]

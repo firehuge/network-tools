@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 22.3.0-beta.1 (2026-12-25)
+
+### Highlights
+- **Enterprise Software Supply-Chain & SSDF/SLSA Auditor (`v2130-ssdf-slsa-cisa-attestation-sbom-audit`):**
+  - Added NIST SP 800-218 SSDF / EO 14028 / CISA Software Self-Attestation, SLSA Level-3 Provenance, CycloneDX/SPDX SBOM & Signed Release-Artifact auditor (`k_ssdf_slsa_software_releases`, `GET /api/v1/contracts/ssdf-slsa-cisa-attestation-sbom-audit`, JSON + `?format=md`, demo-seeded `SSD-01`..`SSD-06`).
+- **Enterprise Firewall Suite `FWV113A`–`FWV113D` (`v2230-fw-ike9370-dualstack8305-bgp7606-qosl4s-suite`):**
+  - Added IKEv2 Multiple Key Exchanges (RFC 9370) Hybrid ML-KEM Post-Quantum PFS & Child-SA Rekey Guard (`FWV113A`), IPv6 Happy-Eyeballs v2 (RFC 8305) Dual-Stack Firewall Policy-Parity Guard (`FWV113B`), BGP Revised Error-Handling (RFC 7606 Treat-as-Withdraw / RFC 9003 Shutdown Comm) Guard (`FWV113C`), and QoS DSCP Trust-Boundary Remarking & L4S/AccECN (RFC 9330 / RFC 9331) Guard (`FWV113D`).
+
 ## 22.2.0-beta.1 (2026-12-25)
 
 ### Highlights

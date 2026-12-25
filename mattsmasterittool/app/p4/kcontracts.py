@@ -647,6 +647,7 @@ def migrate():
         ensure_fedramp_conmon_poam_packages_table()
         c.executescript(PCI_V4_CDE_ENCLAVES_SCHEMA)
         ensure_hipaa_ephi_systems_table()
+        ensure_ssdf_slsa_software_releases_table()
         ensure_zero_trust_ztmm_domains_table()
         ensure_ot_ics_purdue_zones_table()
         ensure_privacy_ropa_dsar_systems_table()
@@ -45400,5 +45401,363 @@ def api_contracts_zero_trust_nist800207_cisa_ztmm_audit(request: Request):
             render_zero_trust_nist800207_cisa_ztmm_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-zero-trust-nist800207-cisa-ztmm-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+# ---------------- v21.30 enterprise NIST SP 800-218 SSDF / EO 14028 / CISA software self-attestation, SLSA level-3 provenance, CycloneDX/SPDX SBOM and signed release-artifact auditor ----------------
+SSDF_SLSA_SOFTWARE_RELEASES_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_ssdf_slsa_software_releases (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    release_code TEXT NOT NULL,
+    product_name TEXT NOT NULL,
+    slsa_build_level TEXT NOT NULL,
+    sbom_format TEXT NOT NULL,
+    artifact_count INTEGER NOT NULL DEFAULT 0,
+    cisa_self_attestation_signed INTEGER NOT NULL DEFAULT 0,
+    ed25519_or_sigstore_signed INTEGER NOT NULL DEFAULT 0,
+    hermetic_ephemeral_build INTEGER NOT NULL DEFAULT 0,
+    vex_triage_current INTEGER NOT NULL DEFAULT 0,
+    open_kev_in_sbom_count INTEGER NOT NULL DEFAULT 0,
+    open_critical_osv_cves INTEGER NOT NULL DEFAULT 0,
+    ssdf_practices_verified_pct REAL NOT NULL DEFAULT 0.0,
+    last_attestation_date TEXT,
+    release_owner TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(org_id, release_code)
+);
+"""
+
+
+SSDF_SLSA_BUILD_LEVELS = ("slsa_l0", "slsa_l1", "slsa_l2", "slsa_l3")
+
+
+SSDF_SLSA_SBOM_FORMATS = ("cyclonedx_1_5", "spdx_2_3", "cyclonedx_1_6", "missing_sbom")
+
+
+SSDF_SLSA_VERDICTS = ("fail", "warn", "pass")
+
+
+SSDF_SLSA_PRACTICES_FLOOR = 85.0
+
+
+SSDF_SLSA_PRACTICES_FULL = 95.0
+
+
+SSDF_SLSA_ATTEST_EXPIRING_DAYS = 330
+
+
+SSDF_SLSA_ATTEST_EXPIRED_DAYS = 365
+
+
+SSDF_SLSA_CROSSWALK = [
+    "NIST-SP-800-218-SSDF",
+    "EO-14028-SEC4-SBOM",
+    "OMB-M-22-18-ATTEST",
+    "OMB-M-23-16-POAM",
+    "SLSA-V1.0-L3",
+    "CYCLONEDX-1.5-1.6",
+    "SPDX-2.3",
+    "CISA-VEX-2023",
+]
+
+
+def ensure_ssdf_slsa_software_releases_table() -> None:
+    """Create k_ssdf_slsa_software_releases if missing."""
+    try:
+        with conn() as c:
+            c.executescript(SSDF_SLSA_SOFTWARE_RELEASES_SCHEMA)
+    except Exception:
+        pass
+
+
+def _ssdf_slsa_cisa_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def _ssdf_slsa_only_filter(v) -> bool:
+    return str(v if v is not None else "").strip().lower() in ("1", "true", "yes")
+
+
+def _ssdf_slsa_float(v, default: float = 0.0) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def build_ssdf_slsa_cisa_attestation_sbom_audit(slsa_build_level: str = "", sbom_format: str = "", status: str = "",
+                                               signed_only=None, kev_in_sbom_only=None,
+                                               attested_only=None, org_id=None) -> dict:
+    """Audit software releases for NIST SP 800-218 SSDF practice verification, SLSA build provenance level, CycloneDX or SPDX SBOM presence, CISA secure software self-attestation signature and freshness, Ed25519 or Sigstore release signatures, hermetic ephemeral builds, VEX triage currency, known exploited vulnerabilities in the SBOM and open critical OSV vulnerabilities."""
+    ensure_ssdf_slsa_software_releases_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    level_filter = str(slsa_build_level or "").strip().lower()
+    if level_filter not in SSDF_SLSA_BUILD_LEVELS:
+        level_filter = ""
+    sbom_filter = str(sbom_format or "").strip().lower()
+    if sbom_filter not in SSDF_SLSA_SBOM_FORMATS:
+        sbom_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in SSDF_SLSA_VERDICTS:
+        status_filter = ""
+    signed_filter = _ssdf_slsa_only_filter(signed_only)
+    kev_filter = _ssdf_slsa_only_filter(kev_in_sbom_only)
+    attested_filter = _ssdf_slsa_only_filter(attested_only)
+    org_filter = None if org_id is None or org_id == "" else str(org_id).strip()
+
+    rows = _safe_rows(
+        "SELECT id, org_id, release_code, product_name, slsa_build_level, sbom_format, artifact_count, "
+        "cisa_self_attestation_signed, ed25519_or_sigstore_signed, hermetic_ephemeral_build, vex_triage_current, "
+        "open_kev_in_sbom_count, open_critical_osv_cves, ssdf_practices_verified_pct, "
+        "last_attestation_date, release_owner, notes "
+        "FROM k_ssdf_slsa_software_releases ORDER BY release_code, id"
+    )
+
+    releases: list[dict] = []
+    for r in rows:
+        if org_filter is not None and str(r.get("org_id")).strip() != org_filter:
+            continue
+        code = str(r.get("release_code") or "").strip()
+        name = str(r.get("product_name") or "").strip()
+        label = f"{code} {name}".strip()
+        level = str(r.get("slsa_build_level") or "").strip().lower()
+        sbom = str(r.get("sbom_format") or "").strip().lower()
+        artifacts = max(0, _ci_int(r.get("artifact_count"), 0))
+        attest = 1 if _bcp_flag(r.get("cisa_self_attestation_signed"), 0) else 0
+        signed = 1 if _bcp_flag(r.get("ed25519_or_sigstore_signed"), 0) else 0
+        hermetic = 1 if _bcp_flag(r.get("hermetic_ephemeral_build"), 0) else 0
+        vex = 1 if _bcp_flag(r.get("vex_triage_current"), 0) else 0
+        kev = max(0, _ci_int(r.get("open_kev_in_sbom_count"), 0))
+        osv = max(0, _ci_int(r.get("open_critical_osv_cves"), 0))
+        pct = _ssdf_slsa_float(r.get("ssdf_practices_verified_pct"), 0.0)
+
+        att_raw = str(r.get("last_attestation_date") or "").strip()
+        att_d = _vt_date(att_raw)
+        att_age = (today - att_d).days if att_d is not None else None
+
+        fail_gaps: list[str] = []
+        warn_gaps: list[str] = []
+        details: dict[str, str] = {}
+        if level in ("slsa_l0", "slsa_l1"):
+            fail_gaps.append("slsa_provenance_below_l2")
+            details["slsa_provenance_below_l2"] = f"{label}: SLSA build provenance level {level} is below SLSA level 2"
+        elif level == "slsa_l2":
+            warn_gaps.append("slsa_below_l3_target")
+            details["slsa_below_l3_target"] = f"{label}: SLSA build provenance level slsa_l2 is below the SLSA level 3 target"
+        if sbom == "missing_sbom":
+            fail_gaps.append("sbom_artifact_missing")
+            details["sbom_artifact_missing"] = f"{label}: no CycloneDX or SPDX SBOM artifact is published for the release"
+        if not attest:
+            fail_gaps.append("cisa_m2218_attestation_unsigned")
+            details["cisa_m2218_attestation_unsigned"] = f"{label}: the CISA secure software self-attestation form is not signed by the CEO or a designee"
+        if not signed:
+            fail_gaps.append("release_signature_missing")
+            details["release_signature_missing"] = f"{label}: release artifacts are not signed with Ed25519 or Sigstore"
+        if not hermetic:
+            fail_gaps.append("build_env_not_hermetic")
+            details["build_env_not_hermetic"] = f"{label}: the build environment is not hermetic and ephemeral"
+        if kev > 0:
+            fail_gaps.append("cisa_kev_present_in_sbom")
+            details["cisa_kev_present_in_sbom"] = f"{label}: {kev} known exploited vulnerability(ies) remain open in the SBOM"
+        if pct < SSDF_SLSA_PRACTICES_FLOOR:
+            fail_gaps.append("ssdf_practices_critical")
+            details["ssdf_practices_critical"] = f"{label}: SSDF practices verified {pct}% is below 85%"
+        elif pct < SSDF_SLSA_PRACTICES_FULL:
+            warn_gaps.append("ssdf_practices_partial")
+            details["ssdf_practices_partial"] = f"{label}: SSDF practices verified {pct}% is at least 85% but below 95%"
+        if att_age is None:
+            fail_gaps.append("cisa_attestation_expired")
+            details["cisa_attestation_expired"] = f"{label}: no CISA self-attestation date is recorded"
+        elif att_age > SSDF_SLSA_ATTEST_EXPIRED_DAYS:
+            fail_gaps.append("cisa_attestation_expired")
+            details["cisa_attestation_expired"] = f"{label}: last CISA self-attestation was {att_age} day(s) ago, more than 365 days"
+        elif att_age > SSDF_SLSA_ATTEST_EXPIRING_DAYS:
+            warn_gaps.append("cisa_attestation_expiring")
+            details["cisa_attestation_expiring"] = f"{label}: last CISA self-attestation was {att_age} day(s) ago, more than 330 days"
+        if not vex:
+            warn_gaps.append("vex_triage_stale")
+            details["vex_triage_stale"] = f"{label}: VEX triage of SBOM vulnerabilities is not current"
+        if osv > 0:
+            warn_gaps.append("critical_osv_cves_open")
+            details["critical_osv_cves_open"] = f"{label}: {osv} critical OSV vulnerability(ies) remain open"
+
+        if fail_gaps:
+            verdict = "fail"
+        elif warn_gaps:
+            verdict = "warn"
+        else:
+            verdict = "pass"
+        gaps = fail_gaps + warn_gaps
+        findings = [{"severity": "critical", "code": g, "detail": details[g]} for g in fail_gaps]
+        findings += [{"severity": "medium", "code": g, "detail": details[g]} for g in warn_gaps]
+
+        releases.append({
+            "release_id": int(r["id"]), "org_id": r.get("org_id"),
+            "release_code": code, "product_name": name,
+            "slsa_build_level": level,
+            "sbom_format": sbom,
+            "artifact_count": artifacts,
+            "cisa_self_attestation_signed": attest,
+            "ed25519_or_sigstore_signed": signed,
+            "hermetic_ephemeral_build": hermetic,
+            "vex_triage_current": vex,
+            "open_kev_in_sbom_count": kev,
+            "open_critical_osv_cves": osv,
+            "ssdf_practices_verified_pct": pct,
+            "last_attestation_date": att_raw or None,
+            "attest_age_days": att_age,
+            "release_owner": str(r.get("release_owner") or ""),
+            "status": verdict,
+            "verdict": verdict,
+            "gaps": gaps,
+            "fail_gaps": fail_gaps,
+            "warn_gaps": warn_gaps,
+            "findings": findings,
+            "notes": str(r.get("notes") or ""),
+        })
+
+    if level_filter:
+        releases = [x for x in releases if x["slsa_build_level"] == level_filter]
+    if sbom_filter:
+        releases = [x for x in releases if x["sbom_format"] == sbom_filter]
+    if status_filter:
+        releases = [x for x in releases if x["status"] == status_filter]
+    if signed_filter:
+        releases = [x for x in releases if x["ed25519_or_sigstore_signed"] == 1]
+    if kev_filter:
+        releases = [x for x in releases if x["open_kev_in_sbom_count"] > 0]
+    if attested_filter:
+        releases = [x for x in releases if x["cisa_self_attestation_signed"] == 1]
+
+    n = len(releases)
+    pass_n = sum(1 for x in releases if x["status"] == "pass")
+    warn_n = sum(1 for x in releases if x["status"] == "warn")
+    fail_n = sum(1 for x in releases if x["status"] == "fail")
+    if fail_n:
+        overall = "fail"
+    elif warn_n:
+        overall = "warn"
+    else:
+        overall = "pass"
+    summary = {
+        "total_releases": n,
+        "total_artifacts": sum(x["artifact_count"] for x in releases),
+        "pass_count": pass_n,
+        "warn_count": warn_n,
+        "fail_count": fail_n,
+        "below_slsa_l2_count": sum(1 for x in releases if x["slsa_build_level"] in ("slsa_l0", "slsa_l1")),
+        "missing_sbom_count": sum(1 for x in releases if x["sbom_format"] == "missing_sbom"),
+        "unsigned_attestation_count": sum(1 for x in releases if x["cisa_self_attestation_signed"] != 1),
+        "unsigned_release_count": sum(1 for x in releases if x["ed25519_or_sigstore_signed"] != 1),
+        "non_hermetic_build_count": sum(1 for x in releases if x["hermetic_ephemeral_build"] != 1),
+        "releases_with_kev": sum(1 for x in releases if x["open_kev_in_sbom_count"] > 0),
+        "total_open_kev_in_sbom": sum(x["open_kev_in_sbom_count"] for x in releases),
+        "total_open_critical_osv_cves": sum(x["open_critical_osv_cves"] for x in releases),
+        "avg_ssdf_verified_pct": round(sum(x["ssdf_practices_verified_pct"] for x in releases) / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "compliance_crosswalk": list(SSDF_SLSA_CROSSWALK),
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "slsa_build_level": level_filter or None,
+            "sbom_format": sbom_filter or None,
+            "status": status_filter or None,
+            "signed_only": True if signed_filter else None,
+            "kev_in_sbom_only": True if kev_filter else None,
+            "attested_only": True if attested_filter else None,
+        },
+        "summary": summary,
+        "releases": releases,
+        "crosswalk": list(SSDF_SLSA_CROSSWALK),
+        "crosswalk_ids": list(SSDF_SLSA_CROSSWALK),
+        "compliance_crosswalk": list(SSDF_SLSA_CROSSWALK),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "status is fail when the SLSA build level is slsa_l0 or slsa_l1, the SBOM is missing, the CISA self-attestation is unsigned, the release signature is missing, the build environment is not hermetic, a known exploited vulnerability is open in the SBOM, SSDF practices verified is below 85%, or the attestation date is missing or more than 365 days old",
+            "status is warn when not fail and the SLSA build level is slsa_l2, VEX triage is not current, critical OSV vulnerabilities remain open, SSDF practices verified is at least 85% and below 95%, or the attestation is more than 330 and at most 365 days old; otherwise pass",
+            "warn gap flags are still recorded on a release whose status is fail",
+            "averages are the unweighted mean across the releases returned",
+            "overall_status is fail when any release fails, warn when none fail and any release warns, otherwise pass",
+            "crosswalk identifiers only; no licensed standard text is stored",
+        ],
+    }
+
+
+def render_ssdf_slsa_cisa_attestation_sbom_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _ssdf_slsa_cisa_md
+    dv = lambda v: v if v is not None and v != "" else "-"
+    lines = [
+        "# Enterprise NIST SP 800-218 SSDF / EO 14028 / CISA Software Self-Attestation, SLSA Level-3 Provenance, CycloneDX/SPDX SBOM & Signed Release-Artifact Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Releases audited: {s['total_releases']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Overall status: {s['overall_status']}",
+        f"- Release artifacts: {s['total_artifacts']}",
+        f"- Releases below SLSA level 2: {s['below_slsa_l2_count']}",
+        f"- Releases with a missing SBOM: {s['missing_sbom_count']}",
+        f"- Releases with an unsigned CISA self-attestation: {s['unsigned_attestation_count']}",
+        f"- Releases without an Ed25519 or Sigstore signature: {s['unsigned_release_count']}",
+        f"- Releases built outside a hermetic ephemeral environment: {s['non_hermetic_build_count']}",
+        f"- Releases with known exploited vulnerabilities in the SBOM: {s['releases_with_kev']}",
+        f"- Total open known exploited vulnerabilities in SBOMs: {s['total_open_kev_in_sbom']}",
+        f"- Total open critical OSV vulnerabilities: {s['total_open_critical_osv_cves']}",
+        f"- Average SSDF practices verified: {s['avg_ssdf_verified_pct']}%",
+        "",
+        "## Releases",
+        "",
+        "| Release | Product | SLSA level | SBOM format | Artifacts | CISA attested | Signed | Hermetic | VEX current | KEV in SBOM | Critical OSV | SSDF % | Last attestation | Attestation age (days) | Status | Gaps |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+    for x in rep["releases"]:
+        lines.append(
+            f"| {md(x['release_code'])} | {md(x['product_name'])} | {md(x['slsa_build_level'])} | {md(x['sbom_format'])} | "
+            f"{x['artifact_count']} | {x['cisa_self_attestation_signed']} | {x['ed25519_or_sigstore_signed']} | "
+            f"{x['hermetic_ephemeral_build']} | {x['vex_triage_current']} | {x['open_kev_in_sbom_count']} | "
+            f"{x['open_critical_osv_cves']} | {x['ssdf_practices_verified_pct']} | "
+            f"{dv(x['last_attestation_date'])} | {dv(x['attest_age_days'])} | {x['status']} | {md(', '.join(x['gaps'])) or '-'} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["releases"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['release_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings. Releases meet the audited SLSA provenance, SBOM, CISA self-attestation, release signature, hermetic build, known exploited vulnerability, VEX triage, critical OSV vulnerability, SSDF practice and attestation freshness checks.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/ssdf-slsa-cisa-attestation-sbom-audit")
+def api_contracts_ssdf_slsa_cisa_attestation_sbom_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    fmt = str(p.get("format") or "json").strip().lower()
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    rep = build_ssdf_slsa_cisa_attestation_sbom_audit(
+        slsa_build_level=p.get("slsa_build_level") or "", sbom_format=p.get("sbom_format") or "",
+        status=p.get("status") or "", signed_only=p.get("signed_only"),
+        kev_in_sbom_only=p.get("kev_in_sbom_only"),
+        attested_only=p.get("attested_only"),
+        org_id=org_id,
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_ssdf_slsa_cisa_attestation_sbom_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-ssdf-slsa-cisa-attestation-sbom-audit.md"'},
         )
     return JSONResponse(rep)
