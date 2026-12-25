@@ -20332,3 +20332,117 @@ def api_contracts_cmmc_sprs_cui_enclave_audit(request: Request):
             headers={"Content-Disposition": 'attachment; filename="mmit-cmmc-sprs-cui-enclave-audit.md"'},
         )
     return JSONResponse(rep)
+# ── Pillar 172: Contract CLIN Funding, Modification Custody & CPARS SLA ─────
+def audit_contract_clin_mod_cpars() -> dict:
+    from ..db import q as _q
+    from datetime import datetime, timezone
+
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    findings = []
+
+    try:
+        clins = _q("SELECT id, contract_id, clin, ceiling, funded FROM k_clins")
+    except Exception:
+        clins = []
+    try:
+        mods = _q("SELECT id, contract_id, mod_no, doc_sha256 FROM k_mods")
+    except Exception:
+        mods = []
+    try:
+        options = _q("SELECT id, contract_id, period, exercise_by, status FROM k_options")
+    except Exception:
+        options = []
+    try:
+        cpars = _q("SELECT id, contract_id, period, due, status FROM k_cpars")
+    except Exception:
+        cpars = []
+
+    overfunded_clins = [c for c in clins if (float(c.get("funded") or 0) > float(c.get("ceiling") or 0) > 0) or float(c.get("ceiling") or 0) <= 0]
+    unhashed_mods = [m for m in mods if not str(m.get("doc_sha256") or "").strip()]
+    missed_options = [
+        o for o in options
+        if str(o.get("status") or "").strip().lower() == "pending"
+        and str(o.get("exercise_by") or "").strip() and str(o.get("exercise_by"))[:10] < today
+    ]
+    overdue_cpars = [
+        c for c in cpars
+        if str(c.get("status") or "").strip().lower() not in ("closed", "final", "submitted")
+        and str(c.get("due") or "").strip() and str(c.get("due"))[:10] < today
+    ]
+
+    if overfunded_clins:
+        findings.append({
+            "id": "KCON-001", "severity": "critical",
+            "title": f"{len(overfunded_clins)} contract CLINs have funded amount exceeding ceiling",
+            "detail": f"CLINs: {', '.join(str(c.get('clin')) for c in overfunded_clins[:5])}",
+            "recommendation": "Reconcile CLIN funding against contract ceiling per FAR 52.232-22 Limitation of Funds.",
+        })
+    if unhashed_mods:
+        findings.append({
+            "id": "KCON-002", "severity": "high",
+            "title": f"{len(unhashed_mods)} contract modifications lack SHA-256 document custody hashes",
+            "detail": f"Mods: {', '.join(str(m.get('mod_no')) for m in unhashed_mods[:5])}",
+            "recommendation": "Compute and store doc_sha256 for every bilateral/unilateral SF-30 modification.",
+        })
+    if missed_options:
+        findings.append({
+            "id": "KCON-003", "severity": "high",
+            "title": f"{len(missed_options)} pending contract option periods are past their exercise_by deadline",
+            "detail": f"Periods: {', '.join(str(o.get('period') or o.get('id')) for o in missed_options[:5])}",
+            "recommendation": "Verify option exercise status with the Contracting Officer immediately.",
+        })
+    if overdue_cpars:
+        findings.append({
+            "id": "KCON-004", "severity": "medium",
+            "title": f"{len(overdue_cpars)} open CPARS evaluations are past due date",
+            "detail": f"CPARS IDs: {', '.join(str(c.get('id')) for c in overdue_cpars[:5])}",
+            "recommendation": "Submit contractor comments or rebuttal before CPARS auto-finalizes.",
+        })
+
+    pen = sum({"critical": 25, "high": 15, "medium": 8, "low": 4}.get(f["severity"], 0) for f in findings)
+    score = max(0, 100 - pen)
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    return {
+        "pillar": "contract_clin_mod_cpars",
+        "title": "Contract CLIN Funding, Modification Custody & CPARS SLA",
+        "framework": "FAR 52.232-22 / SF-30 Mod Custody / CPARS",
+        "score": score, "grade": grade,
+        "summary": {
+            "clins_total": len(clins),
+            "overfunded_clins": len(overfunded_clins),
+            "unhashed_mods": len(unhashed_mods),
+            "missed_option_deadlines": len(missed_options),
+            "overdue_cpars": len(overdue_cpars),
+        },
+        "findings": findings,
+        "finding_count": len(findings),
+    }
+
+
+def _render_contract_clin_mod_cpars_md(res: dict) -> str:
+    lines = [
+        f"# {res['title']}",
+        f"- **Score:** {res['score']}/100 (Grade {res['grade']})",
+        f"- **Framework:** {res['framework']}",
+        "", "## Summary",
+    ]
+    for k, v in res.get("summary", {}).items():
+        lines.append(f"- **{k}:** {v}")
+    lines.append("")
+    lines.append("## Findings")
+    if not res["findings"]:
+        lines.append("- None. CLIN ceilings, SF-30 modification custody, options, and CPARS are clean.")
+    for f in res["findings"]:
+        lines.append(f"- **[{f['severity'].upper()}] {f['id']}** — {f['title']}: {f['detail']} *(Action: {f['recommendation']})*")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/compliance/contract-clin-mod-cpars-audit")
+def api_contract_clin_mod_cpars_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    res = audit_contract_clin_mod_cpars()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_contract_clin_mod_cpars_md(res), media_type="text/markdown")
+    return JSONResponse(res)

@@ -2832,3 +2832,101 @@ def api_list_gsa_calc(request: Request, keyword: str = "", org_id: Optional[int]
     col_specs = [(c, c, "int" if c in ("org_id", "min_years_experience") else "text") for c in col_names]
     items = [{k: r.get(k) for k in col_names} for r in out]
     return apiq.listing_py(request, tok, "govcon_calc_rates", items, col_specs, set(col_names))
+
+
+# ── Pillar 173: Opportunity Radar Source TLS & Watchlist Hygiene ──────────────
+def audit_opportunity_radar_feed() -> dict:
+    from ..db import q as _q
+
+    findings = []
+    try:
+        sources = _q("SELECT id, name, provider, endpoint_url FROM opp_radar_sources")
+    except Exception:
+        sources = []
+    try:
+        watchlists = _q("SELECT id, name, naics_codes, keywords FROM opp_radar_watchlists")
+    except Exception:
+        watchlists = []
+    try:
+        calc_rates = _q("SELECT id, labor_category, current_price FROM govcon_calc_rates")
+    except Exception:
+        calc_rates = []
+
+    insecure_sources = [
+        s for s in sources
+        if str(s.get("endpoint_url") or "").strip().lower().startswith("http://")
+    ]
+    unscoped_watchlists = [
+        w for w in watchlists
+        if not str(w.get("naics_codes") or "").strip() and not str(w.get("keywords") or "").strip()
+    ]
+    bad_calc = [c for c in calc_rates if float(c.get("current_price") or 0) <= 0]
+
+    if insecure_sources:
+        findings.append({
+            "id": "ORAD-001", "severity": "high",
+            "title": f"{len(insecure_sources)} Opportunity Radar feed sources use unencrypted HTTP endpoints",
+            "detail": f"Sources: {', '.join(str(s.get('name') or s.get('id')) for s in insecure_sources[:5])}",
+            "recommendation": "Enforce HTTPS/TLS 1.2+ on all external solicitation feed endpoints.",
+        })
+    if unscoped_watchlists:
+        findings.append({
+            "id": "ORAD-002", "severity": "medium",
+            "title": f"{len(unscoped_watchlists)} Opportunity Radar watchlists have neither NAICS codes nor keywords",
+            "detail": f"Watchlists: {', '.join(str(w.get('name') or w.get('id')) for w in unscoped_watchlists[:5])}",
+            "recommendation": "Scope watchlists with NAICS/PSC codes or targeted keywords to prevent alert fatigue.",
+        })
+    if bad_calc:
+        findings.append({
+            "id": "ORAD-003", "severity": "low",
+            "title": f"{len(bad_calc)} cached GSA CALC labor rate benchmarks have non-positive price",
+            "detail": f"IDs: {', '.join(str(c.get('id')) for c in bad_calc[:5])}",
+            "recommendation": "Purge or refresh zero-price CALC benchmark rows before price-to-win modeling.",
+        })
+
+    pen = sum({"critical": 25, "high": 15, "medium": 8, "low": 4}.get(f["severity"], 0) for f in findings)
+    score = max(0, 100 - pen)
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    return {
+        "pillar": "opportunity_radar_feed",
+        "title": "Opportunity Radar Source TLS & Watchlist Hygiene",
+        "framework": "NIST SC-8 / GovCon Acquisition Intelligence",
+        "score": score, "grade": grade,
+        "summary": {
+            "sources_total": len(sources),
+            "insecure_http_sources": len(insecure_sources),
+            "unscoped_watchlists": len(unscoped_watchlists),
+            "invalid_calc_rates": len(bad_calc),
+        },
+        "findings": findings,
+        "finding_count": len(findings),
+    }
+
+
+def _render_opportunity_radar_feed_md(res: dict) -> str:
+    lines = [
+        f"# {res['title']}",
+        f"- **Score:** {res['score']}/100 (Grade {res['grade']})",
+        f"- **Framework:** {res['framework']}",
+        "", "## Summary",
+    ]
+    for k, v in res.get("summary", {}).items():
+        lines.append(f"- **{k}:** {v}")
+    lines.append("")
+    lines.append("## Findings")
+    if not res["findings"]:
+        lines.append("- None. Opportunity Radar sources, watchlists, and CALC benchmarks are clean.")
+    for f in res["findings"]:
+        lines.append(f"- **[{f['severity'].upper()}] {f['id']}** — {f['title']}: {f['detail']} *(Action: {f['recommendation']})*")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/compliance/opportunity-radar-feed-audit")
+def api_opportunity_radar_feed_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    res = audit_opportunity_radar_feed()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_opportunity_radar_feed_md(res), media_type="text/markdown")
+    return JSONResponse(res)

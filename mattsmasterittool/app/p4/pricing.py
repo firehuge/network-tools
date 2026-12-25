@@ -2922,3 +2922,126 @@ def api_get_pricing_treasury(
         "rates": treasury["rates"],
         "calculation": calc,
     })
+
+
+# ── Pillar 174: Pricing Model Indirect-Rate, BOE & Benchmark Freshness ──────
+def audit_pricing_model_boe_freshness() -> dict:
+    from ..db import q as _q
+    from datetime import datetime, timezone, timedelta
+
+    cutoff_90d = (datetime.now(timezone.utc) - timedelta(days=90)).strftime("%Y-%m-%d")
+    findings = []
+
+    try:
+        models = _q("SELECT id, name, rate_set_id, status FROM price_models")
+    except Exception:
+        models = []
+    try:
+        lcats = _q("SELECT id, name, direct_rate_low, direct_rate_high FROM price_lcats")
+    except Exception:
+        lcats = []
+    try:
+        teaming = _q("SELECT id, partner_name, partner_uei, workshare_pct FROM teaming")
+    except Exception:
+        teaming = []
+    try:
+        cpi = _q("SELECT series_id, fetched_ts FROM price_bls_cpi_cache")
+    except Exception:
+        cpi = []
+
+    unbound_models = [m for m in models if not m.get("rate_set_id")]
+    bad_lcats = []
+    for lc in lcats:
+        try:
+            lo = float(lc.get("direct_rate_low") or 0)
+            hi = float(lc.get("direct_rate_high") or 0)
+            if hi <= 0 or lo > hi:
+                bad_lcats.append(lc)
+        except Exception:
+            bad_lcats.append(lc)
+    bad_teaming = []
+    for t in teaming:
+        try:
+            ws = float(t.get("workshare_pct") or 0)
+        except Exception:
+            ws = -1.0
+        if not str(t.get("partner_uei") or "").strip() or ws < 0 or ws > 100:
+            bad_teaming.append(t)
+    stale_cpi = [c for c in cpi if not str(c.get("fetched_ts") or "") or str(c.get("fetched_ts"))[:10] < cutoff_90d]
+
+    if unbound_models:
+        findings.append({
+            "id": "PRC-001", "severity": "high",
+            "title": f"{len(unbound_models)} pricing models are not bound to an approved indirect rate_set_id",
+            "detail": f"Models: {', '.join(str(m.get('name') or m.get('id')) for m in unbound_models[:5])}",
+            "recommendation": "Bind every cost model to an approved DCAA-compliant indirect rate set.",
+        })
+    if bad_lcats:
+        findings.append({
+            "id": "PRC-002", "severity": "high",
+            "title": f"{len(bad_lcats)} LCAT definitions have inverted or non-positive direct rate bands",
+            "detail": f"LCATs: {', '.join(str(l.get('name') or l.get('id')) for l in bad_lcats[:5])}",
+            "recommendation": "Validate direct_rate_low <= direct_rate_high and positive hourly ceilings.",
+        })
+    if bad_teaming:
+        findings.append({
+            "id": "PRC-003", "severity": "medium",
+            "title": f"{len(bad_teaming)} teaming agreements lack partner UEI or have invalid workshare_pct",
+            "detail": f"Partners: {', '.join(str(t.get('partner_name') or t.get('id')) for t in bad_teaming[:5])}",
+            "recommendation": "Record SAM.gov UEI and valid 0-100% workshare for Limitations on Subcontracting (FAR 52.219-14).",
+        })
+    if stale_cpi:
+        findings.append({
+            "id": "PRC-004", "severity": "low",
+            "title": f"{len(stale_cpi)} BLS CPI escalation benchmark caches are older than 90 days",
+            "detail": f"Series: {', '.join(str(c.get('series_id')) for c in stale_cpi[:5])}",
+            "recommendation": "Refresh BLS CPI escalation tables quarterly before multi-year option pricing.",
+        })
+
+    pen = sum({"critical": 25, "high": 15, "medium": 8, "low": 4}.get(f["severity"], 0) for f in findings)
+    score = max(0, 100 - pen)
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    return {
+        "pillar": "pricing_model_boe_freshness",
+        "title": "Pricing Model Indirect-Rate, BOE & Benchmark Freshness",
+        "framework": "DCAA Cost/Pricing / FAR 15.404 / FAR 52.219-14",
+        "score": score, "grade": grade,
+        "summary": {
+            "pricing_models": len(models),
+            "unbound_models": len(unbound_models),
+            "invalid_lcats": len(bad_lcats),
+            "invalid_teaming_rows": len(bad_teaming),
+            "stale_cpi_series": len(stale_cpi),
+        },
+        "findings": findings,
+        "finding_count": len(findings),
+    }
+
+
+def _render_pricing_model_boe_freshness_md(res: dict) -> str:
+    lines = [
+        f"# {res['title']}",
+        f"- **Score:** {res['score']}/100 (Grade {res['grade']})",
+        f"- **Framework:** {res['framework']}",
+        "", "## Summary",
+    ]
+    for k, v in res.get("summary", {}).items():
+        lines.append(f"- **{k}:** {v}")
+    lines.append("")
+    lines.append("## Findings")
+    if not res["findings"]:
+        lines.append("- None. Pricing models, LCAT bands, teaming UEIs, and CPI benchmarks are clean.")
+    for f in res["findings"]:
+        lines.append(f"- **[{f['severity'].upper()}] {f['id']}** — {f['title']}: {f['detail']} *(Action: {f['recommendation']})*")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/compliance/pricing-model-boe-freshness-audit")
+def api_pricing_model_boe_freshness_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    res = audit_pricing_model_boe_freshness()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_pricing_model_boe_freshness_md(res), media_type="text/markdown")
+    return JSONResponse(res)

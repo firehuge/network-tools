@@ -1319,3 +1319,104 @@ async def api_create_key_personnel(request: Request, body: KeyPersonnelIn):
         return 201, row, {}
 
     return apiq.idempotent(request, tok, payload, _run)
+
+
+# ── Pillar 175: Proposal Content Library, Past Performance & Key Personnel ────
+def audit_proposal_content_key_personnel() -> dict:
+    from ..db import q as _q
+
+    findings = []
+    try:
+        kp = _q("SELECT id, person_id, role, allocation_pct, commitment_letter_ref FROM key_personnel")
+    except Exception:
+        kp = []
+    try:
+        items = _q("SELECT id, title, owner, status FROM lib_items")
+    except Exception:
+        items = []
+    try:
+        pp = _q("SELECT id, contract_ref, title, customer_name FROM pp_refs")
+    except Exception:
+        pp = []
+
+    over_alloc = [k for k in kp if int(k.get("allocation_pct") or 0) > 100]
+    missing_loc = [k for k in kp if not str(k.get("commitment_letter_ref") or "").strip()]
+    unowned_lib = [i for i in items if not str(i.get("owner") or "").strip()]
+    incomplete_pp = [p for p in pp if not str(p.get("contract_ref") or "").strip() or not str(p.get("customer_name") or "").strip()]
+
+    if over_alloc:
+        findings.append({
+            "id": "PCON-001", "severity": "critical",
+            "title": f"{len(over_alloc)} key personnel entries exceed 100% allocation",
+            "detail": f"Roles: {', '.join(str(k.get('role') or k.get('id')) for k in over_alloc[:5])}",
+            "recommendation": "Resolve key personnel over-commitment before proposal submission to avoid bait-and-switch protest risk.",
+        })
+    if missing_loc:
+        findings.append({
+            "id": "PCON-002", "severity": "high",
+            "title": f"{len(missing_loc)} key personnel lack signed letters of commitment (commitment_letter_ref)",
+            "detail": f"Roles: {', '.join(str(k.get('role') or k.get('id')) for k in missing_loc[:5])}",
+            "recommendation": "Attach signed letters of commitment for all proposed key personnel.",
+        })
+    if unowned_lib:
+        findings.append({
+            "id": "PCON-003", "severity": "medium",
+            "title": f"{len(unowned_lib)} proposal boilerplate library items have no owner",
+            "detail": f"Items: {', '.join(str(i.get('title') or i.get('id')) for i in unowned_lib[:5])}",
+            "recommendation": "Assign SME owners to keep proposal boilerplate technically accurate.",
+        })
+    if incomplete_pp:
+        findings.append({
+            "id": "PCON-004", "severity": "medium",
+            "title": f"{len(incomplete_pp)} past performance references lack contract_ref or customer_name",
+            "detail": f"Titles: {', '.join(str(p.get('title') or p.get('id')) for p in incomplete_pp[:5])}",
+            "recommendation": "Complete contract number and customer agency fields for CPARS verification.",
+        })
+
+    pen = sum({"critical": 25, "high": 15, "medium": 8, "low": 4}.get(f["severity"], 0) for f in findings)
+    score = max(0, 100 - pen)
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    return {
+        "pillar": "proposal_content_key_personnel",
+        "title": "Proposal Content Library, Past Performance & Key Personnel",
+        "framework": "FAR 15.305 / GAO Key Personnel / Past Performance",
+        "score": score, "grade": grade,
+        "summary": {
+            "key_personnel_total": len(kp),
+            "over_allocated_key_personnel": len(over_alloc),
+            "missing_commitment_letters": len(missing_loc),
+            "unowned_library_items": len(unowned_lib),
+            "incomplete_past_performance": len(incomplete_pp),
+        },
+        "findings": findings,
+        "finding_count": len(findings),
+    }
+
+
+def _render_proposal_content_key_personnel_md(res: dict) -> str:
+    lines = [
+        f"# {res['title']}",
+        f"- **Score:** {res['score']}/100 (Grade {res['grade']})",
+        f"- **Framework:** {res['framework']}",
+        "", "## Summary",
+    ]
+    for k, v in res.get("summary", {}).items():
+        lines.append(f"- **{k}:** {v}")
+    lines.append("")
+    lines.append("## Findings")
+    if not res["findings"]:
+        lines.append("- None. Key personnel commitments, boilerplate library, and past performance are clean.")
+    for f in res["findings"]:
+        lines.append(f"- **[{f['severity'].upper()}] {f['id']}** — {f['title']}: {f['detail']} *(Action: {f['recommendation']})*")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/compliance/proposal-content-key-personnel-audit")
+def api_proposal_content_key_personnel_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    res = audit_proposal_content_key_personnel()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_proposal_content_key_personnel_md(res), media_type="text/markdown")
+    return JSONResponse(res)

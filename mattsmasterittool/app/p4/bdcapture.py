@@ -883,3 +883,114 @@ def opp_plan(oid: int, u=Depends(user), customer_priorities: str = Form(""), win
        (oid, customer_priorities[:4000], win_themes[:4000], discriminators[:4000], L(competitors), L(teaming), _num(ptw_low), _num(ptw_high), risks[:4000], L(actions), u["username"], now()))
     act(oid, u["username"], "plan", "capture plan updated"); audit(u, f"opportunity #{oid} capture plan updated")
     return go(f"/proposals/{oid}/capture", "Capture plan saved")
+
+
+# ── Pillar 171: BD Capture Gate E-Signature & SAM Feed Hygiene ───────────────
+def audit_bd_capture_gate_feed() -> dict:
+    from ..db import q as _q
+    from datetime import datetime, timezone
+
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    findings = []
+
+    try:
+        gates = _q("SELECT id, opp_id, gate, decision, signer, esign_id FROM bd_gates")
+    except Exception:
+        gates = []
+    try:
+        runs = _q("SELECT id, status, sha256, ts FROM bd_feed_runs ORDER BY id DESC LIMIT 50")
+    except Exception:
+        runs = []
+    try:
+        vehicles = _q("SELECT id, name, contract_no, ordering_end FROM bd_vehicles")
+    except Exception:
+        vehicles = []
+
+    unsigned_gates = [
+        g for g in gates
+        if str(g.get("decision") or "").strip().lower() in ("go", "approved", "approve", "bid")
+        and (not g.get("esign_id") or not str(g.get("signer") or "").strip())
+    ]
+    failed_runs = [r for r in runs if str(r.get("status") or "").strip().lower() in ("failed", "error")]
+    unhashed_runs = [r for r in runs if not str(r.get("sha256") or "").strip()]
+    expired_vehicles = [
+        v for v in vehicles
+        if str(v.get("ordering_end") or "").strip() and str(v.get("ordering_end"))[:10] < today
+    ]
+
+    if unsigned_gates:
+        findings.append({
+            "id": "BDC-001", "severity": "critical",
+            "title": f"{len(unsigned_gates)} Go/Bid capture gate decisions lack cryptographic e-signature or signer",
+            "detail": f"Gate IDs: {', '.join(str(g.get('id')) for g in unsigned_gates[:5])}",
+            "recommendation": "Require e-signature (esign_id) and executive signer attribution on all Bid/No-Bid gates.",
+        })
+    if expired_vehicles:
+        findings.append({
+            "id": "BDC-002", "severity": "high",
+            "title": f"{len(expired_vehicles)} GWAC/IDIQ contract vehicles are past their ordering_end date",
+            "detail": f"Vehicles: {', '.join(str(v.get('name') or v.get('id')) for v in expired_vehicles[:5])}",
+            "recommendation": "Retire or extend expired contract vehicles before routing task-order pursuits.",
+        })
+    if failed_runs:
+        findings.append({
+            "id": "BDC-003", "severity": "high",
+            "title": f"{len(failed_runs)} recent SAM.gov/BD opportunity feed runs failed",
+            "detail": f"Run IDs: {', '.join(str(r.get('id')) for r in failed_runs[:5])}",
+            "recommendation": "Inspect feed error logs and restore scheduled opportunity ingestion.",
+        })
+    if unhashed_runs:
+        findings.append({
+            "id": "BDC-004", "severity": "medium",
+            "title": f"{len(unhashed_runs)} BD feed runs lack SHA-256 ingestion digests",
+            "detail": f"Run IDs: {', '.join(str(r.get('id')) for r in unhashed_runs[:5])}",
+            "recommendation": "Hash every raw solicitation feed payload for auditability.",
+        })
+
+    pen = sum({"critical": 25, "high": 15, "medium": 8, "low": 4}.get(f["severity"], 0) for f in findings)
+    score = max(0, 100 - pen)
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    return {
+        "pillar": "bd_capture_gate_feed",
+        "title": "BD Capture Gate E-Signature & SAM Feed Hygiene",
+        "framework": "Shipley Gate Governance / FAR Part 15 / SOX ITGC",
+        "score": score, "grade": grade,
+        "summary": {
+            "gates_total": len(gates),
+            "unsigned_go_gates": len(unsigned_gates),
+            "expired_vehicles": len(expired_vehicles),
+            "failed_feed_runs": len(failed_runs),
+            "unhashed_feed_runs": len(unhashed_runs),
+        },
+        "findings": findings,
+        "finding_count": len(findings),
+    }
+
+
+def _render_bd_capture_gate_feed_md(res: dict) -> str:
+    lines = [
+        f"# {res['title']}",
+        f"- **Score:** {res['score']}/100 (Grade {res['grade']})",
+        f"- **Framework:** {res['framework']}",
+        "", "## Summary",
+    ]
+    for k, v in res.get("summary", {}).items():
+        lines.append(f"- **{k}:** {v}")
+    lines.append("")
+    lines.append("## Findings")
+    if not res["findings"]:
+        lines.append("- None. Capture gates, vehicles, and SAM feed runs are clean.")
+    for f in res["findings"]:
+        lines.append(f"- **[{f['severity'].upper()}] {f['id']}** — {f['title']}: {f['detail']} *(Action: {f['recommendation']})*")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/compliance/bd-capture-gate-feed-audit")
+def api_bd_capture_gate_feed_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    res = audit_bd_capture_gate_feed()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_bd_capture_gate_feed_md(res), media_type="text/markdown")
+    return JSONResponse(res)

@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 11.9.0-beta.1 (2026-12-25) — Double-Bot Sweep (275 Combined Posture Domains & Pillars + Milestone-12 Firewall Mega-Suite)
+
+### Highlights (275 Combined Posture Domains & Pillars — 100 Network + 175 Server)
+- **175-Pillar Enterprise Server Posture Milestone (`v1170-server-posture-175p-milestone`, Pillars 171–175):**
+  - Pillar 171 — BD Capture Gate E-Signature & SAM Feed Hygiene (`app/p4/bdcapture.py`).
+  - Pillar 172 — Contract CLIN Funding, Modification Custody & CPARS SLA (`app/p4/kcontracts.py`).
+  - Pillar 173 — Opportunity Radar Source TLS & Watchlist Hygiene (`app/p4/opportunity_radar.py`).
+  - Pillar 174 — Pricing Model Indirect-Rate, BOE & Benchmark Freshness (`app/p4/pricing.py`).
+  - Pillar 175 — Proposal Content Library, Past Performance & Key Personnel (`app/p4/propcontent.py`).
+- **Firewall & Network Mega-Suite (`v1200-fw-milestone-12-mega-suite`):**
+  - Firewall Rulebase Shadow, Unused & Bloat Hygiene Auditor.
+  - Multi-Cloud Transit Hub East-West Inspection Auditor.
+  - OT / ICS Purdue Data Diode Unidirectional Gateway Auditor.
+  - DDI / IPAM / DHCP Rogue Lease & Exhaustion Guard Auditor.
+
 ## 11.8.0-beta.1 (2026-12-25) — Double-Suite Network & Firewall Sweep (8 Enterprise Auditors)
 
 ### Highlights

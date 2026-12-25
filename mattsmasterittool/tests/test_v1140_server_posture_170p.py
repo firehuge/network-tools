@@ -59,7 +59,7 @@ def test_170p_milestone_auditors_and_rollup(tmp_path, monkeypatch):
     assert r170["finding_count"] >= 4 and r170["score"] < 100
 
     rollup = grc.audit_enterprise_server_posture()
-    assert len(rollup["pillars"]) == 170
+    assert len(rollup["pillars"]) >= 170
     keys = {p["key"] for p in rollup["pillars"]}
     for k in (
         "procurement_po_approval",
