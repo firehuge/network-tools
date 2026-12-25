@@ -625,6 +625,8 @@ def migrate():
 
         c.executescript(API_SECURITY_OWASP_GATEWAYS_SCHEMA)
 
+        c.executescript(K8S_NSA_CISA_CLUSTERS_SCHEMA)
+
 
 # ---------------- access ----------------
 def _gate(u):
@@ -36723,5 +36725,362 @@ def api_contracts_api_security_owasp_shadow_oauth_audit(request: Request):
             render_api_security_owasp_shadow_oauth_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-api-security-owasp-shadow-oauth-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+
+
+
+# ---------------- v18.40 enterprise cloud-native Kubernetes, container supply-chain admission (Cosign / OPA / Kyverno), runtime Falco / eBPF and NSA / CISA Kubernetes hardening governance ----------------
+
+K8S_NSA_CISA_CLUSTERS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_k8s_nsa_cisa_clusters (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER,
+    cluster_code TEXT NOT NULL,
+    cluster_name TEXT NOT NULL,
+    cluster_owner TEXT,
+    k8s_distro TEXT,
+    cluster_tier TEXT NOT NULL DEFAULT 'enterprise-prod',
+    cosign_admission_blocking INTEGER NOT NULL DEFAULT 0,
+    non_root_readonly_pods_pct REAL NOT NULL DEFAULT 0,
+    privileged_pods_count INTEGER NOT NULL DEFAULT 0,
+    etcd_kms_encrypted INTEGER NOT NULL DEFAULT 0,
+    default_deny_netpol_pct REAL NOT NULL DEFAULT 0,
+    runtime_ebpf_falco_enabled INTEGER NOT NULL DEFAULT 0,
+    rbac_cluster_admin_bindings INTEGER NOT NULL DEFAULT 0,
+    open_crit_high_image_cves INTEGER NOT NULL DEFAULT 0,
+    last_cis_kube_bench_date TEXT,
+    status TEXT NOT NULL DEFAULT 'active',
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (org_id, cluster_code)
+);
+"""
+
+
+K8S_NSA_CISA_CLUSTER_STATUSES = ("active", "remediation", "archived")
+
+
+K8S_NSA_CISA_CLUSTER_TIERS = ("mission-prod", "enterprise-prod", "staging-dev")
+
+
+K8S_NSA_CISA_BENCH_MAX_DAYS = 90
+
+
+K8S_NSA_CISA_NON_ROOT_FAIL_PCT = 80.0
+
+
+K8S_NSA_CISA_NON_ROOT_WARN_PCT = 95.0
+
+
+K8S_NSA_CISA_NETPOL_FAIL_PCT = 60.0
+
+
+K8S_NSA_CISA_NETPOL_WARN_PCT = 95.0
+
+
+K8S_NSA_CISA_RBAC_WARN_BINDINGS = 3
+
+
+K8S_NSA_CISA_RBAC_FAIL_BINDINGS = 8
+
+
+K8S_NSA_CISA_CROSSWALK_IDS = [
+    "NSA-CISA-Kubernetes-Hardening-v1.2",
+    "NIST-SP-800-190-Container-Security",
+    "DoD-DevSecOps-Iron-Bank",
+    "CIS-Kubernetes-Benchmark-v1.9",
+]
+
+
+def ensure_k8s_nsa_cisa_clusters_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(K8S_NSA_CISA_CLUSTERS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _k8s_nsa_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def _k8s_nsa_float(v, default: float = 0.0) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def build_k8s_container_nsa_cisa_admission_audit(cluster_tier: str = "", status: str = "", admission_signing_gap=None,
+                                                non_root_gap=None, netpol_gap=None, runtime_ebpf_gap=None) -> dict:
+    """Audit enterprise Kubernetes clusters for signed-image admission control (Cosign / Notary v2 with OPA / Kyverno blocking), non-root and read-only pods, privileged pods, etcd KMS encryption, default-deny NetworkPolicy, runtime Falco / eBPF detection, cluster-admin RBAC bindings, open critical and high image CVEs and the CIS Kubernetes Benchmark kube-bench cadence."""
+    ensure_k8s_nsa_cisa_clusters_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    tier_filter = str(cluster_tier or "").strip().lower()
+    if tier_filter not in K8S_NSA_CISA_CLUSTER_TIERS:
+        tier_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in K8S_NSA_CISA_CLUSTER_STATUSES:
+        status_filter = ""
+    adm_filter = _vt_bool_filter(admission_signing_gap)
+    nr_filter = _vt_bool_filter(non_root_gap)
+    np_filter = _vt_bool_filter(netpol_gap)
+    rt_filter = _vt_bool_filter(runtime_ebpf_gap)
+
+    rows = _safe_rows(
+        "SELECT id, org_id, cluster_code, cluster_name, cluster_owner, k8s_distro, cluster_tier, "
+        "cosign_admission_blocking, non_root_readonly_pods_pct, privileged_pods_count, etcd_kms_encrypted, "
+        "default_deny_netpol_pct, runtime_ebpf_falco_enabled, rbac_cluster_admin_bindings, "
+        "open_crit_high_image_cves, last_cis_kube_bench_date, status, notes, created_at, updated_at "
+        "FROM k_k8s_nsa_cisa_clusters ORDER BY cluster_code, id"
+    )
+
+    clusters: list[dict] = []
+    for r in rows:
+        code = str(r.get("cluster_code") or "").strip()
+        name = str(r.get("cluster_name") or "").strip()
+        label = f"{code} {name}".strip()
+        tier = str(r.get("cluster_tier") or "").strip().lower() or "enterprise-prod"
+        cosign = 1 if _bcp_flag(r.get("cosign_admission_blocking"), 0) else 0
+        non_root = _k8s_nsa_float(r.get("non_root_readonly_pods_pct"), 0.0)
+        priv = max(0, _ci_int(r.get("privileged_pods_count"), 0))
+        etcd = 1 if _bcp_flag(r.get("etcd_kms_encrypted"), 0) else 0
+        netpol = _k8s_nsa_float(r.get("default_deny_netpol_pct"), 0.0)
+        falco = 1 if _bcp_flag(r.get("runtime_ebpf_falco_enabled"), 0) else 0
+        rbac = max(0, _ci_int(r.get("rbac_cluster_admin_bindings"), 0))
+        cves = max(0, _ci_int(r.get("open_crit_high_image_cves"), 0))
+        cstatus = str(r.get("status") or "active").strip().lower() or "active"
+
+        bench_raw = str(r.get("last_cis_kube_bench_date") or "").strip()
+        bench_d = _vt_date(bench_raw)
+        days_bench = (today - bench_d).days if bench_d is not None else None
+        bench_overdue = days_bench is None or days_bench > K8S_NSA_CISA_BENCH_MAX_DAYS
+
+        adm_gap = cosign == 0
+        etcd_gap = etcd == 0
+        nr_gap = non_root < K8S_NSA_CISA_NON_ROOT_WARN_PCT or priv > 0
+        np_gap = netpol < K8S_NSA_CISA_NETPOL_WARN_PCT
+        rt_gap = falco == 0
+
+        found: list[dict] = []
+
+        def add(severity, fcode, crosswalk, detail):
+            found.append({"severity": severity, "code": fcode, "crosswalk_id": crosswalk, "detail": detail})
+
+        if adm_gap:
+            add("critical", "k8s_cosign_admission_not_blocking", "DoD-DevSecOps-Iron-Bank",
+                f"{label}: signed-image admission (Cosign / Notary v2 with OPA / Kyverno) is not blocking unsigned images")
+        if etcd_gap:
+            add("critical", "k8s_etcd_kms_encryption_missing", "NSA-CISA-Kubernetes-Hardening-v1.2",
+                f"{label}: etcd secrets are not encrypted with a KMS provider")
+        if priv > 0:
+            add("critical", "k8s_privileged_pods_present", "NSA-CISA-Kubernetes-Hardening-v1.2",
+                f"{label}: {priv} privileged pod(s) are running")
+        if non_root < K8S_NSA_CISA_NON_ROOT_FAIL_PCT:
+            add("critical", "k8s_non_root_readonly_pods_below_80_pct", "NIST-SP-800-190-Container-Security",
+                f"{label}: non-root read-only pods {non_root}% are below 80%")
+        if netpol < K8S_NSA_CISA_NETPOL_FAIL_PCT:
+            add("critical", "k8s_default_deny_netpol_below_60_pct", "NSA-CISA-Kubernetes-Hardening-v1.2",
+                f"{label}: default-deny NetworkPolicy adoption {netpol}% is below 60%")
+        if rbac > K8S_NSA_CISA_RBAC_FAIL_BINDINGS:
+            add("critical", "k8s_rbac_cluster_admin_bindings_above_8", "CIS-Kubernetes-Benchmark-v1.9",
+                f"{label}: {rbac} cluster-admin RBAC bindings exceed the critical threshold of 8")
+        if cves > 0:
+            add("critical", "k8s_open_crit_high_image_cves", "DoD-DevSecOps-Iron-Bank",
+                f"{label}: {cves} open critical or high container image CVE(s)")
+        if K8S_NSA_CISA_NON_ROOT_FAIL_PCT <= non_root < K8S_NSA_CISA_NON_ROOT_WARN_PCT:
+            add("medium", "k8s_non_root_readonly_pods_below_95_pct", "NIST-SP-800-190-Container-Security",
+                f"{label}: non-root read-only pods {non_root}% are below 95%")
+        if K8S_NSA_CISA_NETPOL_FAIL_PCT <= netpol < K8S_NSA_CISA_NETPOL_WARN_PCT:
+            add("medium", "k8s_default_deny_netpol_below_95_pct", "NSA-CISA-Kubernetes-Hardening-v1.2",
+                f"{label}: default-deny NetworkPolicy adoption {netpol}% is below 95%")
+        if rt_gap:
+            add("medium", "k8s_runtime_ebpf_falco_not_enabled", "NIST-SP-800-190-Container-Security",
+                f"{label}: runtime Falco / eBPF detection is not enabled")
+        if K8S_NSA_CISA_RBAC_WARN_BINDINGS < rbac <= K8S_NSA_CISA_RBAC_FAIL_BINDINGS:
+            add("medium", "k8s_rbac_cluster_admin_bindings_above_3", "CIS-Kubernetes-Benchmark-v1.9",
+                f"{label}: {rbac} cluster-admin RBAC bindings exceed the recommended 3")
+        if bench_overdue:
+            if days_bench is None:
+                add("medium", "k8s_cis_kube_bench_overdue_90d", "CIS-Kubernetes-Benchmark-v1.9",
+                    f"{label}: CIS Kubernetes Benchmark kube-bench run overdue (last run date missing; runs required at least every 90 days)")
+            else:
+                add("medium", "k8s_cis_kube_bench_overdue_90d", "CIS-Kubernetes-Benchmark-v1.9",
+                    f"{label}: CIS Kubernetes Benchmark kube-bench run overdue (last run {days_bench} day(s) ago; runs required at least every 90 days)")
+
+        fail_hit = (adm_gap or etcd_gap or priv > 0 or non_root < K8S_NSA_CISA_NON_ROOT_FAIL_PCT
+                    or netpol < K8S_NSA_CISA_NETPOL_FAIL_PCT or rbac > K8S_NSA_CISA_RBAC_FAIL_BINDINGS or cves > 0)
+        warn_hit = (non_root < K8S_NSA_CISA_NON_ROOT_WARN_PCT or netpol < K8S_NSA_CISA_NETPOL_WARN_PCT
+                    or rt_gap or rbac > K8S_NSA_CISA_RBAC_WARN_BINDINGS or bench_overdue)
+        if fail_hit:
+            verdict = "fail"
+        elif warn_hit:
+            verdict = "warn"
+        else:
+            verdict = "pass"
+
+        clusters.append({
+            "cluster_id": int(r["id"]), "org_id": r.get("org_id"),
+            "cluster_code": code, "cluster_name": name,
+            "cluster_owner": str(r.get("cluster_owner") or "").strip(),
+            "k8s_distro": str(r.get("k8s_distro") or "").strip(),
+            "cluster_tier": tier,
+            "cosign_admission_blocking": cosign,
+            "admission_signing_gap": bool(adm_gap),
+            "non_root_readonly_pods_pct": non_root,
+            "privileged_pods_count": priv,
+            "non_root_gap": bool(nr_gap),
+            "etcd_kms_encrypted": etcd,
+            "etcd_kms_gap": bool(etcd_gap),
+            "default_deny_netpol_pct": netpol,
+            "netpol_gap": bool(np_gap),
+            "runtime_ebpf_falco_enabled": falco,
+            "runtime_ebpf_gap": bool(rt_gap),
+            "rbac_cluster_admin_bindings": rbac,
+            "open_crit_high_image_cves": cves,
+            "last_cis_kube_bench_date": bench_raw or None,
+            "days_since_cis_kube_bench": days_bench,
+            "kube_bench_overdue": bool(bench_overdue),
+            "status": cstatus,
+            "verdict": verdict,
+            "notes": str(r.get("notes") or ""),
+            "created_at": str(r.get("created_at") or "") or None,
+            "updated_at": str(r.get("updated_at") or "") or None,
+            "findings": found,
+        })
+
+    if tier_filter:
+        clusters = [x for x in clusters if x["cluster_tier"] == tier_filter]
+    if status_filter:
+        clusters = [x for x in clusters if x["status"] == status_filter]
+    if adm_filter is not None:
+        clusters = [x for x in clusters if int(x["admission_signing_gap"]) == adm_filter]
+    if nr_filter is not None:
+        clusters = [x for x in clusters if int(x["non_root_gap"]) == nr_filter]
+    if np_filter is not None:
+        clusters = [x for x in clusters if int(x["netpol_gap"]) == np_filter]
+    if rt_filter is not None:
+        clusters = [x for x in clusters if int(x["runtime_ebpf_gap"]) == rt_filter]
+
+    n = len(clusters)
+    pass_n = sum(1 for x in clusters if x["verdict"] == "pass")
+    warn_n = sum(1 for x in clusters if x["verdict"] == "warn")
+    fail_n = sum(1 for x in clusters if x["verdict"] == "fail")
+    summary = {
+        "total_clusters": n,
+        "pass_count": pass_n,
+        "warn_count": warn_n,
+        "fail_count": fail_n,
+        "admission_signing_gap_count": sum(1 for x in clusters if x["admission_signing_gap"]),
+        "non_root_gap_count": sum(1 for x in clusters if x["non_root_gap"]),
+        "etcd_kms_gap_count": sum(1 for x in clusters if x["etcd_kms_gap"]),
+        "netpol_gap_count": sum(1 for x in clusters if x["netpol_gap"]),
+        "runtime_ebpf_gap_count": sum(1 for x in clusters if x["runtime_ebpf_gap"]),
+        "kube_bench_overdue_count": sum(1 for x in clusters if x["kube_bench_overdue"]),
+        "privileged_pods_total": sum(x["privileged_pods_count"] for x in clusters),
+        "open_crit_high_image_cves_total": sum(x["open_crit_high_image_cves"] for x in clusters),
+        "avg_non_root_pods_pct": round(sum(x["non_root_readonly_pods_pct"] for x in clusters) / n, 1) if n else 0.0,
+        "avg_default_deny_netpol_pct": round(sum(x["default_deny_netpol_pct"] for x in clusters) / n, 1) if n else 0.0,
+        "compliance_score_pct": round((pass_n + 0.5 * warn_n) * 100.0 / n, 1) if n else 100.0,
+        "crosswalk_ids": list(K8S_NSA_CISA_CROSSWALK_IDS),
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "cluster_tier": tier_filter or None,
+            "status": status_filter or None,
+            "admission_signing_gap": None if adm_filter is None else bool(adm_filter),
+            "non_root_gap": None if nr_filter is None else bool(nr_filter),
+            "netpol_gap": None if np_filter is None else bool(np_filter),
+            "runtime_ebpf_gap": None if rt_filter is None else bool(rt_filter),
+        },
+        "summary": summary,
+        "clusters": clusters,
+        "crosswalk_ids": list(K8S_NSA_CISA_CROSSWALK_IDS),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "verdict is fail when signed-image Cosign / Notary v2 admission with OPA / Kyverno is not blocking, etcd is not KMS encrypted, any privileged pod runs, non-root read-only pods are below 80%, default-deny NetworkPolicy adoption is below 60%, cluster-admin RBAC bindings exceed 8, or any open critical or high image CVE remains",
+            "verdict is warn when not fail and non-root read-only pods are below 95%, default-deny NetworkPolicy adoption is below 95%, runtime Falco / eBPF detection is off, cluster-admin RBAC bindings exceed 3, or the last CIS Kubernetes Benchmark kube-bench run is missing or more than 90 days old; otherwise pass",
+            "compliance_score_pct is pass clusters plus half of warn clusters, divided by total clusters, times 100 (100.0 when no clusters match)",
+            "crosswalk identifiers only; no licensed standard text is stored",
+        ],
+    }
+
+
+def render_k8s_container_nsa_cisa_admission_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _k8s_nsa_md
+    dv = lambda v: v if v else "-"
+    lines = [
+        "# Enterprise Cloud-Native Kubernetes, Container Supply-Chain Admission (Cosign / OPA / Kyverno), Runtime Falco / eBPF & NSA / CISA Kubernetes Hardening Governance Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Clusters audited: {s['total_clusters']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Compliance score: {s['compliance_score_pct']}%",
+        f"- Clusters without blocking signed-image admission (Cosign / Notary v2 + OPA / Kyverno): {s['admission_signing_gap_count']}",
+        f"- Clusters with non-root / read-only pod gaps or privileged pods: {s['non_root_gap_count']}",
+        f"- Clusters without etcd KMS encryption: {s['etcd_kms_gap_count']}",
+        f"- Clusters with default-deny NetworkPolicy below 95%: {s['netpol_gap_count']}",
+        f"- Clusters without runtime Falco / eBPF detection: {s['runtime_ebpf_gap_count']}",
+        f"- Clusters with CIS kube-bench overdue (more than 90 days or missing): {s['kube_bench_overdue_count']}",
+        f"- Privileged pods total: {s['privileged_pods_total']}",
+        f"- Open critical / high image CVEs total: {s['open_crit_high_image_cves_total']}",
+        f"- Average non-root read-only pods: {s['avg_non_root_pods_pct']}%",
+        f"- Average default-deny NetworkPolicy adoption: {s['avg_default_deny_netpol_pct']}%",
+        "",
+        "## Clusters",
+        "",
+        "| Cluster | Name | Distro | Tier | Cosign blocking | Non-root % | Privileged | etcd KMS | NetPol % | Falco/eBPF | cluster-admin | Crit/High CVEs | Last kube-bench | Status | Verdict |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+    for x in rep["clusters"]:
+        lines.append(
+            f"| {md(x['cluster_code'])} | {md(x['cluster_name'])} | {md(x['k8s_distro'])} | {md(x['cluster_tier'])} | "
+            f"{x['cosign_admission_blocking']} | {x['non_root_readonly_pods_pct']} | {x['privileged_pods_count']} | "
+            f"{x['etcd_kms_encrypted']} | {x['default_deny_netpol_pct']} | {x['runtime_ebpf_falco_enabled']} | "
+            f"{x['rbac_cluster_admin_bindings']} | {x['open_crit_high_image_cves']} | {dv(x['last_cis_kube_bench_date'])} | "
+            f"{md(x['status'])} | {x['verdict']} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["clusters"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['cluster_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings. Clusters meet the audited signed-image admission, non-root and read-only pod, privileged pod, etcd KMS encryption, default-deny NetworkPolicy, runtime Falco / eBPF, cluster-admin RBAC, image CVE and CIS kube-bench cadence checks.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/k8s-container-nsa-cisa-admission-audit")
+def api_contracts_k8s_container_nsa_cisa_admission_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_k8s_container_nsa_cisa_admission_audit(
+        cluster_tier=p.get("cluster_tier") or "", status=p.get("status") or "",
+        admission_signing_gap=p.get("admission_signing_gap"),
+        non_root_gap=p.get("non_root_gap"),
+        netpol_gap=p.get("netpol_gap"),
+        runtime_ebpf_gap=p.get("runtime_ebpf_gap"),
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_k8s_container_nsa_cisa_admission_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-k8s-container-nsa-cisa-admission-audit.md"'},
         )
     return JSONResponse(rep)

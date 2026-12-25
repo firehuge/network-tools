@@ -63012,6 +63012,74 @@
         ]
       }
     },
+    "/api/v1/contracts/k8s-container-nsa-cisa-admission-audit": {
+      "get": {
+        "description": "Audits k_k8s_nsa_cisa_clusters of enterprise, defense and GovCon Kubernetes clusters (EKS GovCloud, RKE2 FIPS, OpenShift Platform Plus, GKE Autopilot) for cloud-native container governance: blocking signed-image admission (Cosign / Notary v2 with OPA / Kyverno), non-root and read-only root filesystem pods, privileged pods, etcd KMS encryption, default-deny NetworkPolicy adoption, runtime Falco / eBPF detection, cluster-admin RBAC bindings, open critical and high container image CVEs and the CIS Kubernetes Benchmark kube-bench cadence (within 90 days); stores only framework and crosswalk identifiers, with no licensed text; verdict is fail when signed-image admission is not blocking, etcd is not KMS encrypted, any privileged pod runs, non-root read-only pods are below 80%, default-deny NetworkPolicy adoption is below 60%, cluster-admin RBAC bindings exceed 8, or any open critical or high image CVE remains; verdict is warn when not fail and non-root read-only pods are below 95%, default-deny NetworkPolicy adoption is below 95%, runtime Falco / eBPF detection is off, cluster-admin RBAC bindings exceed 3, or the last CIS kube-bench run is missing or more than 90 days old; otherwise pass; returns per-cluster verdict, findings, gap flags, days since the last kube-bench run, summary rollups and crosswalk identifiers (?cluster_tier=mission-prod|enterprise-prod|staging-dev&status=active|remediation|archived&admission_signing_gap=true|false&non_root_gap=true|false&netpol_gap=true|false&runtime_ebpf_gap=true|false&format=md).",
+        "operationId": "getK8sContainerNsaCisaAdmissionAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Enterprise Cloud-Native Kubernetes, Container Supply-Chain Admission (Cosign / OPA / Kyverno), Runtime Falco / eBPF & NSA / CISA Kubernetes Hardening Governance auditor (NSA / CISA Kubernetes Hardening v1.2 / NIST SP 800-190 / DoD DevSecOps Iron Bank / CIS Kubernetes Benchmark v1.9) (JSON or Markdown)",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/labor-clearance-audit": {
       "get": {
         "description": "Audits k_labor_clearance_roster for key personnel vacancies and unapproved substitutions, clearance level mismatches, expired or soon-expiring clearances, pending clearance pipeline bottlenecks and blocked revenue, and SCA base wage and H&W fringe underpayment against the DOL wage determination; returns labor compliance score, grade, DOL back-pay exposure, monthly blocked revenue, key personnel fill rate and clearance readiness (?contract_id=&clearance_warn_days=90&format=md).",
@@ -89909,6 +89977,108 @@
         ]
       }
     },
+    "/api/v1/network/bgp-llgr-send-hold-dos-sec/audit": {
+      "post": {
+        "operationId": "auditBgpLlgrSendHoldDos",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "cidr": {
+                      "description": "RFC 5737 / RFC 3849 network CIDR scope",
+                      "type": "string"
+                    },
+                    "critical_findings": {
+                      "description": "Count of CRITICAL findings",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed failed control findings",
+                      "type": "array"
+                    },
+                    "grade": {
+                      "description": "Letter grade A-F",
+                      "type": "string"
+                    },
+                    "high_findings": {
+                      "description": "Count of HIGH findings",
+                      "type": "integer"
+                    },
+                    "platform": {
+                      "description": "Target platform or technology",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Posture score 0-100",
+                      "type": "integer"
+                    },
+                    "status": {
+                      "description": "PASS / WARN / FAIL compliance state",
+                      "type": "string"
+                    },
+                    "target_name": {
+                      "description": "Audited target identifier",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Enterprise BGP Long-Lived Graceful Restart (RFC 9494 LLGR) & Send-Hold-Timer DoS Resilience Auditor",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/bgp-peering-irr-rpki-flowspec-guard/audit": {
       "post": {
         "description": "Evaluates internet edge BGP peering, RPKI ROV and Flowspec security controls against MANRS, RFC 7454 and NIST SP 800-189.",
@@ -105461,6 +105631,108 @@
         ]
       }
     },
+    "/api/v1/network/igp-isis-ospfv3-crypt-auth-sec/audit": {
+      "post": {
+        "operationId": "auditIgpIsisOspfv3CryptAuth",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "cidr": {
+                      "description": "RFC 5737 / RFC 3849 network CIDR scope",
+                      "type": "string"
+                    },
+                    "critical_findings": {
+                      "description": "Count of CRITICAL findings",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed failed control findings",
+                      "type": "array"
+                    },
+                    "grade": {
+                      "description": "Letter grade A-F",
+                      "type": "string"
+                    },
+                    "high_findings": {
+                      "description": "Count of HIGH findings",
+                      "type": "integer"
+                    },
+                    "platform": {
+                      "description": "Target platform or technology",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Posture score 0-100",
+                      "type": "integer"
+                    },
+                    "status": {
+                      "description": "PASS / WARN / FAIL compliance state",
+                      "type": "string"
+                    },
+                    "target_name": {
+                      "description": "Audited target identifier",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Enterprise IGP Control-Plane Auth (IS-IS RFC 5310 HMAC-SHA & OSPFv3 RFC 7166 Trailer) Auditor",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/igp-ospf-isis-auth-passive/audit": {
       "post": {
         "description": "Evaluates internal routing protocol security against RFC 7474, RFC 5310 and DISA L3 Router STIG.",
@@ -116270,6 +116542,108 @@
           }
         ],
         "summary": "Audit MPLS L3VPN, VRF-Lite Route-Leaking & PE-CE Isolation (NIST SC-7 / RFC 4364)",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/mptcp-quic-0rtt-replay-sec/audit": {
+      "post": {
+        "operationId": "auditMptcpQuic0rttReplay",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "cidr": {
+                      "description": "RFC 5737 / RFC 3849 network CIDR scope",
+                      "type": "string"
+                    },
+                    "critical_findings": {
+                      "description": "Count of CRITICAL findings",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed failed control findings",
+                      "type": "array"
+                    },
+                    "grade": {
+                      "description": "Letter grade A-F",
+                      "type": "string"
+                    },
+                    "high_findings": {
+                      "description": "Count of HIGH findings",
+                      "type": "integer"
+                    },
+                    "platform": {
+                      "description": "Target platform or technology",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Posture score 0-100",
+                      "type": "integer"
+                    },
+                    "status": {
+                      "description": "PASS / WARN / FAIL compliance state",
+                      "type": "string"
+                    },
+                    "target_name": {
+                      "description": "Audited target identifier",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Enterprise Multipath TCP (RFC 8684) & QUIC 0-RTT Replay-Attack Perimeter Firewall Auditor",
         "tags": [
           "Firewall"
         ]
@@ -135684,6 +136058,108 @@
           }
         ],
         "summary": "Enterprise Financial SWIFT Alliance, ISO 20022 & FIX Payment-Switch Firewall Auditor",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/synce-esmc-g8264-timing-sec/audit": {
+      "post": {
+        "operationId": "auditSynceEsmcG8264Timing",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "cidr": {
+                      "description": "RFC 5737 / RFC 3849 network CIDR scope",
+                      "type": "string"
+                    },
+                    "critical_findings": {
+                      "description": "Count of CRITICAL findings",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Detailed failed control findings",
+                      "type": "array"
+                    },
+                    "grade": {
+                      "description": "Letter grade A-F",
+                      "type": "string"
+                    },
+                    "high_findings": {
+                      "description": "Count of HIGH findings",
+                      "type": "integer"
+                    },
+                    "platform": {
+                      "description": "Target platform or technology",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Posture score 0-100",
+                      "type": "integer"
+                    },
+                    "status": {
+                      "description": "PASS / WARN / FAIL compliance state",
+                      "type": "string"
+                    },
+                    "target_name": {
+                      "description": "Audited target identifier",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Enterprise Synchronous Ethernet (SyncE / ITU-T G.8264 ESMC) Timing-Plane Anti-Spoofing Auditor",
         "tags": [
           "Firewall"
         ]

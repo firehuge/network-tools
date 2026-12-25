@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 18.6.0-beta.1 (2026-12-25) — Kubernetes NSA/CISA Admission Auditor & SyncE / MPTCP / IGP Auth / BGP LLGR Suite
+
+### Highlights
+- **Enterprise Cloud-Native Kubernetes, Container Admission (Cosign/OPA/Kyverno), Falco/eBPF & NSA/CISA Hardening Auditor (`v1840-k8s-container-nsa-cisa-admission-audit`):**
+  - Added Kubernetes cluster admission, signed image verification, runtime eBPF/Falco, and NSA/CISA hardening governance auditing (`k_k8s_nsa_cisa_clusters`, `K8S-01`..`K8S-06` seeded).
+- **SyncE ESMC, MPTCP/QUIC 0-RTT, IS-IS/OSPFv3 Crypto Auth & BGP LLGR Suite (`v1850-fw-milestone-185-mega-suite`, `FWV79A`–`FWV79D`):**
+  - Added four enterprise network/firewall auditors covering SyncE/G.8264 ESMC timing anti-spoofing, MPTCP & QUIC 0-RTT replay defense, IS-IS RFC 5310/OSPFv3 RFC 7166 control-plane auth, and BGP LLGR (RFC 9494)/Send-Hold-Timer DoS resilience.
+
 ## 18.5.0-beta.1 (2026-12-25) — Ed25519-Signed Milestone: 540 Combined Posture (440 Server + 100 Network), OWASP API Security & CT-Log/464XLAT/TWAMP/RPKI-RTR Suite
 
 ### Highlights
