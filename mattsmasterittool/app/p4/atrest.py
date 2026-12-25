@@ -297,3 +297,160 @@ async def save_atrest_attestation(request: Request, u=Depends(user)):
 def api_atrest(request: Request):
     ten.api_auth(request, "compliance:read")
     return assess(include_host_details=False)
+
+
+def audit_encryption_at_rest_custody(
+    require_db_or_disk_encryption: bool = True,
+) -> dict:
+    """NIST SP 800-53 SC-28 / SC-28(1) / SC-12, FIPS 140-3 & SOC 2 CC6.1 Encryption-at-Rest & Database Key Custody Auditor."""
+    from datetime import datetime, timezone
+
+    now_iso = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    posture = assess()
+
+    status = str(posture.get("status") or "unverified").lower()
+    db_enc = bool(posture.get("db_encrypted"))
+    disk_enc = bool(posture.get("disk_encrypted"))
+    cloud_att = bool(posture.get("cloud_attested"))
+    cloud_note = str(posture.get("cloud_note") or "").strip()
+    backend = str(posture.get("db_backend") or "sqlite").lower()
+    backend_ready = bool(posture.get("db_backend_ready", True))
+    backend_tls = str(posture.get("db_backend_tls") or "").lower()
+
+    findings: list[dict] = []
+    penalty = 0
+
+    def _add(severity: str, control: str, code: str, resource: str, detail: str, remediation: str):
+        nonlocal penalty
+        weights = {"critical": 15, "high": 10, "medium": 5, "low": 2}
+        penalty += weights.get(severity, 2)
+        findings.append(
+            {
+                "severity": severity,
+                "control": control,
+                "code": code,
+                "resource": resource,
+                "detail": detail,
+                "remediation": remediation,
+            }
+        )
+
+    if require_db_or_disk_encryption and not (db_enc or disk_enc or cloud_att):
+        sev = "high" if status == "unencrypted" else "medium"
+        _add(
+            sev,
+            "NIST SC-28 / SC-28(1)",
+            "ATREST_UNENCRYPTED_DATASTORE" if status == "unencrypted" else "ATREST_UNVERIFIED_STORAGE",
+            f"datastore:{backend}",
+            f"Active {backend} datastore has status '{status}' (db_encrypted={db_enc}, disk_encrypted={disk_enc}, cloud_attested={cloud_att}).",
+            "Enable LUKS/dm-crypt or SQLCipher encryption, or record a verified cloud volume KMS attestation on /settings/security.",
+        )
+
+    if cloud_att and not cloud_note:
+        _add(
+            "low",
+            "NIST SC-28 / SOC 2 CC6.1",
+            "ATREST_CLOUD_ATTESTATION_NO_NOTE",
+            "settings:atrest_cloud_note",
+            "Cloud storage encryption is attested without a recorded KMS/volume reference note.",
+            "Document the cloud volume encryption key/KMS reference in the attestation note for audit evidence.",
+        )
+
+    if not backend_ready:
+        _add(
+            "high",
+            "NIST SC-28 / CM-6",
+            "ATREST_BACKEND_NOT_READY",
+            f"db_backend:{backend}",
+            f"Configured database backend '{backend}' is not ready/usable on this host.",
+            "Verify database driver dependencies and backend connectivity or revert to a verified backend.",
+        )
+
+    if backend == "postgresql" and backend_tls not in ("verify-full", "verify-ca"):
+        _add(
+            "high",
+            "NIST SC-8 / SC-28",
+            "ATREST_PG_TLS_NOT_VERIFIED",
+            "db_backend:postgresql",
+            f"PostgreSQL backend TLS mode is '{backend_tls or 'none'}' instead of verify-full/verify-ca.",
+            "Configure PostgreSQL sslmode=verify-full with an organization CA bundle.",
+        )
+
+    score = max(0, min(100, 100 - penalty))
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    sev_counts = {
+        s: sum(1 for f in findings if f["severity"] == s)
+        for s in ("critical", "high", "medium", "low")
+    }
+
+    return {
+        "audited_at": now_iso,
+        "frameworks": [
+            "NIST SP 800-53 SC-28 / SC-28(1) / SC-12",
+            "FIPS 140-3 & HIPAA 164.312(a)(2)(iv)",
+            "SOC 2 CC6.1 & PCI DSS Req 3.5",
+        ],
+        "thresholds": {
+            "require_db_or_disk_encryption": bool(require_db_or_disk_encryption),
+        },
+        "summary": {
+            "score": score,
+            "grade": grade,
+            "status": status,
+            "db_encrypted": db_enc,
+            "disk_encrypted": disk_enc,
+            "cloud_attested": cloud_att,
+            "db_backend": backend,
+            "db_backend_ready": backend_ready,
+            "findings_total": len(findings),
+            "severity_counts": sev_counts,
+        },
+        "findings": findings,
+    }
+
+
+def _encryption_at_rest_markdown(report: dict) -> str:
+    s = report["summary"]
+    lines = [
+        "# Encryption-at-Rest & Database Key Custody Audit",
+        "",
+        f"- **Audited At:** {report['audited_at']}",
+        f"- **Score:** {s['score']}/100 (Grade {s['grade']})",
+        f"- **Posture:** status={s['status']}, backend={s['db_backend']}, db_encrypted={s['db_encrypted']}, disk_encrypted={s['disk_encrypted']}, cloud_attested={s['cloud_attested']}",
+        f"- **Findings:** {s['findings_total']} total (critical: {s['severity_counts']['critical']}, high: {s['severity_counts']['high']}, medium: {s['severity_counts']['medium']}, low: {s['severity_counts']['low']})",
+        "",
+        "## Findings",
+        "",
+        "| Severity | Control | Code | Resource | Detail |",
+        "|---|---|---|---|---|",
+    ]
+    for f in report["findings"]:
+        lines.append(f"| {f['severity']} | {f['control']} | {f['code']} | {f['resource']} | {f['detail']} |")
+    if not report["findings"]:
+        lines.append("| clean | SC-28 / SC-12 | CLEAN | datastore | Zero encryption-at-rest or database key-custody findings |")
+    return chr(10).join(lines) + chr(10)
+
+
+@router.get("/api/v1/compliance/encryption-at-rest-audit")
+def api_encryption_at_rest_audit(
+    request: Request,
+    require_db_or_disk_encryption: bool = True,
+    format: str = "json",
+):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from ..main import require
+    from . import apiq
+
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        u = user(request)
+        require(u, "Admin", "ISSO", "Auditor", "Server", "Network")
+
+    report = audit_encryption_at_rest_custody(
+        require_db_or_disk_encryption=require_db_or_disk_encryption,
+    )
+    if str(format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_encryption_at_rest_markdown(report), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(report)

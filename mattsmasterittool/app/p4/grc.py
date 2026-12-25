@@ -2388,12 +2388,12 @@ def _extract_pillar_metrics(raw: dict) -> tuple[int, list[dict]]:
 
 
 def audit_enterprise_server_posture(top_n: int = 15) -> dict:
-    """Unified 30-Pillar Enterprise Server & Compliance Executive Posture Scorecard
+    """Unified 31-Pillar Enterprise Server & Compliance Executive Posture Scorecard
     aggregating Fleet Drift, PKI/TLS, Containers 800-190, Zero Trust Identity,
     Change Control, Incident/Vuln SLA, Vendor SCRM, Audit-Log Retention,
     Cryptographic Posture, DR RTO/RPO, OS Hardening Baseline, and Access Review/Policy/CAPA."""
     from . import sbom as _sbom
-    from . import tenancy as _tenancy, backup_verify as _bv, mfa as _mfa, ir_runbooks as _ir, pwpolicy as _pw
+    from . import tenancy as _tenancy, backup_verify as _bv, mfa as _mfa, ir_runbooks as _ir, pwpolicy as _pw, atrest as _atrest
 
     limit_n = max(5, min(int(top_n or 15), 50))
     now_dt = datetime.now(timezone.utc)
@@ -2429,6 +2429,7 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("ir_runbook_readiness", "IR Runbooks, Tabletop Drills & DFARS 72h", "IR-3 / IR-4 / IR-8", "/api/v1/compliance/ir-runbook-readiness-audit", lambda: _ir.audit_ir_runbook_readiness()),
         ("password_policy_hygiene", "Password Policy, Blocklist & Break-Glass", "IA-5(1) / 800-63B-4", "/api/v1/compliance/password-policy-hygiene-audit", lambda: _pw.audit_password_policy_hygiene()),
         ("siem_syslog_forwarding", "SIEM Syslog TLS Forwarding & Audit Lag", "AU-4 / AU-9(2) / M-21-31", "/api/v1/compliance/siem-syslog-forwarding-audit", lambda: audit_siem_syslog_forwarding()),
+        ("encryption_at_rest_custody", "Encryption-at-Rest & DB Key Custody", "SC-28 / SC-12 / FIPS", "/api/v1/compliance/encryption-at-rest-audit", lambda: _atrest.audit_encryption_at_rest_custody()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -2509,7 +2510,7 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
 def _enterprise_server_posture_markdown(report: dict) -> str:
     s = report["summary"]
     lines = [
-        "# 30-Pillar Enterprise Server & Compliance Executive Posture Scorecard",
+        "# 31-Pillar Enterprise Server & Compliance Executive Posture Scorecard",
         "",
         f"- **Audited At:** {report['audited_at']}",
         f"- **Overall Enterprise Score:** {s['overall_score']}/100 (Grade {s['overall_grade']})",

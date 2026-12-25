@@ -167,6 +167,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/compliance/dr-exercises` | `compliance:read` | List BC/DR exercises and RTO/RPO SLA results (NIST CP-4 / ISO 22301) |
 | `POST /api/v1/compliance/dr-exercises` | `compliance:write` | Log a BC/DR exercise with RTO/RPO SLA evaluation and CP-4 SHA-256 evidence |
 | `GET /api/v1/compliance/dr-readiness-audit` | `compliance:read` | Audit server DR service targets, failover exercises, RTO/RPO attainment, and contingency plan reviews (NIST SP 800-53 CP-2/CP-4/CP-10, ISO 22301, SOC 2 A1.3) |
+| `GET /api/v1/compliance/encryption-at-rest-audit` | `compliance:read` | Audit Encryption-at-Rest, Storage Mechanism, Cloud KMS Attestation & DB Backend Key Custody (NIST SC-28/SC-12, FIPS 140-3, SOC 2 CC6.1) |
 | `GET /api/v1/compliance/enterprise-server-posture` | `compliance:read` | Unified 20-Pillar Enterprise Server & Compliance Executive Posture Scorecard (NIST 800-53, FedRAMP, CMMC 2.0, SOC 2, ISO 27001/22301) |
 | `GET /api/v1/compliance/evidence-pack` | `compliance:read` | Generate live CMMC L2 / FedRAMP SSP & POA&M auditor evidence pack |
 | `GET /api/v1/compliance/export/pdf` | `compliance:read` | Download compliance auditor Executive Summary PDF |

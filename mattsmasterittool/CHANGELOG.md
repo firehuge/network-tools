@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 3.9.0-beta.1 (2026-12-25)
+- Added **Encryption-at-Rest Custody Auditor** (`app/p4/atrest.py`, `GET /api/v1/compliance/encryption-at-rest-audit`) and upgraded **Unified Enterprise Server & Infrastructure Posture Index** to **31 pillars**.
+
 ## 3.8.0-beta.1 (2026-12-25)
 - Hit the **50-Domain Unified Enterprise Network & Firewall Security Posture Index** milestone (`fw_enterprise_posture_v2.py`, folding `post_quantum_tls_vpn` & `zero_trust_segmentation_policy` alongside `ssl_vpn_edge`).
 
