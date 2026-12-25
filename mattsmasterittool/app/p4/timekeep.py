@@ -619,3 +619,116 @@ def codes_post(u=Depends(user), code_id: str = Form(""), code: str = Form(""), d
     n = lambda s: int(s) if s.strip().isdigit() else None
     cid = set_code(u, n(code_id), code, description, kind, n(contract_id), n(clin_id), (_d(valid_from) or "") and _d(valid_from).isoformat(), (_d(valid_to) or "") and _d(valid_to).isoformat(), allowed, bool(billable))
     return go("/time/codes", f"Saved charge code #{cid}")
+
+
+# ── Pillar 164: Timekeeping Certification & DCAA Floor-Check Integrity ──────
+def audit_timekeeping_approval_integrity() -> dict:
+    from ..db import q as _q
+    from datetime import datetime, timezone
+
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    findings = []
+
+    try:
+        sheets = _q("SELECT id, username, period_start, period_end, status, certified_esign_id, approved_esign_id, approver FROM ts_sheets")
+    except Exception:
+        sheets = []
+    try:
+        entries = _q("SELECT id, sheet_id, username, day, hours, entered_ts, late_reason FROM ts_entries")
+    except Exception:
+        entries = []
+
+    approved_unsigned = [
+        s for s in sheets
+        if str(s.get("status") or "").strip().lower() == "approved"
+        and (not s.get("approved_esign_id") or not str(s.get("approver") or "").strip())
+    ]
+    overdue_unapproved = [
+        s for s in sheets
+        if str(s.get("period_end") or "") and str(s.get("period_end"))[:10] < today
+        and str(s.get("status") or "Open").strip().lower() not in ("approved", "locked", "exported")
+    ]
+    anomalous_hours = [e for e in entries if float(e.get("hours") or 0.0) <= 0.0 or float(e.get("hours") or 0.0) > 24.0]
+    late_no_reason = [
+        e for e in entries
+        if str(e.get("day") or "") and str(e.get("entered_ts") or "")
+        and str(e.get("entered_ts"))[:10] > str(e.get("day"))[:10]
+        and not str(e.get("late_reason") or "").strip()
+    ]
+
+    if approved_unsigned:
+        findings.append({
+            "id": "TIME-001", "severity": "critical",
+            "title": f"{len(approved_unsigned)} approved timesheets lack supervisor e-signature or approver identity",
+            "detail": f"Sheets: {', '.join(str(s.get('username')) + ':' + str(s.get('period_end')) for s in approved_unsigned[:5])}",
+            "recommendation": "Enforce cryptographic supervisor e-signature (approved_esign_id) on every approved timesheet per DCAA.",
+        })
+    if overdue_unapproved:
+        findings.append({
+            "id": "TIME-002", "severity": "high",
+            "title": f"{len(overdue_unapproved)} past-period timesheets remain unapproved",
+            "detail": f"Users: {', '.join(str(s.get('username')) for s in overdue_unapproved[:5])}",
+            "recommendation": "Complete employee certification and supervisor approval immediately after period close.",
+        })
+    if anomalous_hours:
+        findings.append({
+            "id": "TIME-003", "severity": "high",
+            "title": f"{len(anomalous_hours)} time entries have non-positive or >24h daily hours",
+            "detail": f"Entry IDs: {', '.join(str(e.get('id')) for e in anomalous_hours[:5])}",
+            "recommendation": "Correct or reverse invalid time entries with documented audit trail.",
+        })
+    if late_no_reason:
+        findings.append({
+            "id": "TIME-004", "severity": "medium",
+            "title": f"{len(late_no_reason)} late-entered time records lack a documented late_reason",
+            "detail": "DCAA floor-check compliance requires contemporaneous daily recording or a stated late reason.",
+            "recommendation": "Require late_reason on any time entry recorded after the work date.",
+        })
+
+    pen = sum({"critical": 25, "high": 15, "medium": 8, "low": 4}.get(f["severity"], 0) for f in findings)
+    score = max(0, 100 - pen)
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    return {
+        "pillar": "timekeeping_approval_integrity",
+        "title": "Timekeeping Certification & DCAA Floor-Check Integrity",
+        "framework": "DCAA CAM 5-900 / FAR 31.201-2 / SOX ITGC",
+        "score": score, "grade": grade,
+        "summary": {
+            "sheets_total": len(sheets),
+            "approved_unsigned": len(approved_unsigned),
+            "overdue_unapproved": len(overdue_unapproved),
+            "anomalous_hours_entries": len(anomalous_hours),
+            "late_entries_missing_reason": len(late_no_reason),
+        },
+        "findings": findings,
+        "finding_count": len(findings),
+    }
+
+
+def _render_timekeeping_approval_md(res: dict) -> str:
+    lines = [
+        f"# {res['title']}",
+        f"- **Score:** {res['score']}/100 (Grade {res['grade']})",
+        f"- **Framework:** {res['framework']}",
+        "", "## Summary",
+    ]
+    for k, v in res.get("summary", {}).items():
+        lines.append(f"- **{k}:** {v}")
+    lines.append("")
+    lines.append("## Findings")
+    if not res["findings"]:
+        lines.append("- None. Timekeeping approvals and DCAA floor-check hygiene are clean.")
+    for f in res["findings"]:
+        lines.append(f"- **[{f['severity'].upper()}] {f['id']}** — {f['title']}: {f['detail']} *(Action: {f['recommendation']})*")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/compliance/timekeeping-approval-integrity-audit")
+def api_timekeeping_approval_integrity_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    res = audit_timekeeping_approval_integrity()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_timekeeping_approval_md(res), media_type="text/markdown")
+    return JSONResponse(res)

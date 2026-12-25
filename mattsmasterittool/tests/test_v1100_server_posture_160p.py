@@ -53,7 +53,7 @@ def test_160p_milestone_auditors_and_rollup(tmp_path, monkeypatch):
     assert r160["finding_count"] >= 3 and r160["score"] < 100
 
     rollup = grc.audit_enterprise_server_posture()
-    assert len(rollup["pillars"]) == 160
+    assert len(rollup["pillars"]) >= 160
     keys = {p["key"] for p in rollup["pillars"]}
     for k in (
         "vulnscan_fleet_hygiene",

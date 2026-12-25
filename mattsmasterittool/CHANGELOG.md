@@ -6,6 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 11.5.0-beta.1 (2026-12-25) — Ed25519-Signed Milestone Release
+
+### Highlights (265 Combined Posture Domains & Pillars — 100 Network + 165 Server)
+- **165-Pillar Enterprise Server Posture Milestone (`v1130-server-posture-165p-milestone`, Pillars 161–165):**
+  - Pillar 161 — Program Management RAID & Gate Governance (`app/p4/pm.py`).
+  - Pillar 162 — Custom Report Builder PII & Export Governance (`app/p4/report_builder.py`).
+  - Pillar 163 — OCR Pipeline Integrity & Custody (`app/p4/ocr.py`).
+  - Pillar 164 — Timekeeping DCAA Approval & Floor-Check Hygiene (`app/p4/timekeep.py`).
+  - Pillar 165 — HR Offboarding & Access Revocation SLA (`app/p4/hr.py`).
+- **Firewall & Network Enterprise Suite (`v1130-fw-pqc-iiot-cloudfw-ndr-suite`):**
+  - Post-Quantum (ML-KEM) Hybrid TLS & IPsec Readiness Auditor (`POST /api/v1/network/pqc-mlkem-hybrid-tls-ipsec-readiness/audit` + `.md`).
+  - Industrial IIoT OPC-UA / MQTT Broker & Historian DMZ Auditor (`POST /api/v1/network/iiot-opcua-mqtt-broker-historian-dmz/audit` + `.md`).
+  - Cloud Egress NAT Gateway & Central FQDN Inspection Firewall Auditor (`POST /api/v1/network/cloud-egress-nat-central-inspection-fw/audit` + `.md`).
+  - Network Packet Broker (NPB), TAP & NDR Sensor Visibility Auditor (`POST /api/v1/network/npb-tap-ndr-sensor-visibility-audit/audit` + `.md`).
+- **Cumulative Milestone Rollup (`11.1.0-beta.1` → `11.5.0-beta.1`):**
+  - Added HIPAA / HITECH Security Rule & BAA ePHI Safeguards Auditor (`11.2.0-beta.1`) and PCI-DSS v4.0.1 Merchant/Service-Provider AoC & CDE Segmentation Auditor (`11.4.0-beta.1`).
+  - Added 16 new Enterprise Firewall & Network Auditors across AI/LLM/MCP Egress, Zero-Trust Microsegmentation, Protective DNS DGA, Hybrid PKI OCSP/CRL, Private 5G/CBRS, BGP Flowspec, GSLB ADC TLS Parity, DB Proxy SQL FW, NTP/NTS/PTPv2, IPv6 Dual-Stack RA-Guard, K8s Service Mesh SPIFFE mTLS, SSL VPN FIDO2 Hardening, PQC ML-KEM, IIoT OPC-UA/MQTT, Cloud Egress Central FW, and NPB/TAP/NDR Visibility.
+
 ## 11.4.0-beta.1 (2026-12-25)
 
 ### Highlights

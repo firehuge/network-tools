@@ -216,3 +216,117 @@ def person_send_it(pid: int, u=Depends(user), kind: str = Form(...), effective_d
     return go(f"/people/{pid}", f"{kind} sent to IT as {k}" if new else f"Already sent to IT as {k}")
 
 JINJA = {"hr_is_member": is_hr}
+
+
+# ── Pillar 165: HR Case SLA & Joiner/Mover/Leaver IT-Ticket Linkage ────────
+def audit_hr_case_sla_hygiene() -> dict:
+    from ..db import q as _q
+    from datetime import datetime, timezone, timedelta
+
+    now_dt = datetime.now(timezone.utc)
+    today = now_dt.strftime("%Y-%m-%d")
+    cutoff_14d = (now_dt - timedelta(days=14)).strftime("%Y-%m-%d")
+    findings = []
+
+    try:
+        cases = _q("SELECT id, case_no, category, status, assigned_hr, effective_date, it_ticket_id, updated FROM hr_cases")
+    except Exception:
+        cases = []
+
+    closed = {"closed", "resolved", "completed", "cancelled", "canceled", "done"}
+    open_cases = [c for c in cases if str(c.get("status") or "New").strip().lower() not in closed]
+    offboard_no_ticket = []
+    past_effective = []
+    unassigned = []
+    stale_open = []
+
+    for c in open_cases:
+        cat = str(c.get("category") or "").strip().lower()
+        eff = str(c.get("effective_date") or "").strip()
+        upd = str(c.get("updated") or "").strip()
+        is_offboard = any(k in cat for k in ("offboard", "terminat", "leaver", "separat", "exit"))
+        if is_offboard and eff and eff[:10] <= today and not c.get("it_ticket_id"):
+            offboard_no_ticket.append(c)
+        if eff and eff[:10] < today:
+            past_effective.append(c)
+        if not str(c.get("assigned_hr") or "").strip():
+            unassigned.append(c)
+        if upd and upd[:10] < cutoff_14d:
+            stale_open.append(c)
+
+    if offboard_no_ticket:
+        findings.append({
+            "id": "HR-001", "severity": "critical",
+            "title": f"{len(offboard_no_ticket)} offboarding/termination HR cases are past effective date with no linked IT deprovisioning ticket",
+            "detail": f"Cases: {', '.join(str(c.get('case_no') or c.get('id')) for c in offboard_no_ticket[:5])}",
+            "recommendation": "Immediately trigger IT deprovisioning tickets to revoke SSO, VPN, and privileged credentials.",
+        })
+    if past_effective:
+        findings.append({
+            "id": "HR-002", "severity": "high",
+            "title": f"{len(past_effective)} open HR lifecycle cases are past their effective date",
+            "detail": f"Cases: {', '.join(str(c.get('case_no') or c.get('id')) for c in past_effective[:5])}",
+            "recommendation": "Close completed joiner/mover/leaver cases and confirm IT access changes.",
+        })
+    if unassigned:
+        findings.append({
+            "id": "HR-003", "severity": "high",
+            "title": f"{len(unassigned)} open HR cases have no assigned HR owner",
+            "detail": f"Cases: {', '.join(str(c.get('case_no') or c.get('id')) for c in unassigned[:5])}",
+            "recommendation": "Assign an HR case owner within 24 hours of ticket intake.",
+        })
+    if stale_open:
+        findings.append({
+            "id": "HR-004", "severity": "medium",
+            "title": f"{len(stale_open)} open HR cases have had no update in >14 days",
+            "detail": f"Cases: {', '.join(str(c.get('case_no') or c.get('id')) for c in stale_open[:5])}",
+            "recommendation": "Review aged HR cases and document disposition or closure.",
+        })
+
+    pen = sum({"critical": 25, "high": 15, "medium": 8, "low": 4}.get(f["severity"], 0) for f in findings)
+    score = max(0, 100 - pen)
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    return {
+        "pillar": "hr_case_sla_hygiene",
+        "title": "HR Case SLA & Joiner/Mover/Leaver IT-Ticket Linkage",
+        "framework": "NIST PS-4 / PS-5 / SOC 2 CC6.2",
+        "score": score, "grade": grade,
+        "summary": {
+            "open_cases": len(open_cases),
+            "offboard_missing_it_ticket": len(offboard_no_ticket),
+            "past_effective_date": len(past_effective),
+            "unassigned_cases": len(unassigned),
+            "stale_open_cases": len(stale_open),
+        },
+        "findings": findings,
+        "finding_count": len(findings),
+    }
+
+
+def _render_hr_case_sla_md(res: dict) -> str:
+    lines = [
+        f"# {res['title']}",
+        f"- **Score:** {res['score']}/100 (Grade {res['grade']})",
+        f"- **Framework:** {res['framework']}",
+        "", "## Summary",
+    ]
+    for k, v in res.get("summary", {}).items():
+        lines.append(f"- **{k}:** {v}")
+    lines.append("")
+    lines.append("## Findings")
+    if not res["findings"]:
+        lines.append("- None. HR lifecycle cases and IT deprovisioning linkages are clean.")
+    for f in res["findings"]:
+        lines.append(f"- **[{f['severity'].upper()}] {f['id']}** — {f['title']}: {f['detail']} *(Action: {f['recommendation']})*")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/compliance/hr-case-sla-hygiene-audit")
+def api_hr_case_sla_hygiene_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    res = audit_hr_case_sla_hygiene()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_hr_case_sla_md(res), media_type="text/markdown")
+    return JSONResponse(res)

@@ -561,3 +561,114 @@ def portfolio_extra(ps):
     return ps
 
 JINJA = {"pm_portal_projects": portal_projects, "pm_variance": variance}
+
+
+# ── Pillar 161: Program Delivery Gates, RAID & Baseline Governance ──────────
+def audit_program_delivery_raid() -> dict:
+    from ..db import q as _q
+    from datetime import datetime, timezone
+
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    findings = []
+
+    try:
+        raid = _q("SELECT id, kind, title, owner, status, probability, impact, score, mitigation, due FROM pm_raid")
+    except Exception:
+        raid = []
+    try:
+        gates = _q("SELECT task_id, project_id, kind, status, signed_by, esign_id FROM pm_gates")
+    except Exception:
+        gates = []
+
+    closed = {"closed", "resolved", "mitigated", "done", "completed"}
+    open_raid = [r for r in raid if str(r.get("status") or "Open").strip().lower() not in closed]
+    crit_unmitigated = [
+        r for r in open_raid
+        if (int(r.get("score") or (int(r.get("probability") or 3) * int(r.get("impact") or 3))) >= 15)
+        and not str(r.get("mitigation") or "").strip()
+    ]
+    overdue_raid = [r for r in open_raid if str(r.get("due") or "").strip() and str(r.get("due"))[:10] < today]
+    unowned_raid = [r for r in open_raid if not str(r.get("owner") or "").strip()]
+    unsigned_approved_gates = [
+        g for g in gates
+        if str(g.get("status") or "").strip().lower() in ("approved", "passed", "closed", "complete")
+        and (not str(g.get("signed_by") or "").strip() or not g.get("esign_id"))
+    ]
+
+    if crit_unmitigated:
+        findings.append({
+            "id": "PM-001", "severity": "critical",
+            "title": f"{len(crit_unmitigated)} high-severity RAID risks/issues (score >= 15) lack a mitigation plan",
+            "detail": f"Items: {', '.join(str(r.get('title') or r.get('id')) for r in crit_unmitigated[:5])}",
+            "recommendation": "Document concrete mitigation plans and contingency owners for all critical RAID entries.",
+        })
+    if overdue_raid:
+        findings.append({
+            "id": "PM-002", "severity": "high",
+            "title": f"{len(overdue_raid)} open RAID items are past their target due date",
+            "detail": f"Overdue: {', '.join(str(r.get('title') or r.get('id')) for r in overdue_raid[:5])}",
+            "recommendation": "Escalate overdue RAID actions during weekly program governance reviews.",
+        })
+    if unsigned_approved_gates:
+        findings.append({
+            "id": "PM-003", "severity": "high",
+            "title": f"{len(unsigned_approved_gates)} approved/closed stage gates lack cryptographic e-signature attribution",
+            "detail": f"Gate task IDs: {', '.join(str(g.get('task_id')) for g in unsigned_approved_gates[:5])}",
+            "recommendation": "Require signed_by and esign_id on every stage-gate approval for audit defensibility.",
+        })
+    if unowned_raid:
+        findings.append({
+            "id": "PM-004", "severity": "medium",
+            "title": f"{len(unowned_raid)} open RAID items have no assigned owner",
+            "detail": f"Items: {', '.join(str(r.get('title') or r.get('id')) for r in unowned_raid[:5])}",
+            "recommendation": "Assign a named owner to every active risk, assumption, issue, and dependency.",
+        })
+
+    pen = sum({"critical": 25, "high": 15, "medium": 8, "low": 4}.get(f["severity"], 0) for f in findings)
+    score = max(0, 100 - pen)
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    return {
+        "pillar": "program_delivery_raid",
+        "title": "Program Delivery Gates, RAID & Baseline Governance",
+        "framework": "PMI PMBOK / ISO 21502 / GovCon Program Control",
+        "score": score, "grade": grade,
+        "summary": {
+            "open_raid_items": len(open_raid),
+            "critical_unmitigated_raid": len(crit_unmitigated),
+            "overdue_raid_items": len(overdue_raid),
+            "unowned_raid_items": len(unowned_raid),
+            "gates_total": len(gates),
+            "unsigned_approved_gates": len(unsigned_approved_gates),
+        },
+        "findings": findings,
+        "finding_count": len(findings),
+    }
+
+
+def _render_program_delivery_raid_md(res: dict) -> str:
+    lines = [
+        f"# {res['title']}",
+        f"- **Score:** {res['score']}/100 (Grade {res['grade']})",
+        f"- **Framework:** {res['framework']}",
+        "", "## Summary",
+    ]
+    for k, v in res.get("summary", {}).items():
+        lines.append(f"- **{k}:** {v}")
+    lines.append("")
+    lines.append("## Findings")
+    if not res["findings"]:
+        lines.append("- None. Program RAID and stage-gate governance is clean.")
+    for f in res["findings"]:
+        lines.append(f"- **[{f['severity'].upper()}] {f['id']}** — {f['title']}: {f['detail']} *(Action: {f['recommendation']})*")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/compliance/program-delivery-raid-audit")
+def api_program_delivery_raid_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    res = audit_program_delivery_raid()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_program_delivery_raid_md(res), media_type="text/markdown")
+    return JSONResponse(res)

@@ -1787,3 +1787,115 @@ def api_delete_saved_report(request: Request, rid: int):
         raise apiq.ApiError(403, "forbidden", "Only the report creator or an Admin may delete this report")
     delete_saved_report(rid, int(rec["org_id"]))
     return {"deleted": True, "id": int(rid)}
+
+
+# ── Pillar 162: Custom Report Builder Governance & PII Guardrails ──────────
+def audit_custom_report_builder() -> dict:
+    from ..db import q as _q
+    from datetime import datetime, timezone, timedelta
+
+    cutoff_180d = (datetime.now(timezone.utc) - timedelta(days=180)).strftime("%Y-%m-%d")
+    findings = []
+    try:
+        reports = _q("SELECT id, name, base_entity, columns_json, visibility, allowed_roles_json, created_by, updated_at FROM custom_reports")
+    except Exception:
+        reports = []
+
+    sensitive_entities = {"users", "people", "hr_cases", "credentials", "secrets", "pam_checkouts", "audit_log"}
+    broad_vis = {"public", "org", "shared", "all", "everyone"}
+
+    sensitive_broad = []
+    unrestricted_shared = []
+    stale_reports = []
+    empty_cols = []
+    for r in reports:
+        vis = str(r.get("visibility") or "private").strip().lower()
+        ent = str(r.get("base_entity") or "").strip().lower()
+        roles = str(r.get("allowed_roles_json") or "[]").strip()
+        cols = str(r.get("columns_json") or "[]").strip()
+        upd = str(r.get("updated_at") or "")
+        if vis in broad_vis and ent in sensitive_entities:
+            sensitive_broad.append(r)
+        if vis in broad_vis and roles in ("", "[]", "null"):
+            unrestricted_shared.append(r)
+        if upd and upd[:10] < cutoff_180d:
+            stale_reports.append(r)
+        if cols in ("", "[]", "null"):
+            empty_cols.append(r)
+
+    if sensitive_broad:
+        findings.append({
+            "id": "RBLD-001", "severity": "critical",
+            "title": f"{len(sensitive_broad)} custom reports expose sensitive PII/credential entities with broad visibility",
+            "detail": f"Reports: {', '.join(str(r.get('name') or r.get('id')) for r in sensitive_broad[:5])}",
+            "recommendation": "Restrict sensitive-entity custom reports to private visibility or explicit least-privilege roles.",
+        })
+    if unrestricted_shared:
+        findings.append({
+            "id": "RBLD-002", "severity": "high",
+            "title": f"{len(unrestricted_shared)} shared/public custom reports have no allowed_roles restriction",
+            "detail": f"Reports: {', '.join(str(r.get('name') or r.get('id')) for r in unrestricted_shared[:5])}",
+            "recommendation": "Define explicit allowed_roles_json on every non-private custom report.",
+        })
+    if stale_reports:
+        findings.append({
+            "id": "RBLD-003", "severity": "low",
+            "title": f"{len(stale_reports)} custom reports have not been reviewed or updated in >180 days",
+            "detail": f"Reports: {', '.join(str(r.get('name') or r.get('id')) for r in stale_reports[:5])}",
+            "recommendation": "Archive or recertify stale custom reports semi-annually.",
+        })
+    if empty_cols:
+        findings.append({
+            "id": "RBLD-004", "severity": "low",
+            "title": f"{len(empty_cols)} custom reports define zero explicit output columns",
+            "detail": f"Reports: {', '.join(str(r.get('name') or r.get('id')) for r in empty_cols[:5])}",
+            "recommendation": "Specify explicit column projections to prevent accidental field leakage.",
+        })
+
+    pen = sum({"critical": 25, "high": 15, "medium": 8, "low": 4}.get(f["severity"], 0) for f in findings)
+    score = max(0, 100 - pen)
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    return {
+        "pillar": "custom_report_builder",
+        "title": "Custom Report Builder Governance & PII Guardrails",
+        "framework": "NIST AC-3 / PT-2 / SOC 2 CC6.1",
+        "score": score, "grade": grade,
+        "summary": {
+            "reports_total": len(reports),
+            "sensitive_broad_reports": len(sensitive_broad),
+            "unrestricted_shared_reports": len(unrestricted_shared),
+            "stale_reports": len(stale_reports),
+            "empty_column_reports": len(empty_cols),
+        },
+        "findings": findings,
+        "finding_count": len(findings),
+    }
+
+
+def _render_custom_report_builder_md(res: dict) -> str:
+    lines = [
+        f"# {res['title']}",
+        f"- **Score:** {res['score']}/100 (Grade {res['grade']})",
+        f"- **Framework:** {res['framework']}",
+        "", "## Summary",
+    ]
+    for k, v in res.get("summary", {}).items():
+        lines.append(f"- **{k}:** {v}")
+    lines.append("")
+    lines.append("## Findings")
+    if not res["findings"]:
+        lines.append("- None. Custom report access controls are clean.")
+    for f in res["findings"]:
+        lines.append(f"- **[{f['severity'].upper()}] {f['id']}** — {f['title']}: {f['detail']} *(Action: {f['recommendation']})*")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/compliance/custom-report-builder-audit")
+def api_custom_report_builder_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    res = audit_custom_report_builder()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_custom_report_builder_md(res), media_type="text/markdown")
+    return JSONResponse(res)

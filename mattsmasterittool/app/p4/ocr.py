@@ -541,3 +541,101 @@ def r_stv_run(aid: int, pk: int, u=Depends(user)):
         if queue_stv(r["id"], u["username"], force=True): n += 1
     if n and os.environ.get("MMIT_OCR_NO_THREAD") != "1": kick()
     audit(u, f"ocr: stv re-run asset={aid} control={pk} files={n}"); return _go(f"/ocr/stv/{aid}/{pk}", f"{n} file(s) queued")
+
+
+# ── Pillar 163: Document OCR Pipeline & Evidence Verification Hygiene ───────
+def audit_ocr_pipeline_integrity() -> dict:
+    from ..db import q as _q
+
+    findings = []
+    try:
+        results = _q("SELECT id, src_kind, src_id, state, reason FROM ocr_results")
+    except Exception:
+        results = []
+    try:
+        support = _q("SELECT id, subject_kind, subject_ref, inputs_sha256, verdict FROM ocr_support")
+    except Exception:
+        support = []
+
+    failed_jobs = [r for r in results if str(r.get("state") or "").lower() in ("failed", "error")]
+    pending_jobs = [r for r in results if str(r.get("state") or "").lower() in ("pending", "queued")]
+    failed_verdicts = [s for s in support if str(s.get("verdict") or "").lower() in ("fail", "failed", "mismatch", "invalid")]
+    missing_hashes = [s for s in support if not str(s.get("inputs_sha256") or "").strip()]
+
+    if failed_verdicts:
+        findings.append({
+            "id": "OCR-001", "severity": "high",
+            "title": f"{len(failed_verdicts)} OCR evidence verification checks returned fail/mismatch",
+            "detail": f"Subjects: {', '.join(str(s.get('subject_ref') or s.get('id')) for s in failed_verdicts[:5])}",
+            "recommendation": "Re-verify mismatched OCR evidence artifacts manually before audit submission.",
+        })
+    if failed_jobs:
+        findings.append({
+            "id": "OCR-002", "severity": "high",
+            "title": f"{len(failed_jobs)} document OCR extraction jobs failed",
+            "detail": f"Sources: {', '.join(str(r.get('src_kind')) + ':' + str(r.get('src_id')) for r in failed_jobs[:5])}",
+            "recommendation": "Inspect unreadable PDFs/images and re-run OCR extraction.",
+        })
+    if missing_hashes:
+        findings.append({
+            "id": "OCR-003", "severity": "medium",
+            "title": f"{len(missing_hashes)} OCR support records lack SHA-256 input custody hashes",
+            "detail": f"Support IDs: {', '.join(str(s.get('id')) for s in missing_hashes[:5])}",
+            "recommendation": "Record inputs_sha256 on every OCR evidence check for chain-of-custody integrity.",
+        })
+    if pending_jobs:
+        findings.append({
+            "id": "OCR-004", "severity": "low",
+            "title": f"{len(pending_jobs)} OCR extraction jobs remain pending/queued",
+            "detail": "Backlogged OCR jobs delay automated evidence classification.",
+            "recommendation": "Verify OCR worker health and drain queued extraction jobs.",
+        })
+
+    pen = sum({"critical": 25, "high": 15, "medium": 8, "low": 4}.get(f["severity"], 0) for f in findings)
+    score = max(0, 100 - pen)
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    return {
+        "pillar": "ocr_pipeline_integrity",
+        "title": "Document OCR Pipeline & Evidence Verification Hygiene",
+        "framework": "NIST AU-9 / SOC 2 CC7.2 / Evidence Integrity",
+        "score": score, "grade": grade,
+        "summary": {
+            "ocr_results_total": len(results),
+            "failed_ocr_jobs": len(failed_jobs),
+            "pending_ocr_jobs": len(pending_jobs),
+            "support_checks_total": len(support),
+            "failed_verdicts": len(failed_verdicts),
+            "missing_input_hashes": len(missing_hashes),
+        },
+        "findings": findings,
+        "finding_count": len(findings),
+    }
+
+
+def _render_ocr_pipeline_integrity_md(res: dict) -> str:
+    lines = [
+        f"# {res['title']}",
+        f"- **Score:** {res['score']}/100 (Grade {res['grade']})",
+        f"- **Framework:** {res['framework']}",
+        "", "## Summary",
+    ]
+    for k, v in res.get("summary", {}).items():
+        lines.append(f"- **{k}:** {v}")
+    lines.append("")
+    lines.append("## Findings")
+    if not res["findings"]:
+        lines.append("- None. OCR pipeline and evidence verification records are clean.")
+    for f in res["findings"]:
+        lines.append(f"- **[{f['severity'].upper()}] {f['id']}** — {f['title']}: {f['detail']} *(Action: {f['recommendation']})*")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/compliance/ocr-pipeline-integrity-audit")
+def api_ocr_pipeline_integrity_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    res = audit_ocr_pipeline_integrity()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_ocr_pipeline_integrity_md(res), media_type="text/markdown")
+    return JSONResponse(res)
