@@ -46138,7 +46138,7 @@
             "bearer": []
           }
         ],
-        "summary": "Unified Enterprise & GovCon Go-Live Certification Pack & Executive Evidence Manifest across 8 readiness pillars, refreshed for the 3.0.0-beta.1 suite, the Ed25519-signed 5.0.0-beta.1 v5 milestone and the 6.5.0-beta.1 v6 milestone, refreshed for the Ed25519-signed 8.0.0-beta.1 v7 milestone (JSON or Markdown)",
+        "summary": "Unified Enterprise & GovCon Go-Live Certification Pack & Executive Evidence Manifest across 8 readiness pillars, refreshed for the 3.0.0-beta.1 suite, the Ed25519-signed 5.0.0-beta.1 v5 milestone and the 6.5.0-beta.1 v6 milestone, refreshed for the Ed25519-signed 8.0.0-beta.1 v7 milestone and the Ed25519-signed 9.5.0-beta.1 v8 milestone, with live Section 508 / VPAT 2.5, GSA MAS PRC / MFC / IFF, NARA M-23-07 / FOIA and cloud exit portability rollups (JSON or Markdown)",
         "tags": [
           "Executive"
         ]
@@ -61649,6 +61649,113 @@
         ]
       }
     },
+    "/api/v1/network/anycast-ddos-scrubbing-gre-return/audit": {
+      "post": {
+        "description": "Evaluates enterprise Anycast BGP DDoS scrubbing and clean-pipe return controls against NIST SC-5 and CISA DDoS Guidance.",
+        "operationId": "auditAnycastDdosScrubbingGreReturn",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "always_on_or_auto_bgp": {
+                      "description": "Always-on scrubbing or <60s automated BGP/Flowspec diversion active",
+                      "type": "boolean"
+                    },
+                    "ddos_telemetry_siem": {
+                      "description": "Scrubbing mitigation triggers, drop volumes and BGP events streamed to SIEM",
+                      "type": "boolean"
+                    },
+                    "edge_prefix": {
+                      "description": "Protected public prefix or edge ASN profile",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "Identified Anycast BGP DDoS scrubbing findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "gre_ipsec_redundant_mss": {
+                      "description": "Dual-PoP clean-pipe GRE/IPsec return tunnels enforce MSS/MTU clamping",
+                      "type": "boolean"
+                    },
+                    "origin_ip_bypass_blocked": {
+                      "description": "Edge router ACLs drop non-scrubbing direct-to-origin bypass traffic",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "rpki_loa_scrubbing_aligned": {
+                      "description": "RPKI ROAs and provider LOAs authorize scrubbing-center ASN announcements",
+                      "type": "boolean"
+                    },
+                    "scrubbing_provider": {
+                      "description": "Provider (Cloudflare Magic Transit, Akamai Prolexic, Radware, Arbor)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Anycast BGP DDoS scrubbing for auto-diversion, origin bypass ACLs, redundant GRE/IPsec return tunnels & RPKI ROAs",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/anycast-gslb-resilience/audit": {
       "post": {
         "description": "Audits F5 BIG-IP DNS/GTM, Route 53, Cloudflare, and Anycast BGP edges for multi-POP health withdrawal, low failover TTLs (<=60s), encrypted iQuery/MEP sync & DNSSEC, DDoS scrubbing/FlowSpec, split-brain quorum, and SIEM failover logging.",
@@ -75863,6 +75970,113 @@
         ]
       }
     },
+    "/api/v1/network/mft-as2-sftp-dmz-dlp-gateway/audit": {
+      "post": {
+        "description": "Evaluates enterprise managed file transfer DMZ proxy and DLP controls against NIST SC-7/SC-8 and PCI-DSS v4.0.1.",
+        "operationId": "auditMftAs2SftpDmzDlpGateway",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "dual_tier_dmz_proxy_only": {
+                      "description": "DMZ hosts stateless reverse proxy only; MFT app/DB/files stay in internal tier",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified MFT / AS2 / SFTP DMZ perimeter findings",
+                      "type": "string"
+                    },
+                    "fips_tls13_ssh_key_only": {
+                      "description": "Enforces TLS 1.3 / FIPS ciphers and SSH key-only auth (zero FTP/cleartext)",
+                      "type": "boolean"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "inline_icap_av_dlp_scan": {
+                      "description": "Uploaded/downloaded B2B payloads undergo inline ICAP AV + DLP inspection",
+                      "type": "boolean"
+                    },
+                    "mft_audit_logs_siem": {
+                      "description": "Partner logins, file hashes and admin config edits streamed to SIEM",
+                      "type": "boolean"
+                    },
+                    "mft_gateway": {
+                      "description": "Enterprise MFT / AS2 / SFTP gateway identifier",
+                      "type": "string"
+                    },
+                    "mft_platform": {
+                      "description": "Platform (GoAnywhere Gateway, Axway SecureTransport, AWS Transfer Family)",
+                      "type": "string"
+                    },
+                    "partner_ip_allowlist_locked": {
+                      "description": "External SFTP/AS2/HTTPS ports restricted to approved B2B partner CIDRs",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit MFT/AS2/SFTP gateways for dual-tier DMZ proxy isolation, FIPS TLS 1.3/SSH key-only auth, inline ICAP AV/DLP & partner IP ACLs",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/mft-sftp-as2-gateway/audit": {
       "post": {
         "description": "Evaluates Managed File Transfer perimeter security against CISA MFT guidance and PCI-DSS 4.0 Req 4.2.",
@@ -79349,6 +79563,113 @@
           }
         ],
         "summary": "Audit PCI-DSS CDE and payment HSM enclaves for stateful isolation, zero direct internet, switch mTLS & OOB HSM admin",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/physical-security-cctv-badge-iot-vlan/audit": {
+      "post": {
+        "description": "Evaluates physical-security camera and badge-access network segmentation against NIST SP 800-82 and NDAA Sec 889.",
+        "operationId": "auditPhysicalSecurityCctvBadgeIotVlan",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "dedicated_l3_fw_vlan": {
+                      "description": "Cameras and badge controllers isolated on dedicated L3-firewalled VLAN",
+                      "type": "boolean"
+                    },
+                    "exposed_poe_8021x_macsec": {
+                      "description": "Exterior/lobby PoE jacks enforce 802.1X/MACsec + sticky port-security",
+                      "type": "boolean"
+                    },
+                    "facility_zone": {
+                      "description": "Facility physical-security VLAN or PoE zone",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "Identified physical-security CCTV/Badge/IoT network findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "outbound_p2p_cloud_blocked": {
+                      "description": "Default-deny outbound internet blocks unauthorized P2P/STUN camera relays",
+                      "type": "boolean"
+                    },
+                    "port_tamper_alerts_siem": {
+                      "description": "Link-down/MAC-spoof tamper events on exterior PoE jacks alerted in SIEM",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "rtsp_onvif_tls_encrypted": {
+                      "description": "RTSP/ONVIF video feeds and badge-controller links enforce TLS encryption",
+                      "type": "boolean"
+                    },
+                    "system_stack": {
+                      "description": "Systems (Axis/Genetec VMS, LenelS2 Badge, Verkada, BACnet)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit physical security (CCTV/badge/PoE IoT) networks for dedicated L3 VLANs, exterior PoE 802.1X/MACsec, blocked P2P relays & TLS feeds",
         "tags": [
           "Firewall"
         ]
@@ -83249,6 +83570,113 @@
           }
         ],
         "summary": "Compute NIST SP 800-41 Rev 1 firewall policy compliance scorecard across all adapters",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/saas-casb-tenant-restriction-headers/audit": {
+      "post": {
+        "description": "Evaluates enterprise SaaS CASB and tenant-restriction egress controls against NIST SC-7/AC-4 and CISA Cloud Reference.",
+        "operationId": "auditSaasCasbTenantRestrictionHeaders",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "api_casb_public_link_remediate": {
+                      "description": "API-mode CASB auto-revokes public/anyone-with-link shares on sensitive files",
+                      "type": "boolean"
+                    },
+                    "casb_platform": {
+                      "description": "Platform (Netskope, Zscaler CASB, Palo Alto Prisma Access, Cloudflare Gateway)",
+                      "type": "string"
+                    },
+                    "egress_policy": {
+                      "description": "SWG / NGFW SaaS egress policy profile",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "Identified SaaS CASB & tenant-restriction findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "saas_tls_decrypt_active": {
+                      "description": "Inline TLS decryption enabled for sanctioned SaaS & personal webmail",
+                      "type": "boolean"
+                    },
+                    "shadow_it_alerts_siem": {
+                      "description": "Blocked personal-tenant logins and DLP upload blocks streamed to SIEM",
+                      "type": "boolean"
+                    },
+                    "shadow_storage_genai_blocked": {
+                      "description": "Unsanctioned file-sharing and unapproved GenAI upload portals blocked",
+                      "type": "boolean"
+                    },
+                    "tenant_restriction_headers": {
+                      "description": "Injects Restrict-Access-To-Tenants / X-GoogApps-Allowed-Domains headers",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit SWG/CASB egress policies for SaaS tenant-restriction HTTP headers, TLS inspection, shadow-storage/GenAI blocks & API public-link remediation",
         "tags": [
           "Firewall"
         ]

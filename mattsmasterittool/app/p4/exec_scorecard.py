@@ -23,6 +23,7 @@ REFRESH_MILESTONE = "3.0.0-beta.1"
 V5_MILESTONE = "5.0.0-beta.1"
 V6_MILESTONE = "6.5.0-beta.1"
 V7_MILESTONE = "8.0.0-beta.1"
+V8_MILESTONE = "9.5.0-beta.1"
 CERT_PACK_VERSION = "v6"
 DEFAULT_ORG_LABEL = "MMIT Enterprise"
 BT = chr(96)
@@ -1743,6 +1744,218 @@ def v7_milestone_metrics(today=None):
     }
 
 
+
+V8_TABLES = (
+    "k_section508_vpat_products", "k_gsa_prc_pricing_schedules", "k_nara_foia_record_schedules",
+    "k_cloud_exit_portability_plans",
+)
+V8_GOVERNANCE_ENDPOINTS = (
+    "GET /api/v1/contracts/section508-vpat-accessibility-audit",
+    "GET /api/v1/contracts/gsa-prc-mfc-pricing-audit",
+    "GET /api/v1/contracts/nara-foia-records-governance-audit",    "GET /api/v1/contracts/cloud-exit-portability-audit",
+)
+_V8_STALE_DAYS = 365
+
+
+def _v8_age_days(v, today):
+    d = _date(v)
+    return None if d is None else (today - d).days
+
+
+def v8_milestone_metrics(today=None):
+    """Live post-8.5.0 GovCon & Enterprise metrics: Section 508 / VPAT, GSA PRC / MFC / IFF, NARA / FOIA and cloud exit portability."""
+    today = today or dt.date.today()
+    s508 = _static_rows(
+        "SELECT acr_published, acr_last_tested_date, critical_a11y_defects, serious_a11y_defects, automated_scan_pass_pct, "
+        "manual_screen_reader_tested, keyboard_only_navigable, remediation_roadmap_approved, far_39203_exception_approved, status "
+        "FROM k_section508_vpat_products"
+    )
+    gsa = _static_rows(
+        "SELECT vehicle_type, tdr_enrolled, gsa_net_discount_pct, boa_tracking_discount_pct, max_commercial_discount_pct, "
+        "annual_schedule_sales_usd, iff_remitted_pct, iff_days_past_due, csp_last_certified_date, gsa_advantage_catalog_synced, "
+        "epa_mod_pending_days, status FROM k_gsa_prc_pricing_schedules"
+    )
+    nara = _static_rows(
+        "SELECT regime_type, electronic_managed_pct, worm_immutable_enabled, retention_years, required_retention_years, "
+        "metadata_schema_compliant, legal_hold_override_verified, overdue_disposition_items, open_foia_dsr_requests, "
+        "overdue_foia_dsr_requests, avg_response_days, last_audit_date, status FROM k_nara_foia_record_schedules"
+    )
+    exit_present = _table_present("k_cloud_exit_portability_plans")
+    exits = _static_rows(
+        "SELECT exit_plan_documented, last_exit_drill_date, data_export_open_format, iac_portable_pct, proprietary_lockin_pct, "
+        "stored_data_tb, estimated_egress_cost_usd, contractual_transition_days, estimated_migration_days, "
+        "egress_waiver_clause_present, status FROM k_cloud_exit_portability_plans"
+    ) if exit_present else []
+
+    a_missing_acr = a_crit = a_serious = a_keyboard = a_stale = a_scan = a_sr = a_gaps = 0
+    for r in s508:
+        exception = _flag(r.get("far_39203_exception_approved")) == 1
+        missing = _flag(r.get("acr_published"), 1) == 0 and not exception
+        crit = _f(r.get("critical_a11y_defects")) > 0
+        serious = _f(r.get("serious_a11y_defects")) > 0
+        keyboard = _flag(r.get("keyboard_only_navigable"), 1) == 0
+        age = _v8_age_days(r.get("acr_last_tested_date"), today)
+        stale = age is None or age > _V8_STALE_DAYS
+        scan = _f(r.get("automated_scan_pass_pct")) < 90.0
+        sr = _flag(r.get("manual_screen_reader_tested"), 1) == 0
+        a_missing_acr += missing
+        a_crit += crit
+        a_serious += serious
+        a_keyboard += keyboard
+        a_stale += stale
+        a_scan += scan
+        a_sr += sr
+        a_gaps += 1 if (missing or crit or serious or keyboard or stale or scan or sr) else 0
+
+    g_prc = g_iff_rate = g_iff_due = g_tdr = g_mas = g_unsynced = g_csp = g_gaps = 0
+    g_sales = g_clawback = 0.0
+    for r in gsa:
+        vehicle = str(r.get("vehicle_type") or "").strip().lower()
+        is_mas = vehicle.startswith("gsa_mas")
+        tdr = _flag(r.get("tdr_enrolled")) == 1
+        boa = _f(r.get("boa_tracking_discount_pct"))
+        commercial = _f(r.get("max_commercial_discount_pct"))
+        sales = max(0.0, _f(r.get("annual_schedule_sales_usd")))
+        prc = (not tdr) and commercial > boa
+        iff_rate = is_mas and _f(r.get("iff_remitted_pct")) < 0.75
+        iff_due = is_mas and _f(r.get("iff_days_past_due")) > 0
+        unsynced = _flag(r.get("gsa_advantage_catalog_synced"), 1) == 0
+        age = _v8_age_days(r.get("csp_last_certified_date"), today)
+        csp = (not tdr) and (age is None or age > _V8_STALE_DAYS)
+        trail = _f(r.get("gsa_net_discount_pct")) < boa
+        g_mas += is_mas
+        g_tdr += tdr
+        g_prc += prc
+        g_iff_rate += iff_rate
+        g_iff_due += iff_due
+        g_unsynced += unsynced
+        g_csp += csp
+        g_sales += sales
+        if prc:
+            g_clawback += sales * (commercial - boa) / 100.0
+        g_gaps += 1 if (prc or iff_rate or iff_due or unsynced or csp or trail) else 0
+
+    n_worm = n_short = n_meta = n_hold = n_elec = n_overdue_sched = n_slow = n_gaps = 0
+    n_open = n_overdue = n_disp = 0
+    for r in nara:
+        worm = _flag(r.get("worm_immutable_enabled"), 1) == 0
+        short = _f(r.get("retention_years")) < _f(r.get("required_retention_years"))
+        meta = _flag(r.get("metadata_schema_compliant"), 1) == 0
+        hold = _flag(r.get("legal_hold_override_verified"), 1) == 0
+        elec = _f(r.get("electronic_managed_pct")) < 95.0
+        overdue = _f(r.get("overdue_foia_dsr_requests"))
+        slow = _f(r.get("avg_response_days")) > 20.0
+        n_worm += worm
+        n_short += short
+        n_meta += meta
+        n_hold += hold
+        n_elec += elec
+        n_overdue_sched += overdue > 0
+        n_slow += slow
+        n_open += int(_f(r.get("open_foia_dsr_requests")))
+        n_overdue += int(overdue)
+        n_disp += int(_f(r.get("overdue_disposition_items")))
+        n_gaps += 1 if (worm or short or meta or hold or elec or overdue > 0 or slow) else 0
+
+    x_nodoc = x_closed = x_stale = x_lockin = x_iac = x_deficit = x_shock = x_gaps = 0
+    x_tb = x_egress = 0.0
+    for r in exits:
+        nodoc = _flag(r.get("exit_plan_documented"), 1) == 0
+        closed = _flag(r.get("data_export_open_format"), 1) == 0
+        age = _v8_age_days(r.get("last_exit_drill_date"), today)
+        stale = age is None or age > _V8_STALE_DAYS
+        lockin = _f(r.get("proprietary_lockin_pct")) >= 60.0
+        iac = _f(r.get("iac_portable_pct")) < 70.0
+        deficit = _f(r.get("estimated_migration_days")) > _f(r.get("contractual_transition_days"))
+        egress = max(0.0, _f(r.get("estimated_egress_cost_usd")))
+        shock = egress >= 250000.0 and _flag(r.get("egress_waiver_clause_present")) == 0
+        x_nodoc += nodoc
+        x_closed += closed
+        x_stale += stale
+        x_lockin += lockin
+        x_iac += iac
+        x_deficit += deficit
+        x_shock += shock
+        x_tb += max(0.0, _f(r.get("stored_data_tb")))
+        x_egress += egress
+        x_gaps += 1 if (nodoc or closed or stale or lockin or iac or deficit or shock) else 0
+
+    net = _network_posture_domains()
+    srv = _server_posture_pillars()
+    listed = {a["endpoint"] for a in ATTESTATION_MANIFEST}
+    domains = [
+        {"domain": "Section 508 (36 CFR Part 1194) / WCAG 2.2 AA & VPAT 2.5 / ACR Accessibility",
+         "table": V8_TABLES[0], "endpoint": V8_GOVERNANCE_ENDPOINTS[0],
+         "table_present": _table_present(V8_TABLES[0]), "records": len(s508), "gaps": a_gaps},
+        {"domain": "GSA MAS Price Reductions Clause (GSAR 552.238-81 / PRC), MFC, IFF (0.75%) & TDR",
+         "table": V8_TABLES[1], "endpoint": V8_GOVERNANCE_ENDPOINTS[1],
+         "table_present": _table_present(V8_TABLES[1]), "records": len(gsa), "gaps": g_gaps},
+        {"domain": "NARA M-23-07 / 36 CFR 1236, SEC 17a-4 WORM Electronic Records & FOIA / DSR SLA",
+         "table": V8_TABLES[2], "endpoint": V8_GOVERNANCE_ENDPOINTS[2],
+         "table_present": _table_present(V8_TABLES[2]), "records": len(nara), "gaps": n_gaps},
+        {"domain": "Enterprise & Federal Cloud Exit Strategy, DORA Art. 28/30 ICT Portability & Vendor Lock-In",
+         "table": V8_TABLES[3], "endpoint": V8_GOVERNANCE_ENDPOINTS[3],
+         "table_present": exit_present, "records": len(exits), "gaps": x_gaps},
+    ]
+    return {
+        "v8_milestone": V8_MILESTONE,
+        "cert_pack_version": "v8",
+        "section508_vpat_products": len(s508),
+        "section508_missing_published_acr": a_missing_acr,
+        "section508_critical_defect_products": a_crit,
+        "section508_serious_defect_products": a_serious,
+        "section508_keyboard_navigation_failures": a_keyboard,
+        "section508_acr_evidence_missing_or_stale": a_stale,
+        "section508_scan_below_threshold": a_scan,
+        "section508_screen_reader_test_missing": a_sr,
+        "section508_vpat_gaps": a_gaps,
+        "gsa_prc_pricing_schedules": len(gsa),
+        "gsa_mas_schedules": g_mas,
+        "gsa_tdr_enrolled_schedules": g_tdr,
+        "gsa_annual_schedule_sales_usd": round(g_sales, 2),
+        "gsa_prc_breaches": g_prc,
+        "gsa_prc_estimated_rebate_exposure_usd": round(g_clawback, 2),
+        "gsa_iff_below_statutory_rate": g_iff_rate,
+        "gsa_iff_past_due_schedules": g_iff_due,
+        "gsa_catalog_out_of_sync": g_unsynced,
+        "gsa_csp_certification_missing_or_stale": g_csp,
+        "gsa_prc_gaps": g_gaps,
+        "nara_foia_record_schedules": len(nara),
+        "nara_worm_immutability_disabled": n_worm,
+        "nara_retention_shortfalls": n_short,
+        "nara_metadata_schema_gaps": n_meta,
+        "nara_legal_hold_unverified": n_hold,
+        "nara_electronic_records_below_threshold": n_elec,
+        "nara_schedules_with_overdue_foia_dsr": n_overdue_sched,
+        "nara_open_foia_dsr_requests": n_open,
+        "nara_overdue_foia_dsr_requests": n_overdue,
+        "nara_overdue_disposition_items": n_disp,
+        "nara_slow_response_schedules": n_slow,
+        "nara_foia_gaps": n_gaps,
+        "cloud_exit_portability_table_present": exit_present,
+        "cloud_exit_portability_plans": len(exits),
+        "cloud_exit_plans_not_documented": x_nodoc,
+        "cloud_exit_proprietary_export_plans": x_closed,
+        "cloud_exit_drill_missing_or_stale": x_stale,
+        "cloud_exit_high_lockin_plans": x_lockin,
+        "cloud_exit_low_iac_portability_plans": x_iac,
+        "cloud_exit_transition_window_deficits": x_deficit,
+        "cloud_exit_unhedged_egress_cost_shock_plans": x_shock,
+        "cloud_exit_stored_data_tb": round(x_tb, 2),
+        "cloud_exit_estimated_egress_cost_usd": round(x_egress, 2),
+        "cloud_exit_portability_gaps": x_gaps,
+        "domains": domains,
+        "governance_records_total": len(s508) + len(gsa) + len(nara) + len(exits),
+        "governance_gaps_total": a_gaps + g_gaps + n_gaps + x_gaps,
+        "governance_endpoints": list(V8_GOVERNANCE_ENDPOINTS),
+        "governance_endpoints_in_catalog": sum(1 for e in V8_GOVERNANCE_ENDPOINTS if e in listed),
+        "network_posture_domains": net,
+        "server_posture_pillars": srv,
+        "combined_posture_domains_and_pillars": net + srv,
+        "posture_scale_label": f"{net + srv} Combined Posture Domains & Pillars ({net} Network + {srv} Server)",
+        "attestation_endpoints": len(ATTESTATION_MANIFEST),
+    }
+
 def build_enterprise_certification_pack(org_label=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -1763,6 +1976,7 @@ def build_enterprise_certification_pack(org_label=None):
     v5 = v5_milestone_metrics()
     v6 = v6_milestone_metrics()
     v7 = v7_milestone_metrics(today)
+    v8 = v8_milestone_metrics()
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -1806,6 +2020,7 @@ def build_enterprise_certification_pack(org_label=None):
         "v5_milestone": V5_MILESTONE,
         "v6_milestone": V6_MILESTONE,
         "v7_milestone": V7_MILESTONE,
+        "v8_milestone": V8_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -1829,6 +2044,27 @@ def build_enterprise_certification_pack(org_label=None):
         "v5_milestone_metrics": v5,
         "v6_milestone_metrics": v6,
         "v7_milestone_metrics": v7,
+        "v8_milestone_metrics": v8,
+        "v8_summary": {
+            "v8_milestone": V8_MILESTONE,
+            "cert_pack_version": "v8",
+            "governance_pillars": [d["domain"] for d in v8["domains"]],
+            "governance_records_total": v8["governance_records_total"],
+            "governance_gaps_total": v8["governance_gaps_total"],
+            "section508_vpat_products": v8["section508_vpat_products"],
+            "section508_vpat_gaps": v8["section508_vpat_gaps"],
+            "gsa_prc_pricing_schedules": v8["gsa_prc_pricing_schedules"],
+            "gsa_prc_gaps": v8["gsa_prc_gaps"],
+            "nara_foia_record_schedules": v8["nara_foia_record_schedules"],
+            "nara_foia_gaps": v8["nara_foia_gaps"],
+            "cloud_exit_portability_table_present": v8["cloud_exit_portability_table_present"],
+            "cloud_exit_portability_plans": v8["cloud_exit_portability_plans"],
+            "cloud_exit_portability_gaps": v8["cloud_exit_portability_gaps"],
+            "network_posture_domains": v8["network_posture_domains"],
+            "server_posture_pillars": v8["server_posture_pillars"],
+            "combined_posture_domains_and_pillars": v8["combined_posture_domains_and_pillars"],
+            "attestation_endpoints": len(ATTESTATION_MANIFEST),
+        },
         "v7_summary": {
             "v7_milestone": V7_MILESTONE,
             "cert_pack_version": "v7",
@@ -1876,7 +2112,8 @@ def render_certification_pack_markdown(rep):
         f"**Certification Pack Refresh:** {rep.get('refresh_milestone', REFRESH_MILESTONE)}  ",
         f"**Certification Pack v5 Milestone:** {rep.get('v5_milestone', V5_MILESTONE)} ({len(rep['attestation_manifest'])} attestation endpoints)  ",
         f"**Certification Pack v6 Milestone:** {rep.get('v6_milestone', V6_MILESTONE)} ({len(rep['attestation_manifest'])} attestation endpoints)  ",
-        f"**Certification Pack v7 Milestone:** {rep.get('v7_milestone', V7_MILESTONE)} ({len(rep['attestation_manifest'])} attestation endpoints)",
+        f"**Certification Pack v7 Milestone:** {rep.get('v7_milestone', V7_MILESTONE)} ({len(rep['attestation_manifest'])} attestation endpoints)  ",
+        f"**Certification Pack v8 Milestone:** {rep.get('v8_milestone', V8_MILESTONE)} (Ed25519-Signed Milestone 9.5.0-beta.1)",
         "",
         f"Pillars: {s['pillars_total']} | Certified ready: {s['certified_ready']} | Remediation required: {s['remediation_required']} | "
         f"Critical blockers: {s['critical_blocker']} | Evidence records: {s['evidence_total']}",
@@ -1983,6 +2220,43 @@ def render_certification_pack_markdown(rep):
                   f"| Network & firewall posture index domains (live) | {v7.get('network_posture_domains', 0)} |",
                   f"| Server & infrastructure posture index pillars (live) | {v7.get('server_posture_pillars', 0)} |",
                   f"| Combined posture domains & pillars (live) | {v7.get('combined_posture_domains_and_pillars', 0)} |"]
+    v8 = rep.get("v8_milestone_metrics") or {}
+    if v8:
+        lines += ["", f"## Milestone {rep.get('v8_milestone', V8_MILESTONE)} (Cert Pack v8) Executive Rollup", "",
+                  "| GovCon / Enterprise Auditor | Live Table | Evidence Endpoint | Records | Gaps |",
+                  "|---|---|---|---|---|"]
+        for d in v8.get("domains") or []:
+            ep = f"{BT}{d['endpoint']}{BT}" if d.get("endpoint") else "cloud exit portability auditor"
+            note = "" if d.get("table_present", True) else " (not yet provisioned)"
+            lines.append(f"| {_md(d['domain'])} | {BT}{d['table']}{BT}{note} | {ep} | {d['records']} | {d['gaps']} |")
+        exit_note = "present" if v8.get("cloud_exit_portability_table_present") else "not yet provisioned"
+        lines += ["", "| Metric | Live Value |", "|---|---|",
+                  f"| Section 508 / VPAT 2.5 products ({BT}k_section508_vpat_products{BT}) | {v8.get('section508_vpat_products', 0)} |",
+                  f"| Products without a published ACR / VPAT | {v8.get('section508_missing_published_acr', 0)} |",
+                  f"| Products with open critical accessibility defects | {v8.get('section508_critical_defect_products', 0)} |",
+                  f"| Products failing keyboard-only navigation | {v8.get('section508_keyboard_navigation_failures', 0)} |",
+                  f"| ACR / VPAT test evidence missing or stale | {v8.get('section508_acr_evidence_missing_or_stale', 0)} |",
+                  f"| Section 508 / VPAT gaps | {v8.get('section508_vpat_gaps', 0)} |",
+                  f"| GSA MAS / MFC pricing schedules ({BT}k_gsa_prc_pricing_schedules{BT}) | {v8.get('gsa_prc_pricing_schedules', 0)} |",
+                  f"| Price Reductions Clause (PRC) breaches | {v8.get('gsa_prc_breaches', 0)} |",
+                  f"| Estimated PRC rebate exposure | ${v8.get('gsa_prc_estimated_rebate_exposure_usd', 0):,.2f} |",
+                  f"| IFF remitted below the 0.75% statutory rate | {v8.get('gsa_iff_below_statutory_rate', 0)} |",
+                  f"| IFF remittance past due | {v8.get('gsa_iff_past_due_schedules', 0)} |",
+                  f"| TDR-enrolled schedules | {v8.get('gsa_tdr_enrolled_schedules', 0)} |",
+                  f"| GSA PRC / MFC gaps | {v8.get('gsa_prc_gaps', 0)} |",
+                  f"| NARA / FOIA records schedules ({BT}k_nara_foia_record_schedules{BT}) | {v8.get('nara_foia_record_schedules', 0)} |",
+                  f"| Repositories with WORM immutability disabled | {v8.get('nara_worm_immutability_disabled', 0)} |",
+                  f"| Retention periods below the statutory minimum | {v8.get('nara_retention_shortfalls', 0)} |",
+                  f"| Overdue FOIA / DSR requests | {v8.get('nara_overdue_foia_dsr_requests', 0)} |",
+                  f"| NARA / FOIA gaps | {v8.get('nara_foia_gaps', 0)} |",
+                  f"| Cloud exit & portability plans ({BT}k_cloud_exit_portability_plans{BT}, {exit_note}) | {v8.get('cloud_exit_portability_plans', 0)} |",
+                  f"| Cloud exit plans not documented | {v8.get('cloud_exit_plans_not_documented', 0)} |",
+                  f"| Cloud exit & portability gaps | {v8.get('cloud_exit_portability_gaps', 0)} |",
+                  f"| Governance records (v8) | {v8.get('governance_records_total', 0)} |",
+                  f"| Governance gaps (v8) | {v8.get('governance_gaps_total', 0)} |",
+                  f"| Network & firewall posture index domains (live) | {v8.get('network_posture_domains', 0)} |",
+                  f"| Server & infrastructure posture index pillars (live) | {v8.get('server_posture_pillars', 0)} |",
+                  f"| Combined posture domains & pillars (live) | {v8.get('combined_posture_domains_and_pillars', 0)} |"]
     lines += ["", "## Attestation Manifest", "", "| Evidence Endpoint | Domain | Frameworks |", "|---|---|---|"]
     for a in rep["attestation_manifest"]:
         lines.append(f"| {BT}{a['endpoint']}{BT} | {_md(a['domain'])} | {_md(', '.join(a['frameworks']))} |")

@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 10.8.0-beta.1 (2026-12-25)
+
+### Highlights
+- **Certification Pack v8 & Buyer GTM Refresh (`v950-cert-pack-v8-gtm-refresh`):**
+  - Updated `app/p4/exec_scorecard.py` with Certification Pack v8 readiness & executive GTM metrics.
+  - Refreshed `docs/EXECUTIVE-OVERVIEW.md`, `docs/COMPETITIVE-BATTLECARD.md`, `docs/GOVCON-CAPTURE-TO-DELIVERY.md`, and `docs/TESTING-MATRIX.md`.
+- **Firewall & Network Enterprise Suite (`v1070-fw-ddos-mft-cctv-casb-suite`):**
+  - Anycast BGP DDoS Scrubbing & GRE Return Tunnel Auditor (`POST /api/v1/network/anycast-ddos-scrubbing-gre-return/audit` + `.md`).
+  - Managed File Transfer (AS2/SFTP) DMZ & DLP Gateway Auditor (`POST /api/v1/network/mft-as2-sftp-dmz-dlp-gateway/audit` + `.md`).
+  - Physical Security Smart-Building CCTV, Badge & PoE IoT VLAN Isolation Auditor (`POST /api/v1/network/physical-security-cctv-badge-iot-vlan/audit` + `.md`).
+  - SaaS CASB Tenant-Restriction Proxy Header Auditor (`POST /api/v1/network/saas-casb-tenant-restriction-headers/audit` + `.md`).
+
 ## 10.7.0-beta.1 (2026-12-25) — Historic 250 Combined Posture Domains & Pillars
 
 ### Highlights (250 Combined Posture Domains & Pillars — 100 Network + 150 Server)
