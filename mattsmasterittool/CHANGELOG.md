@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 16.4.0-beta.1 (2026-12-25) — Multicast IGMPv3/PIM-SSM, L2 Discovery LLDP/CDP Guard, IPv6 First-Hop Security & Telecom/5G SEPP Signaling FW Auditors
+
+### Highlights
+- **4 Enterprise Network & Telecom Security Auditors (`v1630-fw-igmp-lldp-dhcpv6-sctp-suite`, `FWV65A`–`FWV65D`):**
+  - **Enterprise Multicast (IGMPv3 / MLDv2 / PIM-SSM / Anycast-RP / MSDP)** flood & RP-spoofing auditor.
+  - **Layer-2 Discovery (LLDP / CDP / EDP)** topology-leak & PoE guard auditor.
+  - **IPv6 First-Hop Security (RA-Guard / DHCPv6-Guard / SEND / NDP / SAVI)** exhaustion & spoofing auditor.
+  - **Telecom & Private-5G Signaling Firewall (SCTP / Diameter / GTP / HTTP/2 SEPP)** roaming & signaling auditor.
+
 ## 16.3.0-beta.1 (2026-12-25) — Legal-Hold Preservation, Spoliation-Risk & WORM Retention Compliance Auditor
 
 ### Highlights

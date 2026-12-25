@@ -70,6 +70,10 @@ from . import fw_ipv6_dualstack as FWV6
 from . import fw_mgmt_plane as FWMGMT
 from . import fw_k8s_netpol_mesh as FWK8S
 from . import fw_enterprise_posture_v2 as FWEP
+from . import fw_enterprise_multicast_igmpv3_mldv2_pim_ssm_rp_flood_auditor as FWV65A
+from . import fw_enterprise_l2_discovery_lldp_cdp_edp_info_leak_guard_auditor as FWV65B
+from . import fw_enterprise_ipv6_dhcpv6_guard_ra_guard_send_ndp_exhaustion_auditor as FWV65C
+from . import fw_enterprise_sctp_diameter_gtp_5g_roaming_telecom_signaling_fw_auditor as FWV65D
 from . import fw_enterprise_bgp_monitoring_protocol_bmp_rfc7854_route_hijack_auditor as FWV61A
 from . import fw_enterprise_l2vpn_vpls_evpn_vpws_pseudowire_isolation_auditor as FWV61B
 from . import fw_enterprise_healthcare_iomt_dicom_hl7_clinical_vlan_isolation_auditor as FWV61C
@@ -819,6 +823,10 @@ PUBLIC = {
     ("POST", "/api/v1/network/ipv6-dualstack/audit"): _I("auditIpv6Dualstack", "Audit IPv6 & dual-stack firewall security against OMB M-21-07, NIST SP 800-119 & RFC 4890", "compliance:read", "Firewall", FWV6.COLS_IPV6_DUALSTACK, desc="Audits PAN-OS, FortiGate, Cisco, pfSense, and VyOS IPv6/dual-stack policies for unrestricted ::/0 ingress, RFC 4890 ICMPv6 filtering, RA-Guard/DHCPv6-Guard first-hop security, transition tunnel blocking (6to4/Teredo/proto 41), IPv6 uRPF, and dual-stack logging parity."),
     ("POST", "/api/v1/network/mgmt-plane/audit"): _I("auditMgmtPlane", "Audit network device management-plane, SNMPv3, NTP auth & OOB hardening against DISA STIG & NIST CM-7/AU-8", "compliance:read", "Firewall", FWMGMT.COLS_MGMT_PLANE, desc="Audits PAN-OS, FortiGate, Cisco, Junos, MikroTik, and VyOS management configs for Telnet/HTTP admin disablement, SNMPv3 authPriv only, centralized AAA (TACACS+/RADIUS/SAML), SSHv2-only, authenticated NTP, and dedicated OOB management VRF/timeouts."),
     ("POST", "/api/v1/network/k8s-netpol-mesh/audit"): _I("auditK8sNetpolMesh", "Audit Kubernetes NetworkPolicy, Ingress TLS & Service-Mesh mTLS against NSA/CISA K8s & NIST SP 800-204", "compliance:read", "Firewall", FWK8S.COLS_K8S_NETPOL_MESH, desc="Audits K8s NetworkPolicy, Istio, Cilium, Calico, and Linkerd manifests for namespace default-deny, STRICT mTLS, IMDS (169.254.169.254) egress blocking, L7 AuthorizationPolicy, Ingress TLS 1.2/1.3, and Hubble/Envoy flow observability."),
+    ("POST", "/api/v1/network/multicast-igmpv3-pim-ssm-rp-sec/audit"): _I("auditMulticastIgmpv3PimSsmRpSec", "Enterprise Multicast (IGMPv3 / MLDv2 / PIM-SSM / Anycast-RP / MSDP) Source-Spoofing & Flood-DoS Auditor", "compliance:read", "Firewall", FWV65A.COLS_MULTICAST_IGMP_PIM_SEC),
+    ("POST", "/api/v1/network/l2-discovery-lldp-cdp-leak-guard-sec/audit"): _I("auditL2DiscoveryLldpCdpLeakGuardSec", "Layer-2 Discovery Protocol (LLDP / CDP / EDP / FDP) Topology-Leak & PoE-Negotiation Guard Auditor", "compliance:read", "Firewall", FWV65B.COLS_L2_DISCOVERY_LLDP_CDP_SEC),
+    ("POST", "/api/v1/network/ipv6-raguard-dhcpv6-ndp-exhaustion-sec/audit"): _I("auditIpv6RaGuardDhcpv6NdpSec", "IPv6 First-Hop Security (RA-Guard, DHCPv6-Guard, NDP Inspection, SAVI & /64 Neighbor-Cache Exhaustion) Auditor", "compliance:read", "Firewall", FWV65C.COLS_IPV6_RAGUARD_DHCPV6_NDP_SEC),
+    ("POST", "/api/v1/network/telecom-sctp-diameter-gtp-sepp-fw-sec/audit"): _I("auditTelecomSctpDiameterGtpSeppFwSec", "Telecom & Private-5G Signaling Firewall (SCTP Multi-Homing, Diameter, GTP-U/C & HTTP/2 SEPP Roaming) Auditor", "compliance:read", "Firewall", FWV65D.COLS_TELECOM_SCTP_DIAMETER_GTP_SEC),
     ("POST", "/api/v1/network/enterprise-posture/audit"): _I("auditEnterpriseNetworkPosture", "Unified 32-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Security Posture Index", "compliance:read", "Firewall", FWEP.COLS_ENTERPRISE_NET_POSTURE, desc="Aggregates up to 27 multi-vendor network and firewall security auditors (Segmentation, FIPS VPN, NAT, Hygiene, HA/DR, SIEM, BGP, PDNS, TLS, L2/NAC, DDoS, SD-WAN, WAF, ZTNA, Cloud VPC/SG, OT/ICS Purdue, Wi-Fi WPA3, IPv6, and Mgmt-Plane) into a single boardroom posture index."),
     ("POST", "/api/v1/network/ssl-vpn-edge/audit"): _I("auditSslVpnEdge", "Audit SSL-VPN & Remote-Access Edge Appliance Hardening (CISA ED 24-01 / NIST SP 800-113)", "compliance:read", "Firewall", FWSSLVPN.COLS_SSL_VPN_EDGE, desc="Audits Palo Alto GlobalProtect, FortiGate SSL-VPN, Cisco AnyConnect, Ivanti, and F5 APM remote-access gateways for phishing-resistant MFA, TLS 1.2/1.3 AEAD ciphers, full-tunnel least-privilege ACLs, HIP/EDR posture, OOB management isolation, and SIEM lockout logging."),
     ("POST", "/api/v1/network/post-quantum-tls-vpn/audit"): _I("auditPostQuantumTlsVpn", "Audit Post-Quantum Cryptography (PQC) Hybrid TLS 1.3, IKEv2 PPK & CNSA 2.0 Readiness (FIPS 203)", "compliance:read", "Firewall", FWPQC.COLS_POST_QUANTUM_TLS_VPN, desc="Audits Palo Alto, FortiGate, Cisco IOS-XE/FTD, and NGINX/Envoy edges for hybrid ML-KEM-768/1024 TLS 1.3 key exchange, IKEv2 PPK (RFC 8784), AES-256-GCM + SHA-384/512 floor, PFS HNDL defense, CBOM crypto-agility, and SIEM logging."),
@@ -2388,6 +2396,10 @@ _EXTRA_TREES = {
     ("POST", "/api/v1/network/k8s-gateway-api-referencegrant-sec/audit"): {c[0]: True for c in FWV64B.COLS_K8S_GATEWAY_API},
     ("POST", "/api/v1/network/transport-aviation-rail-maritime-ot-sec/audit"): {c[0]: True for c in FWV64C.COLS_TRANSPORT_OT},
     ("POST", "/api/v1/network/rdma-rocev2-pfc-ecn-dcqcn-guard-sec/audit"): {c[0]: True for c in FWV64D.COLS_ROCEV2_PFC},
+    ("POST", "/api/v1/network/multicast-igmpv3-pim-ssm-rp-sec/audit"): {c[0]: True for c in FWV65A.COLS_MULTICAST_IGMP_PIM_SEC},
+    ("POST", "/api/v1/network/l2-discovery-lldp-cdp-leak-guard-sec/audit"): {c[0]: True for c in FWV65B.COLS_L2_DISCOVERY_LLDP_CDP_SEC},
+    ("POST", "/api/v1/network/ipv6-raguard-dhcpv6-ndp-exhaustion-sec/audit"): {c[0]: True for c in FWV65C.COLS_IPV6_RAGUARD_DHCPV6_NDP_SEC},
+    ("POST", "/api/v1/network/telecom-sctp-diameter-gtp-sepp-fw-sec/audit"): {c[0]: True for c in FWV65D.COLS_TELECOM_SCTP_DIAMETER_GTP_SEC},
     ("POST", "/api/v1/network/enterprise-posture/audit"): {c[0]: True for c in FWEP.COLS_ENTERPRISE_NET_POSTURE},
     ("POST", "/api/v1/network/ssl-vpn-edge/audit"): {c[0]: True for c in FWSSLVPN.COLS_SSL_VPN_EDGE},
     ("POST", "/api/v1/network/post-quantum-tls-vpn/audit"): {c[0]: True for c in FWPQC.COLS_POST_QUANTUM_TLS_VPN},
