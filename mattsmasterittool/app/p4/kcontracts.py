@@ -614,6 +614,8 @@ def migrate():
 
         c.executescript(CLOUD_IAM_FEDERATION_ACCOUNTS_SCHEMA)
 
+        c.executescript(PKI_KMS_HSM_KEYSTORES_SCHEMA)
+
 
 # ---------------- access ----------------
 def _gate(u):
@@ -34973,5 +34975,295 @@ def api_contracts_cloud_iam_root_mfa_oidc_audit(request: Request):
             render_cloud_iam_root_mfa_oidc_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-cloud-iam-root-mfa-oidc-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+
+
+
+# ---------------- v17.20 enterprise PKI / KMS key-lifecycle, FIPS 140-3 HSM backing, automated rotation & PQC crypto-agility governance ----------------
+
+PKI_KMS_HSM_KEYSTORES_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_pki_kms_hsm_keystores (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER,
+    keystore_code TEXT NOT NULL,
+    keystore_name TEXT NOT NULL,
+    keystore_class TEXT NOT NULL DEFAULT 'cloud_kms',
+    hsm_fips_backed INTEGER NOT NULL DEFAULT 0,
+    weak_crypto_keys_count INTEGER NOT NULL DEFAULT 0,
+    auto_rotation_enforced INTEGER NOT NULL DEFAULT 0,
+    overdue_rotation_keys_count INTEGER NOT NULL DEFAULT 0,
+    quorum_key_ceremony INTEGER NOT NULL DEFAULT 0,
+    pqc_roadmap_filed INTEGER NOT NULL DEFAULT 0,
+    last_kms_audit_date TEXT,
+    crypto_officer TEXT,
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (org_id, keystore_code)
+);
+"""
+
+
+PKI_KMS_KEYSTORE_CLASSES = ("federal_pqc_pki", "cloud_kms", "pci_hsm_vault", "code_signing_hsm", "onprem_pki")
+
+
+PKI_KMS_STATUSES = ("pass", "warn", "fail")
+
+
+PKI_KMS_CROSSWALK_IDS = [
+    "NIST-SP-800-57-KeyMgmt",
+    "FIPS-140-3-HSM",
+    "OMB-M-23-02-PQC",
+    "NSA-CNSA-2-0",
+    "PCI-DSS-v4-Req-3-6-3-7",
+]
+
+
+PKI_KMS_AUDIT_MAX_DAYS = 365
+
+
+def ensure_pki_kms_hsm_keystores_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(PKI_KMS_HSM_KEYSTORES_SCHEMA)
+    except Exception:
+        pass
+
+
+def _pki_kms_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def build_pki_kms_hsm_pqc_agility_audit(keystore_class: str = "", status: str = "", hsm_fips_backed=None,
+                                        pqc_roadmap_filed=None, has_weak_crypto=None, q: str = "") -> dict:
+    """Audit enterprise keystores for PKI / KMS key-lifecycle governance: deprecated weak cryptographic algorithms (SHA-1, MD5, 3DES, RSA below 2048) still active, FIPS 140-3 / 140-2 Level 3 HSM backing of root and master keys, master / KEK / signing keys past the 365-day cryptoperiod, automated key and X.509 certificate rotation, split-knowledge M-of-N dual-control quorum key ceremonies, the annual key-custodian and HSM firmware audit, and the OMB M-23-02 / CNSA 2.0 post-quantum migration roadmap."""
+    ensure_pki_kms_hsm_keystores_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    class_filter = str(keystore_class or "").strip().lower().replace("-", "_")
+    if class_filter not in PKI_KMS_KEYSTORE_CLASSES:
+        class_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in PKI_KMS_STATUSES:
+        status_filter = ""
+    hsm_filter = _vt_bool_filter(hsm_fips_backed)
+    pqc_filter = _vt_bool_filter(pqc_roadmap_filed)
+    weak_filter = _vt_bool_filter(has_weak_crypto)
+    q_filter = str(q or "").strip().lower()
+
+    rows = _safe_rows(
+        "SELECT id, org_id, keystore_code, keystore_name, keystore_class, hsm_fips_backed, "
+        "weak_crypto_keys_count, auto_rotation_enforced, overdue_rotation_keys_count, "
+        "quorum_key_ceremony, pqc_roadmap_filed, last_kms_audit_date, "
+        "crypto_officer, notes, created_at "
+        "FROM k_pki_kms_hsm_keystores ORDER BY keystore_code, id"
+    )
+
+    keystores: list[dict] = []
+    for r in rows:
+        code = str(r.get("keystore_code") or "").strip()
+        name = str(r.get("keystore_name") or "").strip()
+        kclass = str(r.get("keystore_class") or "").strip().lower()
+        label = f"{code} {name}".strip()
+        found: list[dict] = []
+
+        def add(severity, fcode, crosswalk, penalty, detail):
+            found.append({"severity": severity, "code": fcode, "crosswalk_id": crosswalk, "penalty": penalty, "detail": detail})
+
+        weak_n = max(0, _ci_int(r.get("weak_crypto_keys_count"), 0))
+        overdue_n = max(0, _ci_int(r.get("overdue_rotation_keys_count"), 0))
+        hsm_ok = 1 if _bcp_flag(r.get("hsm_fips_backed"), 0) else 0
+        auto_ok = 1 if _bcp_flag(r.get("auto_rotation_enforced"), 0) else 0
+        quorum_ok = 1 if _bcp_flag(r.get("quorum_key_ceremony"), 0) else 0
+        pqc_ok = 1 if _bcp_flag(r.get("pqc_roadmap_filed"), 0) else 0
+
+        if weak_n > 0:
+            add("critical", "pki_kms_weak_crypto_keys_active", "NIST-SP-800-57-KeyMgmt", 35,
+                f"{label}: deprecated weak cryptographic algorithms (SHA-1, MD5, 3DES or RSA below 2048) still active on production keys or certificates ({weak_n} key(s)/cert(s))")
+        if hsm_ok == 0:
+            add("critical", "pki_kms_root_master_keys_not_hsm_backed", "FIPS-140-3-HSM", 30,
+                f"{label}: root/master keys not stored in a FIPS 140-3 / 140-2 Level 3 HSM")
+        if overdue_n > 0:
+            add("critical", "pki_kms_rotation_overdue_cryptoperiod", "PCI-DSS-v4-Req-3-6-3-7", 25,
+                f"{label}: master/KEK/signing keys overdue past the 365-day cryptoperiod ({overdue_n} key(s))")
+        if auto_ok == 0:
+            add("high", "pki_kms_auto_rotation_disabled", "NIST-SP-800-57-KeyMgmt", 20,
+                f"{label}: automated cryptographic key and X.509 certificate rotation disabled")
+        if quorum_ok == 0:
+            add("high", "pki_kms_quorum_key_ceremony_not_enforced", "PCI-DSS-v4-Req-3-6-3-7", 15,
+                f"{label}: split-knowledge M-of-N dual-control quorum not enforced for root CA / HSM master key ceremony")
+
+        audit_raw = str(r.get("last_kms_audit_date") or "").strip()
+        audit_d = _vt_date(audit_raw)
+        days_audit = (today - audit_d).days if audit_d is not None else None
+        audit_overdue = days_audit is None or days_audit > PKI_KMS_AUDIT_MAX_DAYS
+        if days_audit is None:
+            add("high", "pki_kms_annual_audit_overdue_365d", "NIST-SP-800-57-KeyMgmt", 15,
+                f"{label}: annual cryptographic key-custodian and HSM firmware audit overdue > 365 days (audit date missing)")
+        elif days_audit > PKI_KMS_AUDIT_MAX_DAYS:
+            add("high", "pki_kms_annual_audit_overdue_365d", "NIST-SP-800-57-KeyMgmt", 15,
+                f"{label}: annual cryptographic key-custodian and HSM firmware audit overdue > 365 days (last held {days_audit} day(s) ago)")
+        if pqc_ok == 0:
+            add("medium", "pki_kms_pqc_roadmap_not_filed", "OMB-M-23-02-PQC", 10,
+                f"{label}: OMB M-23-02 / CNSA 2.0 post-quantum (ML-KEM / ML-DSA) inventory and migration roadmap not filed")
+
+        score = max(0, 100 - sum(f["penalty"] for f in found))
+        crit = sum(1 for f in found if f["severity"] == "critical")
+        high = sum(1 for f in found if f["severity"] == "high")
+        med = sum(1 for f in found if f["severity"] == "medium")
+        if crit > 0 or score < 60:
+            computed = "fail"
+        elif (60 <= score < 85) or high > 0 or med > 0:
+            computed = "warn"
+        else:
+            computed = "pass"
+
+        keystores.append({
+            "keystore_id": int(r["id"]), "org_id": r.get("org_id"),
+            "keystore_code": code, "keystore_name": name,
+            "keystore_class": kclass,
+            "hsm_fips_backed": hsm_ok,
+            "weak_crypto_keys_count": weak_n,
+            "has_weak_crypto": bool(weak_n > 0),
+            "auto_rotation_enforced": auto_ok,
+            "overdue_rotation_keys_count": overdue_n,
+            "has_overdue_rotation_keys": bool(overdue_n > 0),
+            "quorum_key_ceremony": quorum_ok,
+            "pqc_roadmap_filed": pqc_ok,
+            "last_kms_audit_date": audit_raw or None,
+            "days_since_kms_audit": days_audit,
+            "kms_audit_overdue": bool(audit_overdue),
+            "crypto_officer": str(r.get("crypto_officer") or "").strip(),
+            "notes": str(r.get("notes") or ""),
+            "created_at": str(r.get("created_at") or "") or None,
+            "critical_findings": crit, "high_findings": high, "medium_findings": med,
+            "score": score, "status": computed,
+            "findings": found,
+        })
+
+    if class_filter:
+        keystores = [x for x in keystores if x["keystore_class"] == class_filter]
+    if status_filter:
+        keystores = [x for x in keystores if x["status"] == status_filter]
+    if hsm_filter is not None:
+        keystores = [x for x in keystores if x["hsm_fips_backed"] == hsm_filter]
+    if pqc_filter is not None:
+        keystores = [x for x in keystores if x["pqc_roadmap_filed"] == pqc_filter]
+    if weak_filter is not None:
+        keystores = [x for x in keystores if int(x["has_weak_crypto"]) == weak_filter]
+    if q_filter:
+        keystores = [x for x in keystores if any(
+            q_filter in str(x.get(k) or "").lower()
+            for k in ("keystore_code", "keystore_name", "crypto_officer"))]
+
+    n = len(keystores)
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "keystore_class": class_filter or None,
+            "status": status_filter or None,
+            "hsm_fips_backed": None if hsm_filter is None else bool(hsm_filter),
+            "pqc_roadmap_filed": None if pqc_filter is None else bool(pqc_filter),
+            "has_weak_crypto": None if weak_filter is None else bool(weak_filter),
+            "q": q_filter or None,
+        },
+        "summary": {
+            "total_keystores": n,
+            "pass_count": sum(1 for x in keystores if x["status"] == "pass"),
+            "warn_count": sum(1 for x in keystores if x["status"] == "warn"),
+            "fail_count": sum(1 for x in keystores if x["status"] == "fail"),
+            "weak_crypto_keystores_count": sum(1 for x in keystores if x["has_weak_crypto"]),
+            "total_weak_crypto_keys": sum(x["weak_crypto_keys_count"] for x in keystores),
+            "hsm_gap_count": sum(1 for x in keystores if x["hsm_fips_backed"] == 0),
+            "overdue_rotation_keystores_count": sum(1 for x in keystores if x["has_overdue_rotation_keys"]),
+            "total_overdue_rotation_keys": sum(x["overdue_rotation_keys_count"] for x in keystores),
+            "auto_rotation_gap_count": sum(1 for x in keystores if x["auto_rotation_enforced"] == 0),
+            "quorum_gap_count": sum(1 for x in keystores if x["quorum_key_ceremony"] == 0),
+            "kms_audit_overdue_count": sum(1 for x in keystores if x["kms_audit_overdue"]),
+            "pqc_roadmap_gap_count": sum(1 for x in keystores if x["pqc_roadmap_filed"] == 0),
+            "avg_kms_score": round(sum(x["score"] for x in keystores) / n, 1) if n else 100.0,
+        },
+        "keystores": keystores,
+        "crosswalk_ids": list(PKI_KMS_CROSSWALK_IDS),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "days_since_kms_audit is the number of days since the last annual cryptographic key-custodian and HSM firmware audit, or null when the date is missing",
+            "score starts at 100 and subtracts the penalty of each finding, floored at 0",
+            "status is fail when any critical finding exists or score is below 60, warn when score is 60 to 84 or any high or medium finding exists, else pass",
+            "deprecated weak cryptographic algorithms still active, root/master keys not stored in a FIPS 140-3 / 140-2 Level 3 HSM and master/KEK/signing keys overdue past the 365-day cryptoperiod are critical",
+            "automated key and X.509 certificate rotation disabled, split-knowledge M-of-N quorum key ceremony not enforced and an annual key-custodian and HSM firmware audit missing or more than 365 days old are high",
+            "an OMB M-23-02 / CNSA 2.0 post-quantum migration roadmap not filed is medium",
+            "crosswalk identifiers only; no licensed standard text is stored",
+        ],
+    }
+
+
+def render_pki_kms_hsm_pqc_agility_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _pki_kms_md
+    lines = [
+        "# Enterprise PKI / KMS Key-Lifecycle, FIPS 140-3 HSM Backing, Automated Rotation & PQC Crypto-Agility Governance Audit (NIST SP 800-57 / FIPS 140-3 / OMB M-23-02 / CNSA 2.0 / PCI-DSS Req 3.6-3.7)",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Keystores audited: {s['total_keystores']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Average KMS key-lifecycle score: {s['avg_kms_score']} / 100",
+        f"- Keystores with deprecated weak cryptographic keys or certificates active: {s['weak_crypto_keystores_count']} ({s['total_weak_crypto_keys']} key(s)/cert(s) total)",
+        f"- Keystores whose root/master keys are not stored in a FIPS 140-3 / 140-2 Level 3 HSM: {s['hsm_gap_count']}",
+        f"- Keystores with master/KEK/signing keys overdue past the 365-day cryptoperiod: {s['overdue_rotation_keystores_count']} ({s['total_overdue_rotation_keys']} key(s) total)",
+        f"- Keystores without automated key and X.509 certificate rotation: {s['auto_rotation_gap_count']}",
+        f"- Keystores without a split-knowledge M-of-N quorum key ceremony: {s['quorum_gap_count']}",
+        f"- Keystores with the annual key-custodian and HSM firmware audit missing or older than 365 days: {s['kms_audit_overdue_count']}",
+        f"- Keystores without an OMB M-23-02 / CNSA 2.0 post-quantum migration roadmap: {s['pqc_roadmap_gap_count']}",
+        "",
+        "## Keystores",
+        "",
+        "| Keystore | Name | Class | Score | Status | FIPS HSM backed | Weak crypto keys | Auto rotation | Overdue rotation keys | Quorum ceremony | PQC roadmap | Last KMS audit | Days since KMS audit | Crypto officer |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in rep["keystores"]:
+        dv = lambda v: "-" if v is None else str(v)
+        lines.append(
+            f"| {md(x['keystore_code'])} | {md(x['keystore_name'])} | {md(x['keystore_class'])} | {x['score']} | {x['status']} | "
+            f"{x['hsm_fips_backed']} | {x['weak_crypto_keys_count']} | {x['auto_rotation_enforced']} | "
+            f"{x['overdue_rotation_keys_count']} | {x['quorum_key_ceremony']} | {x['pqc_roadmap_filed']} | "
+            f"{dv(x['last_kms_audit_date'])} | {dv(x['days_since_kms_audit'])} | {md(x['crypto_officer'])} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["keystores"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['keystore_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings. Keystores meet the audited weak-algorithm, FIPS HSM backing, cryptoperiod rotation, automated rotation, quorum key ceremony, annual KMS audit and post-quantum roadmap checks.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/pki-kms-hsm-pqc-agility-audit")
+def api_contracts_pki_kms_hsm_pqc_agility_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_pki_kms_hsm_pqc_agility_audit(
+        keystore_class=p.get("keystore_class") or "", status=p.get("status") or "",
+        hsm_fips_backed=p.get("hsm_fips_backed"),
+        pqc_roadmap_filed=p.get("pqc_roadmap_filed"),
+        has_weak_crypto=p.get("has_weak_crypto"), q=p.get("q") or "",
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_pki_kms_hsm_pqc_agility_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-pki-kms-hsm-pqc-agility-audit.md"'},
         )
     return JSONResponse(rep)

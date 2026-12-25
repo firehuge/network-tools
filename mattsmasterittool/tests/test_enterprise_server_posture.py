@@ -392,6 +392,16 @@ def test_enterprise_server_posture_aggregates_all_12_pillars_and_markdown(monkey
         "server_cmmc_assessment_ssp_and_closeout_audit",
         "server_cmp_capa_overdue_and_verification_audit",
         "server_cmp_dr_test_failure_and_witness_audit",
+        "server_cmp_ar_campaign_overdue_and_esign_audit",
+        "server_cmp_ar_item_undecided_and_terminated_audit",
+        "server_cmp_cdrl_overdue_and_acceptance_audit",
+        "server_cmp_dr_plan_review_and_rto_rpo_audit",
+        "server_cmp_poam_overdue_and_high_severity_audit",
+        "server_conmon_dr_pending_and_justification_audit",
+        "server_conmon_sla_policy_threshold_and_autopromote_audit",
+        "server_control_eval_failed_and_expired_audit",
+        "server_crosswalk_attestation_expiry_and_sha_audit",
+        "server_crypto_rotation_failure_and_incomplete_audit",
         } == keys
 
         md = grc._enterprise_server_posture_markdown(rep)

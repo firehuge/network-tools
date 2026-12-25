@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 17.7.0-beta.1 (2026-12-25) — 480 Combined Posture Domains & Pillars (380 Server + 100 Network) & PKI / KMS / HSM / PQC Agility Auditor
+
+### Highlights
+- **480 Combined Posture Domains & Pillars (380 Server + 100 Network — `v1740-server-posture-380p-milestone`):**
+  - Expanded Enterprise Server Posture through **380 Pillars (Pillars 371–380)** with regenerated OpenAPI v1 specs and full test coverage.
+- **PKI / KMS / HSM & Post-Quantum Crypto-Agility (CNSA 2.0 / FIPS 203-205) Auditor (`v1720-pki-kms-hsm-pqc-agility-audit`):**
+  - Added enterprise PKI CA hierarchy, FIPS 140-3 HSM/KMS key-lifecycle, and PQC crypto-agility readiness auditing with seeded demo data.
+
 ## 17.6.0-beta.1 (2026-12-25) — Multi-Cloud IAM Root MFA/OIDC & Confidential Computing / AD DNS / IBM zSystems / NPB Tap Suite
 
 ### Highlights

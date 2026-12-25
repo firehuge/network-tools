@@ -2790,6 +2790,16 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("server_cmmc_assessment_ssp_and_closeout_audit", "CMMC Assessment SSP & 180-Day Closeout Audit", "GovCon & CMMC Compliance", "/api/v1/compliance/server-cmmc-assessment-ssp-and-closeout-audit", lambda: audit_server_cmmc_assessment_ssp_and_closeout_audit()),
         ("server_cmp_capa_overdue_and_verification_audit", "Compliance CAPA Overdue & Effectiveness Verification Audit", "GRC & Continuous Monitoring", "/api/v1/compliance/server-cmp-capa-overdue-and-verification-audit", lambda: audit_server_cmp_capa_overdue_and_verification_audit()),
         ("server_cmp_dr_test_failure_and_witness_audit", "DR Test Failures, Witness & CAPA Linkage Audit", "Backup & Disaster Recovery", "/api/v1/compliance/server-cmp-dr-test-failure-and-witness-audit", lambda: audit_server_cmp_dr_test_failure_and_witness_audit()),
+        ("server_cmp_ar_campaign_overdue_and_esign_audit", "Access Review Campaign Overdue & E-Sign Audit", "Identity & Access Governance", "/api/v1/compliance/server-cmp-ar-campaign-overdue-and-esign-audit", lambda: audit_server_cmp_ar_campaign_overdue_and_esign_audit()),
+        ("server_cmp_ar_item_undecided_and_terminated_audit", "Access Review Item Terminated-User & Decision Audit", "Identity & Access Governance", "/api/v1/compliance/server-cmp-ar-item-undecided-and-terminated-audit", lambda: audit_server_cmp_ar_item_undecided_and_terminated_audit()),
+        ("server_cmp_cdrl_overdue_and_acceptance_audit", "GovCon CDRL Overdue & Acceptance E-Sign Audit", "GovCon & Contract Compliance", "/api/v1/compliance/server-cmp-cdrl-overdue-and-acceptance-audit", lambda: audit_server_cmp_cdrl_overdue_and_acceptance_audit()),
+        ("server_cmp_dr_plan_review_and_rto_rpo_audit", "DR Plan Review, Failover Steps & RTO/RPO Audit", "Backup & Disaster Recovery", "/api/v1/compliance/server-cmp-dr-plan-review-and-rto-rpo-audit", lambda: audit_server_cmp_dr_plan_review_and_rto_rpo_audit()),
+        ("server_cmp_poam_overdue_and_high_severity_audit", "POA&M Overdue Milestones & Owner Attribution Audit", "GRC & Continuous Monitoring", "/api/v1/compliance/server-cmp-poam-overdue-and-high-severity-audit", lambda: audit_server_cmp_poam_overdue_and_high_severity_audit()),
+        ("server_conmon_dr_pending_and_justification_audit", "ConMon Deviation Request & Justification Audit", "GRC & Continuous Monitoring", "/api/v1/compliance/server-conmon-dr-pending-and-justification-audit", lambda: audit_server_conmon_dr_pending_and_justification_audit()),
+        ("server_conmon_sla_policy_threshold_and_autopromote_audit", "ConMon SLA Threshold & Auto-Promote Audit", "GRC & Continuous Monitoring", "/api/v1/compliance/server-conmon-sla-policy-threshold-and-autopromote-audit", lambda: audit_server_conmon_sla_policy_threshold_and_autopromote_audit()),
+        ("server_control_eval_failed_and_expired_audit", "Control Evaluation Failures & Expiry Audit", "GRC & Continuous Monitoring", "/api/v1/compliance/server-control-eval-failed-and-expired-audit", lambda: audit_server_control_eval_failed_and_expired_audit()),
+        ("server_crosswalk_attestation_expiry_and_sha_audit", "Crosswalk Attestation Expiry & Evidence SHA Audit", "GRC & Continuous Monitoring", "/api/v1/compliance/server-crosswalk-attestation-expiry-and-sha-audit", lambda: audit_server_crosswalk_attestation_expiry_and_sha_audit()),
+        ("server_crypto_rotation_failure_and_incomplete_audit", "Cryptographic Key Rotation Failures & Re-Encryption Audit", "Cryptography & Key Governance", "/api/v1/compliance/server-crypto-rotation-failure-and-incomplete-audit", lambda: audit_server_crypto_rotation_failure_and_incomplete_audit()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -16288,4 +16298,357 @@ async def api_server_cmp_dr_test_failure_and_witness_audit(request: Request, for
     data = audit_server_cmp_dr_test_failure_and_witness_audit()
     if (format or "").lower() in ("md", "markdown"):
         return PlainTextResponse(_render_core_ops_md("DR Test Failures, Witness & CAPA Linkage Audit", data), media_type="text/markdown")
+    return data
+
+def audit_server_cmp_ar_campaign_overdue_and_esign_audit() -> dict:
+    """Pillar 371: Access Review Campaign Overdue & E-Sign Closure Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, name, period, due_date, status, completed_ts, esign_id FROM cmp_ar_campaigns ORDER BY id DESC LIMIT 500")
+    findings = []
+    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    for r in rows:
+        res = f"cmp_ar_campaign:{r['id']}:{r['name']}"
+        st = (r["status"] or "").lower()
+        due = (r["due_date"] or "").strip()
+        if st not in ("completed", "closed", "done") and due and due[:10] < now_iso:
+            findings.append({"code": "CMP_AR_CAMPAIGN_OVERDUE", "severity": "high", "resource": res, "detail": f"Access review campaign {r['name']} is past due ({due})."})
+        if st in ("completed", "closed") and not r["esign_id"]:
+            findings.append({"code": "CMP_AR_CAMPAIGN_MISSING_ESIGN", "severity": "medium", "resource": res, "detail": f"Completed access review campaign {r['name']} lacks esign_id attestation."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_cmp_ar_campaign_overdue_and_esign_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"campaigns_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 AC-2", "SOC 2 CC6.2", "ISO 27001 A.5.18"],
+    }
+
+
+@router.get("/api/v1/compliance/server-cmp-ar-campaign-overdue-and-esign-audit")
+async def api_server_cmp_ar_campaign_overdue_and_esign_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_cmp_ar_campaign_overdue_and_esign_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Access Review Campaign Overdue & E-Sign Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_cmp_ar_item_undecided_and_terminated_audit() -> dict:
+    """Pillar 372: Access Review Item Terminated-User Retention & Undecided Review Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, campaign_id, username, person_status, decision, decided_by FROM cmp_ar_items ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"cmp_ar_item:{r['id']}:{r['username'] or 'user'}"
+        pstat = (r["person_status"] or "").lower()
+        dec = (r["decision"] or "").lower()
+        if pstat in ("terminated", "separated", "inactive", "offboarded") and dec in ("", "approve", "approved", "keep"):
+            findings.append({"code": "CMP_AR_TERMINATED_USER_NOT_REVOKED", "severity": "high", "resource": res, "detail": f"Access review item {r['id']} for {pstat} user {r['username']} has decision={dec or 'pending'}."})
+        if not dec:
+            findings.append({"code": "CMP_AR_ITEM_UNDECIDED", "severity": "medium", "resource": res, "detail": f"Access review item {r['id']} for {r['username']} has no reviewer decision."})
+    score = max(0, 100 - len(findings) * 5)
+    return {
+        "pillar": "server_cmp_ar_item_undecided_and_terminated_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"items_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 AC-2(3)", "SOC 2 CC6.2", "CIS v8 5.3"],
+    }
+
+
+@router.get("/api/v1/compliance/server-cmp-ar-item-undecided-and-terminated-audit")
+async def api_server_cmp_ar_item_undecided_and_terminated_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_cmp_ar_item_undecided_and_terminated_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Access Review Item Terminated-User & Decision Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_cmp_cdrl_overdue_and_acceptance_audit() -> dict:
+    """Pillar 373: GovCon CDRL Deliverable Overdue & Customer Acceptance E-Sign Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, cdrl_no, title, due_date, owner, status, accepted_ts, esign_id FROM cmp_cdrl ORDER BY id DESC LIMIT 500")
+    findings = []
+    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    for r in rows:
+        res = f"cmp_cdrl:{r['id']}:{r['cdrl_no']}"
+        st = (r["status"] or "").lower()
+        due = (r["due_date"] or "").strip()
+        if st not in ("accepted", "submitted", "closed") and due and due[:10] < now_iso:
+            findings.append({"code": "CMP_CDRL_OVERDUE", "severity": "high", "resource": res, "detail": f"CDRL {r['cdrl_no']} ({r['title']}) is past due ({due}) in status {st}."})
+        if st == "accepted" and not r["esign_id"]:
+            findings.append({"code": "CMP_CDRL_ACCEPTED_MISSING_ESIGN", "severity": "medium", "resource": res, "detail": f"Accepted CDRL {r['cdrl_no']} lacks customer/PM esign_id."})
+        if not (r["owner"] or "").strip():
+            findings.append({"code": "CMP_CDRL_MISSING_OWNER", "severity": "low", "resource": res, "detail": f"CDRL {r['cdrl_no']} has no assigned owner."})
+    score = max(0, 100 - len(findings) * 5)
+    return {
+        "pillar": "server_cmp_cdrl_overdue_and_acceptance_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"cdrls_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["DFARS CDRL DD-1423", "FAR 46.103", "ISO 9001 Clause 8.5"],
+    }
+
+
+@router.get("/api/v1/compliance/server-cmp-cdrl-overdue-and-acceptance-audit")
+async def api_server_cmp_cdrl_overdue_and_acceptance_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_cmp_cdrl_overdue_and_acceptance_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("GovCon CDRL Overdue & Acceptance E-Sign Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_cmp_dr_plan_review_and_rto_rpo_audit() -> dict:
+    """Pillar 374: DR Plan Annual Review, Failover Steps & RTO/RPO Definition Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, name, rto_min, rpo_min, failover_steps, owner, last_reviewed FROM cmp_dr_plans ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"cmp_dr_plan:{r['id']}:{r['name']}"
+        if r["rto_min"] is None or r["rpo_min"] is None:
+            findings.append({"code": "CMP_DR_PLAN_MISSING_RTO_RPO", "severity": "high", "resource": res, "detail": f"DR plan {r['name']} is missing RTO or RPO targets."})
+        if not (r["failover_steps"] or "").strip():
+            findings.append({"code": "CMP_DR_PLAN_MISSING_FAILOVER_STEPS", "severity": "medium", "resource": res, "detail": f"DR plan {r['name']} has no documented failover_steps."})
+        if not (r["last_reviewed"] or "").strip():
+            findings.append({"code": "CMP_DR_PLAN_NEVER_REVIEWED", "severity": "medium", "resource": res, "detail": f"DR plan {r['name']} has never been reviewed."})
+    score = max(0, 100 - len(findings) * 5)
+    return {
+        "pillar": "server_cmp_dr_plan_review_and_rto_rpo_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"dr_plans_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 CP-2", "ISO 22301 Clause 8.4", "SOC 2 A1.2"],
+    }
+
+
+@router.get("/api/v1/compliance/server-cmp-dr-plan-review-and-rto-rpo-audit")
+async def api_server_cmp_dr_plan_review_and_rto_rpo_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_cmp_dr_plan_review_and_rto_rpo_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("DR Plan Review, Failover Steps & RTO/RPO Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_cmp_poam_overdue_and_high_severity_audit() -> dict:
+    """Pillar 375: POA&M Overdue Milestones, High-Severity Risk & Owner Attribution Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, poam_key, title, severity, owner, scheduled_completion, status FROM cmp_poam ORDER BY id DESC LIMIT 500")
+    findings = []
+    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    for r in rows:
+        res = f"cmp_poam:{r['id']}:{r['poam_key'] or r['title']}"
+        st = (r["status"] or "").lower()
+        sched = (r["scheduled_completion"] or "").strip()
+        sev = (r["severity"] or "").lower()
+        if st not in ("closed", "completed", "done"):
+            if sched and sched[:10] < now_iso:
+                findings.append({"code": "CMP_POAM_OVERDUE", "severity": "high", "resource": res, "detail": f"Open POA&M {r['poam_key'] or r['id']} ({sev}) is past scheduled_completion ({sched})."})
+            if not (r["owner"] or "").strip():
+                findings.append({"code": "CMP_POAM_MISSING_OWNER", "severity": "medium", "resource": res, "detail": f"Open POA&M {r['poam_key'] or r['id']} has no assigned owner."})
+    score = max(0, 100 - len(findings) * 5)
+    return {
+        "pillar": "server_cmp_poam_overdue_and_high_severity_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"poams_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 CA-5", "FedRAMP POA&M", "32 CFR Part 170.21"],
+    }
+
+
+@router.get("/api/v1/compliance/server-cmp-poam-overdue-and-high-severity-audit")
+async def api_server_cmp_poam_overdue_and_high_severity_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_cmp_poam_overdue_and_high_severity_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("POA&M Overdue Milestones & Owner Attribution Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_conmon_dr_pending_and_justification_audit() -> dict:
+    """Pillar 376: ConMon Deviation Request Pending Approval & Justification Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, system_id, dr_type, justification, status, decided_by FROM conmon_dr ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"conmon_dr:{r['id']}:sys:{r['system_id']}"
+        st = (r["status"] or "").lower()
+        if st == "pending":
+            findings.append({"code": "CONMON_DR_PENDING_DECISION", "severity": "medium", "resource": res, "detail": f"ConMon deviation request {r['id']} ({r['dr_type']}) is still pending approval."})
+        if not (r["justification"] or "").strip():
+            findings.append({"code": "CONMON_DR_MISSING_JUSTIFICATION", "severity": "high", "resource": res, "detail": f"ConMon deviation request {r['id']} lacks written risk justification."})
+        if st == "approved" and not (r["decided_by"] or "").strip():
+            findings.append({"code": "CONMON_DR_APPROVED_WITHOUT_DECIDER", "severity": "high", "resource": res, "detail": f"Approved ConMon deviation request {r['id']} has no decided_by attribution."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_conmon_dr_pending_and_justification_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"deviation_requests_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["FedRAMP ConMon DR", "NIST SP 800-53 CA-7", "NIST SP 800-53 RA-5"],
+    }
+
+
+@router.get("/api/v1/compliance/server-conmon-dr-pending-and-justification-audit")
+async def api_server_conmon_dr_pending_and_justification_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_conmon_dr_pending_and_justification_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("ConMon Deviation Request & Justification Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_conmon_sla_policy_threshold_and_autopromote_audit() -> dict:
+    """Pillar 377: ConMon Vulnerability SLA Thresholds & Auto-Promote Governance Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT org_id, critical_days, high_days, medium_days, auto_promote_enabled FROM conmon_sla_policies ORDER BY org_id ASC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"conmon_sla_policy:org:{r['org_id']}"
+        if int(r["critical_days"] or 0) > 15:
+            findings.append({"code": "CONMON_SLA_CRITICAL_EXCEEDS_15D", "severity": "high", "resource": res, "detail": f"Org {r['org_id']} critical_days={r['critical_days']} exceeds 15-day CISA BOD 22-01/FedRAMP ceiling."})
+        if int(r["high_days"] or 0) > 30:
+            findings.append({"code": "CONMON_SLA_HIGH_EXCEEDS_30D", "severity": "high", "resource": res, "detail": f"Org {r['org_id']} high_days={r['high_days']} exceeds 30-day FedRAMP High ceiling."})
+        if not r["auto_promote_enabled"]:
+            findings.append({"code": "CONMON_SLA_AUTOPROMOTE_DISABLED", "severity": "low", "resource": res, "detail": f"Org {r['org_id']} disables auto_promote_enabled for overdue ConMon findings."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_conmon_sla_policy_threshold_and_autopromote_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"policies_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["CISA BOD 22-01", "FedRAMP ConMon", "NIST SP 800-53 RA-5"],
+    }
+
+
+@router.get("/api/v1/compliance/server-conmon-sla-policy-threshold-and-autopromote-audit")
+async def api_server_conmon_sla_policy_threshold_and_autopromote_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_conmon_sla_policy_threshold_and_autopromote_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("ConMon SLA Threshold & Auto-Promote Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_control_eval_failed_and_expired_audit() -> dict:
+    """Pillar 378: Control Evaluation Failures, Needs-Evidence & Expired Attestations Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, framework_key, ctrl_id, method, result, state, expires FROM control_eval ORDER BY id DESC LIMIT 500")
+    findings = []
+    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    for r in rows:
+        if (r["state"] or "").lower() in ("rejected", "superseded"):
+            continue
+        res = f"control_eval:{r['id']}:{r['framework_key']}:{r['ctrl_id']}"
+        rv = (r["result"] or "").lower()
+        if rv == "fail":
+            findings.append({"code": "CONTROL_EVAL_FAILED", "severity": "high", "resource": res, "detail": f"Control evaluation {r['framework_key']} {r['ctrl_id']} evaluated to fail."})
+        elif rv in ("insufficient", "needs_evidence"):
+            findings.append({"code": "CONTROL_EVAL_NEEDS_EVIDENCE", "severity": "medium", "resource": res, "detail": f"Control evaluation {r['framework_key']} {r['ctrl_id']} has result={rv}."})
+        exp = (r["expires"] or "").strip()
+        if exp and exp[:10] < now_iso:
+            findings.append({"code": "CONTROL_EVAL_EXPIRED", "severity": "medium", "resource": res, "detail": f"Control evaluation {r['framework_key']} {r['ctrl_id']} expired on {exp}."})
+    score = max(0, 100 - len(findings) * 5)
+    return {
+        "pillar": "server_control_eval_failed_and_expired_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"evals_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 CA-2", "NIST SP 800-53 CA-7", "ISO 27001 Clause 9.1"],
+    }
+
+
+@router.get("/api/v1/compliance/server-control-eval-failed-and-expired-audit")
+async def api_server_control_eval_failed_and_expired_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_control_eval_failed_and_expired_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Control Evaluation Failures & Expiry Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_crosswalk_attestation_expiry_and_sha_audit() -> dict:
+    """Pillar 379: Crosswalk Attestation Expiry & Evidence SHA-256 Integrity Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, org_id, pack_key, req_id, status, evidence_sha256, expires FROM crosswalk_attestations ORDER BY id DESC LIMIT 500")
+    findings = []
+    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    for r in rows:
+        res = f"crosswalk_attest:{r['id']}:{r['pack_key']}:{r['req_id']}"
+        exp = (r["expires"] or "").strip()
+        if exp and exp[:10] < now_iso:
+            findings.append({"code": "CROSSWALK_ATTESTATION_EXPIRED", "severity": "high", "resource": res, "detail": f"Crosswalk attestation {r['pack_key']} {r['req_id']} expired on {exp}."})
+        if (r["status"] or "").lower() in ("pass", "attested", "compliant") and not (r["evidence_sha256"] or "").strip():
+            findings.append({"code": "CROSSWALK_ATTESTATION_MISSING_SHA", "severity": "medium", "resource": res, "detail": f"Crosswalk attestation {r['pack_key']} {r['req_id']} lacks evidence_sha256 hash."})
+    score = max(0, 100 - len(findings) * 5)
+    return {
+        "pillar": "server_crosswalk_attestation_expiry_and_sha_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"attestations_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 CA-2", "SOC 2 CC2.1", "ISO 27001 Clause 7.5"],
+    }
+
+
+@router.get("/api/v1/compliance/server-crosswalk-attestation-expiry-and-sha-audit")
+async def api_server_crosswalk_attestation_expiry_and_sha_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_crosswalk_attestation_expiry_and_sha_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Crosswalk Attestation Expiry & Evidence SHA Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_crypto_rotation_failure_and_incomplete_audit() -> dict:
+    """Pillar 380: Cryptographic Key Rotation Failures & Incomplete Re-Encryption Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, kind, status, scanned, reencrypted, failed, finished FROM crypto_rotations ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"crypto_rotation:{r['id']}:{r['kind'] or 'key'}"
+        st = (r["status"] or "").lower()
+        if st in ("failed", "error", "aborted"):
+            findings.append({"code": "CRYPTO_ROTATION_FAILED", "severity": "high", "resource": res, "detail": f"Crypto rotation {r['id']} ({r['kind']}) ended with status={st}."})
+        if int(r["failed"] or 0) > 0:
+            findings.append({"code": "CRYPTO_ROTATION_PARTIAL_FAILURES", "severity": "high", "resource": res, "detail": f"Crypto rotation {r['id']} failed to re-encrypt {r['failed']} records."})
+        if not (r["finished"] or "").strip():
+            findings.append({"code": "CRYPTO_ROTATION_UNFINISHED", "severity": "medium", "resource": res, "detail": f"Crypto rotation {r['id']} has no finished timestamp."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_crypto_rotation_failure_and_incomplete_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"rotations_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 SC-12", "NIST SP 800-57", "PCI DSS 3.6"],
+    }
+
+
+@router.get("/api/v1/compliance/server-crypto-rotation-failure-and-incomplete-audit")
+async def api_server_crypto_rotation_failure_and_incomplete_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_crypto_rotation_failure_and_incomplete_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Cryptographic Key Rotation Failures & Re-Encryption Audit", data), media_type="text/markdown")
     return data
