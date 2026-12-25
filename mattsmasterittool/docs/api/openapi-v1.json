@@ -28558,6 +28558,74 @@
         ]
       }
     },
+    "/api/v1/contracts/supply-origin-889-audit": {
+      "get": {
+        "description": "Audits k_supply_origin_889 items for NDAA Section 889 Part A prohibited delivery and Part B enterprise use, missing or stale (older than 365 days) Section 889 representations, TAA non-designated country of origin without waiver, Buy American domestic content below the threshold without waiver, and noncompliant specialty metals; returns supply origin score, grade, procurement risk level, total and noncompliant order value, FCA treble-damages exposure, TAA compliant and Section 889 clean percentages (?contract_id=&baa_min_domestic_pct=65.0&format=md).",
+        "operationId": "getSupplyOrigin889Audit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Buy American Act (FAR 52.225-1), Trade Agreements Act (FAR 52.225-5), NDAA Section 889 (FAR 52.204-25) & specialty metals supply-chain origin auditor (JSON or Markdown)",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/teaming-oci-audit": {
       "get": {
         "description": "Audits active teaming agreements for valid 12-char SAM UEI, 90-day exclusion currency, executed signed_date, 60-day expiry warnings, FAR 52.219-14 subcontractor workshare <=50%, and FAR 9.5 exclusive-partner OCI overlap (?opp_id=&format=markdown).",
@@ -53801,6 +53869,101 @@
         ]
       }
     },
+    "/api/v1/network/netflow-ndr/audit": {
+      "post": {
+        "description": "Audits Cisco, PAN-OS, FortiGate, Junos, MikroTik, and VyOS flow telemetry for IPFIX/NetFlow v9/sFlow, bidirectional ingress/egress capture, SPAN/ERSPAN/TAP NDR mirroring, active/inactive cache timeouts, pinned collector Loopback/VRF, and protected transport/template refresh.",
+        "operationId": "auditNetflowNdr",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "checks": {
+                      "description": "Per-control NetFlow/IPFIX & NDR check outcomes",
+                      "type": "array"
+                    },
+                    "generated_at": {
+                      "description": "UTC ISO timestamp of evaluation",
+                      "type": "string"
+                    },
+                    "ndr_visibility_ready": {
+                      "description": "Whether the device meets OMB M-21-31 EL2/EL3 flow & NDR baseline",
+                      "type": "boolean"
+                    },
+                    "recommendations": {
+                      "description": "Prioritized network telemetry hardening actions",
+                      "type": "array"
+                    },
+                    "telemetry_grade": {
+                      "description": "Network telemetry readiness letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "telemetry_score": {
+                      "description": "OMB M-21-31 & NIST SI-4 network telemetry/NDR score (0-100)",
+                      "type": "integer"
+                    },
+                    "vendor": {
+                      "description": "Detected or specified network device vendor",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit network telemetry, NetFlow/IPFIX, sFlow, SPAN/TAP & NDR sensor readiness (OMB M-21-31 / NIST SI-4)",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/object-hygiene/audit": {
       "post": {
         "description": "Detects orphaned/unreferenced objects, duplicate IP/CIDR definitions, and overly broad prefixes (0.0.0.0/0) across PAN-OS, FortiGate, Junos, pfSense, IOS-XE, VyOS, and MikroTik with TCAM reclamation estimates and cleanup CLI hints.",
@@ -56901,6 +57064,101 @@
           }
         ],
         "summary": "Audit multi-vendor firewall logging & SIEM telemetry against OMB M-21-31 & NIST SP 800-92",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/swg-egress-proxy/audit": {
+      "post": {
+        "description": "Audits Zscaler ZIA, PAN-OS/Prisma Access, Netskope, Cisco Umbrella/WSA, FortiProxy, and Squid for default-deny egress, high-risk URL category blocking, TLS forward-proxy inspection, inline sandbox/DLP/CASB controls, SAML/Kerberos attribution & SIEM logging, and QUIC/DoH bypass prevention.",
+        "operationId": "auditSwgEgressProxy",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "checks": {
+                      "description": "Per-control SWG / egress proxy check outcomes",
+                      "type": "array"
+                    },
+                    "generated_at": {
+                      "description": "UTC ISO timestamp of evaluation",
+                      "type": "string"
+                    },
+                    "recommendations": {
+                      "description": "Prioritized SWG and egress proxy hardening actions",
+                      "type": "array"
+                    },
+                    "swg_grade": {
+                      "description": "SWG egress security letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "swg_score": {
+                      "description": "CISA TIC 3.0 & NIST SC-7 SWG egress security score (0-100)",
+                      "type": "integer"
+                    },
+                    "tic3_egress_ready": {
+                      "description": "Whether the SWG policy meets CISA TIC 3.0 / NIST SC-7 baseline",
+                      "type": "boolean"
+                    },
+                    "vendor": {
+                      "description": "Detected or specified SWG / proxy vendor",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Secure Web Gateway (SWG), egress proxy & CASB URL filtering (NIST SC-7 / CISA TIC 3.0)",
         "tags": [
           "Firewall"
         ]

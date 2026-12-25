@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 1.8.0-beta.1 (2026-12-24)
+- Added Buy American Act (FAR 52.225-1), Trade Agreements Act (TAA FAR 52.225-5), NDAA Section 889 Parts A & B (FAR 52.204-25) & Specialty Metals (DFARS 252.225-7009) Supply-Chain Origin Auditor (`GET /api/v1/contracts/supply-origin-889-audit`, JSON & Markdown, `seed_150_supply_origin_889_demo`).
+- Added Network Telemetry, NetFlow/IPFIX, sFlow, SPAN/TAP & NDR Readiness Auditor (`POST /api/v1/network/netflow-ndr/audit` & `.md`, OMB M-21-31 / NIST SI-4).
+
 ## 1.7.0-beta.1 (2026-12-24)
 - Added Load Balancer, ADC & Reverse-Proxy Security Auditor (`POST /api/v1/network/adc-loadbalancer/audit` & `.md`, NIST SP 800-52r2 / OWASP / PCI-DSS 4.0 across F5 BIG-IP LTM, Citrix NetScaler, HAProxy, NGINX Plus & AWS ALB/NLB).
 - Added NIST AC-6(2)/CA-5/RA-3, FedRAMP ConMon & SOC 2 PAM Checkout, Risk Waiver Expiry & POA&M / Cloud Posture SLA Auditor (`GET /api/v1/sbom/pam-waiver-poam-audit`, JSON & Markdown).

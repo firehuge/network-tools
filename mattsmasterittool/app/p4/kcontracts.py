@@ -402,9 +402,36 @@ CREATE TABLE IF NOT EXISTS k_ip_data_rights (
 """
 
 
+SUPPLY_ORIGIN_889_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_supply_origin_889 (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER NOT NULL,
+    item_sku TEXT NOT NULL,
+    item_name TEXT NOT NULL,
+    manufacturer TEXT DEFAULT '',
+    country_of_origin TEXT NOT NULL DEFAULT 'US',
+    taa_applicable INTEGER NOT NULL DEFAULT 1,
+    taa_waiver_approved INTEGER NOT NULL DEFAULT 0,
+    baa_applicable INTEGER NOT NULL DEFAULT 0,
+    domestic_content_pct REAL NOT NULL DEFAULT 100.0,
+    baa_waiver_approved INTEGER NOT NULL DEFAULT 0,
+    ndaa_889_part_a_hit INTEGER NOT NULL DEFAULT 0,
+    ndaa_889_part_b_hit INTEGER NOT NULL DEFAULT 0,
+    ndaa_889_attestation_ts TEXT DEFAULT '',
+    specialty_metals_applicable INTEGER NOT NULL DEFAULT 0,
+    specialty_metals_compliant INTEGER NOT NULL DEFAULT 1,
+    order_value_dollars REAL NOT NULL DEFAULT 0.0,
+    notes TEXT DEFAULT '',
+    created_ts TEXT DEFAULT (datetime('now'))
+);
+"""
+
+
 def migrate():
     with conn() as c:
         c.executescript(SCHEMA)
+        c.executescript(SUPPLY_ORIGIN_889_SCHEMA)
         c.executescript(IP_DATA_RIGHTS_SCHEMA)
         c.executescript(ETHICS_COMPLIANCE_SCHEMA)
         c.executescript(CAS_ICS_SCHEMA)
@@ -8279,6 +8306,360 @@ def api_contracts_data_rights_ip_audit(request: Request):
             render_data_rights_ip_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-data-rights-ip-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+TAA_DESIGNATED_COUNTRIES = frozenset({
+    "US", "CA", "MX", "GB", "DE", "FR", "JP", "KR", "TW", "AU", "NZ", "IL", "NL", "SE", "NO", "FI", "DK", "IT", "ES", "PL",
+    "CZ", "IE", "CH", "SG", "BE", "AT", "PT", "EE", "LV", "LT", "LU", "GR", "HU", "RO", "BG", "HR", "SI", "SK", "CY", "MT",
+    "IS", "LI", "UA", "MD", "ME", "AM", "CL", "CO", "CR", "DO", "SV", "GT", "HN", "NI", "PA", "PE", "MA", "OM", "BH", "HK",
+    "AW",
+})
+
+
+TAA_NON_DESIGNATED_EXAMPLES = frozenset({"CN", "IN", "RU", "VN", "TH", "ID", "MY", "BR", "PK", "BY", "IR", "KP"})
+
+
+NDAA_889_ATTESTATION_MAX_AGE_DAYS = 365
+
+
+SUPPLY_ORIGIN_REMEDIATION = {
+    "ndaa_889_part_a_prohibited_delivery": ("Remove and replace the prohibited telecommunications equipment or services before delivery, quarantine the affected stock, and notify the Contracting Officer.", "FAR 52.204-25(b)(1) / NDAA FY2019 Section 889(a)(1)(A)"),
+    "ndaa_889_part_b_enterprise_use": ("Stop enterprise use of the prohibited equipment, system or service, replace it with a compliant alternative, and update the Section 889 representation.", "FAR 52.204-25(b)(2) / NDAA FY2019 Section 889(a)(1)(B)"),
+    "ndaa_889_attestation_stale": ("Obtain a current supplier Section 889 representation (annual) and record the attestation date on the item.", "FAR 52.204-24 / FAR 52.204-26"),
+    "taa_non_designated_origin": ("Source the item from a TAA-designated country, obtain an approved TAA waiver or nonavailability determination, or remove it from the offer.", "FAR 52.225-5 / FAR 25.4"),
+    "baa_domestic_content_shortfall": ("Raise domestic component content above the Buy American threshold, qualify the item as a domestic end product, or obtain an approved BAA waiver.", "FAR 52.225-1 / FAR 25.1"),
+    "specialty_metals_noncompliant": ("Procure specialty metals melted or produced in the United States or a qualifying country and retain mill certificates.", "DFARS 252.225-7009 / DFARS 252.225-7012"),
+}
+
+
+_SUPPLY_ORIGIN_ORDER = list(SUPPLY_ORIGIN_REMEDIATION)
+
+
+SUPPLY_ORIGIN_REFERENCES = [
+    {"citation": "FAR 52.204-25 NDAA Section 889", "title": "Prohibition on Contracting for Certain Telecommunications and Video Surveillance Services or Equipment", "relevance": "Prohibits delivering (Part A) or using (Part B) prohibited telecommunications and video surveillance equipment or services from restricted sources"},
+    {"citation": "FAR 52.225-5 TAA", "title": "Trade Agreements", "relevance": "End products must be U.S.-made or substantially transformed in a designated country unless a waiver applies"},
+    {"citation": "FAR 52.225-1 Buy American Act", "title": "Buy American - Supplies", "relevance": "Domestic end products must meet the domestic component content threshold unless a waiver applies"},
+    {"citation": "DFARS 252.225-7009 Specialty Metals", "title": "Restriction on Acquisition of Certain Articles Containing Specialty Metals", "relevance": "Specialty metals in listed articles must be melted or produced in the United States or a qualifying country (see also the Berry Amendment, DFARS 252.225-7012)"},
+    {"citation": "31 USC 3729 False Claims Act", "title": "False Claims Act", "relevance": "False country-of-origin or Section 889 certifications can create treble-damages liability"},
+]
+
+
+def ensure_supply_origin_889_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(SUPPLY_ORIGIN_889_SCHEMA)
+    except Exception:
+        pass
+
+
+def _so_int(v, default: int = 0) -> int:
+    try:
+        return int(v if v is not None else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def _so_risk_level(crit: int, high: int, med: int) -> str:
+    if crit > 0:
+        return "Critical \u2014 FCA / Award-Block Risk"
+    if high > 0 or med > 0:
+        return "Elevated"
+    return "Low"
+
+
+def build_supply_origin_889_audit(contract_id: int = 0, baa_min_domestic_pct: float = 65.0) -> dict:
+    """Audit Buy American Act, Trade Agreements Act, NDAA Section 889 and specialty metals supply-chain origin compliance per delivered item."""
+    ensure_supply_origin_889_table()
+    now_s = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    today = dt.date.today()
+    try:
+        bmin = float(baa_min_domestic_pct if baa_min_domestic_pct not in (None, "") else 65.0)
+    except (TypeError, ValueError):
+        bmin = 65.0
+    if bmin != bmin:
+        bmin = 65.0
+    bmin = max(0.0, min(100.0, bmin))
+    cid_filter = max(0, _so_int(contract_id, 0))
+
+    rows = _safe_rows(
+        "SELECT id, org_id, contract_id, item_sku, item_name, manufacturer, country_of_origin, taa_applicable, taa_waiver_approved, "
+        "baa_applicable, domestic_content_pct, baa_waiver_approved, ndaa_889_part_a_hit, ndaa_889_part_b_hit, ndaa_889_attestation_ts, "
+        "specialty_metals_applicable, specialty_metals_compliant, order_value_dollars, notes "
+        "FROM k_supply_origin_889 ORDER BY contract_id, item_sku, id"
+    )
+    contracts = _safe_rows("SELECT id, name, contract_no, status FROM fin_customer_contracts")
+    cmap = {int(r["id"]): r for r in contracts}
+    if cid_filter > 0:
+        rows = [r for r in rows if _so_int(r.get("contract_id"), 0) == cid_filter]
+
+    def cinfo(cid):
+        c = cmap.get(cid) or {}
+        return {
+            "contract_no": str(c.get("contract_no") or ""),
+            "contract_name": str(c.get("name") or (f"Contract #{cid}" if cid else "Unassigned")),
+        }
+
+    findings: list[dict] = []
+    items: list[dict] = []
+    by_contract: dict[int, dict] = {}
+    total_value = 0.0
+    noncompliant_value = 0.0
+    taa_total = taa_ok = 0
+    clean_889 = 0
+
+    for r in rows:
+        iid = int(r["id"])
+        cid = _so_int(r.get("contract_id"), 0)
+        sku = str(r.get("item_sku") or "").strip()
+        name = str(r.get("item_name") or "").strip() or sku or f"Item #{iid}"
+        country = str(r.get("country_of_origin") or "").strip().upper()
+        taa_app = _so_int(r.get("taa_applicable"), 1) == 1
+        taa_waiver = _so_int(r.get("taa_waiver_approved"), 0) == 1
+        baa_app = _so_int(r.get("baa_applicable"), 0) == 1
+        baa_waiver = _so_int(r.get("baa_waiver_approved"), 0) == 1
+        domestic = _safe_float(r.get("domestic_content_pct"), 100.0)
+        part_a = _so_int(r.get("ndaa_889_part_a_hit"), 0) == 1
+        part_b = _so_int(r.get("ndaa_889_part_b_hit"), 0) == 1
+        att_raw = str(r.get("ndaa_889_attestation_ts") or "").strip()
+        att = _parse_iso_date(att_raw)
+        att_age = (today - att).days if att else None
+        sm_app = _so_int(r.get("specialty_metals_applicable"), 0) == 1
+        sm_ok = _so_int(r.get("specialty_metals_compliant"), 1) == 1
+        value = max(0.0, _safe_float(r.get("order_value_dollars"), 0.0))
+        label = f"{sku} {name}".strip()
+        info = cinfo(cid)
+        row_findings: list[dict] = []
+
+        def add(severity, code, detail, clause, amount=value):
+            f = {
+                "severity": severity, "code": code, "item_id": iid, "item_sku": sku, "item_name": name,
+                "contract_id": cid or None, "detail": detail, "clause": clause, "exposure_dollars": round(amount, 2),
+            }
+            f.update(info)
+            findings.append(f)
+            row_findings.append(f)
+
+        if part_a:
+            add("CRITICAL", "ndaa_889_part_a_prohibited_delivery",
+                f"{label}: prohibited telecommunications or video surveillance equipment or services flagged for delivery under the contract (NDAA Section 889 Part A)",
+                "FAR 52.204-25(b)(1)")
+        if part_b:
+            add("CRITICAL", "ndaa_889_part_b_enterprise_use",
+                f"{label}: prohibited telecommunications or video surveillance equipment or services flagged for enterprise use (NDAA Section 889 Part B)",
+                "FAR 52.204-25(b)(2)")
+        if att is None:
+            add("HIGH", "ndaa_889_attestation_stale",
+                f"{label}: NDAA Section 889 supplier representation is missing or unparseable",
+                "FAR 52.204-24 / FAR 52.204-26")
+        elif att_age is not None and att_age > NDAA_889_ATTESTATION_MAX_AGE_DAYS:
+            add("HIGH", "ndaa_889_attestation_stale",
+                f"{label}: NDAA Section 889 supplier representation dated {att.isoformat()} is {att_age} days old (older than {NDAA_889_ATTESTATION_MAX_AGE_DAYS} days)",
+                "FAR 52.204-24 / FAR 52.204-26")
+
+        taa_designated = country in TAA_DESIGNATED_COUNTRIES
+        taa_violation = taa_app and not taa_designated and not taa_waiver
+        if taa_app:
+            taa_total += 1
+            if not taa_violation:
+                taa_ok += 1
+        if taa_violation:
+            add("CRITICAL", "taa_non_designated_origin",
+                f"{label}: country of origin {country or 'unknown'} is not a TAA-designated country and no TAA waiver is approved",
+                "FAR 52.225-5")
+
+        baa_shortfall = baa_app and domestic < bmin and not baa_waiver
+        if baa_shortfall:
+            add("HIGH", "baa_domestic_content_shortfall",
+                f"{label}: domestic content {domestic:.1f}% is below the Buy American threshold of {bmin:.1f}% and no BAA waiver is approved",
+                "FAR 52.225-1")
+
+        if sm_app and not sm_ok:
+            add("HIGH", "specialty_metals_noncompliant",
+                f"{label}: specialty metals are not melted or produced in the United States or a qualifying country",
+                "DFARS 252.225-7009")
+
+        if not (part_a or part_b):
+            clean_889 += 1
+        total_value += value
+        bad = any(f["severity"] in ("CRITICAL", "HIGH") for f in row_findings)
+        if bad:
+            noncompliant_value += value
+
+        bc = by_contract.setdefault(cid, {
+            "contract_id": cid or None, **info, "items": 0, "order_value_dollars": 0.0,
+            "noncompliant_order_value_dollars": 0.0, "critical": 0, "high": 0, "medium": 0,
+        })
+        bc["items"] += 1
+        bc["order_value_dollars"] += value
+        if bad:
+            bc["noncompliant_order_value_dollars"] += value
+        for f in row_findings:
+            bc[f["severity"].lower()] += 1
+
+        items.append({
+            "item_id": iid, "contract_id": cid or None, **info,
+            "item_sku": sku, "item_name": name, "manufacturer": str(r.get("manufacturer") or ""),
+            "country_of_origin": country, "taa_designated_country": taa_designated,
+            "taa_applicable": 1 if taa_app else 0, "taa_waiver_approved": 1 if taa_waiver else 0,
+            "taa_compliant": not taa_violation,
+            "baa_applicable": 1 if baa_app else 0, "domestic_content_pct": round(domestic, 2),
+            "baa_waiver_approved": 1 if baa_waiver else 0, "baa_compliant": not baa_shortfall,
+            "ndaa_889_part_a_hit": 1 if part_a else 0, "ndaa_889_part_b_hit": 1 if part_b else 0,
+            "ndaa_889_attestation": att.isoformat() if att else att_raw,
+            "ndaa_889_attestation_age_days": att_age,
+            "specialty_metals_applicable": 1 if sm_app else 0, "specialty_metals_compliant": 1 if sm_ok else 0,
+            "order_value_dollars": round(value, 2),
+            "noncompliant": bad,
+            "notes": str(r.get("notes") or ""),
+            "finding_codes": [f["code"] for f in row_findings],
+        })
+
+    order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2}
+    findings.sort(key=lambda f: (order.get(f["severity"], 9), f["contract_no"] or "", f["item_sku"], f["item_id"]))
+    crit = sum(1 for f in findings if f["severity"] == "CRITICAL")
+    high = sum(1 for f in findings if f["severity"] == "HIGH")
+    med = sum(1 for f in findings if f["severity"] == "MEDIUM")
+
+    score = round(max(0.0, min(100.0, 100.0 - 20.0 * crit - 10.0 * high - 4.0 * med)), 1)
+    grade = _letter_grade(score)
+    risk = _so_risk_level(crit, high, med)
+    n = len(rows)
+    taa_pct = round(taa_ok / taa_total * 100.0, 2) if taa_total else 100.0
+    clean_pct = round(clean_889 / n * 100.0, 2) if n else 100.0
+    treble = round(noncompliant_value * 3.0, 2)
+
+    remediation = []
+    for code in _SUPPLY_ORIGIN_ORDER:
+        hits = [f for f in findings if f["code"] == code]
+        if hits:
+            action, clause = SUPPLY_ORIGIN_REMEDIATION[code]
+            remediation.append({
+                "priority": 0, "code": code, "severity": hits[0]["severity"], "affected_findings": len(hits),
+                "items": sorted({h["item_sku"] or h["item_name"] for h in hits}),
+                "exposure_dollars": round(sum(h["exposure_dollars"] for h in hits), 2),
+                "action": action, "clause": clause,
+            })
+    remediation.sort(key=lambda x: order.get(x["severity"], 9))
+    for i, x in enumerate(remediation, 1):
+        x["priority"] = i
+
+    contracts_out = []
+    for bc in sorted(by_contract.values(), key=lambda x: (x["contract_no"] or "", x["contract_name"])):
+        bc["order_value_dollars"] = round(bc["order_value_dollars"], 2)
+        bc["noncompliant_order_value_dollars"] = round(bc["noncompliant_order_value_dollars"], 2)
+        bc["fca_treble_exposure_dollars"] = round(bc["noncompliant_order_value_dollars"] * 3.0, 2)
+        bc["contract_score"] = round(max(0.0, min(100.0, 100.0 - 20.0 * bc["critical"] - 10.0 * bc["high"] - 4.0 * bc["medium"])), 1)
+        bc["grade"] = _letter_grade(bc["contract_score"])
+        bc["procurement_risk_level"] = _so_risk_level(bc["critical"], bc["high"], bc["medium"])
+        contracts_out.append(bc)
+
+    return {
+        "generated_at": now_s,
+        "contract_id_filter": cid_filter or None,
+        "baa_min_domestic_pct": bmin,
+        "supply_origin_score": score,
+        "grade": grade,
+        "procurement_risk_level": risk,
+        "total_order_value_dollars": round(total_value, 2),
+        "noncompliant_order_value_dollars": round(noncompliant_value, 2),
+        "fca_treble_exposure_dollars": treble,
+        "taa_compliant_pct": taa_pct,
+        "ndaa_889_clean_pct": clean_pct,
+        "summary": {
+            "items_audited": n,
+            "contracts": len(by_contract),
+            "taa_applicable_items": taa_total,
+            "taa_compliant_items": taa_ok,
+            "taa_compliant_pct": taa_pct,
+            "ndaa_889_clean_items": clean_889,
+            "ndaa_889_clean_pct": clean_pct,
+            "baa_min_domestic_pct": bmin,
+            "total_order_value_dollars": round(total_value, 2),
+            "noncompliant_order_value_dollars": round(noncompliant_value, 2),
+            "fca_treble_exposure_dollars": treble,
+            "supply_origin_score": score,
+            "grade": grade,
+            "procurement_risk_level": risk,
+            "findings_total": len(findings),
+            "critical_findings": crit,
+            "high_findings": high,
+            "medium_findings": med,
+        },
+        "by_contract": contracts_out,
+        "items": items,
+        "findings": findings[:300],
+        "remediation_plan": remediation,
+        "references": SUPPLY_ORIGIN_REFERENCES,
+    }
+
+
+def render_supply_origin_889_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    lines = [
+        f"# Executive BAA, TAA & NDAA Section 889 Supply-Chain Origin Audit Report \u2014 Grade {rep['grade']} ({rep['supply_origin_score']}/100)",
+        f"- Generated: {rep['generated_at']}",
+        f"- Procurement Risk Level: **{rep['procurement_risk_level']}**",
+        f"- Items: **{s['items_audited']}** across **{s['contracts']}** contract(s)" + (f" (contract filter: {rep['contract_id_filter']})" if rep.get("contract_id_filter") else ""),
+        f"- TAA Compliant: **{rep['taa_compliant_pct']}%** ({s['taa_compliant_items']}/{s['taa_applicable_items']} TAA-applicable items) | NDAA Section 889 Clean: **{rep['ndaa_889_clean_pct']}%** ({s['ndaa_889_clean_items']}/{s['items_audited']})",
+        f"- Total Order Value: **${rep['total_order_value_dollars']:,.2f}** | Noncompliant Order Value: **${rep['noncompliant_order_value_dollars']:,.2f}** | FCA Treble-Damages Exposure: **${rep['fca_treble_exposure_dollars']:,.2f}**",
+        f"- Findings: **{s['critical_findings']}** critical | **{s['high_findings']}** high | **{s['medium_findings']}** medium | BAA domestic content minimum: {rep['baa_min_domestic_pct']}%",
+    ]
+    if rep["by_contract"]:
+        lines.extend(["", "## Contract Breakdown", "", "| Contract | Title | Items | Order Value | Noncompliant Value | FCA Treble Exposure | Critical | High | Medium | Score | Grade |", "|---|---|---|---|---|---|---|---|---|---|---|"])
+        for b in rep["by_contract"]:
+            lines.append(f"| {b['contract_no'] or '-'} | {b['contract_name']} | {b['items']} | ${b['order_value_dollars']:,.2f} | ${b['noncompliant_order_value_dollars']:,.2f} | ${b['fca_treble_exposure_dollars']:,.2f} | {b['critical']} | {b['high']} | {b['medium']} | {b['contract_score']} | {b['grade']} |")
+    if rep["items"]:
+        lines.extend(["", "## Supply Items", "", "| SKU | Item | Contract | Origin | TAA | BAA Domestic % | 889 Part A | 889 Part B | 889 Attestation | Specialty Metals | Order Value | Findings |", "|---|---|---|---|---|---|---|---|---|---|---|---|"])
+        for x in rep["items"]:
+            sm = "n/a" if not x["specialty_metals_applicable"] else ("compliant" if x["specialty_metals_compliant"] else "noncompliant")
+            lines.append(
+                f"| {x['item_sku']} | {x['item_name']} | {x['contract_no'] or x['contract_name']} | {x['country_of_origin'] or '-'} | "
+                f"{'n/a' if not x['taa_applicable'] else ('compliant' if x['taa_compliant'] else 'noncompliant')} | "
+                f"{x['domestic_content_pct'] if x['baa_applicable'] else 'n/a'} | {x['ndaa_889_part_a_hit']} | {x['ndaa_889_part_b_hit']} | "
+                f"{x['ndaa_889_attestation'] or 'missing'} | {sm} | ${x['order_value_dollars']:,.2f} | {', '.join(x['finding_codes']) or 'none'} |"
+            )
+    lines.extend(["", "## Findings"])
+    if rep["findings"]:
+        lines.extend(["", "| Severity | Code | SKU | Item | Contract | Detail | Clause |", "|---|---|---|---|---|---|---|"])
+        for f in rep["findings"]:
+            lines.append(f"| {f['severity']} | {f['code']} | {f['item_sku']} | {f['item_name']} | {f['contract_no'] or f['contract_name']} | {f['detail']} | {f['clause']} |")
+    else:
+        lines.append("No findings. Supply items meet the audited Buy American, TAA, NDAA Section 889 and specialty metals checks.")
+    lines.extend(["", "## Remediation Checklist"])
+    if rep["remediation_plan"]:
+        for x in rep["remediation_plan"]:
+            lines.append(f"- [ ] {x['priority']}. **[{x['severity']}] {x['code']}** ({x['affected_findings']} finding(s), {x['clause']}): {x['action']}")
+    else:
+        lines.append("No remediation required.")
+    lines.extend(["", "## References"])
+    for x in rep["references"]:
+        lines.append(f"- **{x['citation']}** \u2014 {x['title']}: {x['relevance']}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/supply-origin-889-audit")
+def api_contracts_supply_origin_889_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    raw_cid = p.get("contract_id")
+    try:
+        cid = int(raw_cid) if raw_cid not in (None, "") else 0
+    except (TypeError, ValueError):
+        cid = 0
+    raw_min = p.get("baa_min_domestic_pct")
+    try:
+        bmin = float(raw_min) if raw_min not in (None, "") else 65.0
+    except (TypeError, ValueError):
+        bmin = 65.0
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_supply_origin_889_audit(contract_id=cid, baa_min_domestic_pct=bmin)
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_supply_origin_889_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-supply-origin-889-audit.md"'},
         )
     return JSONResponse(rep)
 
