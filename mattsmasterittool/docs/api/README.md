@@ -589,8 +589,14 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/compliance/server-finding-controls-audit` | `compliance:read` | Audit finding-to-control crosswalks for blank references and unattributed manual mappings. |
 | `GET /api/v1/compliance/server-finding-events-audit` | `compliance:read` | Audit finding lifecycle events for orphan entries and missing timestamps or actors. |
 | `GET /api/v1/compliance/server-finding-evidence-audit` | `compliance:read` | Audit finding evidence artifacts for path traversal, missing files, and custody metadata. |
+| `GET /api/v1/compliance/server-findings-daily-audit` | `compliance:read` | Audit daily findings rollups for blank keys, invalid severities, and negative counts. |
 | `GET /api/v1/compliance/server-fleet-lifecycle-decommission-hygiene-audit` | `compliance:read` | Zombie EOL server decommission drift (allocated IP, active entitlement, valid TLS cert) audit (JSON or Markdown) |
+| `GET /api/v1/compliance/server-flow-conv-audit` | `compliance:read` | Audit NetFlow/IPFIX conversations for negative counters, blank tuples, and out-of-range ports. |
+| `GET /api/v1/compliance/server-flow-ctr-audit` | `compliance:read` | Audit flow interface counters for negative rates, negative speed, and invalid keys. |
 | `GET /api/v1/compliance/server-flow-exporter-asset-binding-and-activity-audit` | `compliance:read` | Audit NetFlow/IPFIX exporters for CMDB asset bindings and packet telemetry activity |
+| `GET /api/v1/compliance/server-flow-if-audit` | `compliance:read` | Audit per-interface flow rows for invalid directions and negative byte/packet volumes. |
+| `GET /api/v1/compliance/server-flow-ifnames-audit` | `compliance:read` | Audit flow exporter interface name mappings for blank names and negative ifindexes. |
+| `GET /api/v1/compliance/server-form-versions-audit` | `compliance:read` | Audit service catalog form versions for orphan catalog IDs and corrupt JSON schemas. |
 | `GET /api/v1/compliance/server-fortigate-patch-exec-tls-and-error-audit` | `compliance:read` | Audit FortiGate patch executions for TLS verification and execution failures |
 | `GET /api/v1/compliance/server-framework-catalog-sha256-and-source-audit` | `compliance:read` | Audit compliance framework catalogs for SHA-256 hashes and populated controls |
 | `GET /api/v1/compliance/server-fw-analysis-change-ticket-and-findings-audit` | `compliance:read` | Audit firewall rule analyses for zero-rule parses and actor attribution |
@@ -604,12 +610,16 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/compliance/server-host-fw-sync-drift-and-hash-mismatch-audit` | `compliance:read` | Audit host firewall sync drift, ruleset hash mismatch, and backend failures |
 | `GET /api/v1/compliance/server-host-listening-ports-wildcard-exposure-audit` | `compliance:read` | Audit host listening ports for wildcard admin/DB binds and missing process attribution |
 | `GET /api/v1/compliance/server-host-security-patch-backlog-and-reboot-audit` | `compliance:read` | Host OS security patch backlog, pending reboot & inventory check error audit (JSON or Markdown) |
+| `GET /api/v1/compliance/server-hr-activity-audit` | `compliance:read` | Audit HR case activity trails for orphan cases, missing actors, and empty encrypted payloads. |
 | `GET /api/v1/compliance/server-hr-case-open-it-ticket-linkage-audit` | `compliance:read` | Audit open HR onboarding/offboarding cases for IT ticket linkage and HR owners |
+| `GET /api/v1/compliance/server-hr-notes-audit` | `compliance:read` | Audit HR case notes for orphan cases, non-restricted visibility, and missing custody metadata. |
 | `GET /api/v1/compliance/server-http-security-headers-owasp-baseline-audit` | `compliance:read` | Audit web endpoint HSTS, CSP, and OWASP Secure Headers baseline compliance |
 | `GET /api/v1/compliance/server-identity-rbac-session-audit` | `compliance:read` | Server privileged audit-trail attribution & overdue access-control ticket SLA audit (JSON or Markdown) |
+| `GET /api/v1/compliance/server-iface-stats-audit` | `compliance:read` | Audit interface telemetry for admin-up/oper-down states, invalid utilization, and negative counters. |
 | `GET /api/v1/compliance/server-inbound-webhook-replay-burst-audit` | `compliance:read` | Audit inbound webhook replays for 24h replay bursts and idempotency keys |
 | `GET /api/v1/compliance/server-inbound-webhook-secret-and-usage-audit` | `compliance:read` | Audit active inbound webhooks for HMAC secrets and verified usage |
 | `GET /api/v1/compliance/server-integrations-hub-check-failure-audit` | `compliance:read` | Audit enabled Integrations Hub connectors for failed health checks |
+| `GET /api/v1/compliance/server-intel-awards-audit` | `compliance:read` | Audit GovCon federal award records for negative values, over-obligation, and missing SHA-256 hashes. |
 | `GET /api/v1/compliance/server-intel-entity-sam-exclusion-and-expiry-audit` | `compliance:read` | Audit tracked entities for SAM.gov exclusions/debarments and expired registrations |
 | `GET /api/v1/compliance/server-intel-feed-run-failure-and-sha-audit` | `compliance:read` | Audit intel feed ingestion runs for failures and payload SHA-256 digests |
 | `GET /api/v1/compliance/server-ipam-dns-audit-drift-and-ptr-mismatch-audit` | `compliance:read` | Audit IPAM DNS audit results for A/PTR mismatches and drift |
@@ -807,6 +817,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/contracts/iam-jml-access-review-audit` | `compliance:read` | Workforce IAM Joiner-Mover-Leaver (JML), Orphaned-Account & Privileged Access Recertification auditor (SOX ITGC / NIST 800-53 AC-2 / ISO 27001 A.5.18 / SoD) (JSON or Markdown) |
 | `GET /api/v1/contracts/insider-threat-dlp-ueba-audit` | `compliance:read` | Insider Threat Program, Privileged UEBA, DLP Egress & Dual-Person Integrity auditor (NIST SP 800-53 PM-12 / NISPOM 32 CFR 117.12 / CISA Insider Threat Guide / ISO 27001 A.6) (JSON or Markdown) |
 | `GET /api/v1/contracts/insider-threat-vetting-audit` | `compliance:read` | Enterprise & GovCon insider threat program, Trusted Workforce 2.0 Continuous Vetting (SEAD 3/4) & privileged offboarding auditor (JSON or Markdown) |
+| `GET /api/v1/contracts/iot-edge-firmware-sb327-cra-audit` | `compliance:read` | Enterprise IoT, Edge Device & Firmware Security auditor: default credentials (CA SB-327), signed firmware over-the-air updates, isolated IoT VLANs, 802.1X certificate / mutual TLS device authentication, end-of-life devices, SBOM records (EU CRA Annex I, NIST SP 800-213) and internet egress blocking (JSON or Markdown) |
 | `GET /api/v1/contracts/iso22301-bcms-bia-dr-audit` | `compliance:read` | ISO 22301:2019 Business Continuity Management (BCMS), BIA & Failover RTO/RPO Exercise Readiness auditor (JSON or Markdown) |
 | `GET /api/v1/contracts/iso27001-soc2-isms-audit` | `compliance:read` | ISO/IEC 27001:2022 ISMS & SOC 2 Type II Continuous Control, Surveillance Audit, Statement of Applicability (SoA) & Bridge-Letter Readiness auditor (JSON or Markdown) |
 | `GET /api/v1/contracts/itar-ear-export-control-audit` | `compliance:read` | ITAR (22 CFR Parts 120-130), EAR (15 CFR Parts 730-774), TAA / License & Deemed-Export Compliance auditor (JSON or Markdown) |
@@ -1060,6 +1071,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/dc-leaf-spine-ebgp-bfd-ecmp-sec/audit` | `compliance:read` | Audit DC Leaf-Spine Clos fabrics for <150ms BFD on eBGP ECMP links, storm-control + BPDU/Root/Loop Guard, authenticated underlay peering & RFC 8326 zero-drop BGP graceful shutdown |
 | `POST /api/v1/network/dc-mlag-vpc-peer-splitbrain-sec/audit` | `compliance:read` | Enterprise Data-Center Spine-Leaf MLAG / Cisco vPC Peer-Link Keepalive & Split-Brain Firewall Auditor |
 | `POST /api/v1/network/dc-vxlan-evpn-vtep-underlay-sec/audit` | `compliance:read` | Audit data-center VXLAN/EVPN fabrics for underlay-to-overlay isolation, BGP EVPN auth, rogue-VTEP/MAC-move guards & inter-VRF NGFW chaining |
+| `POST /api/v1/network/dccp-rfc4340-udplite-proto-bypass-sec/audit` | `compliance:read` | Enterprise DCCP (RFC 4340 / IP Proto 33) & UDP-Lite (RFC 3828 / IP Proto 136) Perimeter Drop & Inspection-Bypass Guard |
 | `POST /api/v1/network/dci-dark-fiber-macsec-aes256/audit` | `compliance:read` | Audit DCI dark-fiber/DWDM links for line-rate IEEE 802.1AE MACsec AES-256-GCM-XPN, MKA key rotation, must-secure policy & path diversity |
 | `POST /api/v1/network/dci-multisite-stretch/audit` | `compliance:read` | Audit Data-Center Interconnect (DCI) & multi-site EVPN/VXLAN stretch security against RFC 9014 |
 | `POST /api/v1/network/dci-stretched-l2-splitbrain-fw-sec/audit` | `compliance:read` | Multi-Site Data-Center Interconnect (DCI) Stretched-L2 Failure-Domain, Split-Brain & Active-Active FW Auditor |
@@ -1261,6 +1273,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/microseg-east-west/audit` | `compliance:read` | Audit east-west microsegmentation & zero-trust lateral-movement policy (NIST SP 800-207 / CISA ZTMM) |
 | `POST /api/v1/network/microsegmentation-east-west/audit` | `compliance:read` | Audit DC microsegmentation (NSX-T/Illumio/ACI) for default-deny, flat VLANs & lateral ports |
 | `POST /api/v1/network/microsegmentation-host-firewall/audit` | `compliance:read` | Audit east-west workload microsegmentation & host-firewall policies against NIST 800-207 & CISA ZTMM |
+| `POST /api/v1/network/mipv4-rfc5944-udp434-agent-sunset-sec/audit` | `compliance:read` | Enterprise Mobile IPv4 (RFC 5944 / UDP 434) Foreign/Home-Agent Registration Spoof & Legacy Sunset Guard |
 | `POST /api/v1/network/mldp-rfc6388-p2mp-lsp-hijack-sec/audit` | `compliance:read` | Enterprise mLDP (RFC 6388) & P2MP RSVP-TE (RFC 4875) Multicast LSP Tree-Hijack & Opaque-FEC Spoof Guard |
 | `POST /api/v1/network/mpls-6pe-6vpe-rfc4659-rt-isolation-sec/audit` | `compliance:read` | Enterprise MPLS 6PE (RFC 4798) & 6VPE (RFC 4659) IPv6-over-MPLS Explicit-Null, RT-Filter & Edge Label-Leak Guard |
 | `POST /api/v1/network/mpls-l3vpn-sham-link-soo-sec/audit` | `compliance:read` | Enterprise MPLS L3VPN PE-CE Loop-Prevention (RFC 4577 OSPF Sham-Link / BGP SoO) Boundary Auditor |
@@ -1280,6 +1293,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/multicloud-tgw-vwan-hub-inspection/audit` | `compliance:read` | Audit multi-cloud hub-and-spoke transit backbones (AWS TGW, Azure vWAN, GCP NCC) for symmetric NGFW inspection, zero bypass VPC peerings, Appliance Mode & prod/non-prod RT isolation |
 | `POST /api/v1/network/multicloud-transit-gwlb-vwan-ngfw-sec/audit` | `compliance:read` | Multi-Cloud Transit Inspection (AWS Network Firewall/GWLB, Azure Firewall/vWAN & GCP Cloud NGFW) Auditor |
 | `POST /api/v1/network/multicloud-transit-hub-ew-inspect/audit` | `compliance:read` | Audit AWS TGW, Azure vWAN & GCP NCC transit hubs for inline NGFW east-west inspection, appliance-mode symmetry & anti-peering-bypass guardrails |
+| `POST /api/v1/network/mvr-multicast-vlan-reg-pim-snoop-sec/audit` | `compliance:read` | Enterprise Multicast VLAN Registration (MVR) & PIM Snooping L2 Receiver-Leakage & Source-Spoof Guard |
 | `POST /api/v1/network/mvrp-gvrp-8021q-dynamic-vlan-hijack-sec/audit` | `compliance:read` | Enterprise IEEE 802.1Q MVRP / GVRP / MMRP Dynamic VLAN & Multicast Registration Hijack Guard |
 | `POST /api/v1/network/nac-8021x-eaptls-posture-quarantine/audit` | `compliance:read` | Audit campus/branch 802.1X NAC (ISE/ClearPass) for closed-mode EAP-TLS, profiled MAB anti-spoofing, MDM/EDR CoA quarantine & zero open lobby wall-jacks |
 | `POST /api/v1/network/nac-8021x-mab-closedmode-ise-sec/audit` | `compliance:read` | Campus NAC (IEEE 802.1X / ISE / ClearPass), MAB-Spoofing & Switchport Closed-Mode Auditor |
@@ -1336,6 +1350,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/oob-console-server-lte-breakglass/audit` | `compliance:read` | Audit out-of-band serial console servers for isolated OOB+LTE failover, per-port SSH/MFA (zero Telnet) & immutable serial session logging |
 | `POST /api/v1/network/optical-dwdm-layer1/audit` | `compliance:read` | Audit Optical DWDM / OTN Layer-1 Transport Encryption & Fiber-Tap Security (NIST SC-8 / CSfC) |
 | `POST /api/v1/network/ospf-isis-graceful-restart-nsf-sec/audit` | `compliance:read` | Enterprise OSPF/IS-IS Graceful Restart & Non-Stop Forwarding (RFC 3623 / RFC 5306) Helper-Mode Spoofing Guard |
+| `POST /api/v1/network/ospf-te-rfc3630-isis-te-opaque-sec/audit` | `compliance:read` | Enterprise OSPF-TE (RFC 3630) & IS-IS TE (RFC 5305) Opaque-LSA/TLV Bandwidth, SRLG & Link-Color Hijack Guard |
 | `POST /api/v1/network/ot-ics-purdue-zone/audit` | `compliance:read` | Audit IT/OT firewall conduits against IEC 62443 & NIST SP 800-82r3 Purdue Model IDMZ boundaries |
 | `POST /api/v1/network/ot-ics-purdue/audit` | `compliance:read` | Audit OT/ICS/SCADA Purdue-Model & IEC 62443-3-3 firewall segmentation against NIST SP 800-82r3 |
 | `POST /api/v1/network/ot-ics-scada-purdue-diode-sec/audit` | `compliance:read` | Audit critical-infrastructure OT/ICS/SCADA enclaves for Purdue L3.5 DMZ isolation, deep-packet Modbus/DNP3/S7 write-blocking, hardware data-diodes & MFA jump-host vendor access |

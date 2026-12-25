@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 20.3.0-beta.1 (2026-12-25) — 690 Combined Posture (590 Server + 100 Network), IoT/Edge SB-327/CRA Firmware Auditor & OSPF-TE/DCCP/MVR/MIPv4 Suite
+
+### Highlights
+- **Enterprise Server Posture 590-Pillar Milestone (`v2020-server-posture-590p-milestone`):**
+  - Added Server Posture Pillars 581–590, advancing MMIT to **690 Combined Posture Domains & Pillars (590 Server + 100 Network)**.
+- **IoT & Edge-Device Firmware / NIST SP 800-213 / EU CRA / CA SB-327 Fleet Auditor (`v1960-iot-edge-firmware-sb327-cra-audit`):**
+  - Added `GET /api/v1/contracts/iot-edge-firmware-sb327-cra-audit` auditing default-credential elimination, signed-firmware OTA, micro-VLAN quarantine, SBOM, and CVE/EOL hygiene (`k_iot_edge_device_fleets`).
+- **OSPF-TE/IS-IS TE, DCCP/UDP-Lite, MVR/PIM Snooping & Mobile IPv4 Suite (`v2030-fw-ospfte-dccp-mvr-mipv4-suite`, `FWV95A`–`FWV95D`):**
+  - Added four enterprise network/firewall auditors covering OSPF-TE (RFC 3630) / IS-IS TE (RFC 5305), DCCP (RFC 4340) / UDP-Lite (RFC 3828), MVR & PIM Snooping L2 receiver-leakage guard, and Mobile IPv4 (RFC 5944 / UDP 434) sunset guard.
+
 ## 20.2.0-beta.1 (2026-12-25) — 680 Combined Posture (580 Server + 100 Network), Ransomware Clean-Room WORM Vaults & BIER/DetNet/RPL/PMIPv6 Suite
 
 ### Highlights

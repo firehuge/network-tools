@@ -640,6 +640,7 @@ def migrate():
         c.executescript(DATA_RESIDENCY_SOVEREIGN_ZONES_SCHEMA)
         c.executescript(CLOUD_CSPM_ACCOUNTS_SCHEMA)
         c.executescript(RANSOMWARE_CLEANROOM_VAULTS_SCHEMA)
+        c.executescript(IOT_EDGE_DEVICE_FLEETS_SCHEMA)
 
 
 # ---------------- access ----------------
@@ -40398,5 +40399,378 @@ def api_contracts_ransomware_immutable_cleanroom_audit(request: Request):
             render_ransomware_immutable_cleanroom_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-ransomware-immutable-cleanroom-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+
+# ---------------- v19.60 enterprise IoT, edge device and firmware security auditor (CA SB-327, EU CRA, NIST SP 800-213) ----------------
+
+IOT_EDGE_DEVICE_FLEETS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_iot_edge_device_fleets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    fleet_code TEXT NOT NULL,
+    fleet_name TEXT NOT NULL,
+    device_class TEXT NOT NULL DEFAULT 'building_bms',
+    regulatory_scope TEXT NOT NULL DEFAULT 'enterprise',
+    status TEXT NOT NULL DEFAULT 'active',
+    total_devices INTEGER NOT NULL DEFAULT 0,
+    default_creds_remaining INTEGER NOT NULL DEFAULT 0,
+    signed_firmware_ota_pct REAL NOT NULL DEFAULT 0.0,
+    isolated_vlan_pct REAL NOT NULL DEFAULT 0.0,
+    cert_8021x_mtls_pct REAL NOT NULL DEFAULT 0.0,
+    eol_unpatched_devices INTEGER NOT NULL DEFAULT 0,
+    sbom_on_file_pct REAL NOT NULL DEFAULT 0.0,
+    egress_internet_blocked INTEGER NOT NULL DEFAULT 0,
+    last_fleet_audit_date TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    UNIQUE (org_id, fleet_code)
+);
+"""
+
+
+IOT_EDGE_DEVICE_CLASSES = ("physical_access_cctv", "building_bms", "medical_clinical", "industrial_edge", "office_print_av")
+
+
+IOT_EDGE_REGULATORY_SCOPES = ("eu_cra_regulated", "federal_nist_800_213", "hipaa_clinical", "pci_retail", "enterprise")
+
+
+IOT_EDGE_STATUSES = ("active", "remediating", "decommissioning")
+
+
+IOT_EDGE_SBOM_SCOPES = ("eu_cra_regulated", "federal_nist_800_213")
+
+
+IOT_EDGE_AUDIT_WARN_DAYS = 90
+
+
+IOT_EDGE_AUDIT_FAIL_DAYS = 180
+
+
+IOT_EDGE_CROSSWALK = [
+    "NIST-SP-800-213",
+    "NIST-SP-800-213A",
+    "NIST-SP-800-53-CM-8",
+    "NIST-SP-800-53-IA-3",
+    "NIST-SP-800-53-SC-7",
+    "NIST-SP-800-53-SI-2",
+    "NIST-SP-800-53-SI-7",
+    "EU-CRA-Annex-I",
+    "CA-SB-327",
+    "PCI-DSS-v4.0-Req-1.2",
+    "PCI-DSS-v4.0-Req-2.2",
+    "ISO-27001-A.8.1",
+    "ISO-27001-A.8.20",
+    "ISO-27001-A.8.22",
+]
+
+
+def ensure_iot_edge_device_fleets_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(IOT_EDGE_DEVICE_FLEETS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _iot_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def _iot_float(v, default: float = 0.0) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def build_iot_edge_firmware_sb327_cra_audit(device_class: str = "", regulatory_scope: str = "", status: str = "",
+                                            credential_firmware_gap=None, segmentation_gap=None, eol_sbom_gap=None,
+                                            audit_freshness_gap=None) -> dict:
+    """Audit IoT and edge device fleets for default credentials, signed firmware updates, network segmentation, 802.1X device authentication, end-of-life devices, SBOM records, egress blocking and fleet audit freshness."""
+    ensure_iot_edge_device_fleets_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    class_filter = str(device_class or "").strip().lower()
+    if class_filter not in IOT_EDGE_DEVICE_CLASSES:
+        class_filter = ""
+    scope_filter = str(regulatory_scope or "").strip().lower()
+    if scope_filter not in IOT_EDGE_REGULATORY_SCOPES:
+        scope_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in IOT_EDGE_STATUSES:
+        status_filter = ""
+    cred_filter = _vt_bool_filter(credential_firmware_gap)
+    seg_filter = _vt_bool_filter(segmentation_gap)
+    eol_filter = _vt_bool_filter(eol_sbom_gap)
+    fresh_filter = _vt_bool_filter(audit_freshness_gap)
+
+    rows = _safe_rows(
+        "SELECT id, org_id, fleet_code, fleet_name, device_class, regulatory_scope, status, total_devices, "
+        "default_creds_remaining, signed_firmware_ota_pct, isolated_vlan_pct, cert_8021x_mtls_pct, "
+        "eol_unpatched_devices, sbom_on_file_pct, egress_internet_blocked, last_fleet_audit_date, notes "
+        "FROM k_iot_edge_device_fleets ORDER BY fleet_code, id"
+    )
+
+    fleets: list[dict] = []
+    for r in rows:
+        code = str(r.get("fleet_code") or "").strip()
+        name = str(r.get("fleet_name") or "").strip()
+        label = f"{code} {name}".strip()
+        dclass = str(r.get("device_class") or "").strip().lower() or "building_bms"
+        rscope = str(r.get("regulatory_scope") or "").strip().lower() or "enterprise"
+        fstatus = str(r.get("status") or "active").strip().lower() or "active"
+        devices = max(0, _ci_int(r.get("total_devices"), 0))
+        defcreds = max(0, _ci_int(r.get("default_creds_remaining"), 0))
+        signed = _iot_float(r.get("signed_firmware_ota_pct"), 0.0)
+        vlan = _iot_float(r.get("isolated_vlan_pct"), 0.0)
+        mtls = _iot_float(r.get("cert_8021x_mtls_pct"), 0.0)
+        eol = max(0, _ci_int(r.get("eol_unpatched_devices"), 0))
+        sbom = _iot_float(r.get("sbom_on_file_pct"), 0.0)
+        egress = 1 if _bcp_flag(r.get("egress_internet_blocked"), 0) else 0
+
+        audit_raw = str(r.get("last_fleet_audit_date") or "").strip()
+        audit_d = _vt_date(audit_raw)
+        audit_age = (today - audit_d).days if audit_d is not None else None
+        audit_missing = audit_age is None
+        sbom_scope = rscope in IOT_EDGE_SBOM_SCOPES
+
+        cred_gap = defcreds > 0 or signed < 95.0
+        seg_gap = vlan < 99.0 or mtls < 90.0 or egress == 0
+        eol_gap = eol > 0 or (sbom_scope and sbom < 90.0)
+        fresh_gap = audit_missing or audit_age > IOT_EDGE_AUDIT_WARN_DAYS
+
+        found: list[dict] = []
+
+        def add(severity, fcode, crosswalk, detail):
+            found.append({"severity": severity, "code": fcode, "crosswalk_id": crosswalk, "detail": detail})
+
+        if defcreds > 0:
+            add("critical", "iot_default_credentials_remaining", "CA-SB-327",
+                f"{label}: {defcreds} device(s) still use factory default or shared credentials")
+        if signed < 85.0:
+            add("critical", "iot_signed_firmware_ota_below_85_pct", "NIST-SP-800-53-SI-7",
+                f"{label}: signed firmware over-the-air update rate is {signed}%, below 85%")
+        elif signed < 95.0:
+            add("medium", "iot_signed_firmware_ota_below_95_pct", "NIST-SP-800-53-SI-7",
+                f"{label}: signed firmware over-the-air update rate is {signed}%, below the 95% target")
+        if vlan < 95.0:
+            add("critical", "iot_isolated_vlan_below_95_pct", "NIST-SP-800-53-SC-7",
+                f"{label}: only {vlan}% of devices sit on an isolated IoT VLAN, below 95%")
+        elif vlan < 99.0:
+            add("medium", "iot_isolated_vlan_below_99_pct", "ISO-27001-A.8.22",
+                f"{label}: only {vlan}% of devices sit on an isolated IoT VLAN, below the 99% target")
+        if mtls < 75.0:
+            add("critical", "iot_cert_8021x_mtls_below_75_pct", "NIST-SP-800-53-IA-3",
+                f"{label}: only {mtls}% of devices authenticate with 802.1X certificates or mutual TLS, below 75%")
+        elif mtls < 90.0:
+            add("medium", "iot_cert_8021x_mtls_below_90_pct", "NIST-SP-800-53-IA-3",
+                f"{label}: only {mtls}% of devices authenticate with 802.1X certificates or mutual TLS, below the 90% target")
+        if egress == 0:
+            add("critical", "iot_egress_internet_not_blocked", "ISO-27001-A.8.20",
+                f"{label}: outbound internet egress from the fleet is not blocked")
+        if eol > 5:
+            add("critical", "iot_eol_unpatched_devices_above_5", "NIST-SP-800-53-SI-2",
+                f"{label}: {eol} end-of-life or unpatched device(s) remain, more than 5")
+        elif eol > 0:
+            add("medium", "iot_eol_unpatched_devices_present", "NIST-SP-800-53-SI-2",
+                f"{label}: {eol} end-of-life or unpatched device(s) remain")
+        if sbom_scope and sbom < 75.0:
+            add("critical", "iot_sbom_on_file_below_75_pct", "EU-CRA-Annex-I",
+                f"{label}: SBOM records are on file for {sbom}% of devices in a {rscope} fleet, below 75%")
+        elif sbom_scope and sbom < 90.0:
+            add("medium", "iot_sbom_on_file_below_90_pct", "EU-CRA-Annex-I",
+                f"{label}: SBOM records are on file for {sbom}% of devices in a {rscope} fleet, below the 90% target")
+        if audit_missing:
+            add("critical", "iot_fleet_audit_missing", "NIST-SP-800-213",
+                f"{label}: no fleet audit date is recorded")
+        elif audit_age > IOT_EDGE_AUDIT_FAIL_DAYS:
+            add("critical", "iot_fleet_audit_older_than_180d", "NIST-SP-800-213",
+                f"{label}: last fleet audit was {audit_age} day(s) ago, more than 180 days")
+        elif audit_age > IOT_EDGE_AUDIT_WARN_DAYS:
+            add("medium", "iot_fleet_audit_older_than_90d", "NIST-SP-800-213",
+                f"{label}: last fleet audit was {audit_age} day(s) ago, more than 90 days")
+
+        fail_hit = (defcreds > 0 or signed < 85.0 or vlan < 95.0 or mtls < 75.0 or egress == 0 or eol > 5
+                    or (sbom_scope and sbom < 75.0)
+                    or audit_missing or audit_age > IOT_EDGE_AUDIT_FAIL_DAYS)
+        if fail_hit:
+            verdict = "fail"
+        elif cred_gap or seg_gap or eol_gap or fresh_gap:
+            verdict = "warn"
+        else:
+            verdict = "pass"
+
+        fleets.append({
+            "fleet_id": int(r["id"]), "org_id": r.get("org_id"),
+            "fleet_code": code, "fleet_name": name,
+            "device_class": dclass,
+            "regulatory_scope": rscope,
+            "status": fstatus,
+            "total_devices": devices,
+            "default_creds_remaining": defcreds,
+            "signed_firmware_ota_pct": signed,
+            "credential_firmware_gap": bool(cred_gap),
+            "isolated_vlan_pct": vlan,
+            "cert_8021x_mtls_pct": mtls,
+            "egress_internet_blocked": egress,
+            "segmentation_gap": bool(seg_gap),
+            "eol_unpatched_devices": eol,
+            "sbom_on_file_pct": sbom,
+            "eol_sbom_gap": bool(eol_gap),
+            "last_fleet_audit_date": audit_raw or None,
+            "audit_age_days": audit_age,
+            "audit_freshness_gap": bool(fresh_gap),
+            "verdict": verdict,
+            "notes": str(r.get("notes") or ""),
+            "findings": found,
+        })
+
+    if class_filter:
+        fleets = [x for x in fleets if x["device_class"] == class_filter]
+    if scope_filter:
+        fleets = [x for x in fleets if x["regulatory_scope"] == scope_filter]
+    if status_filter:
+        fleets = [x for x in fleets if x["status"] == status_filter]
+    if cred_filter is not None:
+        fleets = [x for x in fleets if int(x["credential_firmware_gap"]) == cred_filter]
+    if seg_filter is not None:
+        fleets = [x for x in fleets if int(x["segmentation_gap"]) == seg_filter]
+    if eol_filter is not None:
+        fleets = [x for x in fleets if int(x["eol_sbom_gap"]) == eol_filter]
+    if fresh_filter is not None:
+        fleets = [x for x in fleets if int(x["audit_freshness_gap"]) == fresh_filter]
+
+    n = len(fleets)
+    pass_n = sum(1 for x in fleets if x["verdict"] == "pass")
+    warn_n = sum(1 for x in fleets if x["verdict"] == "warn")
+    fail_n = sum(1 for x in fleets if x["verdict"] == "fail")
+    devices_total = sum(x["total_devices"] for x in fleets)
+
+    def weighted(field):
+        if devices_total > 0:
+            return round(sum(x[field] * x["total_devices"] for x in fleets) / devices_total, 1)
+        return 0.0
+
+    if fail_n:
+        readiness = "fail"
+    elif warn_n:
+        readiness = "warn"
+    else:
+        readiness = "pass"
+    summary = {
+        "total_fleets": n,
+        "total_devices": devices_total,
+        "pass_count": pass_n,
+        "warn_count": warn_n,
+        "fail_count": fail_n,
+        "credential_firmware_gap_count": sum(1 for x in fleets if x["credential_firmware_gap"]),
+        "segmentation_gap_count": sum(1 for x in fleets if x["segmentation_gap"]),
+        "eol_sbom_gap_count": sum(1 for x in fleets if x["eol_sbom_gap"]),
+        "audit_freshness_gap_count": sum(1 for x in fleets if x["audit_freshness_gap"]),
+        "total_default_creds_remaining": sum(x["default_creds_remaining"] for x in fleets),
+        "total_eol_unpatched_devices": sum(x["eol_unpatched_devices"] for x in fleets),
+        "weighted_signed_firmware_pct": weighted("signed_firmware_ota_pct"),
+        "weighted_isolated_vlan_pct": weighted("isolated_vlan_pct"),
+        "weighted_cert_8021x_pct": weighted("cert_8021x_mtls_pct"),
+        "overall_readiness_status": readiness,
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "device_class": class_filter or None,
+            "regulatory_scope": scope_filter or None,
+            "status": status_filter or None,
+            "credential_firmware_gap": None if cred_filter is None else bool(cred_filter),
+            "segmentation_gap": None if seg_filter is None else bool(seg_filter),
+            "eol_sbom_gap": None if eol_filter is None else bool(eol_filter),
+            "audit_freshness_gap": None if fresh_filter is None else bool(fresh_filter),
+        },
+        "summary": summary,
+        "fleets": fleets,
+        "crosswalk": list(IOT_EDGE_CROSSWALK),
+        "crosswalk_ids": list(IOT_EDGE_CROSSWALK),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "verdict is fail when default credentials remain, signed firmware updates are below 85%, isolated VLAN placement is below 95%, 802.1X certificate or mutual TLS authentication is below 75%, internet egress is not blocked, more than 5 end-of-life or unpatched devices remain, an EU CRA or federal NIST SP 800-213 fleet has SBOM records below 75%, or the fleet audit date is missing or more than 180 days old",
+            "verdict is warn when not fail and any credential and firmware, segmentation, end-of-life and SBOM or audit freshness gap flag is true; otherwise pass",
+            "weighted percentages are weighted by total devices of the fleets returned",
+            "overall_readiness_status is fail when any fleet fails, warn when none fail and any fleet warns, otherwise pass",
+            "crosswalk identifiers only; no licensed standard text is stored",
+        ],
+    }
+
+
+def render_iot_edge_firmware_sb327_cra_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _iot_md
+    dv = lambda v: v if v is not None and v != "" else "-"
+    lines = [
+        "# Enterprise IoT, Edge Device & Firmware Security Audit (CA SB-327, EU CRA, NIST SP 800-213)",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Fleets audited: {s['total_fleets']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Overall readiness status: {s['overall_readiness_status']}",
+        f"- Total devices: {s['total_devices']}",
+        f"- Fleets with a credential and firmware gap: {s['credential_firmware_gap_count']}",
+        f"- Fleets with a segmentation gap: {s['segmentation_gap_count']}",
+        f"- Fleets with an end-of-life and SBOM gap: {s['eol_sbom_gap_count']}",
+        f"- Fleets with an audit freshness gap: {s['audit_freshness_gap_count']}",
+        f"- Devices still using default credentials: {s['total_default_creds_remaining']}",
+        f"- End-of-life or unpatched devices: {s['total_eol_unpatched_devices']}",
+        f"- Device-weighted signed firmware update rate: {s['weighted_signed_firmware_pct']}%",
+        f"- Device-weighted isolated VLAN placement: {s['weighted_isolated_vlan_pct']}%",
+        f"- Device-weighted 802.1X certificate or mutual TLS authentication: {s['weighted_cert_8021x_pct']}%",
+        "",
+        "## Fleets",
+        "",
+        "| Fleet | Name | Device class | Regulatory scope | Status | Devices | Default creds | Signed firmware % | Isolated VLAN % | 802.1X / mTLS % | EOL unpatched | SBOM on file % | Egress blocked | Last fleet audit | Audit age (days) | Verdict |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+    for x in rep["fleets"]:
+        lines.append(
+            f"| {md(x['fleet_code'])} | {md(x['fleet_name'])} | {md(x['device_class'])} | {md(x['regulatory_scope'])} | "
+            f"{md(x['status'])} | {x['total_devices']} | {x['default_creds_remaining']} | {x['signed_firmware_ota_pct']} | "
+            f"{x['isolated_vlan_pct']} | {x['cert_8021x_mtls_pct']} | {x['eol_unpatched_devices']} | {x['sbom_on_file_pct']} | "
+            f"{x['egress_internet_blocked']} | {dv(x['last_fleet_audit_date'])} | {dv(x['audit_age_days'])} | {x['verdict']} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["fleets"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['fleet_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings. Fleets meet the audited default credential, signed firmware update, isolated VLAN, 802.1X device authentication, egress blocking, end-of-life, SBOM and fleet audit freshness checks.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/iot-edge-firmware-sb327-cra-audit")
+def api_contracts_iot_edge_firmware_sb327_cra_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_iot_edge_firmware_sb327_cra_audit(
+        device_class=p.get("device_class") or "", regulatory_scope=p.get("regulatory_scope") or "",
+        status=p.get("status") or "",
+        credential_firmware_gap=p.get("credential_firmware_gap"),
+        segmentation_gap=p.get("segmentation_gap"),
+        eol_sbom_gap=p.get("eol_sbom_gap"),
+        audit_freshness_gap=p.get("audit_freshness_gap"),
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_iot_edge_firmware_sb327_cra_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-iot-edge-firmware-sb327-cra-audit.md"'},
         )
     return JSONResponse(rep)

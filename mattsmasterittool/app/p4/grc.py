@@ -3000,6 +3000,16 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("server_finding_controls", "Server Finding-to-Control Crosswalk Provenance Audit", "Governance & Risk", "/api/v1/compliance/server-finding-controls-audit", lambda: audit_server_finding_controls()),
         ("server_finding_events", "Server Finding Lifecycle Event Trail Audit", "Governance & Risk", "/api/v1/compliance/server-finding-events-audit", lambda: audit_server_finding_events()),
         ("server_finding_evidence", "Server Finding Evidence Artifact Custody Audit", "Governance & Risk", "/api/v1/compliance/server-finding-evidence-audit", lambda: audit_server_finding_evidence()),
+        ("server_findings_daily", "Server Daily Findings Rollup Integrity Audit", "Governance & Risk", "/api/v1/compliance/server-findings-daily-audit", lambda: audit_server_findings_daily()),
+        ("server_flow_conv", "Server Flow Conversation Telemetry Bounds Audit", "Network & Telemetry", "/api/v1/compliance/server-flow-conv-audit", lambda: audit_server_flow_conv()),
+        ("server_flow_ctr", "Server Flow Counter Rate & Link-Speed Audit", "Network & Telemetry", "/api/v1/compliance/server-flow-ctr-audit", lambda: audit_server_flow_ctr()),
+        ("server_flow_if", "Server Flow Interface Direction & Volume Audit", "Network & Telemetry", "/api/v1/compliance/server-flow-if-audit", lambda: audit_server_flow_if()),
+        ("server_flow_ifnames", "Server Flow Interface Name Mapping Audit", "Network & Telemetry", "/api/v1/compliance/server-flow-ifnames-audit", lambda: audit_server_flow_ifnames()),
+        ("server_form_versions", "Server Catalog Form Version Schema Audit", "Infrastructure & Operations", "/api/v1/compliance/server-form-versions-audit", lambda: audit_server_form_versions()),
+        ("server_hr_activity", "Server HR Case Activity Encrypted Trail Audit", "Governance & Risk", "/api/v1/compliance/server-hr-activity-audit", lambda: audit_server_hr_activity()),
+        ("server_hr_notes", "Server HR Case Encrypted Notes Visibility Audit", "Governance & Risk", "/api/v1/compliance/server-hr-notes-audit", lambda: audit_server_hr_notes()),
+        ("server_iface_stats", "Server Interface Telemetry Errors & Link-State Audit", "Network & Telemetry", "/api/v1/compliance/server-iface-stats-audit", lambda: audit_server_iface_stats()),
+        ("server_intel_awards", "Server GovCon Intel Awards Bounds & Provenance Audit", "FinOps & Portfolio", "/api/v1/compliance/server-intel-awards-audit", lambda: audit_server_intel_awards()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -23513,7 +23523,6 @@ async def api_server_fin_events_audit(request: Request, format: str = "json"):
     return JSONResponse(data)
 
 
-
 def _q580(sql: str) -> list:
     try:
         from .. import db as _db
@@ -23887,3 +23896,362 @@ async def api_server_finding_evidence_audit(request: Request, format: str = "jso
     if format == "md":
         return PlainTextResponse(_render_core_ops_md("Server Finding Evidence Audit", data))
     return data
+
+
+# --- Pillars 581-590: Flow Telemetry, Forms, HR Case Privacy, Interface Stats & GovCon Intel Awards (v20.2.0) ---
+
+def audit_server_findings_daily() -> dict:
+    """Pillar 581: Daily Findings Rollup Integrity & Severity Hygiene Audit."""
+    findings = []
+    rows = _q580("SELECT day, severity, kind, n FROM findings_daily ORDER BY day, severity, kind")
+    valid_sev = {"critical", "high", "medium", "low", "info"}
+    for r in rows:
+        day = (r.get("day") or "").strip()
+        sev = (r.get("severity") or "").strip().lower()
+        kind = (r.get("kind") or "").strip()
+        n = r.get("n")
+        res_id = f"{day or 'blank'}/{sev or 'blank'}/{kind or 'blank'}"
+        if not day or not kind:
+            findings.append({"severity": "medium", "code": "FINDINGS_DAILY_BLANK_KEY", "resource": res_id, "detail": "Daily findings rollup row has blank day or kind."})
+        if sev not in valid_sev:
+            findings.append({"severity": "medium", "code": "FINDINGS_DAILY_BAD_SEV", "resource": res_id, "detail": f"Unrecognized severity '{sev}' in findings_daily."})
+        if n is None or n < 0:
+            findings.append({"severity": "high", "code": "FINDINGS_DAILY_NEG_COUNT", "resource": res_id, "detail": f"Daily findings rollup has negative count n={n}."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 8 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_findings_daily",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_rows": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-findings-daily-audit")
+async def api_server_findings_daily_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_findings_daily()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Daily Findings Rollup Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_flow_conv() -> dict:
+    """Pillar 582: NetFlow/IPFIX Conversation Telemetry Bounds & Port Hygiene Audit."""
+    findings = []
+    rows = _q580("SELECT minute, exporter, src, dst, proto, port, bytes, pkts FROM flow_conv ORDER BY minute, exporter")
+    for r in rows:
+        exp = (r.get("exporter") or "").strip()
+        src = (r.get("src") or "").strip()
+        dst = (r.get("dst") or "").strip()
+        port = r.get("port")
+        b = r.get("bytes")
+        p = r.get("pkts")
+        res_id = f"{exp or 'blank'}/{src or 'blank'}->{dst or 'blank'}"
+        if not exp or not src or not dst:
+            findings.append({"severity": "medium", "code": "FLOW_CONV_BLANK_TUPLE", "resource": res_id, "detail": "Flow conversation missing exporter, src, or dst."})
+        if (b is not None and b < 0) or (p is not None and p < 0):
+            findings.append({"severity": "high", "code": "FLOW_CONV_NEG_COUNTER", "resource": res_id, "detail": f"Flow conversation has negative bytes={b} or pkts={p}."})
+        if port is not None and (port < 0 or port > 65535):
+            findings.append({"severity": "medium", "code": "FLOW_CONV_BAD_PORT", "resource": res_id, "detail": f"Flow conversation has out-of-range port={port}."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 8 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_flow_conv",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_conversations": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-flow-conv-audit")
+async def api_server_flow_conv_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_flow_conv()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Flow Conversation Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_flow_ctr() -> dict:
+    """Pillar 583: Flow Interface Counter Rate & Link-Speed Sanity Audit."""
+    findings = []
+    rows = _q580("SELECT minute, exporter, ifindex, in_bps, out_bps, speed FROM flow_ctr ORDER BY minute, exporter, ifindex")
+    for r in rows:
+        exp = (r.get("exporter") or "").strip()
+        ifi = r.get("ifindex")
+        res_id = f"{exp or 'blank'}/if-{ifi}"
+        if not exp or (ifi is not None and ifi < 0):
+            findings.append({"severity": "medium", "code": "FLOW_CTR_BAD_KEY", "resource": res_id, "detail": "Flow counter has blank exporter or negative ifindex."})
+        for col in ("in_bps", "out_bps", "speed"):
+            val = r.get(col)
+            if val is not None and val < 0:
+                findings.append({"severity": "high", "code": "FLOW_CTR_NEG_RATE", "resource": res_id, "detail": f"Flow counter has negative {col}={val}."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 8 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_flow_ctr",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_counters": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-flow-ctr-audit")
+async def api_server_flow_ctr_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_flow_ctr()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Flow Counter Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_flow_if() -> dict:
+    """Pillar 584: Flow Per-Interface Direction & Volume Integrity Audit."""
+    findings = []
+    rows = _q580("SELECT minute, exporter, ifindex, dir, bytes, pkts FROM flow_if ORDER BY minute, exporter, ifindex")
+    for r in rows:
+        exp = (r.get("exporter") or "").strip()
+        d = (r.get("dir") or "").strip().lower()
+        res_id = f"{exp or 'blank'}/if-{r.get('ifindex')}/{d or 'blank'}"
+        if not exp:
+            findings.append({"severity": "medium", "code": "FLOW_IF_NO_EXPORTER", "resource": res_id, "detail": "Flow interface row missing exporter."})
+        if d not in {"in", "out", "ingress", "egress"}:
+            findings.append({"severity": "medium", "code": "FLOW_IF_BAD_DIR", "resource": res_id, "detail": f"Unrecognized flow direction '{d}'."})
+        if (r.get("bytes") is not None and r.get("bytes") < 0) or (r.get("pkts") is not None and r.get("pkts") < 0):
+            findings.append({"severity": "high", "code": "FLOW_IF_NEG_VOLUME", "resource": res_id, "detail": "Flow interface row has negative bytes or pkts."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 8 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_flow_if",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_rows": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-flow-if-audit")
+async def api_server_flow_if_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_flow_if()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Flow Interface Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_flow_ifnames() -> dict:
+    """Pillar 585: Flow Exporter Interface Name Mapping Hygiene Audit."""
+    findings = []
+    rows = _q580("SELECT exporter, ifindex, name FROM flow_ifnames ORDER BY exporter, ifindex")
+    for r in rows:
+        exp = (r.get("exporter") or "").strip()
+        ifi = r.get("ifindex")
+        name = (r.get("name") or "").strip()
+        res_id = f"{exp or 'blank'}/if-{ifi}"
+        if not exp or not name:
+            findings.append({"severity": "medium", "code": "FLOW_IFNAME_BLANK", "resource": res_id, "detail": "Flow ifname mapping missing exporter or interface name."})
+        if ifi is None or ifi < 0:
+            findings.append({"severity": "high", "code": "FLOW_IFNAME_NEG_INDEX", "resource": res_id, "detail": f"Flow ifname mapping has invalid ifindex={ifi}."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 8 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_flow_ifnames",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_mappings": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-flow-ifnames-audit")
+async def api_server_flow_ifnames_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_flow_ifnames()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Flow Interface Names Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_form_versions() -> dict:
+    """Pillar 586: Service Catalog Form Version Schema & Attribution Audit."""
+    findings = []
+    rows = _q580("SELECT id, catalog_id, fields, who, ts FROM form_versions ORDER BY id")
+    for r in rows:
+        res_id = f"form-version-{r.get('id')}"
+        if not r.get("catalog_id"):
+            findings.append({"severity": "high", "code": "FORM_VER_ORPHAN_CATALOG", "resource": res_id, "detail": "Form version is missing catalog_id."})
+        raw_fields = (r.get("fields") or "").strip()
+        if not raw_fields:
+            findings.append({"severity": "medium", "code": "FORM_VER_EMPTY_FIELDS", "resource": res_id, "detail": "Form version has empty fields payload."})
+        else:
+            try:
+                parsed = json.loads(raw_fields)
+                if not isinstance(parsed, (list, dict)):
+                    findings.append({"severity": "medium", "code": "FORM_VER_BAD_JSON_TYPE", "resource": res_id, "detail": "Form version fields JSON is not list/dict."})
+            except Exception:
+                findings.append({"severity": "high", "code": "FORM_VER_CORRUPT_JSON", "resource": res_id, "detail": "Form version fields failed JSON parsing."})
+        if not (r.get("who") or "").strip() or not (r.get("ts") or "").strip():
+            findings.append({"severity": "low", "code": "FORM_VER_NO_AUDIT_META", "resource": res_id, "detail": "Form version missing who or ts attribution."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 8 * sum(1 for f in findings if f["severity"] == "medium") - 3 * sum(1 for f in findings if f["severity"] == "low"))
+    return {
+        "pillar": "server_form_versions",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_versions": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-form-versions-audit")
+async def api_server_form_versions_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_form_versions()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Form Versions Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_hr_activity() -> dict:
+    """Pillar 587: HR Case Activity Encrypted Trail & Actor Attribution Audit."""
+    findings = []
+    rows = _q580("SELECT id, case_id, ts, who, action_enc FROM hr_activity ORDER BY id")
+    for r in rows:
+        res_id = f"hr-activity-{r.get('id')}"
+        if not r.get("case_id"):
+            findings.append({"severity": "high", "code": "HR_ACT_ORPHAN_CASE", "resource": res_id, "detail": "HR activity row is missing case_id."})
+        if not (r.get("who") or "").strip() or not (r.get("ts") or "").strip():
+            findings.append({"severity": "medium", "code": "HR_ACT_NO_ATTRIBUTION", "resource": res_id, "detail": "HR activity row missing who or ts."})
+        if not (r.get("action_enc") or "").strip():
+            findings.append({"severity": "medium", "code": "HR_ACT_EMPTY_PAYLOAD", "resource": res_id, "detail": "HR activity row has empty encrypted action payload."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 8 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_hr_activity",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_activities": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-hr-activity-audit")
+async def api_server_hr_activity_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_hr_activity()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server HR Activity Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_hr_notes() -> dict:
+    """Pillar 588: HR Case Encrypted Notes Visibility & Custody Audit."""
+    findings = []
+    rows = _q580("SELECT id, case_id, author, ts, note_enc, visibility FROM hr_notes ORDER BY id")
+    valid_vis = {"internal", "restricted", "hr_only", "legal"}
+    for r in rows:
+        res_id = f"hr-note-{r.get('id')}"
+        if not r.get("case_id"):
+            findings.append({"severity": "high", "code": "HR_NOTE_ORPHAN_CASE", "resource": res_id, "detail": "HR note is missing case_id."})
+        if not (r.get("author") or "").strip() or not (r.get("ts") or "").strip():
+            findings.append({"severity": "medium", "code": "HR_NOTE_NO_CUSTODY", "resource": res_id, "detail": "HR note missing author or timestamp."})
+        if not (r.get("note_enc") or "").strip():
+            findings.append({"severity": "medium", "code": "HR_NOTE_EMPTY_PAYLOAD", "resource": res_id, "detail": "HR note has empty encrypted note_enc payload."})
+        vis = (r.get("visibility") or "").strip().lower()
+        if vis not in valid_vis:
+            findings.append({"severity": "high", "code": "HR_NOTE_BAD_VISIBILITY", "resource": res_id, "detail": f"HR note has non-restricted visibility='{vis}'."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 8 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_hr_notes",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_notes": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-hr-notes-audit")
+async def api_server_hr_notes_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_hr_notes()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server HR Notes Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_iface_stats() -> dict:
+    """Pillar 589: Interface Telemetry Error, Discard, Utilization & Link-State Audit."""
+    findings = []
+    rows = _q580("SELECT id, asset_id, name, admin, oper, in_util, out_util, in_err, out_err, in_disc, out_disc FROM iface_stats ORDER BY id")
+    for r in rows:
+        res_id = f"asset-{r.get('asset_id')}/{(r.get('name') or 'if').strip()}-{r.get('id')}"
+        if (r.get("admin") or "").strip().lower() == "up" and (r.get("oper") or "").strip().lower() == "down":
+            findings.append({"severity": "medium", "code": "IFACE_ADMIN_UP_OPER_DOWN", "resource": res_id, "detail": "Interface is admin up but oper down."})
+        for col in ("in_util", "out_util"):
+            v = r.get(col)
+            if v is not None and (v < 0 or v > 100):
+                findings.append({"severity": "high", "code": "IFACE_BAD_UTIL", "resource": res_id, "detail": f"Interface {col}={v} out of [0,100] range."})
+        for col in ("in_err", "out_err", "in_disc", "out_disc"):
+            v = r.get(col)
+            if v is not None and v < 0:
+                findings.append({"severity": "high", "code": "IFACE_NEG_ERR_COUNTER", "resource": res_id, "detail": f"Interface has negative {col}={v}."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 8 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_iface_stats",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_samples": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-iface-stats-audit")
+async def api_server_iface_stats_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_iface_stats()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Interface Stats Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_intel_awards() -> dict:
+    """Pillar 590: GovCon Federal Award Intelligence Value Bounds & Provenance Hash Audit."""
+    findings = []
+    rows = _q580("SELECT id, award_id, recipient_name, obligated, potential_value, sha256 FROM intel_awards ORDER BY id")
+    for r in rows:
+        aw = (r.get("award_id") or "").strip()
+        res_id = aw or f"intel-award-{r.get('id')}"
+        if not aw or not (r.get("recipient_name") or "").strip():
+            findings.append({"severity": "medium", "code": "INTEL_AWARD_MISSING_IDENTITY", "resource": res_id, "detail": "Intel award missing award_id or recipient_name."})
+        ob = r.get("obligated") or 0
+        pv = r.get("potential_value") or 0
+        if ob < 0 or pv < 0:
+            findings.append({"severity": "high", "code": "INTEL_AWARD_NEG_VALUE", "resource": res_id, "detail": f"Intel award has negative obligated={ob} or potential_value={pv}."})
+        if pv > 0 and ob > pv:
+            findings.append({"severity": "medium", "code": "INTEL_AWARD_OVER_OBLIGATED", "resource": res_id, "detail": f"Obligated ({ob}) exceeds potential_value ({pv})."})
+        if not (r.get("sha256") or "").strip():
+            findings.append({"severity": "low", "code": "INTEL_AWARD_NO_PROVENANCE_HASH", "resource": res_id, "detail": "Intel award is missing sha256 provenance digest."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 8 * sum(1 for f in findings if f["severity"] == "medium") - 3 * sum(1 for f in findings if f["severity"] == "low"))
+    return {
+        "pillar": "server_intel_awards",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_awards": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-intel-awards-audit")
+async def api_server_intel_awards_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_intel_awards()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Intel Awards Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
