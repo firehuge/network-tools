@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 24.9.0-beta.1 (2026-12-25)
+
+### Highlights
+- **Server Posture 1,375P / 1,475 Combined (`v2460-server-posture-1375p-deep-ai-siem-soar-secops`):**
+  - Added Server Posture pillars `1351`–`1375` covering deep AI governance, SIEM, SOAR & SecOps operations (`1,375 Server + 100 Network = 1,475 Combined Posture`).
+- **GovCon GFP (FAR 52.245-1), IUID Registry & DCMA PMSA Auditor (`v2340-govcon-gfp-far52245-iuid-dcma-pmsa-audit`):**
+  - Added Government-Furnished Property (`FAR 52.245-1`), IUID Registry, and DCMA Property Management System Analysis (`PMSA`) compliance auditor.
+- **Enterprise Firewall Suite `FWV137A`–`FWV137D` (`v2470-fw-saml2xsw-nfs48881-webdav4918-redirect601-suite`):**
+  - Added SAML 2.0 XML Signature Wrapping (`XSW`/`XXE`) WAF, NFSv4.1/4.2 (`RFC 8881` `RPCSEC_GSS` `krb5p` / `RFC 9289` RPC-with-TLS) Storage FW, WebDAV (`RFC 4918` `PROPFIND`/`PUT`/`XXE`) WAF, and HTTP Open Redirect (`CWE-601`) & OAuth `redirect_uri` WAF guards.
+
 ## 24.8.0-beta.1 (2026-12-25)
 
 ### Highlights

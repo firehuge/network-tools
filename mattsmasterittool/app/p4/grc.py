@@ -3770,6 +3770,31 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("server_ops_evidence_vault_ocr_failed", "Live Server Evidence-Vault Artifact OCR-Extraction Failure Audit", "Audit & Evidence Integrity", "/api/v1/compliance/server-ops-evidence-vault-ocr-failed-audit", lambda: audit_server_ops_evidence_vault_ocr_failed()),
         ("server_ops_dcim_cable_missing_label_or_ports", "Live Server DCIM Physical-Cable Label & A/B-Port Attribution Audit", "DCIM & Physical Infrastructure", "/api/v1/compliance/server-ops-dcim-cable-missing-label-or-ports-audit", lambda: audit_server_ops_dcim_cable_missing_label_or_ports()),
         ("server_ops_1350p_1450_combined_iam_pki_container_rollup", "1,350-Server / 1,450-Combined IAM, PQC-CA, Container-Runtime & Evidence-Vault Meta-Audit", "Executive Posture Rollup", "/api/v1/compliance/server-ops-1350p-1450-combined-iam-pki-container-rollup-audit", lambda: audit_server_ops_1350p_1450_combined_iam_pki_container_rollup()),
+        ("server_ops_ai_golden_run_failed_or_citation_fail", "Live Server AI Golden-Evaluation Pass-Rate, Citation & Model-Digest Audit", "AI & LLM Governance", "/api/v1/compliance/server-ops-ai-golden-run-failed-or-citation-fail-audit", lambda: audit_server_ops_ai_golden_run_failed_or_citation_fail()),
+        ("server_ops_ai_run_unredacted_or_failed", "Live Server AI Inference-Run Prompt-Redaction & Failure Audit", "AI & LLM Governance", "/api/v1/compliance/server-ops-ai-run-unredacted-or-failed-audit", lambda: audit_server_ops_ai_run_unredacted_or_failed()),
+        ("server_ops_backup_restore_schedule_disabled_or_no_alert", "Live Server Automated Backup-Restore Schedule Enablement & Alerting Audit", "Backup & Disaster Recovery", "/api/v1/compliance/server-ops-backup-restore-schedule-disabled-or-no-alert-audit", lambda: audit_server_ops_backup_restore_schedule_disabled_or_no_alert()),
+        ("server_ops_backup_restore_test_integrity_or_parity_fail", "Live Server Backup-Restore Test Integrity, Table-Parity & Scratch-Cleanup Audit", "Backup & Disaster Recovery", "/api/v1/compliance/server-ops-backup-restore-test-integrity-or-parity-fail-audit", lambda: audit_server_ops_backup_restore_test_integrity_or_parity_fail()),
+        ("server_ops_backup_restore_test_audit_chain_fail_or_nosha", "Live Server Backup-Restore Test Audit-Chain & Evidence-SHA256 Audit", "Backup & Disaster Recovery", "/api/v1/compliance/server-ops-backup-restore-test-audit-chain-fail-or-nosha-audit", lambda: audit_server_ops_backup_restore_test_audit_chain_fail_or_nosha()),
+        ("server_ops_backup_source_no_tls_verify_or_error", "Live Server Enabled Backup-Source TLS-Verification & Poll-Error Audit", "Backup & Disaster Recovery", "/api/v1/compliance/server-ops-backup-source-no-tls-verify-or-error-audit", lambda: audit_server_ops_backup_source_no_tls_verify_or_error()),
+        ("server_ops_cloud_inv_connector_failed_or_no_secret", "Live Server Enabled Cloud-Inventory Connector Sync-Status & Secret Audit", "Multi-Cloud Governance", "/api/v1/compliance/server-ops-cloud-inv-connector-failed-or-no-secret-audit", lambda: audit_server_ops_cloud_inv_connector_failed_or_no_secret()),
+        ("server_ops_cloud_inv_posture_finding_open_crit_high", "Live Server Multi-Cloud Inventory CSPM Open Critical/High Finding Audit", "Multi-Cloud Governance", "/api/v1/compliance/server-ops-cloud-inv-posture-finding-open-crit-high-audit", lambda: audit_server_ops_cloud_inv_posture_finding_open_crit_high()),
+        ("server_ops_cloud_inv_posture_run_crit_failed_or_nosha", "Live Server Multi-Cloud Inventory Posture-Run Critical-Gaps & SHA-256 Audit", "Multi-Cloud Governance", "/api/v1/compliance/server-ops-cloud-inv-posture-run-crit-failed-or-nosha-audit", lambda: audit_server_ops_cloud_inv_posture_run_crit_failed_or_nosha()),
+        ("server_ops_cloud_inv_resource_untagged_running", "Live Server Running Multi-Cloud Resource Tagging-Compliance Audit", "Multi-Cloud Governance", "/api/v1/compliance/server-ops-cloud-inv-resource-untagged-running-audit", lambda: audit_server_ops_cloud_inv_resource_untagged_running()),
+        ("server_ops_cloud_posture_finding_open_crit_high", "Live Server Cloud-Posture Target Open Critical/High CSPM-Finding Audit", "Multi-Cloud Governance", "/api/v1/compliance/server-ops-cloud-posture-finding-open-crit-high-audit", lambda: audit_server_ops_cloud_posture_finding_open_crit_high()),
+        ("server_ops_cloud_posture_run_failed_or_crit_gaps", "Live Server Cloud-Posture Scan-Run Failure & Critical-Gap Audit", "Multi-Cloud Governance", "/api/v1/compliance/server-ops-cloud-posture-run-failed-or-crit-gaps-audit", lambda: audit_server_ops_cloud_posture_run_failed_or_crit_gaps()),
+        ("server_ops_cloud_posture_target_no_vault_cred", "Live Server Enabled Cloud-Posture Target Vault-Credential Binding Audit", "Multi-Cloud Governance", "/api/v1/compliance/server-ops-cloud-posture-target-no-vault-cred-audit", lambda: audit_server_ops_cloud_posture_target_no_vault_cred()),
+        ("server_ops_cloud_resource_unattached_or_no_owner", "Live Server Cloud-Resource Orphan/Unattached & Owner-Attribution Audit", "FinOps & Cloud Optimization", "/api/v1/compliance/server-ops-cloud-resource-unattached-or-no-owner-audit", lambda: audit_server_ops_cloud_resource_unattached_or_no_owner()),
+        ("server_ops_cloud_resource_idle_high_spend", "Live Server Running Idle Cloud-Resource (<5% CPU, >=$100/mo) FinOps Waste Audit", "FinOps & Cloud Optimization", "/api/v1/compliance/server-ops-cloud-resource-idle-high-spend-audit", lambda: audit_server_ops_cloud_resource_idle_high_spend()),
+        ("server_ops_flow_exporter_orphan_asset_or_zero_pkts", "Live Server NetFlow/sFlow Exporter CMDB-Asset & Packet-Telemetry Audit", "Network & Telemetry Hardening", "/api/v1/compliance/server-ops-flow-exporter-orphan-asset-or-zero-pkts-audit", lambda: audit_server_ops_flow_exporter_orphan_asset_or_zero_pkts()),
+        ("server_ops_flow_conv_cleartext_high_volume", "Live Server NetFlow High-Volume Cleartext-Protocol (>=1MB) Conversation Audit", "Network & Telemetry Hardening", "/api/v1/compliance/server-ops-flow-conv-cleartext-high-volume-audit", lambda: audit_server_ops_flow_conv_cleartext_high_volume()),
+        ("server_ops_flow_ctr_link_saturation", "Live Server NetFlow Interface >=90% Link-Capacity Saturation Audit", "Capacity & Performance Operations", "/api/v1/compliance/server-ops-flow-ctr-link-saturation-audit", lambda: audit_server_ops_flow_ctr_link_saturation()),
+        ("server_ops_ir_exercise_dfars72h_no_deadline_or_aar", "Live Server IR-Exercise DFARS 72h Reporting-Deadline & AAR-SHA256 Audit", "Incident Response & DFARS 72h", "/api/v1/compliance/server-ops-ir-exercise-dfars72h-no-deadline-or-aar-audit", lambda: audit_server_ops_ir_exercise_dfars72h_no_deadline_or_aar()),
+        ("server_ops_ir_exercise_open_no_facilitator", "Live Server Open IR-Exercise Facilitator & Participant-Roster Audit", "Incident Response & DFARS 72h", "/api/v1/compliance/server-ops-ir-exercise-open-no-facilitator-audit", lambda: audit_server_ops_ir_exercise_open_no_facilitator()),
+        ("server_ops_ir_runbook_no_owner_or_empty_steps", "Live Server Incident-Response Runbook Owner & Playbook-Steps Audit", "Incident Response & DFARS 72h", "/api/v1/compliance/server-ops-ir-runbook-no-owner-or-empty-steps-audit", lambda: audit_server_ops_ir_runbook_no_owner_or_empty_steps()),
+        ("server_ops_ir_runbook_critical_no_dfars_flag", "Live Server Critical Incident-Response Runbook Documentation & Author Audit", "Incident Response & DFARS 72h", "/api/v1/compliance/server-ops-ir-runbook-critical-no-dfars-flag-audit", lambda: audit_server_ops_ir_runbook_critical_no_dfars_flag()),
+        ("server_ops_vuln_due_hist_pushed_out", "Live Server Vulnerability Remediation SLA Due-Date Slippage Audit", "Vulnerability & Patch Governance", "/api/v1/compliance/server-ops-vuln-due-hist-pushed-out-audit", lambda: audit_server_ops_vuln_due_hist_pushed_out()),
+        ("server_ops_cloud_cost_unattributed_team_or_project", "Live Server Daily Cloud-Cost FinOps Team & Project-Attribution Audit", "FinOps & Cloud Optimization", "/api/v1/compliance/server-ops-cloud-cost-unattributed-team-or-project-audit", lambda: audit_server_ops_cloud_cost_unattributed_team_or_project()),
+        ("server_ops_1375p_1475_combined_ai_cloud_ir_rollup", "1,375-Server / 1,475-Combined AI-Eval, Restore-Parity, Multi-Cloud CSPM & DFARS-72h IR Meta-Audit", "Executive Posture Rollup", "/api/v1/compliance/server-ops-1375p-1475-combined-ai-cloud-ir-rollup-audit", lambda: audit_server_ops_1375p_1475_combined_ai_cloud_ir_rollup()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -42048,4 +42073,507 @@ async def api_server_ops_1350p_1450_combined_iam_pki_container_rollup_audit(requ
     data = audit_server_ops_1350p_1450_combined_iam_pki_container_rollup()
     if format == "md":
         return PlainTextResponse(_render_core_ops_md("1,350-Server / 1,450-Combined IAM, PQC-CA, Container-Runtime & Evidence-Vault Meta-Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+# ── 1,375-Pillar Server / 1,475-Combined AI-Eval, Restore-Parity, Multi-Cloud CSPM & DFARS-72h IR Wave (Pillars 1351-1375) ──
+
+def audit_server_ops_ai_golden_run_failed_or_citation_fail() -> dict:
+    """Pillar 1351: Live Server AI Golden-Evaluation Pass-Rate, Citation & Model-Digest Audit."""
+    rows = _q580("SELECT id, COALESCE(model, family) AS rid FROM ai_golden_runs WHERE COALESCE(pass,0) = 0 OR COALESCE(citation_fail,0) > 0 OR COALESCE(model_digest,'') = ''")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_AI_GOLD_FAIL", "resource": f"server_ops_ai_golden_run_failed_or_citation_fail:{rid}",
+                         "detail": f"Live Server AI Golden-Evaluation Pass-Rate, Citation & Model-Digest Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_ai_golden_run_failed_or_citation_fail", "ai_cloud_ir_1375p_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-ai-golden-run-failed-or-citation-fail-audit")
+async def api_server_ops_ai_golden_run_failed_or_citation_fail_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_ai_golden_run_failed_or_citation_fail()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server AI Golden-Evaluation Pass-Rate, Citation & Model-Digest Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_ai_run_unredacted_or_failed() -> dict:
+    """Pillar 1352: Live Server AI Inference-Run Prompt-Redaction & Failure Audit."""
+    rows = _q580("SELECT id, COALESCE(ctrl_id, model) AS rid FROM ai_runs WHERE LOWER(COALESCE(state,'')) IN ('failed','error') OR COALESCE(prompt_redacted,1) = 0 OR COALESCE(truncated,0) = 1")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_AI_RUN_UNRED", "resource": f"server_ops_ai_run_unredacted_or_failed:{rid}",
+                         "detail": f"Live Server AI Inference-Run Prompt-Redaction & Failure Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_ai_run_unredacted_or_failed", "ai_cloud_ir_1375p_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-ai-run-unredacted-or-failed-audit")
+async def api_server_ops_ai_run_unredacted_or_failed_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_ai_run_unredacted_or_failed()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server AI Inference-Run Prompt-Redaction & Failure Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_backup_restore_schedule_disabled_or_no_alert() -> dict:
+    """Pillar 1353: Live Server Automated Backup-Restore Schedule Enablement & Alerting Audit."""
+    rows = _q580("SELECT org_id AS id, COALESCE(cadence, CAST(org_id AS TEXT)) AS rid FROM backup_restore_schedules WHERE COALESCE(enabled,0) = 0 OR COALESCE(alert_on_failure,0) = 0 OR LOWER(COALESCE(last_status,'')) IN ('failed','error')")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_BKR_SCH_OFF", "resource": f"server_ops_backup_restore_schedule_disabled_or_no_alert:{rid}",
+                         "detail": f"Live Server Automated Backup-Restore Schedule Enablement & Alerting Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_backup_restore_schedule_disabled_or_no_alert", "ai_cloud_ir_1375p_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-backup-restore-schedule-disabled-or-no-alert-audit")
+async def api_server_ops_backup_restore_schedule_disabled_or_no_alert_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_backup_restore_schedule_disabled_or_no_alert()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Automated Backup-Restore Schedule Enablement & Alerting Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_backup_restore_test_integrity_or_parity_fail() -> dict:
+    """Pillar 1354: Live Server Backup-Restore Test Integrity, Table-Parity & Scratch-Cleanup Audit."""
+    rows = _q580("SELECT id, COALESCE(backup_name, CAST(id AS TEXT)) AS rid FROM backup_restore_tests WHERE COALESCE(integrity_ok,0) = 0 OR LOWER(COALESCE(parity_status,'')) IN ('failed','mismatch','error') OR COALESCE(scratch_cleaned,1) = 0")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_BKR_INT_FAIL", "resource": f"server_ops_backup_restore_test_integrity_or_parity_fail:{rid}",
+                         "detail": f"Live Server Backup-Restore Test Integrity, Table-Parity & Scratch-Cleanup Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_backup_restore_test_integrity_or_parity_fail", "ai_cloud_ir_1375p_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-backup-restore-test-integrity-or-parity-fail-audit")
+async def api_server_ops_backup_restore_test_integrity_or_parity_fail_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_backup_restore_test_integrity_or_parity_fail()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Backup-Restore Test Integrity, Table-Parity & Scratch-Cleanup Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_backup_restore_test_audit_chain_fail_or_nosha() -> dict:
+    """Pillar 1355: Live Server Backup-Restore Test Audit-Chain & Evidence-SHA256 Audit."""
+    rows = _q580("SELECT id, COALESCE(backup_name, CAST(id AS TEXT)) AS rid FROM backup_restore_tests WHERE LOWER(COALESCE(audit_chain_status,'')) IN ('failed','broken','invalid') OR COALESCE(evidence_sha256,'') = ''")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_BKR_CHN_FAIL", "resource": f"server_ops_backup_restore_test_audit_chain_fail_or_nosha:{rid}",
+                         "detail": f"Live Server Backup-Restore Test Audit-Chain & Evidence-SHA256 Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_backup_restore_test_audit_chain_fail_or_nosha", "ai_cloud_ir_1375p_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-backup-restore-test-audit-chain-fail-or-nosha-audit")
+async def api_server_ops_backup_restore_test_audit_chain_fail_or_nosha_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_backup_restore_test_audit_chain_fail_or_nosha()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Backup-Restore Test Audit-Chain & Evidence-SHA256 Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_backup_source_no_tls_verify_or_error() -> dict:
+    """Pillar 1356: Live Server Enabled Backup-Source TLS-Verification & Poll-Error Audit."""
+    rows = _q580("SELECT id, name AS rid FROM backup_sources WHERE COALESCE(enabled,1) = 1 AND (COALESCE(verify_tls,0) = 0 OR COALESCE(last_error,'') != '' OR cred_id IS NULL)")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_BKSRC_NOTLS", "resource": f"server_ops_backup_source_no_tls_verify_or_error:{rid}",
+                         "detail": f"Live Server Enabled Backup-Source TLS-Verification & Poll-Error Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_backup_source_no_tls_verify_or_error", "ai_cloud_ir_1375p_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-backup-source-no-tls-verify-or-error-audit")
+async def api_server_ops_backup_source_no_tls_verify_or_error_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_backup_source_no_tls_verify_or_error()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Enabled Backup-Source TLS-Verification & Poll-Error Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_cloud_inv_connector_failed_or_no_secret() -> dict:
+    """Pillar 1357: Live Server Enabled Cloud-Inventory Connector Sync-Status & Secret Audit."""
+    rows = _q580("SELECT id, COALESCE(label, provider) AS rid FROM cloud_inv_connectors WHERE COALESCE(enabled,1) = 1 AND (LOWER(COALESCE(last_status,'')) IN ('failed','error') OR COALESCE(secret_enc,'') = '')")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_CLDI_FAIL", "resource": f"server_ops_cloud_inv_connector_failed_or_no_secret:{rid}",
+                         "detail": f"Live Server Enabled Cloud-Inventory Connector Sync-Status & Secret Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_cloud_inv_connector_failed_or_no_secret", "ai_cloud_ir_1375p_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-cloud-inv-connector-failed-or-no-secret-audit")
+async def api_server_ops_cloud_inv_connector_failed_or_no_secret_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_cloud_inv_connector_failed_or_no_secret()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Enabled Cloud-Inventory Connector Sync-Status & Secret Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_cloud_inv_posture_finding_open_crit_high() -> dict:
+    """Pillar 1358: Live Server Multi-Cloud Inventory CSPM Open Critical/High Finding Audit."""
+    rows = _q580("SELECT id, COALESCE(rule_id, resource_id) AS rid FROM cloud_inv_posture_findings WHERE LOWER(COALESCE(status,'failed')) IN ('failed','open') AND LOWER(COALESCE(severity,'')) IN ('critical','high')")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_CLDI_FND_CRIT", "resource": f"server_ops_cloud_inv_posture_finding_open_crit_high:{rid}",
+                         "detail": f"Live Server Multi-Cloud Inventory CSPM Open Critical/High Finding Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_cloud_inv_posture_finding_open_crit_high", "ai_cloud_ir_1375p_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-cloud-inv-posture-finding-open-crit-high-audit")
+async def api_server_ops_cloud_inv_posture_finding_open_crit_high_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_cloud_inv_posture_finding_open_crit_high()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Multi-Cloud Inventory CSPM Open Critical/High Finding Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_cloud_inv_posture_run_crit_failed_or_nosha() -> dict:
+    """Pillar 1359: Live Server Multi-Cloud Inventory Posture-Run Critical-Gaps & SHA-256 Audit."""
+    rows = _q580("SELECT id, COALESCE(triggered_by, CAST(id AS TEXT)) AS rid FROM cloud_inv_posture_runs WHERE COALESCE(critical_failed,0) > 0 OR COALESCE(evidence_sha256,'') = ''")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_CLDI_RUN_CRIT", "resource": f"server_ops_cloud_inv_posture_run_crit_failed_or_nosha:{rid}",
+                         "detail": f"Live Server Multi-Cloud Inventory Posture-Run Critical-Gaps & SHA-256 Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_cloud_inv_posture_run_crit_failed_or_nosha", "ai_cloud_ir_1375p_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-cloud-inv-posture-run-crit-failed-or-nosha-audit")
+async def api_server_ops_cloud_inv_posture_run_crit_failed_or_nosha_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_cloud_inv_posture_run_crit_failed_or_nosha()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Multi-Cloud Inventory Posture-Run Critical-Gaps & SHA-256 Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_cloud_inv_resource_untagged_running() -> dict:
+    """Pillar 1360: Live Server Running Multi-Cloud Resource Tagging-Compliance Audit."""
+    rows = _q580("SELECT id, COALESCE(name, resource_id) AS rid FROM cloud_inv_resources WHERE LOWER(COALESCE(state,'')) IN ('running','active') AND COALESCE(tags_json,'') IN ('','{}')")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_CLDI_UNTAG", "resource": f"server_ops_cloud_inv_resource_untagged_running:{rid}",
+                         "detail": f"Live Server Running Multi-Cloud Resource Tagging-Compliance Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_cloud_inv_resource_untagged_running", "ai_cloud_ir_1375p_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-cloud-inv-resource-untagged-running-audit")
+async def api_server_ops_cloud_inv_resource_untagged_running_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_cloud_inv_resource_untagged_running()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Running Multi-Cloud Resource Tagging-Compliance Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_cloud_posture_finding_open_crit_high() -> dict:
+    """Pillar 1361: Live Server Cloud-Posture Target Open Critical/High CSPM-Finding Audit."""
+    rows = _q580("SELECT id, COALESCE(check_id, resource_id) AS rid FROM cloud_posture_findings WHERE LOWER(COALESCE(status,'failed')) IN ('failed','open') AND LOWER(COALESCE(severity,'')) IN ('critical','high')")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_CLDP_FND_CRIT", "resource": f"server_ops_cloud_posture_finding_open_crit_high:{rid}",
+                         "detail": f"Live Server Cloud-Posture Target Open Critical/High CSPM-Finding Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_cloud_posture_finding_open_crit_high", "ai_cloud_ir_1375p_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-cloud-posture-finding-open-crit-high-audit")
+async def api_server_ops_cloud_posture_finding_open_crit_high_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_cloud_posture_finding_open_crit_high()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Cloud-Posture Target Open Critical/High CSPM-Finding Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_cloud_posture_run_failed_or_crit_gaps() -> dict:
+    """Pillar 1362: Live Server Cloud-Posture Scan-Run Failure & Critical-Gap Audit."""
+    rows = _q580("SELECT id, COALESCE(scope_id, provider) AS rid FROM cloud_posture_runs WHERE LOWER(COALESCE(status,'')) IN ('failed','error') OR COALESCE(critical_failed,0) > 0 OR COALESCE(error,'') != ''")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_CLDP_RUN_FAIL", "resource": f"server_ops_cloud_posture_run_failed_or_crit_gaps:{rid}",
+                         "detail": f"Live Server Cloud-Posture Scan-Run Failure & Critical-Gap Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_cloud_posture_run_failed_or_crit_gaps", "ai_cloud_ir_1375p_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-cloud-posture-run-failed-or-crit-gaps-audit")
+async def api_server_ops_cloud_posture_run_failed_or_crit_gaps_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_cloud_posture_run_failed_or_crit_gaps()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Cloud-Posture Scan-Run Failure & Critical-Gap Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_cloud_posture_target_no_vault_cred() -> dict:
+    """Pillar 1363: Live Server Enabled Cloud-Posture Target Vault-Credential Binding Audit."""
+    rows = _q580("SELECT id, COALESCE(label, scope_id) AS rid FROM cloud_posture_targets WHERE COALESCE(enabled,1) = 1 AND vault_cred_id IS NULL AND cloud_account_id IS NULL")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_CLDP_NO_CRED", "resource": f"server_ops_cloud_posture_target_no_vault_cred:{rid}",
+                         "detail": f"Live Server Enabled Cloud-Posture Target Vault-Credential Binding Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_cloud_posture_target_no_vault_cred", "ai_cloud_ir_1375p_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-cloud-posture-target-no-vault-cred-audit")
+async def api_server_ops_cloud_posture_target_no_vault_cred_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_cloud_posture_target_no_vault_cred()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Enabled Cloud-Posture Target Vault-Credential Binding Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_cloud_resource_unattached_or_no_owner() -> dict:
+    """Pillar 1364: Live Server Cloud-Resource Orphan/Unattached & Owner-Attribution Audit."""
+    rows = _q580("SELECT id, COALESCE(name, rid) AS rid FROM cloud_resources WHERE COALESCE(attached,1) = 0 OR COALESCE(owner,'') = '' OR COALESCE(project,'') = ''")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_CLDR_ORPHAN", "resource": f"server_ops_cloud_resource_unattached_or_no_owner:{rid}",
+                         "detail": f"Live Server Cloud-Resource Orphan/Unattached & Owner-Attribution Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_cloud_resource_unattached_or_no_owner", "ai_cloud_ir_1375p_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-cloud-resource-unattached-or-no-owner-audit")
+async def api_server_ops_cloud_resource_unattached_or_no_owner_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_cloud_resource_unattached_or_no_owner()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Cloud-Resource Orphan/Unattached & Owner-Attribution Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_cloud_resource_idle_high_spend() -> dict:
+    """Pillar 1365: Live Server Running Idle Cloud-Resource (<5% CPU, >=$100/mo) FinOps Waste Audit."""
+    rows = _q580("SELECT id, COALESCE(name, rid) AS rid FROM cloud_resources WHERE LOWER(COALESCE(state,'')) = 'running' AND COALESCE(cpu_avg,100) < 5 AND COALESCE(est_monthly,0) >= 100")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_CLDR_IDLE_WASTE", "resource": f"server_ops_cloud_resource_idle_high_spend:{rid}",
+                         "detail": f"Live Server Running Idle Cloud-Resource (<5% CPU, >=$100/mo) FinOps Waste Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_cloud_resource_idle_high_spend", "ai_cloud_ir_1375p_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-cloud-resource-idle-high-spend-audit")
+async def api_server_ops_cloud_resource_idle_high_spend_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_cloud_resource_idle_high_spend()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Running Idle Cloud-Resource (<5% CPU, >=$100/mo) FinOps Waste Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_flow_exporter_orphan_asset_or_zero_pkts() -> dict:
+    """Pillar 1366: Live Server NetFlow/sFlow Exporter CMDB-Asset & Packet-Telemetry Audit."""
+    rows = _q580("SELECT ip AS id, ip AS rid FROM flow_exporters WHERE asset_id IS NULL OR COALESCE(packets,0) <= 0")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_FLOW_EXP_ORPH", "resource": f"server_ops_flow_exporter_orphan_asset_or_zero_pkts:{rid}",
+                         "detail": f"Live Server NetFlow/sFlow Exporter CMDB-Asset & Packet-Telemetry Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_flow_exporter_orphan_asset_or_zero_pkts", "ai_cloud_ir_1375p_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-flow-exporter-orphan-asset-or-zero-pkts-audit")
+async def api_server_ops_flow_exporter_orphan_asset_or_zero_pkts_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_flow_exporter_orphan_asset_or_zero_pkts()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server NetFlow/sFlow Exporter CMDB-Asset & Packet-Telemetry Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_flow_conv_cleartext_high_volume() -> dict:
+    """Pillar 1367: Live Server NetFlow High-Volume Cleartext-Protocol (>=1MB) Conversation Audit."""
+    rows = _q580("SELECT exporter AS id, src || '->' || dst || ':' || CAST(port AS TEXT) AS rid FROM flow_conv WHERE port IN (21,23,80,389,1433,3306) AND COALESCE(bytes,0) >= 1000000")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_FLOW_CLEARTXT", "resource": f"server_ops_flow_conv_cleartext_high_volume:{rid}",
+                         "detail": f"Live Server NetFlow High-Volume Cleartext-Protocol (>=1MB) Conversation Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_flow_conv_cleartext_high_volume", "ai_cloud_ir_1375p_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-flow-conv-cleartext-high-volume-audit")
+async def api_server_ops_flow_conv_cleartext_high_volume_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_flow_conv_cleartext_high_volume()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server NetFlow High-Volume Cleartext-Protocol (>=1MB) Conversation Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_flow_ctr_link_saturation() -> dict:
+    """Pillar 1368: Live Server NetFlow Interface >=90% Link-Capacity Saturation Audit."""
+    rows = _q580("SELECT exporter AS id, exporter || ':if' || CAST(ifindex AS TEXT) AS rid FROM flow_ctr WHERE COALESCE(speed,0) > 0 AND (COALESCE(in_bps,0) >= speed * 0.90 OR COALESCE(out_bps,0) >= speed * 0.90)")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_FLOW_SAT90", "resource": f"server_ops_flow_ctr_link_saturation:{rid}",
+                         "detail": f"Live Server NetFlow Interface >=90% Link-Capacity Saturation Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_flow_ctr_link_saturation", "ai_cloud_ir_1375p_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-flow-ctr-link-saturation-audit")
+async def api_server_ops_flow_ctr_link_saturation_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_flow_ctr_link_saturation()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server NetFlow Interface >=90% Link-Capacity Saturation Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_ir_exercise_dfars72h_no_deadline_or_aar() -> dict:
+    """Pillar 1369: Live Server IR-Exercise DFARS 72h Reporting-Deadline & AAR-SHA256 Audit."""
+    rows = _q580("SELECT id, title AS rid FROM ir_exercises WHERE (COALESCE(dfars_72h_applicable,0) = 1 AND COALESCE(dfars_deadline_at,'') = '') OR (LOWER(COALESCE(status,'')) IN ('completed','closed') AND (COALESCE(aar_summary,'') = '' OR COALESCE(report_sha256,'') = ''))")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_IREX_DFARS72", "resource": f"server_ops_ir_exercise_dfars72h_no_deadline_or_aar:{rid}",
+                         "detail": f"Live Server IR-Exercise DFARS 72h Reporting-Deadline & AAR-SHA256 Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_ir_exercise_dfars72h_no_deadline_or_aar", "ai_cloud_ir_1375p_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-ir-exercise-dfars72h-no-deadline-or-aar-audit")
+async def api_server_ops_ir_exercise_dfars72h_no_deadline_or_aar_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_ir_exercise_dfars72h_no_deadline_or_aar()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server IR-Exercise DFARS 72h Reporting-Deadline & AAR-SHA256 Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_ir_exercise_open_no_facilitator() -> dict:
+    """Pillar 1370: Live Server Open IR-Exercise Facilitator & Participant-Roster Audit."""
+    rows = _q580("SELECT id, title AS rid FROM ir_exercises WHERE LOWER(COALESCE(status,'open')) NOT IN ('completed','closed') AND (COALESCE(facilitator,'') = '' OR COALESCE(participants,'') = '')")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_IREX_NO_FAC", "resource": f"server_ops_ir_exercise_open_no_facilitator:{rid}",
+                         "detail": f"Live Server Open IR-Exercise Facilitator & Participant-Roster Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_ir_exercise_open_no_facilitator", "ai_cloud_ir_1375p_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-ir-exercise-open-no-facilitator-audit")
+async def api_server_ops_ir_exercise_open_no_facilitator_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_ir_exercise_open_no_facilitator()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Open IR-Exercise Facilitator & Participant-Roster Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_ir_runbook_no_owner_or_empty_steps() -> dict:
+    """Pillar 1371: Live Server Incident-Response Runbook Owner & Playbook-Steps Audit."""
+    rows = _q580("SELECT id, COALESCE(slug, title) AS rid FROM ir_runbooks WHERE COALESCE(owner,'') = '' OR COALESCE(steps_json,'') IN ('','[]')")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_IRRB_NO_STEPS", "resource": f"server_ops_ir_runbook_no_owner_or_empty_steps:{rid}",
+                         "detail": f"Live Server Incident-Response Runbook Owner & Playbook-Steps Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_ir_runbook_no_owner_or_empty_steps", "ai_cloud_ir_1375p_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-ir-runbook-no-owner-or-empty-steps-audit")
+async def api_server_ops_ir_runbook_no_owner_or_empty_steps_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_ir_runbook_no_owner_or_empty_steps()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Incident-Response Runbook Owner & Playbook-Steps Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_ir_runbook_critical_no_dfars_flag() -> dict:
+    """Pillar 1372: Live Server Critical Incident-Response Runbook Documentation & Author Audit."""
+    rows = _q580("SELECT id, COALESCE(slug, title) AS rid FROM ir_runbooks WHERE LOWER(COALESCE(severity,'')) IN ('critical','high') AND (COALESCE(description,'') = '' OR COALESCE(created_by,'') = '')")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_IRRB_CRIT_DOC", "resource": f"server_ops_ir_runbook_critical_no_dfars_flag:{rid}",
+                         "detail": f"Live Server Critical Incident-Response Runbook Documentation & Author Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_ir_runbook_critical_no_dfars_flag", "ai_cloud_ir_1375p_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-ir-runbook-critical-no-dfars-flag-audit")
+async def api_server_ops_ir_runbook_critical_no_dfars_flag_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_ir_runbook_critical_no_dfars_flag()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Critical Incident-Response Runbook Documentation & Author Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_vuln_due_hist_pushed_out() -> dict:
+    """Pillar 1373: Live Server Vulnerability Remediation SLA Due-Date Slippage Audit."""
+    rows = _q580("SELECT id, COALESCE(cve_id, CAST(item_id AS TEXT)) AS rid FROM vuln_due_hist WHERE COALESCE(old_due,'') != '' AND COALESCE(new_due,'') > COALESCE(old_due,'')")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_VLN_DUE_SLIP", "resource": f"server_ops_vuln_due_hist_pushed_out:{rid}",
+                         "detail": f"Live Server Vulnerability Remediation SLA Due-Date Slippage Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_vuln_due_hist_pushed_out", "ai_cloud_ir_1375p_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-vuln-due-hist-pushed-out-audit")
+async def api_server_ops_vuln_due_hist_pushed_out_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_vuln_due_hist_pushed_out()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Vulnerability Remediation SLA Due-Date Slippage Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_cloud_cost_unattributed_team_or_project() -> dict:
+    """Pillar 1374: Live Server Daily Cloud-Cost FinOps Team & Project-Attribution Audit."""
+    rows = _q580("SELECT id, COALESCE(service, day) AS rid FROM cloud_costs WHERE COALESCE(cost,0) > 0 AND (COALESCE(team,'') = '' OR COALESCE(project,'') = '')")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_CLDC_UNATTR", "resource": f"server_ops_cloud_cost_unattributed_team_or_project:{rid}",
+                         "detail": f"Live Server Daily Cloud-Cost FinOps Team & Project-Attribution Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_cloud_cost_unattributed_team_or_project", "ai_cloud_ir_1375p_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-cloud-cost-unattributed-team-or-project-audit")
+async def api_server_ops_cloud_cost_unattributed_team_or_project_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_cloud_cost_unattributed_team_or_project()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Daily Cloud-Cost FinOps Team & Project-Attribution Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_1375p_1475_combined_ai_cloud_ir_rollup() -> dict:
+    """Pillar 1375: 1,375-Server / 1,475-Combined AI-Eval, Restore-Parity, Multi-Cloud CSPM & DFARS-72h IR Meta-Audit."""
+    rows = _q580("SELECT id, COALESCE(model, family) AS rid FROM ai_golden_runs WHERE COALESCE(pass,0) = 0 UNION ALL SELECT id, COALESCE(backup_name, CAST(id AS TEXT)) AS rid FROM backup_restore_tests WHERE COALESCE(integrity_ok,0) = 0 UNION ALL SELECT id, COALESCE(rule_id, resource_id) AS rid FROM cloud_inv_posture_findings WHERE LOWER(COALESCE(status,'failed')) = 'failed' AND LOWER(COALESCE(severity,'')) = 'critical'")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_1375P_AI_CLD", "resource": f"server_ops_1375p_1475_combined_ai_cloud_ir_rollup:{rid}",
+                         "detail": f"1,375-Server / 1,475-Combined AI-Eval, Restore-Parity, Multi-Cloud CSPM & DFARS-72h IR Meta-Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_1375p_1475_combined_ai_cloud_ir_rollup", "ai_cloud_ir_1375p_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-1375p-1475-combined-ai-cloud-ir-rollup-audit")
+async def api_server_ops_1375p_1475_combined_ai_cloud_ir_rollup_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_1375p_1475_combined_ai_cloud_ir_rollup()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("1,375-Server / 1,475-Combined AI-Eval, Restore-Parity, Multi-Cloud CSPM & DFARS-72h IR Meta-Audit", data), media_type="text/markdown")
     return JSONResponse(data)

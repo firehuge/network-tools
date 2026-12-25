@@ -647,6 +647,7 @@ def migrate():
         ensure_fedramp_conmon_poam_packages_table()
         c.executescript(PCI_V4_CDE_ENCLAVES_SCHEMA)
         ensure_hipaa_ephi_systems_table()
+        ensure_govcon_gfp_property_records_table()
         ensure_govcon_prevailing_wage_contracts_table()
         ensure_govcon_nispom_facilities_table()
         ensure_govcon_evms_programs_table()
@@ -50111,3 +50112,302 @@ def api_contracts_govcon_sca_dba_prevailing_wage_audit(request: Request):
     p = request.query_params
     return JSONResponse(build_govcon_sca_dba_prevailing_wage_audit(
         org_id=org_id, statute=p.get("statute") or "", status=p.get("status") or ""))
+
+# ---------------- v23.40 enterprise GovCon Government-Furnished Property (GFP / FAR 52.245-1), Item Unique Identification (IUID / DFARS 252.211-7003) and DCMA Property Management System Analysis (PMSA) compliance auditor ----------------
+GOVCON_GFP_PROPERTY_RECORDS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_gfp_property_records (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    property_code TEXT NOT NULL,
+    contract_number TEXT NOT NULL,
+    item_description TEXT NOT NULL,
+    property_category TEXT NOT NULL,
+    acquisition_value_usd REAL NOT NULL,
+    iuid_required INTEGER NOT NULL DEFAULT 1,
+    iuid_registered_in_registry INTEGER NOT NULL DEFAULT 1,
+    piee_receipt_logged INTEGER NOT NULL DEFAULT 1,
+    last_physical_inventory_date TEXT,
+    inventory_reconciled INTEGER NOT NULL DEFAULT 1,
+    dcma_pmsa_rating TEXT NOT NULL,
+    open_ltdd_cases INTEGER NOT NULL DEFAULT 0,
+    ltdd_reported_within_sla INTEGER NOT NULL DEFAULT 1,
+    disposition_closeout_pending INTEGER NOT NULL DEFAULT 0,
+    property_custodian TEXT NOT NULL,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_gfp_property_records_org_code
+    ON k_govcon_gfp_property_records (org_id, property_code);
+"""
+
+
+GOVCON_GFP_CATEGORIES = ("GFE", "GFM", "ST", "STE")
+
+
+GOVCON_GFP_PMSA_RATINGS = ("adequate", "inadequate", "pending")
+
+
+GOVCON_GFP_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_GFP_INVENTORY_DAYS = 365
+
+
+GOVCON_GFP_PENALTIES = {
+    "iuid_missing_registration": 30,
+    "piee_receipt_unlogged": 20,
+    "physical_inventory_overdue": 20,
+    "dcma_pmsa_inadequate": 35,
+    "dcma_pmsa_pending": 10,
+    "ltdd_sla_breach": 25,
+    "open_ltdd_active": 10,
+    "disposition_closeout_overdue": 15,
+}
+
+
+GOVCON_GFP_NONCOMPLIANT_FLAGS = (
+    "iuid_missing_registration", "piee_receipt_unlogged", "physical_inventory_overdue",
+    "dcma_pmsa_inadequate", "ltdd_sla_breach",
+)
+
+
+GOVCON_GFP_FAR_CLAUSES = [
+    "FAR 52.245-1 (GFP)",
+    "DFARS 252.211-7003 (IUID)",
+    "FAR 52.245-9 Use and Charges",
+    "DFARS 252.245-7001 Tagging, Labeling, and Marking of Government-Furnished Property",
+    "DFARS 252.245-7002 Reporting Loss of Government Property",
+    "DFARS 252.245-7003 Contractor Property Management System Administration (PMSA)",
+    "DFARS 252.245-7004 Reporting, Reutilization, and Disposal",
+]
+
+
+def ensure_govcon_gfp_property_records_table() -> None:
+    """Create k_govcon_gfp_property_records if missing."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_GFP_PROPERTY_RECORDS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _gfp_org_int(org_id):
+    if org_id is None or str(org_id).strip() == "":
+        return None
+    try:
+        return int(str(org_id).strip())
+    except (TypeError, ValueError):
+        return -1
+
+
+def _gfp_flag(v, default: int = 0) -> int:
+    return 1 if _ci_int(v, default) == 1 else 0
+
+
+def _gfp_float(v, default: float = 0.0) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def _gfp_date(v):
+    """Parse a strict YYYY-MM-DD date string; return None when empty or invalid."""
+    s = str(v or "").strip()
+    if len(s) != 10 or s[4] != "-" or s[7] != "-":
+        return None
+    try:
+        d = dt.date.fromisoformat(s)
+    except ValueError:
+        return None
+    return d if d.isoformat() == s else None
+
+
+def build_govcon_gfp_iuid_pmsa_audit(org_id=None, category: str = "", status: str = "") -> dict:
+    """Audit GovCon Government-Furnished Property records for FAR 52.245-1 and DFARS 252.211-7003 compliance: required IUID marks not registered in the IUID Registry, PIEE property receipts not logged, annual physical inventories that are unreconciled, missing or older than 365 days, inadequate or pending DCMA PMSA ratings, open Lost, Theft, Damaged or Destroyed (LTDD) cases and LTDD reports outside the reporting window, and pending property disposition closeouts."""
+    ensure_govcon_gfp_property_records_table()
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _gfp_org_int(org_id)
+    category_filter = str(category or "").strip().upper()
+    if category_filter not in GOVCON_GFP_CATEGORIES:
+        category_filter = ""
+    status_filter = str(status or "").strip().lower().replace("-", "_")
+    if status_filter not in GOVCON_GFP_STATUSES:
+        status_filter = ""
+    if org_filter is None:
+        rows = []
+    else:
+        rows = _safe_rows(
+            "SELECT id, org_id, property_code, contract_number, item_description, property_category, "
+            "acquisition_value_usd, iuid_required, iuid_registered_in_registry, piee_receipt_logged, "
+            "last_physical_inventory_date, inventory_reconciled, dcma_pmsa_rating, open_ltdd_cases, "
+            "ltdd_reported_within_sla, disposition_closeout_pending, property_custodian, notes, updated_at "
+            "FROM k_govcon_gfp_property_records WHERE org_id = ? ORDER BY property_code, id",
+            (org_filter,),
+        )
+
+    records: list[dict] = []
+    for r in rows:
+        code = str(r.get("property_code") or "").strip()
+        desc = str(r.get("item_description") or "").strip()
+        label = f"{code} {desc}".strip()
+        cat = str(r.get("property_category") or "").strip().upper()
+        value = round(_gfp_float(r.get("acquisition_value_usd")), 2)
+        iuid_req = _gfp_flag(r.get("iuid_required"), 1)
+        iuid_reg = _gfp_flag(r.get("iuid_registered_in_registry"), 1)
+        piee = _gfp_flag(r.get("piee_receipt_logged"), 1)
+        inv_raw = str(r.get("last_physical_inventory_date") or "").strip()
+        inv_d = _gfp_date(inv_raw)
+        reconciled = _gfp_flag(r.get("inventory_reconciled"), 1)
+        pmsa = str(r.get("dcma_pmsa_rating") or "").strip().lower()
+        ltdd = max(0, _ci_int(r.get("open_ltdd_cases"), 0))
+        ltdd_sla = _gfp_flag(r.get("ltdd_reported_within_sla"), 1)
+        dispo = _gfp_flag(r.get("disposition_closeout_pending"), 0)
+        days_inv = (today - inv_d).days if inv_d is not None else None
+
+        flags = {
+            "iuid_missing_registration": bool(iuid_req == 1 and iuid_reg == 0),
+            "piee_receipt_unlogged": bool(piee == 0),
+            "physical_inventory_overdue": bool(
+                reconciled == 0 or days_inv is None or days_inv > GOVCON_GFP_INVENTORY_DAYS),
+            "dcma_pmsa_inadequate": bool(pmsa == "inadequate"),
+            "dcma_pmsa_pending": bool(pmsa == "pending"),
+            "ltdd_sla_breach": bool(ltdd > 0 and ltdd_sla == 0),
+            "open_ltdd_active": bool(ltdd > 0),
+            "disposition_closeout_overdue": bool(dispo == 1),
+        }
+
+        found: list[dict] = []
+
+        def add(flag, severity, message, ref):
+            found.append({"code": flag, "severity": severity, "property_code": code, "item_description": desc,
+                          "message": message, "clause_ref": ref, "penalty": GOVCON_GFP_PENALTIES[flag]})
+
+        if flags["iuid_missing_registration"]:
+            add("iuid_missing_registration", "critical",
+                f"{label}: IUID marking is required (acquisition value {value:.2f} USD) but the item is not registered in the IUID Registry",
+                "DFARS 252.211-7003 (IUID)")
+        if flags["piee_receipt_unlogged"]:
+            add("piee_receipt_unlogged", "high",
+                f"{label}: receipt of Government-furnished property is not logged in PIEE",
+                "FAR 52.245-1 (GFP)")
+        if flags["physical_inventory_overdue"]:
+            if reconciled == 0:
+                why = "is not reconciled to the property records"
+            elif days_inv is None:
+                why = "has no recorded physical inventory date"
+            else:
+                why = f"was last completed {days_inv} days ago ({inv_raw}), more than 365 days"
+            add("physical_inventory_overdue", "high", f"{label}: annual physical inventory {why}",
+                "FAR 52.245-1 (GFP)")
+        if flags["dcma_pmsa_inadequate"]:
+            add("dcma_pmsa_inadequate", "critical",
+                f"{label}: DCMA Property Management System Analysis rating is inadequate",
+                "DFARS 252.245-7003 Contractor Property Management System Administration (PMSA)")
+        if flags["dcma_pmsa_pending"]:
+            add("dcma_pmsa_pending", "medium",
+                f"{label}: DCMA Property Management System Analysis rating is pending",
+                "DFARS 252.245-7003 Contractor Property Management System Administration (PMSA)")
+        if flags["ltdd_sla_breach"]:
+            add("ltdd_sla_breach", "critical",
+                f"{label}: {ltdd} open Lost, Theft, Damaged or Destroyed case(s) not reported to the Government within the required window",
+                "DFARS 252.245-7002 Reporting Loss of Government Property")
+        if flags["open_ltdd_active"]:
+            add("open_ltdd_active", "medium",
+                f"{label}: {ltdd} open Lost, Theft, Damaged or Destroyed case(s) awaiting resolution",
+                "FAR 52.245-1 (GFP)")
+        if flags["disposition_closeout_overdue"]:
+            add("disposition_closeout_overdue", "medium",
+                f"{label}: property disposition and contract closeout instructions are still pending",
+                "DFARS 252.245-7004 Reporting, Reutilization, and Disposal")
+
+        risk = min(100, sum(f["penalty"] for f in found))
+        if any(flags[k] for k in GOVCON_GFP_NONCOMPLIANT_FLAGS):
+            comp = "non_compliant"
+        elif found:
+            comp = "at_risk"
+        else:
+            comp = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _gfp_org_int(r.get("org_id")),
+            "property_code": code,
+            "contract_number": str(r.get("contract_number") or "").strip(),
+            "item_description": desc,
+            "property_category": cat,
+            "acquisition_value_usd": value,
+            "iuid_required": iuid_req,
+            "iuid_registered_in_registry": iuid_reg,
+            "piee_receipt_logged": piee,
+            "last_physical_inventory_date": inv_raw or None,
+            "days_since_physical_inventory": days_inv,
+            "inventory_reconciled": reconciled,
+            "dcma_pmsa_rating": pmsa,
+            "open_ltdd_cases": ltdd,
+            "ltdd_reported_within_sla": ltdd_sla,
+            "disposition_closeout_pending": dispo,
+            "property_custodian": str(r.get("property_custodian") or "").strip(),
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["risk_score"] = risk
+        item["compliance_status"] = comp
+        records.append(item)
+
+    if category_filter:
+        records = [p for p in records if p["property_category"] == category_filter]
+    if status_filter:
+        records = [p for p in records if p["compliance_status"] == status_filter]
+
+    findings = [f for p in records for f in p["findings"]]
+    n = len(records)
+    compliant_n = sum(1 for p in records if p["compliance_status"] == "compliant")
+    at_risk_n = sum(1 for p in records if p["compliance_status"] == "at_risk")
+    non_compliant_n = sum(1 for p in records if p["compliance_status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "non_compliant"
+    elif at_risk_n:
+        overall = "at_risk"
+    else:
+        overall = "compliant"
+    summary = {
+        "total_records": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "total_acquisition_value_usd": round(sum(p["acquisition_value_usd"] for p in records), 2),
+        "iuid_gap_count": sum(1 for p in records if p["iuid_missing_registration"]),
+        "piee_gap_count": sum(1 for p in records if p["piee_receipt_unlogged"]),
+        "inventory_overdue_count": sum(1 for p in records if p["physical_inventory_overdue"]),
+        "pmsa_inadequate_count": sum(1 for p in records if p["dcma_pmsa_inadequate"]),
+        "open_ltdd_total": sum(p["open_ltdd_cases"] for p in records),
+        "disposition_pending_count": sum(1 for p in records if p["disposition_closeout_overdue"]),
+        "overall_readiness_pct": round(sum(100 - p["risk_score"] for p in records) / n, 1) if n else 100.0,
+        "overall_status": overall,
+        "far_clauses": list(GOVCON_GFP_FAR_CLAUSES),
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"category": category_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "records": records,
+        "findings": findings,
+        "far_clauses": list(GOVCON_GFP_FAR_CLAUSES),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-gfp-iuid-pmsa-audit")
+def api_contracts_govcon_gfp_iuid_pmsa_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_gfp_iuid_pmsa_audit(
+        org_id=org_id, category=p.get("category") or "", status=p.get("status") or ""))
