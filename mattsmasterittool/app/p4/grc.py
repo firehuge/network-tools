@@ -1336,7 +1336,7 @@ def audit_identity_zero_trust(max_token_days: int = 90) -> dict:
             "broad_api_clients": len(broad_clients),
             "long_lived_tokens": long_lived_tokens,
             "expired_tokens": expired_tokens,
-            "finding_count": len(findings),
+            "findings_count": len(findings),
         },
         "findings": findings,
     }
@@ -1601,7 +1601,7 @@ def audit_change_control_cm3() -> dict:
             "failed_automation_jobs": len(failed_jobs),
             "unlinked_live_jobs": len(unlinked_live_jobs),
             "automation_success_pct": job_success_pct,
-            "finding_count": len(findings),
+            "findings_count": len(findings),
         },
         "findings": findings,
     }
@@ -1891,7 +1891,7 @@ def audit_log_retention_au11(min_active_days: int = 365, fti_years: int = 7) -> 
             "hours_since_last_event": hours_since_last,
             "fti_org_count": len(fti_orgs),
             "required_retention_days": required_retention_days,
-            "finding_count": len(findings),
+            "findings_count": len(findings),
         },
         "findings": findings,
     }
@@ -2660,6 +2660,11 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("server_host_firewall_drift_and_permissive_mode_audit", "Host Firewall Ruleset Drift, Permissive Mode & Sync Failure", "CIS Host Firewall / NIST SC-7", "/api/v1/compliance/server-host-firewall-drift-and-permissive-mode-audit", lambda: audit_server_host_firewall_drift_and_permissive_mode_audit()),
         ("server_stig_rereview_and_open_cat1_audit", "DISA STIG Pending Re-Review & Unattributed Open Findings", "DISA STIG / DoD RMF", "/api/v1/compliance/server-stig-rereview-and-open-cat1-audit", lambda: audit_server_stig_rereview_and_open_cat1_audit()),
         ("server_ct_log_shadow_cert_cmdb_gap_audit", "Certificate Transparency Shadow Certs & 14d Expiry Gap", "NIST SC-12 / External Attack Surface Mgmt", "/api/v1/compliance/server-ct-log-shadow-cert-cmdb-gap-audit", lambda: audit_server_ct_log_shadow_cert_cmdb_gap_audit()),
+        ("server_vault_credential_rotation_and_sudo_pam_audit", "Vault Credential Overdue Rotation & Sudo PAM Checkout", "NIST IA-5 / PAM Credential Governance", "/api/v1/compliance/server-vault-credential-rotation-and-sudo-pam-audit", lambda: audit_server_vault_credential_rotation_and_sudo_pam_audit()),
+        ("server_agent_local_cert_expiry_and_selfsigned_audit", "Endpoint Local TLS Cert Expiry & Self-Signed Hygiene", "NIST SC-12 / Endpoint PKI Lifecycle", "/api/v1/compliance/server-agent-local-cert-expiry-and-selfsigned-audit", lambda: audit_server_agent_local_cert_expiry_and_selfsigned_audit()),
+        ("server_agent_script_job_approval_and_failure_audit", "Remote Agent Script Dual-Control Approval & Exit Status", "NIST CM-3 / Privileged Automation Control", "/api/v1/compliance/server-agent-script-job-approval-and-failure-audit", lambda: audit_server_agent_script_job_approval_and_failure_audit()),
+        ("server_host_security_patch_backlog_and_reboot_audit", "Host OS Security Patch Backlog, Reboot Pending & Errors", "CIS 7 / NIST SI-2 Flaw Remediation", "/api/v1/compliance/server-host-security-patch-backlog-and-reboot-audit", lambda: audit_server_host_security_patch_backlog_and_reboot_audit()),
+        ("server_access_review_campaign_overdue_and_attestation_audit", "Access Review Overdue Campaigns & SHA-256 Attestation", "SOC 2 CC6.2 / NIST AC-2(3) Access Reviews", "/api/v1/compliance/server-access-review-campaign-overdue-and-attestation-audit", lambda: audit_server_access_review_campaign_overdue_and_attestation_audit()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -4671,7 +4676,7 @@ def audit_ipam_switchport_hygiene() -> dict:
             "undescribed_up_ports": len(undescribed_up_ports),
         },
         "findings": findings,
-        "finding_count": len(findings),
+        "findings_count": len(findings),
     }
 
 
@@ -4786,7 +4791,7 @@ def audit_circuit_entitlement_vendor_case() -> dict:
             "untracked_vendor_cases": len(untracked_cases),
         },
         "findings": findings,
-        "finding_count": len(findings),
+        "findings_count": len(findings),
     }
 
 
@@ -4885,7 +4890,7 @@ def audit_server_tls_cert_inventory() -> dict:
             "expiring_30d_manual": len(expiring_soon),
         },
         "findings": findings,
-        "finding_count": len(findings),
+        "findings_count": len(findings),
     }
 
 
@@ -4980,7 +4985,7 @@ def audit_server_cve_kev_sla() -> dict:
             "open_high_cves": len(open_high),
         },
         "findings": findings,
-        "finding_count": len(findings),
+        "findings_count": len(findings),
     }
 
 
@@ -5076,7 +5081,7 @@ def audit_cmdb_eol_resource_saturation() -> dict:
             "unowned_assets": len(unowned),
         },
         "findings": findings,
-        "finding_count": len(findings),
+        "findings_count": len(findings),
     }
 
 
@@ -5167,7 +5172,7 @@ def audit_multicloud_account_finops() -> dict:
             "unowned_accounts": len(unowned_accts),
         },
         "findings": findings,
-        "finding_count": len(findings),
+        "findings_count": len(findings),
     }
 
 
@@ -5274,7 +5279,7 @@ def audit_core_platform_auth_ticket() -> dict:
             "unattributed_audit_rows": len(unattributed_audit),
         },
         "findings": findings,
-        "finding_count": len(findings),
+        "findings_count": len(findings),
     }
 
 
@@ -9073,4 +9078,376 @@ def api_server_ct_log_shadow_cert_cmdb_gap_audit(request: Request, format: str =
     data = audit_server_ct_log_shadow_cert_cmdb_gap_audit()
     if format.lower() in ("md", "markdown"):
         return PlainTextResponse(_render_core_ops_md("CT Log Shadow Certificate & CMDB Gap Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_vault_credential_rotation_and_sudo_pam_audit() -> dict:
+    """Pillar 241: Audit vault_creds for overdue rotation, missing rotation policy & sudo credentials without PAM checkout/auto-rotate."""
+    import datetime as _dt
+    from ..db import q as _q
+    today = _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%d")
+    rows = _q(
+        "SELECT id, name, kind, username, sudo, rotate_days, rotation_due, checkout_required, rotate_on_checkin "
+        "FROM vault_creds ORDER BY id DESC LIMIT 2000"
+    )
+    findings = []
+    overdue = no_policy = sudo_unprotected = 0
+    for r in rows:
+        cid = r["id"]
+        name = (r["name"] or f"cred-{cid}").strip()
+        due = (r["rotation_due"] or "").strip()[:10]
+        rot_days = int(r["rotate_days"] or 0)
+        is_sudo = int(r["sudo"] or 0)
+        chk_req = int(r["checkout_required"] or 0)
+        rot_chk = int(r["rotate_on_checkin"] or 0)
+        if due and due < today:
+            overdue += 1
+            findings.append({
+                "severity": "critical",
+                "code": "VAULT_CRED_ROTATION_OVERDUE",
+                "resource": name,
+                "detail": f"Vault credential {name} rotation was due {due} (< {today})",
+                "remediation": "Rotate the credential immediately and verify automated rotation schedule.",
+            })
+        elif rot_days <= 0:
+            no_policy += 1
+            findings.append({
+                "severity": "medium",
+                "code": "VAULT_CRED_NO_ROTATION_POLICY",
+                "resource": name,
+                "detail": f"Vault credential {name} has no periodic rotation interval (rotate_days={rot_days})",
+                "remediation": "Configure rotate_days <= 90 (or <= 30 for privileged sudo credentials).",
+            })
+        if is_sudo and (not chk_req or not rot_chk):
+            sudo_unprotected += 1
+            findings.append({
+                "severity": "high",
+                "code": "VAULT_SUDO_CRED_WITHOUT_PAM_GUARD",
+                "resource": name,
+                "detail": f"Sudo-enabled vault credential {name} lacks checkout_required={chk_req} or rotate_on_checkin={rot_chk}",
+                "remediation": "Enable checkout_required=1 and rotate_on_checkin=1 on all sudo-capable vault credentials.",
+            })
+    penalty = overdue * 20 + sudo_unprotected * 15 + no_policy * 6
+    score = max(0, 100 - min(100, penalty))
+    status = "pass" if score >= 85 and overdue == 0 else ("warn" if score >= 60 else "fail")
+    return {
+        "pillar": "server_vault_credential_rotation_and_sudo_pam_audit",
+        "title": "Vault Credential Overdue Rotation & Sudo PAM Checkout",
+        "framework": "NIST IA-5 / PAM Credential Governance",
+        "score": score,
+        "status": status,
+        "summary": {
+            "total_vault_creds": len(rows),
+            "overdue_rotation": overdue,
+            "missing_rotation_policy": no_policy,
+            "sudo_unprotected": sudo_unprotected,
+            "findings_count": len(findings),
+        },
+        "findings": findings[:50],
+    }
+
+
+def audit_server_agent_local_cert_expiry_and_selfsigned_audit() -> dict:
+    """Pillar 242: Audit agent_local_certs for expired, expiring <= 30d, and self-signed endpoint TLS certificates."""
+    from ..db import q as _q
+    rows = _q(
+        "SELECT id, asset_id, path, subject, issuer, not_after, days_left "
+        "FROM agent_local_certs ORDER BY id DESC LIMIT 2000"
+    )
+    findings = []
+    expired = expiring_soon = self_signed = 0
+    for r in rows:
+        res = f"asset-{r['asset_id']}:{r['path']}"
+        dl = r["days_left"]
+        subj = (r["subject"] or "").strip()
+        iss = (r["issuer"] or "").strip()
+        if dl is not None and int(dl) <= 0:
+            expired += 1
+            findings.append({
+                "severity": "critical",
+                "code": "AGENT_LOCAL_CERT_EXPIRED",
+                "resource": res,
+                "detail": f"Endpoint certificate at {res} is expired (days_left={dl}, not_after={r['not_after'] or ''})",
+                "remediation": "Renew and deploy a CA-issued certificate on the host immediately.",
+            })
+        elif dl is not None and int(dl) <= 30:
+            expiring_soon += 1
+            findings.append({
+                "severity": "high",
+                "code": "AGENT_LOCAL_CERT_EXPIRING_30D",
+                "resource": res,
+                "detail": f"Endpoint certificate at {res} expires in {dl} day(s) (not_after={r['not_after'] or ''})",
+                "remediation": "Trigger automated ACME/PKI renewal before the 30-day threshold.",
+            })
+        if subj and iss and subj.lower() == iss.lower():
+            self_signed += 1
+            findings.append({
+                "severity": "medium",
+                "code": "AGENT_LOCAL_CERT_SELF_SIGNED",
+                "resource": res,
+                "detail": f"Endpoint certificate at {res} is self-signed (subject=issuer={subj[:80]})",
+                "remediation": "Replace self-signed certificates with enterprise CA-signed certificates.",
+            })
+    penalty = expired * 20 + expiring_soon * 12 + self_signed * 8
+    score = max(0, 100 - min(100, penalty))
+    status = "pass" if score >= 85 and expired == 0 else ("warn" if score >= 60 else "fail")
+    return {
+        "pillar": "server_agent_local_cert_expiry_and_selfsigned_audit",
+        "title": "Endpoint Local TLS Cert Expiry & Self-Signed Hygiene",
+        "framework": "NIST SC-12 / Endpoint PKI Lifecycle",
+        "score": score,
+        "status": status,
+        "summary": {
+            "total_local_certs": len(rows),
+            "expired": expired,
+            "expiring_30d": expiring_soon,
+            "self_signed": self_signed,
+            "findings_count": len(findings),
+        },
+        "findings": findings[:50],
+    }
+
+
+def audit_server_agent_script_job_approval_and_failure_audit() -> dict:
+    """Pillar 243: Audit agent_script_jobs for high/critical scripts without dual-control approval, missing ticket_ref, or non-zero exit_code."""
+    from ..db import q as _q
+    rows = _q(
+        "SELECT id, asset_id, script_slug, risk_tier, ticket_ref, status, requested_by, approved_by, exit_code "
+        "FROM agent_script_jobs ORDER BY id DESC LIMIT 2000"
+    )
+    findings = []
+    no_dual_approval = missing_ticket = failed_jobs = 0
+    for r in rows:
+        res = f"job-{r['id']}:{r['script_slug']}@asset-{r['asset_id']}"
+        tier = (r["risk_tier"] or "").strip().lower()
+        st = (r["status"] or "").strip().lower()
+        req_by = (r["requested_by"] or "").strip().lower()
+        app_by = (r["approved_by"] or "").strip().lower()
+        ticket = (r["ticket_ref"] or "").strip()
+        ec = r["exit_code"]
+        if tier in ("high", "critical", "privileged") and st in ("dispatched", "running", "completed", "failed"):
+            if not app_by or app_by == req_by:
+                no_dual_approval += 1
+                findings.append({
+                    "severity": "critical",
+                    "code": "AGENT_SCRIPT_MISSING_DUAL_APPROVAL",
+                    "resource": res,
+                    "detail": f"High-risk script job {res} (tier={tier}, status={st}) lacks independent dual-control approval",
+                    "remediation": "Require an independent approver (approved_by != requested_by) before dispatching privileged scripts.",
+                })
+            if not ticket:
+                missing_ticket += 1
+                findings.append({
+                    "severity": "medium",
+                    "code": "AGENT_SCRIPT_MISSING_TICKET_REF",
+                    "resource": res,
+                    "detail": f"High-risk script job {res} has no linked change/incident ticket_ref",
+                    "remediation": "Attach an authorized change or incident ticket reference to every privileged script execution.",
+                })
+        if st == "failed" or (ec is not None and int(ec) != 0):
+            failed_jobs += 1
+            findings.append({
+                "severity": "high",
+                "code": "AGENT_SCRIPT_JOB_FAILED",
+                "resource": res,
+                "detail": f"Remote script job {res} failed (status={st}, exit_code={ec})",
+                "remediation": "Inspect stderr output, verify target host state, and re-run after fixing the root cause.",
+            })
+    penalty = no_dual_approval * 20 + failed_jobs * 12 + missing_ticket * 6
+    score = max(0, 100 - min(100, penalty))
+    status = "pass" if score >= 85 and no_dual_approval == 0 else ("warn" if score >= 60 else "fail")
+    return {
+        "pillar": "server_agent_script_job_approval_and_failure_audit",
+        "title": "Remote Agent Script Dual-Control Approval & Exit Status",
+        "framework": "NIST CM-3 / Privileged Automation Control",
+        "score": score,
+        "status": status,
+        "summary": {
+            "total_script_jobs": len(rows),
+            "missing_dual_approval": no_dual_approval,
+            "missing_ticket_ref": missing_ticket,
+            "failed_jobs": failed_jobs,
+            "findings_count": len(findings),
+        },
+        "findings": findings[:50],
+    }
+
+
+def audit_server_host_security_patch_backlog_and_reboot_audit() -> dict:
+    """Pillar 244: Audit asset_patch_status for pending security updates, reboot_required hosts, and patch check errors."""
+    from ..db import q as _q
+    rows = _q(
+        "SELECT asset_id, os_name, os_version, pending_total, pending_security, pending_error, reboot_required "
+        "FROM asset_patch_status ORDER BY asset_id ASC LIMIT 2000"
+    )
+    findings = []
+    sec_backlog = reboot_pending = check_errors = 0
+    for r in rows:
+        res = f"asset-{r['asset_id']} ({r['os_name'] or 'unknown'} {r['os_version'] or ''})".strip()
+        psec = int(r["pending_security"] or 0)
+        reb = int(r["reboot_required"] or 0)
+        perr = (r["pending_error"] or "").strip()
+        if psec > 0:
+            sec_backlog += 1
+            findings.append({
+                "severity": "critical" if psec >= 5 else "high",
+                "code": "HOST_SECURITY_PATCH_BACKLOG",
+                "resource": res,
+                "detail": f"Host {res} has {psec} pending security update(s) (total={int(r['pending_total'] or 0)})",
+                "remediation": "Schedule and apply pending security updates within SLA.",
+            })
+        if reb:
+            reboot_pending += 1
+            findings.append({
+                "severity": "medium",
+                "code": "HOST_REBOOT_REQUIRED",
+                "resource": res,
+                "detail": f"Host {res} requires a reboot to activate patched kernel/libraries",
+                "remediation": "Drain workload and reboot host during the next approved maintenance window.",
+            })
+        if perr:
+            check_errors += 1
+            findings.append({
+                "severity": "high",
+                "code": "HOST_PATCH_CHECK_ERROR",
+                "resource": res,
+                "detail": f"Host {res} patch inventory check failed: {perr[:120]}",
+                "remediation": "Restore repository/agent connectivity and re-run patch inventory.",
+            })
+    penalty = sec_backlog * 15 + check_errors * 12 + reboot_pending * 6
+    score = max(0, 100 - min(100, penalty))
+    status = "pass" if score >= 85 and sec_backlog == 0 else ("warn" if score >= 60 else "fail")
+    return {
+        "pillar": "server_host_security_patch_backlog_and_reboot_audit",
+        "title": "Host OS Security Patch Backlog, Reboot Pending & Errors",
+        "framework": "CIS 7 / NIST SI-2 Flaw Remediation",
+        "score": score,
+        "status": status,
+        "summary": {
+            "total_hosts": len(rows),
+            "hosts_with_security_backlog": sec_backlog,
+            "hosts_reboot_required": reboot_pending,
+            "hosts_with_check_error": check_errors,
+            "findings_count": len(findings),
+        },
+        "findings": findings[:50],
+    }
+
+
+def audit_server_access_review_campaign_overdue_and_attestation_audit() -> dict:
+    """Pillar 245: Audit access_review_campaigns for overdue open campaigns and completed campaigns missing SHA-256 report digest or evidence."""
+    import datetime as _dt
+    from ..db import q as _q
+    today = _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%d")
+    rows = _q(
+        "SELECT id, title, cadence, due_date, status, completed_by, evidence_artifact_id, report_sha256 "
+        "FROM access_review_campaigns ORDER BY id DESC LIMIT 2000"
+    )
+    findings = []
+    overdue = missing_attestation = 0
+    for r in rows:
+        res = f"campaign-{r['id']}:{(r['title'] or '').strip()[:60]}"
+        st = (r["status"] or "").strip().lower()
+        due = (r["due_date"] or "").strip()[:10]
+        sha = (r["report_sha256"] or "").strip()
+        ev = r["evidence_artifact_id"]
+        if st != "completed" and due and due < today:
+            overdue += 1
+            findings.append({
+                "severity": "critical",
+                "code": "ACCESS_REVIEW_CAMPAIGN_OVERDUE",
+                "resource": res,
+                "detail": f"Access review campaign {res} (status={st}) is overdue since {due} (< {today})",
+                "remediation": "Complete manager/owner privilege attestations and revoke unapproved access immediately.",
+            })
+        elif st == "completed" and (not sha or ev is None):
+            missing_attestation += 1
+            findings.append({
+                "severity": "high",
+                "code": "ACCESS_REVIEW_MISSING_EVIDENCE_DIGEST",
+                "resource": res,
+                "detail": f"Completed access review {res} lacks immutable SHA-256 report digest or linked evidence_artifact_id",
+                "remediation": "Generate and seal the signed SHA-256 access review attestation artifact.",
+            })
+    penalty = overdue * 20 + missing_attestation * 15
+    score = max(0, 100 - min(100, penalty))
+    status = "pass" if score >= 85 and overdue == 0 else ("warn" if score >= 60 else "fail")
+    return {
+        "pillar": "server_access_review_campaign_overdue_and_attestation_audit",
+        "title": "Access Review Overdue Campaigns & SHA-256 Attestation",
+        "framework": "SOC 2 CC6.2 / NIST AC-2(3) Access Reviews",
+        "score": score,
+        "status": status,
+        "summary": {
+            "total_campaigns": len(rows),
+            "overdue_campaigns": overdue,
+            "missing_attestation_evidence": missing_attestation,
+            "findings_count": len(findings),
+        },
+        "findings": findings[:50],
+    }
+
+
+@router.get("/api/v1/compliance/server-vault-credential-rotation-and-sudo-pam-audit")
+async def api_server_vault_credential_rotation_and_sudo_pam_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    err = _ten.api_auth(request, "compliance:read")
+    if isinstance(err, JSONResponse):
+        return err
+    data = audit_server_vault_credential_rotation_and_sudo_pam_audit()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(data)
+
+
+@router.get("/api/v1/compliance/server-agent-local-cert-expiry-and-selfsigned-audit")
+async def api_server_agent_local_cert_expiry_and_selfsigned_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    err = _ten.api_auth(request, "compliance:read")
+    if isinstance(err, JSONResponse):
+        return err
+    data = audit_server_agent_local_cert_expiry_and_selfsigned_audit()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(data)
+
+
+@router.get("/api/v1/compliance/server-agent-script-job-approval-and-failure-audit")
+async def api_server_agent_script_job_approval_and_failure_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    err = _ten.api_auth(request, "compliance:read")
+    if isinstance(err, JSONResponse):
+        return err
+    data = audit_server_agent_script_job_approval_and_failure_audit()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(data)
+
+
+@router.get("/api/v1/compliance/server-host-security-patch-backlog-and-reboot-audit")
+async def api_server_host_security_patch_backlog_and_reboot_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    err = _ten.api_auth(request, "compliance:read")
+    if isinstance(err, JSONResponse):
+        return err
+    data = audit_server_host_security_patch_backlog_and_reboot_audit()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(data)
+
+
+@router.get("/api/v1/compliance/server-access-review-campaign-overdue-and-attestation-audit")
+async def api_server_access_review_campaign_overdue_and_attestation_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    err = _ten.api_auth(request, "compliance:read")
+    if isinstance(err, JSONResponse):
+        return err
+    data = audit_server_access_review_campaign_overdue_and_attestation_audit()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
     return JSONResponse(data)

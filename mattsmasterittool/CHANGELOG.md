@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 14.0.0-beta.1 (2026-12-25) — Ed25519-Signed Milestone (345 Combined Posture Domains & Pillars: 245 Server + 100 Network + Milestone 14.0 FW Mega-Suite)
+
+### Highlights
+- **245-Pillar Enterprise Server Posture Milestone (`v1380-server-posture-245p-milestone`):**
+  - Added Pillars 241–245 (Vault Credential Overdue Rotation & Sudo PAM Checkout, Endpoint Local TLS Cert Expiry & Self-Signed Hygiene, Remote Agent Script Dual-Control Approval & Exit Status, Host OS Security Patch Backlog & Reboot Pending, Access Review Overdue Campaigns & SHA-256 Attestation), bringing MMIT to **345 Combined Posture Domains & Pillars** (100 Network + 245 Server).
+- **Enterprise Network & Firewall Milestone 14.0 Mega-Suite (`v1400-fw-milestone-14-mega-suite`):**
+  - NetSecOps GitOps / Batfish Pre-Deploy Verification Auditor.
+  - NDR Optical TAP / JA4+ Encrypted-Traffic Telemetry Auditor.
+  - Cloud PrivateLink Data-Perimeter & VPC Endpoint Policy Auditor.
+  - Global Anycast / GSLB Multi-Region DR Failover Auditor.
+
 ## 13.9.0-beta.1 (2026-12-25) — GDPR/CCPA/CPRA Multi-State Privacy Auditor & SWG/DDoS/802.1X-NAC/IoT-Microseg FW Suite
 
 ### Highlights

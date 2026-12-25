@@ -63,7 +63,7 @@ def test_v1340_server_posture_240p_milestone(tmp_path, monkeypatch):
 
     from app.p4 import grc
     data = grc.audit_enterprise_server_posture()
-    assert len(data["pillars"]) == 240
+    assert len(data["pillars"]) >= 240
     keys = {p["key"] for p in data["pillars"]}
     for k in (
         "server_poam_overdue_and_milestone_drift_audit",

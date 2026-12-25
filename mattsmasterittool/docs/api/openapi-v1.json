@@ -34942,6 +34942,83 @@
         ]
       }
     },
+    "/api/v1/compliance/server-access-review-campaign-overdue-and-attestation-audit": {
+      "get": {
+        "operationId": "getServerAccessReviewCampaignOverdueAndAttestationAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Overdue access review campaigns & missing SHA-256 attestation evidence audit (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/server-agent-fleet-enrollment-and-key-rotation-audit": {
       "get": {
         "operationId": "getServerAgentFleetEnrollmentAndKeyRotationAudit",
@@ -35014,6 +35091,160 @@
           }
         ],
         "summary": "Active agent pending key rotation, CMDB asset_id link & heartbeat/version audit (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/server-agent-local-cert-expiry-and-selfsigned-audit": {
+      "get": {
+        "operationId": "getServerAgentLocalCertExpiryAndSelfsignedAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Endpoint local TLS certificate expiry <=30d & self-signed hygiene audit (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/server-agent-script-job-approval-and-failure-audit": {
+      "get": {
+        "operationId": "getServerAgentScriptJobApprovalAndFailureAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Remote agent script dual-control approval, ticket link & exit-code audit (JSON or Markdown)",
         "tags": [
           "Compliance"
         ]
@@ -36867,6 +37098,83 @@
         ]
       }
     },
+    "/api/v1/compliance/server-host-security-patch-backlog-and-reboot-audit": {
+      "get": {
+        "operationId": "getServerHostSecurityPatchBacklogAndRebootAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Host OS security patch backlog, pending reboot & inventory check error audit (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/server-identity-rbac-session-audit": {
       "get": {
         "operationId": "getServerIdentityRbacSessionAudit",
@@ -38488,6 +38796,83 @@
           }
         ],
         "summary": "Server TLS certificate expiration, key strength & sig-alg auditor (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/server-vault-credential-rotation-and-sudo-pam-audit": {
+      "get": {
+        "operationId": "getServerVaultCredentialRotationAndSudoPamAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Vault credential overdue rotation, missing rotation policy & sudo PAM checkout audit (JSON or Markdown)",
         "tags": [
           "Compliance"
         ]
@@ -75580,6 +75965,113 @@
         ]
       }
     },
+    "/api/v1/network/cloud-privatelink-endpoint-perimeter/audit": {
+      "post": {
+        "description": "Evaluates AWS/Azure/GCP PrivateLink data-perimeter anti-exfiltration controls against NIST SP 800-53 SC-7.",
+        "operationId": "auditCloudPrivatelinkEndpointPerimeter",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "cloud_endpoint_enclave": {
+                      "description": "Enterprise cloud PrivateLink / Private Endpoint VPC or VNet enclave",
+                      "type": "string"
+                    },
+                    "cloud_endpoint_stack": {
+                      "description": "Cloud Stack (AWS PrivateLink, Azure Private Link, GCP Private Service Connect)",
+                      "type": "string"
+                    },
+                    "cross_account_consumers_locked": {
+                      "description": "Manual acceptance & strict IAM allowlist block unauthorized cross-account PrivateLink consumers",
+                      "type": "boolean"
+                    },
+                    "endpoint_policy_denies_siem": {
+                      "description": "VPC endpoint policy denies and external-org bucket access attempts stream to SIEM",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified cloud PrivateLink & data-perimeter endpoint policy findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "orgid_data_perimeter_policy": {
+                      "description": "VPC/VNet endpoint policies enforce PrincipalOrgID/ResourceOrgID blocking external-bucket exfil",
+                      "type": "boolean"
+                    },
+                    "paas_storage_private_only": {
+                      "description": "100% of S3/Blob/DB/KeyVault traffic traverses PrivateLink (public network access disabled)",
+                      "type": "boolean"
+                    },
+                    "private_dns_override_verified": {
+                      "description": "Private Hosted Zones / Private DNS override resolves service FQDNs to private RFC1918 IPs",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit cloud PrivateLink/Private Endpoint enclaves for private-only PaaS/storage access, OrgID data-perimeter policies, private DNS override & consumer allowlists",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/cloud-privatelink-vpc-service-controls/audit": {
       "post": {
         "description": "Evaluates AWS PrivateLink, Azure Private Endpoints and GCP VPC Service Controls against FedRAMP High.",
@@ -82201,6 +82693,113 @@
           }
         ],
         "summary": "Audit API gateways for positive OpenAPI/Protobuf schema WAF, GraphQL depth caps, BOLA rate limits & gRPC mTLS",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/gslb-anycast-dns-dr-failover-sec/audit": {
+      "post": {
+        "description": "Evaluates global application-delivery GSLB failover and DR resilience against NIST SP 800-53 CP-10/SC-20.",
+        "operationId": "auditGslbAnycastDnsDrFailoverSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "dnssec_signed_auth_probes": {
+                      "description": "GSLB delegated zones are DNSSEC-signed and health probes use isolated authenticated paths",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified Global Anycast / GSLB DNS failover & DR resilience findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "gslb_platform_stack": {
+                      "description": "GSLB Stack (F5 BIG-IP DNS/GTM, AWS Route 53 ARC, Cloudflare LB, NS1)",
+                      "type": "string"
+                    },
+                    "gslb_pool_failover_siem": {
+                      "description": "GSLB pool-down events, Anycast BGP withdrawals and DR failovers alert NOC/SOC SIEM",
+                      "type": "boolean"
+                    },
+                    "gslb_service_domain": {
+                      "description": "Enterprise global Anycast / GSLB application-delivery domain",
+                      "type": "string"
+                    },
+                    "low_ttl_live_dr_drills_passed": {
+                      "description": "DR cutover records enforce TTL <=60s and passed semi-annual live regional failover drills",
+                      "type": "boolean"
+                    },
+                    "multi_region_sub60s_failover": {
+                      "description": "Multi-region health-checked GSLB/Anycast automatically fails over in <60 seconds",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "split_horizon_internal_no_leak": {
+                      "description": "Split-horizon DNS cleanly separates internal RFC1918 records from public GSLB zones",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Global Anycast/GSLB DNS (F5 BIG-IP DNS, Route 53 ARC, Cloudflare LB) for sub-60s multi-region failover, DNSSEC-signed zones, live DR drills & split-horizon hygiene",
         "tags": [
           "Firewall"
         ]
@@ -93063,6 +93662,113 @@
         ]
       }
     },
+    "/api/v1/network/ndr-tap-ja4-encrypted-c2-visibility/audit": {
+      "post": {
+        "description": "Evaluates enterprise NDR visibility and encrypted C2 detection posture against NIST SP 800-53 SI-4 and MITRE ATT&CK.",
+        "operationId": "auditNdrTapJa4EncryptedC2Visibility",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "dns_tunnel_beacon_detection_on": {
+                      "description": "Automated periodic C2-beaconing, DNS-tunneling and Cobalt-Strike detections active",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified NDR TAP visibility & JA4 encrypted-C2 detection findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "ja4_encrypted_tls_fingerprinting": {
+                      "description": "JA3/JA4/JA4+ TLS & HTTP/2 fingerprinting flags malware C2 without breaking pinned certs",
+                      "type": "boolean"
+                    },
+                    "ndr_high_fidelity_alerts_siem": {
+                      "description": "NDR encrypted-C2, lateral-movement and exfil detections correlated in SOC SIEM",
+                      "type": "boolean"
+                    },
+                    "ndr_platform_stack": {
+                      "description": "NDR Stack (Corelight Zeek, ExtraHop RevealX, Vectra AI + Gigamon TAP Broker)",
+                      "type": "string"
+                    },
+                    "ndr_sensor_zone": {
+                      "description": "Enterprise NDR sensor zone (Core DC East-West, Internet Edge, Cloud VPC Mirror)",
+                      "type": "string"
+                    },
+                    "optical_tap_full_ew_coverage": {
+                      "description": "Optical TAPs / VPC traffic-mirroring capture 100% of core east-west & edge links",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "soar_fw_dag_autoblock_wired": {
+                      "description": "Confirmed high-confidence NDR C2 detections auto-push Dynamic Address Group blocks to FWs",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit NDR deployments for optical TAP east-west coverage, JA4+ encrypted-TLS C2 fingerprinting, DNS-tunnel/beacon detection & SOAR firewall DAG auto-block",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/net-config-backup-drift-baseline/audit": {
       "post": {
         "description": "Evaluates enterprise network config backup and drift governance against NIST SP 800-53 CM-2/CM-3/CP-9 and CIS Controls v8.",
@@ -94092,6 +94798,113 @@
           }
         ],
         "summary": "Audit network telemetry, NetFlow/IPFIX, sFlow, SPAN/TAP & NDR sensor readiness (OMB M-21-31 / NIST SI-4)",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/netops-gitops-batfish-change-sec/audit": {
+      "post": {
+        "description": "Evaluates enterprise firewall and network change-automation governance against NIST SP 800-53 CM-3/CM-4.",
+        "operationId": "auditNetopsGitopsBatfishChangeSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "automation_stack": {
+                      "description": "NetSecOps Stack (GitOps Terraform/Ansible + Batfish/Forward + Panorama/FMG)",
+                      "type": "string"
+                    },
+                    "batfish_precommit_sim_enforced": {
+                      "description": "Automated pre-deploy Batfish/digital-twin simulation blocks risky any/any & loops",
+                      "type": "boolean"
+                    },
+                    "continuous_drift_check_15m": {
+                      "description": "Continuous config-drift polling detects out-of-band firewall edits within 15 minutes",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified NetSecOps GitOps change-automation & pre-check findings",
+                      "type": "string"
+                    },
+                    "gitops_pr_peer_review_only": {
+                      "description": "100% of prod firewall/router changes deployed via peer-reviewed GitOps PRs (zero manual CLI)",
+                      "type": "boolean"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "netops_pipeline_name": {
+                      "description": "Enterprise firewall/network change-automation pipeline or Panorama/FMG domain",
+                      "type": "string"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "signed_ticket_auto_rollback": {
+                      "description": "Every push linked to approved change ticket with automated pre-change rollback snapshot",
+                      "type": "boolean"
+                    },
+                    "unapproved_change_drift_siem": {
+                      "description": "Out-of-band CLI/GUI edits and failed compliance gates alert SOC/NetOps via SIEM",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit NetSecOps GitOps pipelines for PR-only peer-reviewed pushes, Batfish pre-deploy simulation, automated rollback snapshots & 15m config-drift detection",
         "tags": [
           "Firewall"
         ]
