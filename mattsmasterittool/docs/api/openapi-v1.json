@@ -49303,6 +49303,74 @@
         ]
       }
     },
+    "/api/v1/contracts/sec-8k-10k-cyber-disclosure-audit": {
+      "get": {
+        "description": "Audits k_sec_cyber_disclosure_programs of SEC registrant entities against the SEC Cybersecurity Disclosure Rules (17 CFR Parts 229 and 249) for Item 1.05 Form 8-K material cyber incident reporting within 4 business days of the materiality determination, Item 1.05(c) US Attorney General national-security delay determinations, Reg S-K Item 106 and Form 20-F Item 16K annual risk-management and governance disclosures, disclosure committee operation, materiality rubrics, Board Audit/Risk Committee briefings, Item 106(c)(2) management cyber expertise and critical vendor incident notification clauses; stores only regulation and crosswalk identifiers, with no licensed text; flags a material incident unfiled past the 4-business-day window, a Form 8-K escalation SLA above 4 business days, an inactive Legal/CFO/CISO Cyber Disclosure Committee and an incomplete Item 106 annual disclosure as critical, and flags an unapproved materiality rubric, an undocumented management expertise bio, a Board cyber briefing missing or older than 90 days, an annual 8-K materiality tabletop drill missing or older than 365 days and critical vendor notification SLA gaps; returns per-registrant readiness score (starts at 100 minus finding penalties, floor 0), pass/warn/fail status, findings, days since board briefing, days since tabletop, summary rollups and crosswalk identifiers (?filer_status=large_accelerated|accelerated|non_accelerated|foreign_private_issuer&status=pass|warn|fail&item106_10k_ready=true|false&has_unfiled_8k=true|false&disclosure_committee_active=true|false&q=&format=md).",
+        "operationId": "getSec8k10kCyberDisclosureAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "SEC Cybersecurity Disclosure Rules (17 CFR Parts 229 & 249) Item 1.05 Form 8-K 4-Business-Day Materiality & Item 106 Reg S-K Board/CISO Governance auditor (JSON or Markdown)",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/section508-vpat-accessibility-audit": {
       "get": {
         "description": "Audits k_section508_vpat_products against the Revised Section 508 Standards (36 CFR Part 1194), WCAG 2.2 Level AA, FAR Subpart 39.2 (FAR 39.203) and ITI VPAT 2.5 / DHS Trusted Tester v5 conformance reporting; flags a missing published VPAT / Accessibility Conformance Report without an approved FAR 39.203 exception, open critical Level A or screen-reader blocker defects, failed keyboard-only navigation, 5 or more serious Level AA defects, ACR / VPAT test evidence missing or older than 365 days, an automated WCAG 2.2 AA scan pass rate below 90%, missing manual screen-reader verification, 1 to 4 open serious defects, ACR test evidence older than 270 days and up to 365 days, and open defects without an approved remediation roadmap; returns per-product days since ACR test, accessibility readiness score and PASS/WARN/FAIL grade, summary KPIs, overall grade and prioritized remediation (?product_channel=public_web|federal_portal|mobile_app|saas_console|desktop_client|document_kit&status=active|remediating|blocked|certified&noncompliant_only=1|true|0|false&missing_acr_only=1|true|0|false&contract_id=&format=md).",
@@ -70856,6 +70924,113 @@
         ]
       }
     },
+    "/api/v1/network/ai-gpu-rocev2-infiniband-fabric-sec/audit": {
+      "post": {
+        "description": "Evaluates enterprise AI/ML training network fabric isolation and model-exfiltration controls against NIST AI RMF and SC-7.",
+        "operationId": "auditAiGpuRocev2InfinibandFabricSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "ai_cluster_fabric": {
+                      "description": "Enterprise AI/ML GPU cluster fabric (InfiniBand or RoCEv2 RDMA enclave)",
+                      "type": "string"
+                    },
+                    "checkpoint_storage_auth_enc": {
+                      "description": "Model registry & checkpoint storage links enforce mTLS/IPsec and immutable access controls",
+                      "type": "boolean"
+                    },
+                    "fabric_stack": {
+                      "description": "GPU Fabric Stack (NVIDIA Quantum InfiniBand, Arista/Cisco RoCEv2 RDMA, Spectrum-X)",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "Identified AI/GPU cluster InfiniBand/RoCEv2 fabric isolation findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "model_exfil_egress_siem": {
+                      "description": "Anomalous large egress transfers and unauthorized GPU fabric probes alert SOC SIEM",
+                      "type": "boolean"
+                    },
+                    "non_routable_gpu_ew_fabric": {
+                      "description": "GPU RDMA/InfiniBand east-west training fabric strictly isolated from corp/user networks",
+                      "type": "boolean"
+                    },
+                    "pkey_vrf_tenant_partitioned": {
+                      "description": "Strict InfiniBand PKey or RoCEv2 VRF partitioning isolates multi-tenant AI training jobs",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "zero_direct_internet_egress": {
+                      "description": "Training nodes blocked from direct internet egress (preventing model-weight exfiltration)",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit AI/GPU cluster InfiniBand & RoCEv2 RDMA fabrics for non-routable east-west isolation, PKey/VRF tenant partitioning, zero direct internet egress & authenticated checkpoints",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/ai-llm-mcp-agent-egress-firewall/audit": {
       "post": {
         "description": "Evaluates enterprise AI, LLM and MCP tool-calling agent egress firewall controls against OWASP LLM Top 10 and NIST AI RMF.",
@@ -80214,6 +80389,113 @@
           }
         ],
         "summary": "Audit enterprise perimeters for blocking public DoH/DoT bypasses, denying direct port-53 egress & active C2 malware DNS sinkholing",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/doh-dot-quic-egress-bypass-guard/audit": {
+      "post": {
+        "description": "Evaluates encrypted DNS and QUIC/HTTP3 bypass prevention against NSA/CISA Encrypted DNS Guidance and NIST SP 800-81-2.",
+        "operationId": "auditDohDotQuicEgressBypassGuard",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "direct_client_port53_blocked": {
+                      "description": "Direct external UDP/TCP 53 egress blocked from all client VLANs (enterprise resolvers only)",
+                      "type": "boolean"
+                    },
+                    "doh_dot_bypass_hits_siem": {
+                      "description": "Attempted DoH/DoT/direct-53 DNS-bypass hits stream in real time to SOC SIEM",
+                      "type": "boolean"
+                    },
+                    "ech_esni_blindspot_governed": {
+                      "description": "Encrypted Client Hello (ECH) governed via enterprise browser policy & firewall inspection",
+                      "type": "boolean"
+                    },
+                    "egress_perimeter_zone": {
+                      "description": "Enterprise internet egress firewall or SASE DNS-inspection zone",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "Identified DoH, DoT & QUIC/HTTP3 egress inspection bypass findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "inspection_stack": {
+                      "description": "Egress Stack (PAN-OS App-ID DoH/QUIC + Protective DNS RPZ + Browser Policy)",
+                      "type": "string"
+                    },
+                    "quic_udp443_inspected_or_fallback": {
+                      "description": "UDP/443 QUIC/HTTP3 either fully decrypted or cleanly blocked to force inspected TCP/443",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "third_party_doh_dot_blocked": {
+                      "description": "Unsanctioned external DoH resolvers and DoT (TCP/853) blocked by App-ID & canary domain",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit internet egress perimeters for blocked third-party DoH/DoT resolvers, inspected/fallback UDP/443 QUIC, blocked direct client port 53 & governed ECH blind spots",
         "tags": [
           "Firewall"
         ]
@@ -90828,6 +91110,113 @@
         ]
       }
     },
+    "/api/v1/network/leo-satcom-5g-backup-wan-ipsec-sec/audit": {
+      "post": {
+        "description": "Evaluates resilient satellite and cellular backup WAN encryption and anti-bypass controls against NIST SP 800-53 SC-8/CP-8.",
+        "operationId": "auditLeoSatcom5gBackupWanIpsecSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "backup_wan_site": {
+                      "description": "Enterprise branch or mobile site using LEO Satellite / 5G backup WAN",
+                      "type": "string"
+                    },
+                    "backup_wan_stack": {
+                      "description": "Backup WAN Stack (Starlink Business + Cradlepoint 5G + SD-WAN IPsec Overlay)",
+                      "type": "string"
+                    },
+                    "cgnat_natt_failover_tested": {
+                      "description": "CGNAT/NAT-T keepalives and automated primary-to-backup WAN failover verified quarterly",
+                      "type": "boolean"
+                    },
+                    "failover_modem_tamper_siem": {
+                      "description": "WAN failover switches, SIM swaps and modem offline/tamper events alert NOC/SOC SIEM",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified LEO Satellite & 5G backup WAN IPsec & bypass findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "mandatory_ipsec_overlay_no_breakout": {
+                      "description": "100% of backup WAN traffic tunnels via encrypted IPsec/SD-WAN (zero uninspected breakout)",
+                      "type": "boolean"
+                    },
+                    "metered_qos_billshock_guard": {
+                      "description": "Non-critical bulk/streaming traffic throttled on backup WAN to prevent bandwidth saturation",
+                      "type": "boolean"
+                    },
+                    "modem_local_wifi_hotspot_disabled": {
+                      "description": "Local Wi-Fi/hotspot and default admin portals disabled on all Starlink/5G modems",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit LEO Satellite (Starlink) and 5G/LTE backup WAN circuits for mandatory IPsec/SD-WAN overlay, tested CGNAT NAT-T failover, disabled modem Wi-Fi & metered QoS caps",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/leo-satellite-5g-wan-failover-security/audit": {
       "post": {
         "description": "Evaluates LEO satellite and 5G/LTE cellular failover WAN security controls against NIST CP-8/SC-7 and CISA Resilient Branch Connectivity.",
@@ -93006,6 +93395,113 @@
           }
         ],
         "summary": "Audit IP Multicast, PIM-SM/SSM & IGMP Snooping Security (NIST SP 800-189 / DISA Router STIG)",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/multicloud-tgw-vwan-hub-inspection/audit": {
+      "post": {
+        "description": "Evaluates enterprise multi-cloud transit firewall inspection and routing isolation against AWS SRA, Azure vWAN and NIST SC-7.",
+        "operationId": "auditMulticloudTgwVwanHubInspection",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "cloud_transit_hub": {
+                      "description": "Enterprise cloud transit hub (AWS TGW, Azure vWAN, GCP NCC)",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "Identified multi-cloud transit hub-and-spoke firewall inspection findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "prod_nonprod_rt_isolated": {
+                      "description": "Separate transit route tables strictly isolate prod, non-prod and DMZ spoke environments",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "spoke_ew_ngfw_inspected": {
+                      "description": "100% of spoke-to-spoke east-west and egress traffic forced through central NGFW hub",
+                      "type": "boolean"
+                    },
+                    "symmetric_appliance_mode_on": {
+                      "description": "TGW Appliance Mode / symmetric GWLB flow-hashing enabled preventing asymmetric drops",
+                      "type": "boolean"
+                    },
+                    "transit_route_drift_siem": {
+                      "description": "Unauthorized VPC peering creation or transit route-table changes alert SOC SIEM",
+                      "type": "boolean"
+                    },
+                    "transit_stack": {
+                      "description": "Cloud Transit Stack (AWS TGW+GWLB+VM-Series, Azure vWAN Secured Hub, GCP NCC)",
+                      "type": "string"
+                    },
+                    "zero_unapproved_vpc_peering": {
+                      "description": "Zero direct VPC/VNet peerings bypass the central transit inspection firewall",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit multi-cloud hub-and-spoke transit backbones (AWS TGW, Azure vWAN, GCP NCC) for symmetric NGFW inspection, zero bypass VPC peerings, Appliance Mode & prod/non-prod RT isolation",
         "tags": [
           "Firewall"
         ]

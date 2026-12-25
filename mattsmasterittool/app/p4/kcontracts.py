@@ -561,6 +561,7 @@ def migrate():
         c.executescript(NISPOM_FOCI_SCHEMA)
         c.executescript(SSDF_ATTEST_SCHEMA)
         c.executescript(GDPR_CPRA_SCHEMA)
+        c.executescript(SEC_CYBER_DISC_SCHEMA)
         c.execute("CREATE TABLE IF NOT EXISTS fin_customer_contracts(id INTEGER PRIMARY KEY, org_id INTEGER, opp_id INTEGER, name TEXT, kind TEXT, start TEXT, end_date TEXT, value REAL, status TEXT DEFAULT 'Active', notes TEXT, created TEXT)")
         have = {r[1] for r in c.execute("PRAGMA table_info(fin_customer_contracts)").fetchall()}
         for col, decl in K_COLS:
@@ -25434,5 +25435,333 @@ def api_contracts_gdpr_cpra_privacy_dsar_audit(request: Request):
             render_gdpr_cpra_privacy_dsar_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-gdpr-cpra-privacy-dsar-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+SEC_CYBER_DISC_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_sec_cyber_disclosure_programs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER,
+    registrant_code TEXT NOT NULL,
+    entity_name TEXT NOT NULL,
+    filer_status TEXT NOT NULL DEFAULT 'large_accelerated',
+    disclosure_committee_active INTEGER NOT NULL DEFAULT 0,
+    materiality_rubric_approved INTEGER NOT NULL DEFAULT 0,
+    form8k_sla_business_days INTEGER NOT NULL DEFAULT 4,
+    open_material_incidents_unfiled INTEGER NOT NULL DEFAULT 0,
+    ag_delay_requests_active INTEGER NOT NULL DEFAULT 0,
+    item106_10k_ready INTEGER NOT NULL DEFAULT 0,
+    board_cyber_briefing_date TEXT,
+    ciso_bio_documented INTEGER NOT NULL DEFAULT 0,
+    vendor_materiality_sla_gaps INTEGER NOT NULL DEFAULT 0,
+    tabletop_last_date TEXT,
+    owner_name TEXT,
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (org_id, registrant_code)
+);
+"""
+
+
+SEC_CYBER_DISC_FILER_STATUSES = ("large_accelerated", "accelerated", "non_accelerated", "foreign_private_issuer")
+
+
+SEC_CYBER_DISC_STATUSES = ("pass", "warn", "fail")
+
+
+SEC_CYBER_DISC_CROSSWALK_IDS = [
+    "SEC-8K-Item1.05-4Day",
+    "SEC-8K-Item1.05c-AG-Delay",
+    "SEC-RegSK-Item106-10K",
+    "SEC-Form20F-Item16K-FPI",
+    "SOX-302-404-Disclosure-Controls",
+]
+
+
+SEC_CYBER_DISC_8K_SLA_DAYS = 4
+
+
+SEC_CYBER_DISC_BOARD_STALE_DAYS = 90
+
+
+SEC_CYBER_DISC_TABLETOP_STALE_DAYS = 365
+
+
+def ensure_sec_cyber_disclosure_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(SEC_CYBER_DISC_SCHEMA)
+    except Exception:
+        pass
+
+
+def _sec_cyber_disc_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def build_sec_8k_10k_cyber_disclosure_audit(filer_status: str = "", status: str = "", item106_10k_ready=None,
+                                           has_unfiled_8k=None, disclosure_committee_active=None, q: str = "") -> dict:
+    """Audit SEC registrants against the SEC Cybersecurity Disclosure Rules (17 CFR Parts 229 & 249): Item 1.05 Form 8-K 4-business-day material incident reporting, Item 1.05(c) Attorney General national-security delays and Reg S-K Item 106 / Form 20-F Item 16K board and management governance disclosures."""
+    ensure_sec_cyber_disclosure_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    filer_filter = str(filer_status or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if filer_filter not in SEC_CYBER_DISC_FILER_STATUSES:
+        filer_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in SEC_CYBER_DISC_STATUSES:
+        status_filter = ""
+    item106_filter = _vt_bool_filter(item106_10k_ready)
+    unfiled_filter = _vt_bool_filter(has_unfiled_8k)
+    committee_filter = _vt_bool_filter(disclosure_committee_active)
+    q_filter = str(q or "").strip().lower()
+
+    rows = _safe_rows(
+        "SELECT id, org_id, registrant_code, entity_name, filer_status, disclosure_committee_active, "
+        "materiality_rubric_approved, form8k_sla_business_days, open_material_incidents_unfiled, "
+        "ag_delay_requests_active, item106_10k_ready, board_cyber_briefing_date, ciso_bio_documented, "
+        "vendor_materiality_sla_gaps, tabletop_last_date, owner_name, notes, created_at "
+        "FROM k_sec_cyber_disclosure_programs ORDER BY registrant_code, id"
+    )
+
+    entities: list[dict] = []
+    for r in rows:
+        code = str(r.get("registrant_code") or "").strip()
+        name = str(r.get("entity_name") or "").strip()
+        filer = str(r.get("filer_status") or "").strip().lower()
+        label = f"{code} {name}".strip()
+        annual_item = "Form 20-F Item 16K" if filer == "foreign_private_issuer" else "Reg S-K Item 106"
+        annual_xw = "SEC-Form20F-Item16K-FPI" if filer == "foreign_private_issuer" else "SEC-RegSK-Item106-10K"
+        found: list[dict] = []
+
+        def add(severity, fcode, crosswalk, penalty, detail):
+            found.append({"severity": severity, "code": fcode, "crosswalk_id": crosswalk, "penalty": penalty, "detail": detail})
+
+        unfiled = max(0, _ci_int(r.get("open_material_incidents_unfiled"), 0))
+        if unfiled > 0:
+            add("critical", "item105_form8k_material_incident_unfiled", "SEC-8K-Item1.05-4Day", 35,
+                f"{label}: {unfiled} Item 1.05 Form 8-K material cyber incident(s) unfiled past the 4-business-day deadline")
+
+        sla_days = max(0, _ci_int(r.get("form8k_sla_business_days"), 0))
+        sla_breach = sla_days > SEC_CYBER_DISC_8K_SLA_DAYS
+        if sla_breach:
+            add("critical", "form8k_escalation_sla_exceeds_4_business_days", "SEC-8K-Item1.05-4Day", 25,
+                f"{label}: Form 8-K escalation SLA is {sla_days} business days, exceeding 4 business days")
+
+        committee = 1 if _bcp_flag(r.get("disclosure_committee_active"), 0) else 0
+        if committee == 0:
+            add("critical", "cyber_disclosure_committee_inactive", "SOX-302-404-Disclosure-Controls", 25,
+                f"{label}: Legal/CFO/CISO Cyber Disclosure Committee inactive")
+
+        item106 = 1 if _bcp_flag(r.get("item106_10k_ready"), 0) else 0
+        if item106 == 0:
+            add("critical", "item106_governance_disclosure_incomplete", annual_xw, 25,
+                f"{label}: {annual_item} annual 10-K/20-F governance disclosure incomplete")
+
+        rubric = 1 if _bcp_flag(r.get("materiality_rubric_approved"), 0) else 0
+        if rubric == 0:
+            add("high", "materiality_rubric_unapproved", "SEC-8K-Item1.05-4Day", 15,
+                f"{label}: quantitative/qualitative Item 1.05 materiality rubric unapproved")
+
+        ciso_bio = 1 if _bcp_flag(r.get("ciso_bio_documented"), 0) else 0
+        if ciso_bio == 0:
+            add("medium", "item106_c2_management_expertise_undocumented", annual_xw, 10,
+                f"{label}: Item 106(c)(2) management cyber expertise bio undocumented")
+
+        board_raw = str(r.get("board_cyber_briefing_date") or "").strip()
+        board_d = _vt_date(board_raw)
+        days_board = max(0, (today - board_d).days) if board_d is not None else None
+        stale_board = days_board is None or days_board > SEC_CYBER_DISC_BOARD_STALE_DAYS
+        if days_board is None:
+            add("high", "board_cyber_briefing_stale_over_90_days", annual_xw, 15,
+                f"{label}: Board Audit/Risk Committee cyber briefing date is missing")
+        elif days_board > SEC_CYBER_DISC_BOARD_STALE_DAYS:
+            add("high", "board_cyber_briefing_stale_over_90_days", annual_xw, 15,
+                f"{label}: Board Audit/Risk Committee cyber briefing {days_board} days ago, stale > 90 days")
+
+        tabletop_raw = str(r.get("tabletop_last_date") or "").strip()
+        tabletop_d = _vt_date(tabletop_raw)
+        days_tabletop = max(0, (today - tabletop_d).days) if tabletop_d is not None else None
+        overdue_tabletop = days_tabletop is None or days_tabletop > SEC_CYBER_DISC_TABLETOP_STALE_DAYS
+        if days_tabletop is None:
+            add("medium", "annual_8k_materiality_tabletop_overdue", "SEC-8K-Item1.05-4Day", 10,
+                f"{label}: annual 8-K materiality tabletop drill date is missing")
+        elif days_tabletop > SEC_CYBER_DISC_TABLETOP_STALE_DAYS:
+            add("medium", "annual_8k_materiality_tabletop_overdue", "SEC-8K-Item1.05-4Day", 10,
+                f"{label}: annual 8-K materiality tabletop drill {days_tabletop} days ago, overdue > 365 days")
+
+        vendor_gaps = max(0, _ci_int(r.get("vendor_materiality_sla_gaps"), 0))
+        if vendor_gaps >= 4:
+            add("high", "vendor_materiality_notification_sla_gaps", "SEC-8K-Item1.05-4Day", 15,
+                f"{label}: {vendor_gaps} critical third-party vendor(s) missing 24h-48h incident notification clauses")
+        elif vendor_gaps > 0:
+            add("medium", "vendor_materiality_notification_sla_gaps", "SEC-8K-Item1.05-4Day", 10,
+                f"{label}: {vendor_gaps} critical third-party vendor(s) missing 24h-48h incident notification clauses")
+
+        ag_delays = max(0, _ci_int(r.get("ag_delay_requests_active"), 0))
+
+        score = max(0, 100 - sum(f["penalty"] for f in found))
+        crit = sum(1 for f in found if f["severity"] == "critical")
+        high = sum(1 for f in found if f["severity"] == "high")
+        med = sum(1 for f in found if f["severity"] == "medium")
+        if crit > 0 or score < 60:
+            computed = "fail"
+        elif score < 85 or high > 0 or med > 0:
+            computed = "warn"
+        else:
+            computed = "pass"
+
+        entities.append({
+            "registrant_id": int(r["id"]), "org_id": r.get("org_id"),
+            "registrant_code": code, "entity_name": name,
+            "filer_status": filer,
+            "disclosure_committee_active": committee,
+            "materiality_rubric_approved": rubric,
+            "form8k_sla_business_days": sla_days,
+            "sla_breach": bool(sla_breach),
+            "open_material_incidents_unfiled": unfiled,
+            "has_unfiled_8k": bool(unfiled > 0),
+            "ag_delay_requests_active": ag_delays,
+            "item106_10k_ready": item106,
+            "board_cyber_briefing_date": board_raw or None,
+            "days_since_board_briefing": days_board,
+            "stale_board_briefing": bool(stale_board),
+            "ciso_bio_documented": ciso_bio,
+            "vendor_materiality_sla_gaps": vendor_gaps,
+            "tabletop_last_date": tabletop_raw or None,
+            "days_since_tabletop": days_tabletop,
+            "overdue_tabletop": bool(overdue_tabletop),
+            "owner_name": str(r.get("owner_name") or "").strip(),
+            "notes": str(r.get("notes") or ""),
+            "created_at": str(r.get("created_at") or "") or None,
+            "critical_findings": crit, "high_findings": high, "medium_findings": med,
+            "score": score, "status": computed,
+            "findings": found,
+        })
+
+    if filer_filter:
+        entities = [x for x in entities if x["filer_status"] == filer_filter]
+    if status_filter:
+        entities = [x for x in entities if x["status"] == status_filter]
+    if item106_filter is not None:
+        entities = [x for x in entities if x["item106_10k_ready"] == item106_filter]
+    if unfiled_filter is not None:
+        entities = [x for x in entities if (1 if x["open_material_incidents_unfiled"] > 0 else 0) == unfiled_filter]
+    if committee_filter is not None:
+        entities = [x for x in entities if x["disclosure_committee_active"] == committee_filter]
+    if q_filter:
+        entities = [x for x in entities if any(
+            q_filter in str(x.get(k) or "").lower()
+            for k in ("registrant_code", "entity_name", "owner_name"))]
+
+    n = len(entities)
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "filer_status": filer_filter or None,
+            "status": status_filter or None,
+            "item106_10k_ready": None if item106_filter is None else bool(item106_filter),
+            "has_unfiled_8k": None if unfiled_filter is None else bool(unfiled_filter),
+            "disclosure_committee_active": None if committee_filter is None else bool(committee_filter),
+            "q": q_filter or None,
+        },
+        "summary": {
+            "total_entities": n,
+            "pass_count": sum(1 for x in entities if x["status"] == "pass"),
+            "warn_count": sum(1 for x in entities if x["status"] == "warn"),
+            "fail_count": sum(1 for x in entities if x["status"] == "fail"),
+            "unfiled_8k_total": sum(x["open_material_incidents_unfiled"] for x in entities),
+            "sla_breach_count": sum(1 for x in entities if x["sla_breach"]),
+            "inactive_committee_count": sum(1 for x in entities if x["disclosure_committee_active"] == 0),
+            "item106_gap_count": sum(1 for x in entities if x["item106_10k_ready"] == 0),
+            "stale_board_briefing_count": sum(1 for x in entities if x["stale_board_briefing"]),
+            "overdue_tabletop_count": sum(1 for x in entities if x["overdue_tabletop"]),
+            "vendor_sla_gaps_total": sum(x["vendor_materiality_sla_gaps"] for x in entities),
+            "active_ag_delays_total": sum(x["ag_delay_requests_active"] for x in entities),
+            "avg_readiness_score": round(sum(x["score"] for x in entities) / n, 1) if n else 100.0,
+        },
+        "entities": entities,
+        "crosswalk_ids": list(SEC_CYBER_DISC_CROSSWALK_IDS),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "score starts at 100 and subtracts the penalty of each finding, floored at 0",
+            "status is fail when any critical finding exists or score is below 60, warn when score is 60 to 84 or any high or medium finding exists, else pass",
+            "a material cyber incident unfiled past the 4-business-day Item 1.05 Form 8-K window, a Form 8-K escalation SLA above 4 business days, an inactive Legal/CFO/CISO Cyber Disclosure Committee and an incomplete Item 106 / Item 16K annual governance disclosure are critical",
+            "an unapproved materiality rubric and a Board Audit/Risk Committee cyber briefing missing or more than 90 days old are high",
+            "an undocumented Item 106(c)(2) management expertise bio and an annual 8-K materiality tabletop drill missing or more than 365 days old are medium",
+            "4 or more critical vendor incident notification SLA gaps are high, 1 to 3 are medium",
+            "active Attorney General Item 1.05(c) national-security delay determinations are reported in the summary and carry no penalty",
+        ],
+    }
+
+
+def render_sec_8k_10k_cyber_disclosure_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _sec_cyber_disc_md
+    lines = [
+        "# SEC Cybersecurity Disclosure Rules (17 CFR Parts 229 & 249) Item 1.05 Form 8-K 4-Business-Day Materiality & Item 106 Reg S-K Board/CISO Governance Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- SEC registrant entities audited: {s['total_entities']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Average readiness score: {s['avg_readiness_score']} / 100",
+        f"- Unfiled material Item 1.05 Form 8-K incidents: {s['unfiled_8k_total']}",
+        f"- Form 8-K escalation SLAs above 4 business days: {s['sla_breach_count']}",
+        f"- Inactive Cyber Disclosure Committees: {s['inactive_committee_count']}",
+        f"- Item 106 / Item 16K annual disclosure gaps: {s['item106_gap_count']}",
+        f"- Stale or missing Board cyber briefings: {s['stale_board_briefing_count']}",
+        f"- Overdue or missing annual 8-K tabletop drills: {s['overdue_tabletop_count']}",
+        f"- Critical vendor incident notification SLA gaps: {s['vendor_sla_gaps_total']}",
+        f"- Active Attorney General Item 1.05(c) delay determinations: {s['active_ag_delays_total']}",
+        "",
+        "## Registrants",
+        "",
+        "| Registrant | Entity | Filer status | Score | Status | 8-K SLA (bd) | Unfiled 8-K | Days since board briefing | Days since tabletop |",
+        "|---|---|---|---|---|---|---|---|---|",
+    ]
+
+    def dv(v):
+        return md(v) if v is not None else "-"
+
+    for x in rep["entities"]:
+        lines.append(
+            f"| {md(x['registrant_code'])} | {md(x['entity_name'])} | {md(x['filer_status'])} | "
+            f"{x['score']} | {x['status']} | {x['form8k_sla_business_days']} | {x['open_material_incidents_unfiled']} | "
+            f"{dv(x['days_since_board_briefing'])} | {dv(x['days_since_tabletop'])} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["entities"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['registrant_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/sec-8k-10k-cyber-disclosure-audit")
+def api_contracts_sec_8k_10k_cyber_disclosure_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_sec_8k_10k_cyber_disclosure_audit(
+        filer_status=p.get("filer_status") or "", status=p.get("status") or "",
+        item106_10k_ready=p.get("item106_10k_ready"), has_unfiled_8k=p.get("has_unfiled_8k"),
+        disclosure_committee_active=p.get("disclosure_committee_active"), q=p.get("q") or "",
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_sec_8k_10k_cyber_disclosure_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-sec-8k-10k-cyber-disclosure-audit.md"'},
         )
     return JSONResponse(rep)

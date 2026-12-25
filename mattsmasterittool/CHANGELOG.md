@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 14.2.0-beta.1 (2026-12-25) — AI/GPU Fabric, LEO Satcom/5G WAN, DoH/QUIC Guard & Multi-Cloud TGW Suite + SEC 8-K/10-K Cyber Disclosure Auditor
+
+### Highlights
+- **Enterprise Network & Firewall v14.1.0 Suite (`v1410-fw-aigpu-satcom-doh-tgw-suite`, `FWV47A`–`FWV47D`):**
+  - AI/GPU InfiniBand & RoCEv2 RDMA Fabric Isolation (`POST /api/v1/network/ai-gpu-rocev2-infiniband-fabric-sec/audit` + `.md`).
+  - LEO Satellite (Starlink) & Cellular 5G Backup WAN IPsec Overlay (`POST /api/v1/network/leo-satcom-5g-backup-wan-ipsec-sec/audit` + `.md`).
+  - DoH/DoT/QUIC Egress Bypass Blocking & ECH Governance (`POST /api/v1/network/doh-dot-quic-egress-bypass-guard/audit` + `.md`).
+  - Multi-Cloud Transit Gateway / Azure vWAN / GCP NCC Hub-Spoke Inspection (`POST /api/v1/network/multicloud-tgw-vwan-hub-inspection/audit` + `.md`).
+- **SEC Cybersecurity Disclosure Rules Auditor (`v1410-sec-8k-10k-cyber-disclosure-audit`):**
+  - Added 17 CFR Parts 229 & 249 Item 1.05 Form 8-K 4-Business-Day Materiality & Item 106 Reg S-K Board/CISO Governance auditor with demo seeding (`k_sec_cyber_disclosures`).
+
 ## 14.1.0-beta.1 (2026-12-25) — 350 Combined Posture Domains & Pillars (250 Server + 100 Network) & Enterprise Certification Pack v11 GTM Refresh
 
 ### Highlights
