@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 14.5.0-beta.1 (2026-12-25) — Ed25519-Signed Milestone: 360 Combined Posture Domains & Pillars + CISA CIRCIA & TSA Security Directive Auditor
+
+### Highlights
+- **Ed25519-Signed Milestone Release (`mmit-v14.5.0-beta.1`):**
+  - Cumulative signed milestone bundling **360 Combined Posture Domains & Pillars** (100 Network + 260 Server), Enterprise Certification Pack v11 GTM refresh, SEC 8-K/10-K Cyber Disclosure auditor, Firewall v14.1–v14.4 enterprise suites (`FWV47A`–`FWV49D`), and CISA CIRCIA / TSA Critical-Infrastructure Security Directives.
+- **CISA CIRCIA & TSA Critical-Infrastructure Security Directive Auditor (`v1420-circia-tsa-72h-incident-audit`):**
+  - Added `GET /api/v1/contracts/circia-tsa-72h-incident-audit` (72h Substantial Cyber Incident, 24h Ransom Payment, 24-Month Evidence Preservation, TSA CIP/CAP & OT/IT Segmentation) with demo seeding (`k_circia_tsa_ci_entities`, 6 entities).
+
 ## 14.4.0-beta.1 (2026-12-25) — 360 Combined Posture Domains & Pillars (260 Server + 100 Network) & PTP/MPLS/Bot-WAF/Config-DR FW Suite
 
 ### Highlights

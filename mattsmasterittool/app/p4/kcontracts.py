@@ -562,6 +562,7 @@ def migrate():
         c.executescript(SSDF_ATTEST_SCHEMA)
         c.executescript(GDPR_CPRA_SCHEMA)
         c.executescript(SEC_CYBER_DISC_SCHEMA)
+        c.executescript(CIRCIA_TSA_SCHEMA)
         c.execute("CREATE TABLE IF NOT EXISTS fin_customer_contracts(id INTEGER PRIMARY KEY, org_id INTEGER, opp_id INTEGER, name TEXT, kind TEXT, start TEXT, end_date TEXT, value REAL, status TEXT DEFAULT 'Active', notes TEXT, created TEXT)")
         have = {r[1] for r in c.execute("PRAGMA table_info(fin_customer_contracts)").fetchall()}
         for col, decl in K_COLS:
@@ -25763,5 +25764,341 @@ def api_contracts_sec_8k_10k_cyber_disclosure_audit(request: Request):
             render_sec_8k_10k_cyber_disclosure_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-sec-8k-10k-cyber-disclosure-audit.md"'},
+        )
+    return JSONResponse(rep)
+CIRCIA_TSA_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_circia_tsa_ci_entities (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER,
+    entity_code TEXT NOT NULL,
+    entity_name TEXT NOT NULL,
+    ci_sector TEXT NOT NULL DEFAULT 'energy_pipeline',
+    tsa_directive_applicable INTEGER NOT NULL DEFAULT 0,
+    cisa_coordinator_designated INTEGER NOT NULL DEFAULT 0,
+    incident_report_sla_hours INTEGER NOT NULL DEFAULT 72,
+    ransom_report_sla_hours INTEGER NOT NULL DEFAULT 24,
+    evidence_retention_months INTEGER NOT NULL DEFAULT 24,
+    cip_approved INTEGER NOT NULL DEFAULT 0,
+    cap_last_audit_date TEXT,
+    unreported_substantial_incidents INTEGER NOT NULL DEFAULT 0,
+    unreported_ransom_payments INTEGER NOT NULL DEFAULT 0,
+    ot_it_segmentation_verified INTEGER NOT NULL DEFAULT 0,
+    owner_name TEXT,
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (org_id, entity_code)
+);
+"""
+
+
+CIRCIA_TSA_SECTORS = ("energy_pipeline", "aviation", "rail_transit", "maritime", "water_wastewater", "dib_federal")
+
+
+CIRCIA_TSA_STATUSES = ("pass", "warn", "fail")
+
+
+CIRCIA_TSA_CROSSWALK_IDS = [
+    "CIRCIA-6USC681b-72h-Incident",
+    "CIRCIA-6USC681b-24h-Ransom",
+    "CIRCIA-24Mo-Preservation",
+    "TSA-SD-Pipeline-Rail-Aviation",
+    "CISA-CPG-v1.0.1-OT-IT",
+]
+
+
+CIRCIA_INCIDENT_SLA_HOURS = 72
+
+
+TSA_INCIDENT_SLA_HOURS = 24
+
+
+CIRCIA_RANSOM_SLA_HOURS = 24
+
+
+CIRCIA_RETENTION_MONTHS = 24
+
+
+CIRCIA_CAP_AUDIT_MAX_DAYS = 365
+
+
+def ensure_circia_tsa_ci_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(CIRCIA_TSA_SCHEMA)
+    except Exception:
+        pass
+
+
+def _circia_tsa_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def build_circia_tsa_72h_incident_audit(ci_sector: str = "", status: str = "", tsa_directive_applicable=None,
+                                        cip_approved=None, has_unreported_incident=None, q: str = "") -> dict:
+    """Audit critical-infrastructure entities against CISA CIRCIA (72h substantial cyber incident, 24h ransom payment, 24-month preservation) and TSA Security Directive (24h incident reporting, CIP/CAP) expectations."""
+    ensure_circia_tsa_ci_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    sector_filter = str(ci_sector or "").strip().lower().replace("-", "_").replace("/", "_").replace(" ", "_")
+    if sector_filter not in CIRCIA_TSA_SECTORS:
+        sector_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in CIRCIA_TSA_STATUSES:
+        status_filter = ""
+    tsa_filter = _vt_bool_filter(tsa_directive_applicable)
+    cip_filter = _vt_bool_filter(cip_approved)
+    unrep_filter = _vt_bool_filter(has_unreported_incident)
+    q_filter = str(q or "").strip().lower()
+
+    rows = _safe_rows(
+        "SELECT id, org_id, entity_code, entity_name, ci_sector, tsa_directive_applicable, cisa_coordinator_designated, "
+        "incident_report_sla_hours, ransom_report_sla_hours, evidence_retention_months, cip_approved, cap_last_audit_date, "
+        "unreported_substantial_incidents, unreported_ransom_payments, ot_it_segmentation_verified, "
+        "owner_name, notes, created_at FROM k_circia_tsa_ci_entities ORDER BY entity_code, id"
+    )
+
+    entities: list[dict] = []
+    for r in rows:
+        code = str(r.get("entity_code") or "").strip()
+        name = str(r.get("entity_name") or "").strip()
+        sector = str(r.get("ci_sector") or "").strip().lower()
+        label = f"{code} {name}".strip()
+        found: list[dict] = []
+
+        def add(severity, fcode, crosswalk, penalty, detail):
+            found.append({"severity": severity, "code": fcode, "crosswalk_id": crosswalk, "penalty": penalty, "detail": detail})
+
+        tsa = 1 if _bcp_flag(r.get("tsa_directive_applicable"), 0) else 0
+        unrep_inc = max(0, _ci_int(r.get("unreported_substantial_incidents"), 0))
+        if unrep_inc > 0:
+            add("critical", "unreported_substantial_cyber_incident", "CIRCIA-6USC681b-72h-Incident", 35,
+                f"{label}: {unrep_inc} substantial cyber incident(s) past the statutory reporting window (CIRCIA 72h / TSA 24h) and unreported")
+
+        unrep_ransom = max(0, _ci_int(r.get("unreported_ransom_payments"), 0))
+        if unrep_ransom > 0:
+            add("critical", "unreported_ransom_payment", "CIRCIA-6USC681b-24h-Ransom", 35,
+                f"{label}: {unrep_ransom} ransom payment(s) past the 24h CIRCIA reporting window and unreported")
+
+        inc_sla = max(0, _ci_int(r.get("incident_report_sla_hours"), 0))
+        tsa_sla_breach = tsa == 1 and inc_sla > TSA_INCIDENT_SLA_HOURS
+        circia_sla_breach = tsa == 0 and inc_sla > CIRCIA_INCIDENT_SLA_HOURS
+        if tsa_sla_breach:
+            add("critical", "tsa_incident_reporting_sla_exceeds_24h", "TSA-SD-Pipeline-Rail-Aviation", 25,
+                f"{label}: TSA Security Directive incident reporting SLA is {inc_sla}h, exceeding 24h")
+        if circia_sla_breach:
+            add("critical", "circia_incident_reporting_sla_exceeds_72h", "CIRCIA-6USC681b-72h-Incident", 25,
+                f"{label}: CIRCIA substantial cyber incident reporting SLA is {inc_sla}h, exceeding 72h")
+        incident_sla_breach = tsa_sla_breach or circia_sla_breach
+
+        ransom_sla = max(0, _ci_int(r.get("ransom_report_sla_hours"), 0))
+        ransom_sla_breach = ransom_sla > CIRCIA_RANSOM_SLA_HOURS
+        if ransom_sla_breach:
+            add("high", "circia_ransom_reporting_sla_exceeds_24h", "CIRCIA-6USC681b-24h-Ransom", 20,
+                f"{label}: CIRCIA ransom-payment reporting SLA is {ransom_sla}h, exceeding 24h")
+
+        retention = max(0, _ci_int(r.get("evidence_retention_months"), 0))
+        retention_shortfall = retention < CIRCIA_RETENTION_MONTHS
+        if retention_shortfall:
+            add("high", "incident_evidence_retention_below_24_months", "CIRCIA-24Mo-Preservation", 20,
+                f"{label}: incident data and evidence preservation is {retention} month(s), short of the CIRCIA 2-year / 24-month requirement")
+
+        coordinator = 1 if _bcp_flag(r.get("cisa_coordinator_designated"), 0) else 0
+        missing_coordinator = coordinator == 0
+        if missing_coordinator:
+            add("high", "cybersecurity_coordinator_unassigned", "TSA-SD-Pipeline-Rail-Aviation", 15,
+                f"{label}: 24/7 Cybersecurity Coordinator and alternate are not designated")
+
+        cip = 1 if _bcp_flag(r.get("cip_approved"), 0) else 0
+        unapproved_cip = cip == 0
+        if unapproved_cip:
+            add("high", "cybersecurity_implementation_plan_unapproved", "TSA-SD-Pipeline-Rail-Aviation", 20,
+                f"{label}: Cybersecurity Implementation Plan (CIP) is not approved")
+
+        cap_raw = str(r.get("cap_last_audit_date") or "").strip()
+        cap_d = _vt_date(cap_raw)
+        days_cap = max(0, (today - cap_d).days) if cap_d is not None else None
+        overdue_cap = days_cap is None or days_cap > CIRCIA_CAP_AUDIT_MAX_DAYS
+        if days_cap is None:
+            add("high", "cap_annual_audit_overdue", "TSA-SD-Pipeline-Rail-Aviation", 15,
+                f"{label}: annual Cybersecurity Assessment Plan (CAP) audit date is missing")
+        elif days_cap > CIRCIA_CAP_AUDIT_MAX_DAYS:
+            add("high", "cap_annual_audit_overdue", "TSA-SD-Pipeline-Rail-Aviation", 15,
+                f"{label}: annual Cybersecurity Assessment Plan (CAP) audit was {days_cap} days ago, more than 365 days")
+
+        ot_it = 1 if _bcp_flag(r.get("ot_it_segmentation_verified"), 0) else 0
+        ot_it_gap = ot_it == 0
+        if ot_it_gap:
+            add("high", "ot_it_boundary_segmentation_unverified", "CISA-CPG-v1.0.1-OT-IT", 15,
+                f"{label}: TSA/CISA OT/IT boundary segmentation is not verified")
+
+        score = max(0, 100 - sum(f["penalty"] for f in found))
+        crit = sum(1 for f in found if f["severity"] == "critical")
+        high = sum(1 for f in found if f["severity"] == "high")
+        med = sum(1 for f in found if f["severity"] == "medium")
+        if crit > 0 or score < 60:
+            computed = "fail"
+        elif score < 85 or high > 0 or med > 0:
+            computed = "warn"
+        else:
+            computed = "pass"
+
+        entities.append({
+            "entity_id": int(r["id"]), "org_id": r.get("org_id"),
+            "entity_code": code, "entity_name": name,
+            "ci_sector": sector,
+            "tsa_directive_applicable": tsa,
+            "cisa_coordinator_designated": coordinator,
+            "missing_coordinator": bool(missing_coordinator),
+            "incident_report_sla_hours": inc_sla,
+            "incident_sla_target_hours": TSA_INCIDENT_SLA_HOURS if tsa == 1 else CIRCIA_INCIDENT_SLA_HOURS,
+            "incident_sla_breach": bool(incident_sla_breach),
+            "ransom_report_sla_hours": ransom_sla,
+            "ransom_sla_breach": bool(ransom_sla_breach),
+            "evidence_retention_months": retention,
+            "retention_shortfall": bool(retention_shortfall),
+            "cip_approved": cip,
+            "unapproved_cip": bool(unapproved_cip),
+            "cap_last_audit_date": cap_raw or None,
+            "days_since_cap_audit": days_cap,
+            "overdue_cap": bool(overdue_cap),
+            "unreported_substantial_incidents": unrep_inc,
+            "unreported_ransom_payments": unrep_ransom,
+            "ot_it_segmentation_verified": ot_it,
+            "ot_it_gap": bool(ot_it_gap),
+            "owner_name": str(r.get("owner_name") or "").strip(),
+            "notes": str(r.get("notes") or ""),
+            "created_at": str(r.get("created_at") or "") or None,
+            "critical_findings": crit, "high_findings": high, "medium_findings": med,
+            "score": score, "status": computed,
+            "findings": found,
+        })
+
+    if sector_filter:
+        entities = [x for x in entities if x["ci_sector"] == sector_filter]
+    if status_filter:
+        entities = [x for x in entities if x["status"] == status_filter]
+    if tsa_filter is not None:
+        entities = [x for x in entities if x["tsa_directive_applicable"] == tsa_filter]
+    if cip_filter is not None:
+        entities = [x for x in entities if x["cip_approved"] == cip_filter]
+    if unrep_filter is not None:
+        entities = [x for x in entities if (1 if x["unreported_substantial_incidents"] > 0 else 0) == unrep_filter]
+    if q_filter:
+        entities = [x for x in entities if any(
+            q_filter in str(x.get(k) or "").lower()
+            for k in ("entity_code", "entity_name", "owner_name"))]
+
+    n = len(entities)
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "ci_sector": sector_filter or None,
+            "status": status_filter or None,
+            "tsa_directive_applicable": None if tsa_filter is None else bool(tsa_filter),
+            "cip_approved": None if cip_filter is None else bool(cip_filter),
+            "has_unreported_incident": None if unrep_filter is None else bool(unrep_filter),
+            "q": q_filter or None,
+        },
+        "summary": {
+            "total_entities": n,
+            "pass_count": sum(1 for x in entities if x["status"] == "pass"),
+            "warn_count": sum(1 for x in entities if x["status"] == "warn"),
+            "fail_count": sum(1 for x in entities if x["status"] == "fail"),
+            "tsa_applicable_count": sum(1 for x in entities if x["tsa_directive_applicable"] == 1),
+            "unreported_incidents_total": sum(x["unreported_substantial_incidents"] for x in entities),
+            "unreported_ransom_total": sum(x["unreported_ransom_payments"] for x in entities),
+            "incident_sla_breach_count": sum(1 for x in entities if x["incident_sla_breach"]),
+            "ransom_sla_breach_count": sum(1 for x in entities if x["ransom_sla_breach"]),
+            "retention_shortfall_count": sum(1 for x in entities if x["retention_shortfall"]),
+            "missing_coordinator_count": sum(1 for x in entities if x["missing_coordinator"]),
+            "unapproved_cip_count": sum(1 for x in entities if x["unapproved_cip"]),
+            "overdue_cap_count": sum(1 for x in entities if x["overdue_cap"]),
+            "ot_it_gap_count": sum(1 for x in entities if x["ot_it_gap"]),
+            "avg_readiness_score": round(sum(x["score"] for x in entities) / n, 1) if n else 100.0,
+        },
+        "entities": entities,
+        "crosswalk_ids": list(CIRCIA_TSA_CROSSWALK_IDS),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "score starts at 100 and subtracts the penalty of each finding, floored at 0",
+            "status is fail when any critical finding exists or score is below 60, warn when score is 60 to 84 or any high or medium finding exists, else pass",
+            "unreported substantial cyber incidents and unreported ransom payments are critical",
+            "an incident reporting SLA above 24 hours for TSA Security Directive entities, or above 72 hours for other CIRCIA entities, is critical",
+            "a ransom-payment reporting SLA above 24 hours, incident evidence preservation below 24 months and an unapproved Cybersecurity Implementation Plan are high",
+            "an undesignated 24/7 Cybersecurity Coordinator, an annual Cybersecurity Assessment Plan audit missing or more than 365 days old and unverified OT/IT boundary segmentation are high",
+            "has_unreported_incident matches entities with one or more unreported substantial cyber incidents",
+        ],
+    }
+
+
+def render_circia_tsa_72h_incident_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _circia_tsa_md
+    lines = [
+        "# CISA CIRCIA (72h Substantial Cyber Incident / 24h Ransom Payment) & TSA Critical-Infrastructure Security Directive (CIP/CAP & 2-Year Evidence Preservation) Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Critical-infrastructure entities audited: {s['total_entities']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Average readiness score: {s['avg_readiness_score']} / 100",
+        f"- TSA Security Directive entities: {s['tsa_applicable_count']}",
+        f"- Unreported substantial cyber incidents: {s['unreported_incidents_total']}",
+        f"- Unreported ransom payments: {s['unreported_ransom_total']}",
+        f"- Incident reporting SLA breaches: {s['incident_sla_breach_count']}",
+        f"- Ransom-payment reporting SLA breaches: {s['ransom_sla_breach_count']}",
+        f"- Evidence preservation shortfalls (below 24 months): {s['retention_shortfall_count']}",
+        f"- Entities without a designated 24/7 Cybersecurity Coordinator: {s['missing_coordinator_count']}",
+        f"- Unapproved Cybersecurity Implementation Plans: {s['unapproved_cip_count']}",
+        f"- Overdue or missing annual CAP audits: {s['overdue_cap_count']}",
+        f"- Unverified OT/IT boundary segmentation: {s['ot_it_gap_count']}",
+        "",
+        "## Entities",
+        "",
+        "| Entity | Name | Sector | TSA SD | Score | Status | Incident SLA (h) | Ransom SLA (h) | Retention (mo) | Days since CAP audit |",
+        "|---|---|---|---|---|---|---|---|---|---|",
+    ]
+
+    def dv(v):
+        return md(v) if v is not None else "-"
+
+    for x in rep["entities"]:
+        lines.append(
+            f"| {md(x['entity_code'])} | {md(x['entity_name'])} | {md(x['ci_sector'])} | {x['tsa_directive_applicable']} | "
+            f"{x['score']} | {x['status']} | {x['incident_report_sla_hours']} | {x['ransom_report_sla_hours']} | "
+            f"{x['evidence_retention_months']} | {dv(x['days_since_cap_audit'])} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["entities"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['entity_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/circia-tsa-72h-incident-audit")
+def api_contracts_circia_tsa_72h_incident_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_circia_tsa_72h_incident_audit(
+        ci_sector=p.get("ci_sector") or "", status=p.get("status") or "",
+        tsa_directive_applicable=p.get("tsa_directive_applicable"), cip_approved=p.get("cip_approved"),
+        has_unreported_incident=p.get("has_unreported_incident"), q=p.get("q") or "",
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_circia_tsa_72h_incident_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-circia-tsa-72h-incident-audit.md"'},
         )
     return JSONResponse(rep)

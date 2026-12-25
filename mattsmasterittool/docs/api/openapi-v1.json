@@ -46432,6 +46432,74 @@
         ]
       }
     },
+    "/api/v1/contracts/circia-tsa-72h-incident-audit": {
+      "get": {
+        "description": "Audits k_circia_tsa_ci_entities of US critical-infrastructure entities against CISA CIRCIA (6 USC 681b) 72 hour substantial cyber incident reporting, 24 hour ransom payment reporting and 24-month incident data preservation, and against TSA Security Directive 24 hour incident reporting, Cybersecurity Implementation Plan (CIP) approval and annual Cybersecurity Assessment Plan (CAP) audits, plus designation of a 24/7 Cybersecurity Coordinator and OT/IT boundary segmentation; stores only regulation and crosswalk identifiers, with no licensed text; flags unreported substantial cyber incidents, unreported ransom payments, an incident reporting SLA above 24 hours for TSA Security Directive entities and an incident reporting SLA above 72 hours for other CIRCIA entities as critical, and flags a ransom-payment reporting SLA above 24 hours, incident evidence preservation below 24 months, an undesignated 24/7 Cybersecurity Coordinator, an unapproved CIP, an annual CAP audit missing or older than 365 days and unverified OT/IT boundary segmentation; returns per-entity readiness score (starts at 100 minus finding penalties, floor 0), pass/warn/fail status, findings, days since CAP audit, summary rollups and crosswalk identifiers (?ci_sector=energy_pipeline|aviation|rail_transit|maritime|water_wastewater|dib_federal&status=pass|warn|fail&tsa_directive_applicable=true|false&cip_approved=true|false&has_unreported_incident=true|false&q=&format=md).",
+        "operationId": "getCirciaTsa72hIncidentAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "CISA CIRCIA (72h Substantial Cyber Incident / 24h Ransom Payment) & TSA Critical-Infrastructure Security Directive (CIP/CAP & 2-Year Evidence Preservation) auditor (JSON or Markdown)",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/cjis-irs1075-stateramp-audit": {
       "get": {
         "description": "Audits k_cjis_irs1075_stateramp_enclaves of public-sector enclaves against FBI CJIS Security Policy v5.9.5, IRS Publication 1075 federal tax information safeguards and StateRAMP / GovRAMP assurance, crosswalked to NIST SP 800-53 Rev 5 and FIPS 140-3; flags an unsigned CJIS Security Addendum, fingerprint clearance below 100 percent, missing FIPS 140 encryption, a passed or missing CJIS triennial audit due date, a CJIS triennial audit due within 60 days, a missing or older than 365 days annual Safeguard Security Report, a Safeguard Security Report older than 300 days, overdue or open Corrective Action Plan findings, FTI access not limited to personnel in the United States, an expired StateRAMP / GovRAMP status, an in_process or provisional status, a missing or older than 35 days monthly continuous monitoring report, a continuous monitoring report older than 25 days, a PMO score below 70 or below 85, and an incident reporting SLA above 24 hours; returns per-enclave score (100 minus 25 per fail finding and 8 per warn finding, floor 0), pass/warn/fail status, findings, days since SSR, days since ConMon and days to the CJIS audit, plus summary rollups, regime breakdown and crosswalk IDs (?regime_scope=cjis|irs1075|stateramp|cjis_irs1075|full_sled&jurisdiction_tier=state_justice|state_revenue_fti|sled_cloud_govramp|multi_regime&status=pass|warn|fail&fti_only=1|true|0|false&conmon_overdue_only=1|true|0|false&contract_id=&format=md).",
