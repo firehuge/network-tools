@@ -787,6 +787,16 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/compliance/server-revoked-session-audit` | `compliance:read` | Audit revoked session ledger entries for blank SIDs or non-positive expirations. |
 | `GET /api/v1/compliance/server-risk-waiver-event-audit-trail-audit` | `compliance:read` | Audit risk waiver lifecycle events for actor attribution and documented rationale |
 | `GET /api/v1/compliance/server-risk-waiver-expiry-and-compensating-audit` | `compliance:read` | Expired active risk waivers & missing compensating controls/approver audit (JSON or Markdown) |
+| `GET /api/v1/compliance/server-rs-allow-audit` | `compliance:read` | Audit report scheduler recipient allowlist for wildcards or missing attribution. |
+| `GET /api/v1/compliance/server-rs-runs-audit` | `compliance:read` | Audit report scheduler runs for failures or missing sha256 checksums. |
+| `GET /api/v1/compliance/server-rs-schedules-audit` | `compliance:read` | Audit enabled report schedules for missing owners, review flags, or repeated failures. |
+| `GET /api/v1/compliance/server-sam-alerted-audit` | `compliance:read` | Audit SAM alert ledger entries for blank keys or missing timestamps. |
+| `GET /api/v1/compliance/server-sam-assign-audit` | `compliance:read` | Audit SAM license assignments for invalid product IDs or blank usernames. |
+| `GET /api/v1/compliance/server-sam-entitlements-audit` | `compliance:read` | Audit SAM entitlements for invalid quantities, negative costs, or missing vendor/expiry. |
+| `GET /api/v1/compliance/server-sam-hosts-audit` | `compliance:read` | Audit SAM host telemetry for blank hostnames or non-positive processor/core counts. |
+| `GET /api/v1/compliance/server-sam-inventory-audit` | `compliance:read` | Audit SAM software inventory for incomplete host/software or missing version/seen metadata. |
+| `GET /api/v1/compliance/server-sam-opportunities-audit` | `compliance:read` | Audit SAM.gov opportunity cache for blank titles, negative awards, or missing hashes. |
+| `GET /api/v1/compliance/server-sam-org-hosts-audit` | `compliance:read` | Audit multi-tenant SAM host records for blank hostnames or non-positive core counts. |
 | `GET /api/v1/compliance/server-sbom-osv-kev-and-high-epss-audit` | `compliance:read` | SBOM OSV package CISA KEV hits & high-EPSS (>=0.5) exposure audit (JSON or Markdown) |
 | `GET /api/v1/compliance/server-seg-matrix-audit-verdict-and-evidence-audit` | `compliance:read` | Audit segmentation matrix audits for failing verdicts, open violations, and evidence SHA-256 hashes |
 | `GET /api/v1/compliance/server-seg-matrix-policy-rationale-and-ports-audit` | `compliance:read` | Audit segmentation matrix policies for wildcard allow ports and documented rationale |
@@ -864,6 +874,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/contracts/cloud-exit-portability-audit` | `compliance:read` | Enterprise & Federal Cloud Exit-Strategy, DORA Article 28/30 ICT Portability, Vendor Lock-In & Egress Cost-Shock auditor (JSON or Markdown) |
 | `GET /api/v1/contracts/cloud-iam-root-mfa-oidc-audit` | `compliance:read` | Multi-Cloud IAM Root Hardware MFA, Static-Key Hygiene, Cross-Account Role-Trust & OIDC Workload-Identity Federation auditor (CIS Cloud Benchmarks / NIST SP 800-53 IA-2 & AC-6 / FedRAMP High / SOC 2 CC6.1) (JSON or Markdown) |
 | `GET /api/v1/contracts/cmmc-sprs-cui-enclave-audit` | `compliance:read` | CMMC SPRS Score, Annual Affirmation, CUI Enclave Certification & Conditional POA&M auditor (JSON or Markdown) |
+| `GET /api/v1/contracts/cmmc2-nist800171r3-sprs-cui-audit` | `compliance:read` | Enterprise CMMC 2.0 / NIST SP 800-171 Rev. 3 SPRS Score, FCI/CUI Enclave Boundary, SSP, 180-Day Conditional POA&M & ESP/CSP FedRAMP-Equivalency auditor (JSON or Markdown) |
 | `GET /api/v1/contracts/cpars-narratives` | `proposals:read` | FAR 15.305 Past Performance & CPARS proposal narrative generator with rebuttal alerts (JSON or Markdown) |
 | `GET /api/v1/contracts/cscrm-ndaa889-counterfeit-hw-audit` | `compliance:read` | Enterprise Hardware & ICT Supply-Chain Risk Management auditor: C-SCRM (NIST SP 800-161r1 SR-3 / SR-6 / SR-9 / SR-11), NDAA Sec. 889 prohibited OEMs, DFARS 252.246-7007 counterfeit electronic parts, SAE AS5553 and FIPS 140-3 hardware root of trust (JSON or Markdown) |
 | `GET /api/v1/contracts/cyber-incident-sla-audit` | `compliance:read` | DFARS 252.204-7012 (72-hour DIBNet), CIRCIA/CISA (72-hour incident / 24-hour ransomware), SEC Form 8-K Item 1.05 (4-business-day materiality) & breach notification SLA auditor (JSON or Markdown) |
@@ -1091,6 +1102,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/bgp-flowspec-rtbh-ddos-edge-sec/audit` | `compliance:read` | Audit BGP border routers for RFC 8955 FlowSpec & RFC 7999 RTBH filtering, origin-validation + TCAM caps, ingress uRPF/BCP38 anti-spoofing & automated <15s telemetry mitigation |
 | `POST /api/v1/network/bgp-flowspec-rtbh-ddos/audit` | `compliance:read` | Audit BGP FlowSpec, RFC 7999 RTBH & volumetric DDoS scrubbing edges against RFC 8955 & CISA DDoS guidance |
 | `POST /api/v1/network/bgp-gr-rfc4724-rfc8538-stale-sec/audit` | `compliance:read` | Enterprise BGP Graceful-Restart (RFC 4724 / RFC 8538) Stale-Path Retention & Notification-Abuse Guard |
+| `POST /api/v1/network/bgp-large-communities-rfc8092-sec/audit` | `compliance:read` | Audit BGP Large Communities RFC 8092 & inbound community-stripping policy-signaling guard |
 | `POST /api/v1/network/bgp-llgr-send-hold-dos-sec/audit` | `compliance:read` | Enterprise BGP Long-Lived Graceful Restart (RFC 9494 LLGR) & Send-Hold-Timer DoS Resilience Auditor |
 | `POST /api/v1/network/bgp-ls-rfc9552-topology-export-sec/audit` | `compliance:read` | Enterprise BGP-LS (RFC 9552) Link-State Topology-Export Authentication & Internal-Graph Leakage Guard |
 | `POST /api/v1/network/bgp-lu-rfc8277-interas-optionc-label-sec/audit` | `compliance:read` | Enterprise BGP Labeled-Unicast (RFC 8277) Inter-AS Option-C Label-Spoofing & ASBR Boundary Guard |
@@ -1197,6 +1209,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/dns-egress/audit` | `compliance:read` | Audit multi-vendor DNS security, DoT/DoH & egress filtering against CISA Protective DNS & NIST SP 800-81-2 |
 | `POST /api/v1/network/dns-exfiltration-dga-tunneling/audit` | `compliance:read` | Audit Protective DNS for tunneling entropy blocks, DGA sinkholing, NRD <30d & UDP/53/DoH blocking |
 | `POST /api/v1/network/dns-firewall-dga-nrd-c2-beaconing/audit` | `compliance:read` | Audit protective DNS firewalls for Newly Registered Domain (<30d) blocks, DGA/tunneling detection, C2 sinkholing & direct port-53 egress deny |
+| `POST /api/v1/network/dns-rebinding-rfc1918-nxdomain-sec/audit` | `compliance:read` | Audit DNS Rebinding RFC 1918/ULA response filtering, split-horizon isolation & NXDOMAIN flood guard |
 | `POST /api/v1/network/dns-rpz-split-horizon-axfr/audit` | `compliance:read` | Audit enterprise DNS planes for Protective DNS RPZ sinkholing, split-horizon separation, TSIG-locked AXFR & SIEM query logs |
 | `POST /api/v1/network/dns-rpz-tunneling-defense/audit` | `compliance:read` | Audit DNS firewall RPZ sinkholing, DGA/DNS-tunneling defense & RRL against CISA Protective DNS |
 | `POST /api/v1/network/dns-security-dnssec-rpz/audit` | `compliance:read` | Audit enterprise DNS resolvers for open recursion, DNSSEC validation, RPZ sinkholes & TSIG AXFR |
@@ -1413,6 +1426,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/nat-exposure/audit` | `compliance:read` | Audit multi-vendor NAT/VIP port-forwarding configs against CISA BOD 23-02 |
 | `POST /api/v1/network/nat-policy-optimization/analyze` | `compliance:read` | Analyze firewall/NAT rulebases for zero-hit stale rules, expired exceptions, shadowed duplicates & missing CAB tickets |
 | `POST /api/v1/network/nat-pool-session-dos/audit` | `compliance:read` | Audit firewall NAT pool exhaustion, RFC 6056 port randomization & session-table DoS resilience |
+| `POST /api/v1/network/nat-port-randomization-rfc6056-sec/audit` | `compliance:read` | Audit NAT Port-Randomization RFC 6056, hairpinning isolation & legacy ALG (SIP/FTP/H.323) hardening |
 | `GET /api/v1/network/nat-route-audit` | `compliance:read` | List cross-vendor NAT, static route, and asymmetric routing audit findings |
 | `POST /api/v1/network/ndr-tap-ja4-encrypted-c2-visibility/audit` | `compliance:read` | Audit NDR deployments for optical TAP east-west coverage, JA4+ encrypted-TLS C2 fingerprinting, DNS-tunnel/beacon detection & SOAR firewall DAG auto-block |
 | `POST /api/v1/network/ndr-zeek-suricata-ja4-beaconing-sec/audit` | `compliance:read` | Audit NDR sensor grids (Corelight Zeek/Suricata/ExtraHop/Vectra) for 100% east-west TAP coverage, JA4+ TLS beaconing ML, SOAR firewall containment & <0.5% drop SLA |
@@ -1595,6 +1609,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/synthetic-probe-sla-visibility/audit` | `compliance:read` | Audit synthetic network probes for multi-region BGP/DNS coverage, <=90d token rotation, <=5m MTTD & SLA tracking |
 | `POST /api/v1/network/syslog-tls-rfc5425-ipfix-siem-sec/audit` | `compliance:read` | Network Logging & Flow-Telemetry Integrity (Syslog-over-TLS RFC 5425, IPFIX/NetFlow v9 & Tamper-Proof SIEM) Auditor |
 | `POST /api/v1/network/tcp-fast-open-rfc7413-cookie-sec/audit` | `compliance:read` | Enterprise TCP Fast-Open (TFO, RFC 7413) Cookie-Key Rotation, Replay & Middlebox-Fallback Perimeter Guard |
+| `POST /api/v1/network/tcp-mss-clamping-rfc6691-sec/audit` | `compliance:read` | Audit TCP MSS clamping RFC 6691 & overlay tunnel (IPsec/GRE/VXLAN) Path-MTU blackhole guard |
 | `POST /api/v1/network/tcp-paws-timestamps-rfc7323-sec/audit` | `compliance:read` | Audit TCP Timestamps RFC 7323 / PAWS window-scaling & ECN RFC 3168 covert-flag scrubbing |
 | `POST /api/v1/network/tcp-syn-cookie-rfc4987-sack-sec/audit` | `compliance:read` | Enterprise TCP SYN-Cookies (RFC 4987), SACK-Panic / Low-MSS Exhaustion & TCP-Reset Spoofing Perimeter Guard |
 | `POST /api/v1/network/telecom-sctp-diameter-gtp-sepp-fw-sec/audit` | `compliance:read` | Telecom & Private-5G Signaling Firewall (SCTP Multi-Homing, Diameter, GTP-U/C & HTTP/2 SEPP Roaming) Auditor |

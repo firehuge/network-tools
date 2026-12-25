@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 21.4.0-beta.1 (2026-12-25) — 780 Combined Posture (680 Server + 100 Network), CMMC 2.0 / NIST 800-171r3 SPRS & FWV104A–D
+
+### Highlights
+- **680-Pillar Server Posture Milestone -> 780 Combined Posture (`v2120-server-posture-680p-milestone`):**
+  - Added 10 new server posture audit pillars (`671`–`680`), bringing MMIT to **780 combined posture domains & pillars (680 server + 100 network)** with full OpenAPI v1 coverage.
+- **CMMC 2.0 / NIST SP 800-171 Rev. 3 SPRS Score, CUI Enclave & ESP FedRAMP-Equivalency Auditor (`v2060-cmmc2-nist800171r3-sprs-cui-audit`):**
+  - Added `k_cmmc2_sprs_enclaves` + `GET /api/v1/contracts/cmmc2-nist800171r3-sprs-cui-audit` (`compliance:read`, JSON + Markdown, 7 filters) with demo-seeded CUI enclaves.
+- **Enterprise Firewall Suite `FWV104A`–`FWV104D` (`v2130-fw-largecomm-mss-nat6056-dnsrebind-suite`):**
+  - Added BGP Large Communities (RFC 8092) & Inbound Community-Scrubbing Guard (`FWV104A`), TCP MSS Clamping (RFC 6691) & Overlay Tunnel Path-MTU Blackhole Guard (`FWV104B`), NAT Port-Randomization (RFC 6056) & Legacy ALG Hardening Guard (`FWV104C`), and DNS Rebinding (RFC 1918/ULA Response Filtering), Split-Horizon & NXDOMAIN Flood Guard (`FWV104D`).
+
 ## 21.3.0-beta.1 (2026-12-25) — SOC 2 Type II TSC, Bridge-Letter & Subservice CUEC/CSOC Audit
 
 ### Highlights

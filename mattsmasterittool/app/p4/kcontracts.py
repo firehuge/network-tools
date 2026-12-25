@@ -647,6 +647,7 @@ def migrate():
         ensure_fedramp_conmon_poam_packages_table()
         c.executescript(PCI_V4_CDE_ENCLAVES_SCHEMA)
         ensure_hipaa_ephi_systems_table()
+        ensure_cmmc_cui_enclaves_table()
         ensure_soc2_type2_reports_table()
         ensure_iso27001_isms_scopes_table()
 
@@ -43655,5 +43656,357 @@ def api_contracts_soc2_type2_tsc_bridge_cuec_audit(request: Request):
             render_soc2_type2_tsc_bridge_cuec_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-soc2-type2-tsc-bridge-cuec-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+
+
+# ---------------- v20.60 enterprise CMMC 2.0 / NIST SP 800-171 Rev. 3 SPRS score, FCI/CUI enclave boundary, SSP, 180-day conditional POA&M and ESP/CSP FedRAMP-equivalency auditor ----------------
+CMMC_CUI_ENCLAVES_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_cmmc_cui_enclaves (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    enclave_code TEXT NOT NULL,
+    enclave_name TEXT NOT NULL,
+    cmmc_level TEXT NOT NULL,
+    hosting_model TEXT NOT NULL,
+    sprs_score INTEGER NOT NULL DEFAULT 0,
+    ssp_current INTEGER NOT NULL DEFAULT 0,
+    fips_140_crypto_validated INTEGER NOT NULL DEFAULT 0,
+    esp_fedramp_mod_equiv INTEGER NOT NULL DEFAULT 0,
+    dfars_7012_incident_72h_ready INTEGER NOT NULL DEFAULT 0,
+    open_poam_items INTEGER NOT NULL DEFAULT 0,
+    poam_180d_overdue_items INTEGER NOT NULL DEFAULT 0,
+    last_sprs_filing_date TEXT,
+    cage_code TEXT NOT NULL DEFAULT '',
+    owner_team TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(org_id, enclave_code)
+);
+"""
+
+
+CMMC_CUI_LEVELS = ("level_1_fci", "level_2_self", "level_2_c3pao", "level_3_dibcac")
+
+
+CMMC_CUI_HOSTING_MODELS = ("on_prem_enclave", "govcloud_iaas", "commercial_csp_fedramp_eq", "hybrid_vdi_enclave", "managed_esp_enclave")
+
+
+CMMC_CUI_VERDICTS = ("fail", "warn", "pass")
+
+
+CMMC_CUI_SPRS_FLOOR = 88
+
+
+CMMC_CUI_SPRS_FULL = 110
+
+
+CMMC_CUI_AFFIRM_WARN_DAYS = 330
+
+
+CMMC_CUI_AFFIRM_FAIL_DAYS = 365
+
+
+CMMC_CUI_CROSSWALK = [
+    "32-CFR-170-CMMC-2.0",
+    "NIST-SP-800-171-R3",
+    "NIST-SP-800-171A",
+    "DFARS-252.204-7012",
+    "DFARS-252.204-7019-SPRS",
+    "DFARS-252.204-7020-DIBCAC",
+    "DFARS-252.204-7021-CMMC",
+    "FEDRAMP-MOD-EQUIV-2023",
+]
+
+
+def ensure_cmmc_cui_enclaves_table() -> None:
+    """Create k_cmmc_cui_enclaves if missing."""
+    try:
+        with conn() as c:
+            c.executescript(CMMC_CUI_ENCLAVES_SCHEMA)
+    except Exception:
+        pass
+
+
+def _cmmc_cui_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def _cmmc_cui_only_filter(v) -> bool:
+    return str(v if v is not None else "").strip().lower() in ("1", "true", "yes")
+
+
+def _cmmc_cui_int_filter(v):
+    s = str(v if v is not None else "").strip()
+    if not s:
+        return None
+    try:
+        return int(s)
+    except ValueError:
+        return None
+
+
+def build_cmmc2_nist800171r3_sprs_cui_audit(cmmc_level: str = "", hosting_model: str = "", status: str = "",
+                                           sprs_below=None, poam_overdue_only=None, fips_only=None,
+                                           org_id=None) -> dict:
+    """Audit CMMC 2.0 / NIST SP 800-171 Rev. 3 FCI and CUI enclaves for SPRS score, system security plan currency, FIPS 140 validated cryptography, external service provider FedRAMP Moderate equivalency, DFARS 252.204-7012 72-hour incident reporting readiness, open and 180-day overdue conditional POA&M items and annual SPRS affirmation freshness."""
+    ensure_cmmc_cui_enclaves_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    level_filter = str(cmmc_level or "").strip().lower()
+    if level_filter not in CMMC_CUI_LEVELS:
+        level_filter = ""
+    hosting_filter = str(hosting_model or "").strip().lower()
+    if hosting_filter not in CMMC_CUI_HOSTING_MODELS:
+        hosting_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in CMMC_CUI_VERDICTS:
+        status_filter = ""
+    below_filter = _cmmc_cui_int_filter(sprs_below)
+    poam_filter = _cmmc_cui_only_filter(poam_overdue_only)
+    fips_filter = _cmmc_cui_only_filter(fips_only)
+    org_filter = None if org_id is None or org_id == "" else str(org_id).strip()
+
+    rows = _safe_rows(
+        "SELECT id, org_id, enclave_code, enclave_name, cmmc_level, hosting_model, sprs_score, ssp_current, "
+        "fips_140_crypto_validated, esp_fedramp_mod_equiv, dfars_7012_incident_72h_ready, open_poam_items, "
+        "poam_180d_overdue_items, last_sprs_filing_date, cage_code, owner_team, notes "
+        "FROM k_cmmc_cui_enclaves ORDER BY enclave_code, id"
+    )
+
+    enclaves: list[dict] = []
+    for r in rows:
+        if org_filter is not None and str(r.get("org_id")).strip() != org_filter:
+            continue
+        code = str(r.get("enclave_code") or "").strip()
+        name = str(r.get("enclave_name") or "").strip()
+        label = f"{code} {name}".strip()
+        level = str(r.get("cmmc_level") or "").strip().lower()
+        hosting = str(r.get("hosting_model") or "").strip().lower()
+        sprs = _ci_int(r.get("sprs_score"), 0)
+        ssp = 1 if _bcp_flag(r.get("ssp_current"), 0) else 0
+        fips = 1 if _bcp_flag(r.get("fips_140_crypto_validated"), 0) else 0
+        esp = 1 if _bcp_flag(r.get("esp_fedramp_mod_equiv"), 0) else 0
+        dfars = 1 if _bcp_flag(r.get("dfars_7012_incident_72h_ready"), 0) else 0
+        open_poam = max(0, _ci_int(r.get("open_poam_items"), 0))
+        overdue_poam = max(0, _ci_int(r.get("poam_180d_overdue_items"), 0))
+
+        filing_raw = str(r.get("last_sprs_filing_date") or "").strip()
+        filing_d = _vt_date(filing_raw)
+        filing_age = (today - filing_d).days if filing_d is not None else None
+
+        fail_gaps: list[str] = []
+        warn_gaps: list[str] = []
+        details: dict[str, str] = {}
+        if sprs < CMMC_CUI_SPRS_FLOOR:
+            fail_gaps.append("sprs_below_88_conditional_floor")
+            details["sprs_below_88_conditional_floor"] = f"{label}: SPRS score {sprs} is below the 88-point conditional certification floor"
+        elif sprs < CMMC_CUI_SPRS_FULL:
+            warn_gaps.append("sprs_conditional_below_110")
+            details["sprs_conditional_below_110"] = f"{label}: SPRS score {sprs} is conditional and below the full 110 points"
+        if not ssp:
+            fail_gaps.append("ssp_missing_or_stale")
+            details["ssp_missing_or_stale"] = f"{label}: the system security plan is missing or no longer current"
+        if not fips:
+            fail_gaps.append("fips_140_crypto_unvalidated")
+            details["fips_140_crypto_unvalidated"] = f"{label}: cryptography protecting CUI is not FIPS 140 validated"
+        if not esp:
+            fail_gaps.append("esp_csp_fedramp_equiv_missing")
+            details["esp_csp_fedramp_equiv_missing"] = f"{label}: the external service provider or cloud service provider lacks FedRAMP Moderate equivalency"
+        if not dfars:
+            fail_gaps.append("dfars_7012_72h_dibnet_unready")
+            details["dfars_7012_72h_dibnet_unready"] = f"{label}: DFARS 252.204-7012 72-hour cyber incident reporting is not ready"
+        if overdue_poam > 0:
+            fail_gaps.append("poam_180d_window_breached")
+            details["poam_180d_window_breached"] = f"{label}: {overdue_poam} conditional POA&M item(s) are past the 180-day closeout window"
+        if filing_age is None:
+            fail_gaps.append("sprs_annual_affirmation_overdue")
+            details["sprs_annual_affirmation_overdue"] = f"{label}: no SPRS filing date is recorded"
+        elif filing_age > CMMC_CUI_AFFIRM_FAIL_DAYS:
+            fail_gaps.append("sprs_annual_affirmation_overdue")
+            details["sprs_annual_affirmation_overdue"] = f"{label}: last SPRS filing was {filing_age} day(s) ago, more than 365 days"
+        elif filing_age > CMMC_CUI_AFFIRM_WARN_DAYS:
+            warn_gaps.append("sprs_affirmation_expiring")
+            details["sprs_affirmation_expiring"] = f"{label}: last SPRS filing was {filing_age} day(s) ago, more than 330 days"
+        if open_poam > 0:
+            warn_gaps.append("open_conditional_poam_items")
+            details["open_conditional_poam_items"] = f"{label}: {open_poam} conditional POA&M item(s) remain open"
+
+        if fail_gaps:
+            verdict = "fail"
+        elif warn_gaps:
+            verdict = "warn"
+        else:
+            verdict = "pass"
+        gaps = fail_gaps + warn_gaps
+        findings = [{"severity": "critical", "code": g, "detail": details[g]} for g in fail_gaps]
+        findings += [{"severity": "medium", "code": g, "detail": details[g]} for g in warn_gaps]
+
+        enclaves.append({
+            "enclave_id": int(r["id"]), "org_id": r.get("org_id"),
+            "enclave_code": code, "enclave_name": name,
+            "cmmc_level": level,
+            "hosting_model": hosting,
+            "sprs_score": sprs,
+            "ssp_current": ssp,
+            "fips_140_crypto_validated": fips,
+            "esp_fedramp_mod_equiv": esp,
+            "dfars_7012_incident_72h_ready": dfars,
+            "open_poam_items": open_poam,
+            "poam_180d_overdue_items": overdue_poam,
+            "last_sprs_filing_date": filing_raw or None,
+            "filing_age_days": filing_age,
+            "cage_code": str(r.get("cage_code") or ""),
+            "owner_team": str(r.get("owner_team") or ""),
+            "status": verdict,
+            "verdict": verdict,
+            "gaps": gaps,
+            "fail_gaps": fail_gaps,
+            "warn_gaps": warn_gaps,
+            "findings": findings,
+            "notes": str(r.get("notes") or ""),
+        })
+
+    if level_filter:
+        enclaves = [x for x in enclaves if x["cmmc_level"] == level_filter]
+    if hosting_filter:
+        enclaves = [x for x in enclaves if x["hosting_model"] == hosting_filter]
+    if status_filter:
+        enclaves = [x for x in enclaves if x["status"] == status_filter]
+    if below_filter is not None:
+        enclaves = [x for x in enclaves if x["sprs_score"] < below_filter]
+    if poam_filter:
+        enclaves = [x for x in enclaves if x["poam_180d_overdue_items"] > 0]
+    if fips_filter:
+        enclaves = [x for x in enclaves if x["fips_140_crypto_validated"] == 1]
+
+    n = len(enclaves)
+    pass_n = sum(1 for x in enclaves if x["status"] == "pass")
+    warn_n = sum(1 for x in enclaves if x["status"] == "warn")
+    fail_n = sum(1 for x in enclaves if x["status"] == "fail")
+    if fail_n:
+        overall = "fail"
+    elif warn_n:
+        overall = "warn"
+    else:
+        overall = "pass"
+    summary = {
+        "total_enclaves": n,
+        "pass_count": pass_n,
+        "warn_count": warn_n,
+        "fail_count": fail_n,
+        "below_88_count": sum(1 for x in enclaves if x["sprs_score"] < CMMC_CUI_SPRS_FLOOR),
+        "ssp_stale_count": sum(1 for x in enclaves if x["ssp_current"] != 1),
+        "fips_unvalidated_count": sum(1 for x in enclaves if x["fips_140_crypto_validated"] != 1),
+        "esp_equiv_missing_count": sum(1 for x in enclaves if x["esp_fedramp_mod_equiv"] != 1),
+        "dfars_7012_unready_count": sum(1 for x in enclaves if x["dfars_7012_incident_72h_ready"] != 1),
+        "enclaves_with_overdue_poam": sum(1 for x in enclaves if x["poam_180d_overdue_items"] > 0),
+        "total_open_poam_items": sum(x["open_poam_items"] for x in enclaves),
+        "total_poam_180d_overdue": sum(x["poam_180d_overdue_items"] for x in enclaves),
+        "avg_sprs_score": round(sum(x["sprs_score"] for x in enclaves) / n, 1) if n else 0.0,
+        "min_sprs_score": min((x["sprs_score"] for x in enclaves), default=0),
+        "overall_status": overall,
+        "compliance_crosswalk": list(CMMC_CUI_CROSSWALK),
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "cmmc_level": level_filter or None,
+            "hosting_model": hosting_filter or None,
+            "status": status_filter or None,
+            "sprs_below": below_filter,
+            "poam_overdue_only": True if poam_filter else None,
+            "fips_only": True if fips_filter else None,
+        },
+        "summary": summary,
+        "enclaves": enclaves,
+        "crosswalk": list(CMMC_CUI_CROSSWALK),
+        "crosswalk_ids": list(CMMC_CUI_CROSSWALK),
+        "compliance_crosswalk": list(CMMC_CUI_CROSSWALK),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "status is fail when the SPRS score is below 88, the system security plan is missing or stale, cryptography is not FIPS 140 validated, the external or cloud service provider lacks FedRAMP Moderate equivalency, DFARS 252.204-7012 72-hour incident reporting is not ready, a conditional POA&M item is past 180 days, or the SPRS filing date is missing or more than 365 days old",
+            "status is warn when not fail and the SPRS score is at least 88 and below 110, a conditional POA&M item is open, or the SPRS filing is more than 330 and at most 365 days old; otherwise pass",
+            "warn gap flags are still recorded on an enclave whose status is fail",
+            "averages are the unweighted mean across the enclaves returned",
+            "overall_status is fail when any enclave fails, warn when none fail and any enclave warns, otherwise pass",
+            "crosswalk identifiers only; no licensed standard text is stored",
+        ],
+    }
+
+
+def render_cmmc2_nist800171r3_sprs_cui_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _cmmc_cui_md
+    dv = lambda v: v if v is not None and v != "" else "-"
+    lines = [
+        "# Enterprise CMMC 2.0 / NIST SP 800-171 Rev. 3 SPRS Score, FCI/CUI Enclave Boundary, SSP, 180-Day Conditional POA&M & ESP/CSP FedRAMP-Equivalency Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Enclaves audited: {s['total_enclaves']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Overall status: {s['overall_status']}",
+        f"- Enclaves with an SPRS score below 88: {s['below_88_count']}",
+        f"- Enclaves with a missing or stale system security plan: {s['ssp_stale_count']}",
+        f"- Enclaves without FIPS 140 validated cryptography: {s['fips_unvalidated_count']}",
+        f"- Enclaves whose provider lacks FedRAMP Moderate equivalency: {s['esp_equiv_missing_count']}",
+        f"- Enclaves not ready for DFARS 252.204-7012 72-hour incident reporting: {s['dfars_7012_unready_count']}",
+        f"- Enclaves with 180-day overdue POA&M items: {s['enclaves_with_overdue_poam']}",
+        f"- Total open conditional POA&M items: {s['total_open_poam_items']}",
+        f"- Total 180-day overdue POA&M items: {s['total_poam_180d_overdue']}",
+        f"- Average SPRS score: {s['avg_sprs_score']}",
+        f"- Minimum SPRS score: {s['min_sprs_score']}",
+        "",
+        "## Enclaves",
+        "",
+        "| Enclave | Name | CMMC level | Hosting model | SPRS score | SSP current | FIPS 140 | ESP FedRAMP equiv | DFARS 7012 72h | Open POA&M | 180d overdue POA&M | Last SPRS filing | Filing age (days) | Status | Gaps |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+    for x in rep["enclaves"]:
+        lines.append(
+            f"| {md(x['enclave_code'])} | {md(x['enclave_name'])} | {md(x['cmmc_level'])} | {md(x['hosting_model'])} | "
+            f"{x['sprs_score']} | {x['ssp_current']} | {x['fips_140_crypto_validated']} | {x['esp_fedramp_mod_equiv']} | "
+            f"{x['dfars_7012_incident_72h_ready']} | {x['open_poam_items']} | {x['poam_180d_overdue_items']} | "
+            f"{dv(x['last_sprs_filing_date'])} | {dv(x['filing_age_days'])} | {x['status']} | {md(', '.join(x['gaps'])) or '-'} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["enclaves"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['enclave_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings. Enclaves meet the audited SPRS score, system security plan, FIPS 140 cryptography, FedRAMP Moderate equivalency, DFARS 252.204-7012 incident reporting, conditional POA&M and annual SPRS affirmation checks.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/cmmc2-nist800171r3-sprs-cui-audit")
+def api_contracts_cmmc2_nist800171r3_sprs_cui_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    fmt = str(p.get("format") or "json").strip().lower()
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    rep = build_cmmc2_nist800171r3_sprs_cui_audit(
+        cmmc_level=p.get("cmmc_level") or "", hosting_model=p.get("hosting_model") or "",
+        status=p.get("status") or "", sprs_below=p.get("sprs_below"),
+        poam_overdue_only=p.get("poam_overdue_only"),
+        fips_only=p.get("fips_only"),
+        org_id=org_id,
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_cmmc2_nist800171r3_sprs_cui_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-cmmc2-nist800171r3-sprs-cui-audit.md"'},
         )
     return JSONResponse(rep)

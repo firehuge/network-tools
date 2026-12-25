@@ -3090,6 +3090,16 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("server_report_schedules", "Server Scheduled Report Ownership & Delivery Audit", "Governance & Risk", "/api/v1/compliance/server-report-schedules-audit", lambda: audit_server_report_schedules()),
         ("server_report_views", "Server Saved Report View Governance Audit", "Governance & Risk", "/api/v1/compliance/server-report-views-audit", lambda: audit_server_report_views()),
         ("server_revoked_session", "Server Revoked Session Ledger Integrity Audit", "Identity & Access", "/api/v1/compliance/server-revoked-session-audit", lambda: audit_server_revoked_session()),
+        ("server_rs_allow", "Server Report Scheduler Recipient Allowlist Governance Audit", "Governance & Risk", "/api/v1/compliance/server-rs-allow-audit", lambda: audit_server_rs_allow()),
+        ("server_rs_runs", "Server Report Scheduler Execution Integrity Audit", "Governance & Risk", "/api/v1/compliance/server-rs-runs-audit", lambda: audit_server_rs_runs()),
+        ("server_rs_schedules", "Server Report Scheduler Ownership & Failure Audit", "Governance & Risk", "/api/v1/compliance/server-rs-schedules-audit", lambda: audit_server_rs_schedules()),
+        ("server_sam_alerted", "Server Software Asset Alert Ledger Audit", "FinOps & Portfolio", "/api/v1/compliance/server-sam-alerted-audit", lambda: audit_server_sam_alerted()),
+        ("server_sam_assign", "Server Software License User Assignment Audit", "FinOps & Portfolio", "/api/v1/compliance/server-sam-assign-audit", lambda: audit_server_sam_assign()),
+        ("server_sam_entitlements", "Server Software Entitlement Quantity & Expiry Audit", "FinOps & Portfolio", "/api/v1/compliance/server-sam-entitlements-audit", lambda: audit_server_sam_entitlements()),
+        ("server_sam_hosts", "Server SAM Host Processor & Core Telemetry Audit", "FinOps & Portfolio", "/api/v1/compliance/server-sam-hosts-audit", lambda: audit_server_sam_hosts()),
+        ("server_sam_inventory", "Server Software Asset Inventory Completeness Audit", "FinOps & Portfolio", "/api/v1/compliance/server-sam-inventory-audit", lambda: audit_server_sam_inventory()),
+        ("server_sam_opportunities", "Server SAM.gov Opportunity Provenance & Hash Audit", "GovCon & Federal", "/api/v1/compliance/server-sam-opportunities-audit", lambda: audit_server_sam_opportunities()),
+        ("server_sam_org_hosts", "Server Multi-Tenant SAM Host Core Sizing Audit", "FinOps & Portfolio", "/api/v1/compliance/server-sam-org-hosts-audit", lambda: audit_server_sam_org_hosts()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -27051,4 +27061,316 @@ async def api_server_revoked_session_audit(request: Request, format: str = "json
     data = audit_server_revoked_session()
     if format == "md":
         return PlainTextResponse(_render_core_ops_md("Server Revoked Session Ledger Integrity Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_rs_allow() -> dict:
+    """Pillar 671: Audit rs_allow for wildcard patterns or missing added_by/ts attribution."""
+    rows = _q580("SELECT id, org_id, pattern, added_by, ts FROM rs_allow")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        pat = (r.get("pattern") or "").strip()
+        if not pat or pat in ("*", "*@*"):
+            findings.append({"severity": "high", "code": "RS_ALLOW_WILDCARD_OR_BLANK", "resource": f"rs_allow:{rid}",
+                             "detail": f"Report scheduler allowlist row {rid} has a blank or wildcard pattern '{pat}'."})
+        if not (r.get("added_by") or "").strip() or not (r.get("ts") or "").strip():
+            findings.append({"severity": "medium", "code": "RS_ALLOW_NO_ATTRIBUTION", "resource": f"rs_allow:{rid}",
+                             "detail": f"Report scheduler allowlist row {rid} is missing added_by or ts."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_rs_allow",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_rules": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-rs-allow-audit")
+async def api_server_rs_allow_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_rs_allow()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Report Scheduler Recipient Allowlist Governance Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_rs_runs() -> dict:
+    """Pillar 672: Audit rs_runs for failed executions or completed runs missing sha256 checksum."""
+    rows = _q580("SELECT id, sched_id, status, sha256, error FROM rs_runs")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        st = (r.get("status") or "").strip().lower()
+        if st in ("error", "failed"):
+            findings.append({"severity": "high", "code": "RS_RUN_FAILED", "resource": f"rs_run:{rid}",
+                             "detail": f"Scheduled report run {rid} failed with status '{st}'."})
+        if st in ("ok", "success", "completed") and not (r.get("sha256") or "").strip():
+            findings.append({"severity": "medium", "code": "RS_RUN_NO_SHA256", "resource": f"rs_run:{rid}",
+                             "detail": f"Completed report run {rid} is missing sha256 integrity hash."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_rs_runs",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_runs": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-rs-runs-audit")
+async def api_server_rs_runs_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_rs_runs()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Report Scheduler Execution Integrity Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_rs_schedules() -> dict:
+    """Pillar 673: Audit rs_schedules for enabled ownerless schedules, pending review flags, or repeated failures."""
+    rows = _q580("SELECT id, name, owner, enabled, fail_count, needs_review FROM rs_schedules")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        if r.get("enabled") and not (r.get("owner") or "").strip():
+            findings.append({"severity": "high", "code": "RS_SCHED_OWNERLESS", "resource": f"rs_sched:{rid}",
+                             "detail": f"Enabled report schedule {rid} ({r.get('name')}) has no owner."})
+        if r.get("enabled") and ((r.get("fail_count") or 0) >= 3 or r.get("needs_review")):
+            findings.append({"severity": "medium", "code": "RS_SCHED_FAILING_OR_REVIEW", "resource": f"rs_sched:{rid}",
+                             "detail": f"Enabled report schedule {rid} has fail_count={r.get('fail_count')} or needs_review={r.get('needs_review')}."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_rs_schedules",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_schedules": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-rs-schedules-audit")
+async def api_server_rs_schedules_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_rs_schedules()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Report Scheduler Ownership & Failure Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_sam_alerted() -> dict:
+    """Pillar 674: Audit sam_alerted for blank alert keys or missing timestamps."""
+    rows = _q580("SELECT k, ts FROM sam_alerted")
+    findings = []
+    for r in rows:
+        k = (r.get("k") or "").strip()
+        if not k:
+            findings.append({"severity": "high", "code": "SAM_ALERTED_BLANK_KEY", "resource": "sam_alerted:blank",
+                             "detail": "SAM alert ledger contains a blank key."})
+        if not (r.get("ts") or "").strip():
+            findings.append({"severity": "medium", "code": "SAM_ALERTED_NO_TS", "resource": f"sam_alerted:{k or 'blank'}",
+                             "detail": f"SAM alert '{k}' is missing timestamp ts."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_sam_alerted",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_alerts": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-sam-alerted-audit")
+async def api_server_sam_alerted_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_sam_alerted()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Software Asset Alert Ledger Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_sam_assign() -> dict:
+    """Pillar 675: Audit sam_assign for invalid product IDs or blank usernames."""
+    rows = _q580("SELECT product_id, org_id, username FROM sam_assign")
+    findings = []
+    for r in rows:
+        key = f"{r.get('product_id')}:{r.get('username')}"
+        if not r.get("product_id") or int(r.get("product_id")) <= 0 or not (r.get("username") or "").strip():
+            findings.append({"severity": "high", "code": "SAM_ASSIGN_INVALID", "resource": f"sam_assign:{key}",
+                             "detail": f"SAM license assignment '{key}' has invalid product_id or blank username."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high"))
+    return {
+        "pillar": "server_sam_assign",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_assignments": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-sam-assign-audit")
+async def api_server_sam_assign_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_sam_assign()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Software License User Assignment Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_sam_entitlements() -> dict:
+    """Pillar 676: Audit sam_entitlements for non-positive quantities, negative costs, or missing vendor/end_date."""
+    rows = _q580("SELECT id, product_id, qty, unit_cost, vendor, end_date FROM sam_entitlements")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        if (r.get("qty") or 0) <= 0 or (r.get("unit_cost") or 0) < 0:
+            findings.append({"severity": "high", "code": "SAM_ENTITLEMENT_INVALID_QTY_COST", "resource": f"sam_ent:{rid}",
+                             "detail": f"SAM entitlement {rid} has non-positive qty or negative unit_cost."})
+        if not (r.get("vendor") or "").strip() or not (r.get("end_date") or "").strip():
+            findings.append({"severity": "medium", "code": "SAM_ENTITLEMENT_INCOMPLETE", "resource": f"sam_ent:{rid}",
+                             "detail": f"SAM entitlement {rid} is missing vendor or end_date."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_sam_entitlements",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_entitlements": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-sam-entitlements-audit")
+async def api_server_sam_entitlements_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_sam_entitlements()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Software Entitlement Quantity & Expiry Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_sam_hosts() -> dict:
+    """Pillar 677: Audit sam_hosts for blank hostnames or non-positive processor/core counts."""
+    rows = _q580("SELECT host, procs, cores FROM sam_hosts")
+    findings = []
+    for r in rows:
+        h = (r.get("host") or "").strip()
+        if not h or (r.get("procs") or 0) <= 0 or (r.get("cores") or 0) <= 0:
+            findings.append({"severity": "high", "code": "SAM_HOST_INVALID_SIZING", "resource": f"sam_host:{h or 'blank'}",
+                             "detail": f"SAM host '{h}' has blank hostname or non-positive procs/cores."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high"))
+    return {
+        "pillar": "server_sam_hosts",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_hosts": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-sam-hosts-audit")
+async def api_server_sam_hosts_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_sam_hosts()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server SAM Host Processor & Core Telemetry Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_sam_inventory() -> dict:
+    """Pillar 678: Audit sam_inventory for blank software names or missing version/seen timestamps."""
+    rows = _q580("SELECT id, host, software, version, seen FROM sam_inventory")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        if not (r.get("software") or "").strip() or not (r.get("host") or "").strip():
+            findings.append({"severity": "high", "code": "SAM_INV_INCOMPLETE", "resource": f"sam_inv:{rid}",
+                             "detail": f"SAM inventory row {rid} is missing host or software name."})
+        if not (r.get("version") or "").strip() or not (r.get("seen") or "").strip():
+            findings.append({"severity": "medium", "code": "SAM_INV_NO_VERSION_OR_SEEN", "resource": f"sam_inv:{rid}",
+                             "detail": f"SAM inventory row {rid} is missing version or seen timestamp."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_sam_inventory",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_rows": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-sam-inventory-audit")
+async def api_server_sam_inventory_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_sam_inventory()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Software Asset Inventory Completeness Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_sam_opportunities() -> dict:
+    """Pillar 679: Audit sam_opportunities for missing title/raw_sha256 or negative award_amount."""
+    rows = _q580("SELECT notice_id, title, award_amount, raw_sha256, last_seen FROM sam_opportunities")
+    findings = []
+    for r in rows:
+        nid = r.get("notice_id") or "unknown"
+        if not (r.get("title") or "").strip() or (r.get("award_amount") is not None and r.get("award_amount") < 0):
+            findings.append({"severity": "high", "code": "SAM_OPP_INVALID_RECORD", "resource": f"sam_opp:{nid}",
+                             "detail": f"SAM.gov opportunity '{nid}' has blank title or negative award_amount."})
+        if not (r.get("raw_sha256") or "").strip() or not (r.get("last_seen") or "").strip():
+            findings.append({"severity": "medium", "code": "SAM_OPP_NO_PROVENANCE", "resource": f"sam_opp:{nid}",
+                             "detail": f"SAM.gov opportunity '{nid}' is missing raw_sha256 or last_seen."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_sam_opportunities",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_opportunities": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-sam-opportunities-audit")
+async def api_server_sam_opportunities_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_sam_opportunities()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server SAM.gov Opportunity Provenance & Hash Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_sam_org_hosts() -> dict:
+    """Pillar 680: Audit sam_org_hosts for blank hostnames or non-positive processor/core counts."""
+    rows = _q580("SELECT org_id, host, procs, cores FROM sam_org_hosts")
+    findings = []
+    for r in rows:
+        key = f"{r.get('org_id')}:{r.get('host')}"
+        if not (r.get("host") or "").strip() or (r.get("procs") or 0) <= 0 or (r.get("cores") or 0) <= 0:
+            findings.append({"severity": "high", "code": "SAM_ORG_HOST_INVALID_SIZING", "resource": f"sam_org_host:{key}",
+                             "detail": f"Multi-tenant SAM host '{key}' has blank host or non-positive procs/cores."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high"))
+    return {
+        "pillar": "server_sam_org_hosts",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_org_hosts": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-sam-org-hosts-audit")
+async def api_server_sam_org_hosts_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_sam_org_hosts()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Multi-Tenant SAM Host Core Sizing Audit", data), media_type="text/markdown")
     return JSONResponse(data)
