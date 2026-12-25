@@ -28,6 +28,7 @@ V9_MILESTONE = "12.0.0-beta.1"
 V10_MILESTONE = "13.0.0-beta.1"
 V11_MILESTONE = "14.0.0-beta.1"
 V12_MILESTONE = "15.0.0-beta.1"
+V13_MILESTONE = "15.5.0-beta.1"
 CERT_PACK_VERSION = "v6"
 DEFAULT_ORG_LABEL = "MMIT Enterprise"
 BT = chr(96)
@@ -2615,6 +2616,146 @@ def v12_critical_infra_finance_zt_rollups():
     return out
 
 
+V13_TABLES = (
+    "k_ndaa_889_fasc_vendors", "k_iso22301_bcms_services", "k_finops_focus_cloud_accounts",
+    "k_cyber_insurance_policies", "k_ai_rmf_iso42001_systems",
+)
+V13_ROLLUP_KEYS = (
+    "ndaa_889_fasc_supply", "iso22301_bcms_bia_dr", "finops_focus_cloud_spend",
+    "cyber_insurance_underwriting", "nist_ai_rmf_iso42001",
+)
+V13_AUDITOR_ENDPOINTS = [
+    "GET /api/v1/contracts/ndaa-889-fasc-ict-supply-audit",
+    "GET /api/v1/contracts/iso22301-bcms-bia-dr-audit",
+    "GET /api/v1/contracts/finops-focus-cloud-spend-audit",
+    "GET /api/v1/contracts/cyber-insurance-underwriting-audit",
+    "GET /api/v1/contracts/nist-ai-rmf-iso42001-audit",
+]
+V13_CROSSWALK_IDS = [
+    "NDAA-Sec-889-FAR-52.204-24-25",
+    "ISO-22301-2019-BCMS",
+    "FinOps-FOCUS-v1.1",
+    "NAIC-Cyber-Insurance-Underwriting",
+    "NIST-AI-RMF-1.0-ISO-42001",
+]
+V13_FRAMEWORKS = (
+    "NDAA FY2019 Section 889 / FAR 52.204-24 / 52.204-25 / FASC",
+    "ISO 22301:2019 BCMS, BIA & RTO/RPO",
+    "FinOps FOCUS v1.1 cloud spend governance",
+    "Cyber insurance underwriting readiness & ransomware attestation",
+    "NIST AI RMF 1.0 / ISO/IEC 42001:2023 AIMS / OMB M-24-10",
+)
+
+
+def v13_resilience_finops_ai_rollups():
+    """Live 15.1.0-15.5.0 resilience, supply-chain, FinOps, cyber insurance and AI governance rollups: NDAA Section 889 / FASC prohibited ICT supply, ISO 22301:2019 BCMS BIA and RTO/RPO exercises, FinOps FOCUS v1.1 cloud spend, cyber insurance underwriting readiness and NIST AI RMF 1.0 / ISO/IEC 42001 AI governance. Each query is a fixed SELECT; a register that is not provisioned yet counts as zero."""
+    ndaa = _static_rows(
+        "SELECT org_id, part_a_does_not_provide, part_b_does_not_use, prohibited_oem_findings, waiver_active, "
+        "fasc_order_screened FROM k_ndaa_889_fasc_vendors"
+    )
+    bcms = _static_rows(
+        "SELECT org_id, target_rto_hours, actual_rto_hours, target_rpo_hours, actual_rpo_hours, "
+        "immutable_backup_verified FROM k_iso22301_bcms_services"
+    )
+    finops = _static_rows(
+        "SELECT org_id, monthly_budget_usd, monthly_effective_spend_usd, focus_v11_normalized, "
+        "anomaly_alerts_enabled FROM k_finops_focus_cloud_accounts"
+    )
+    cyi = _static_rows(
+        "SELECT org_id, policy_code, insured_entity_name, questionnaire_mismatch_count, mfa_all_remote_priv_backups, "
+        "immutable_offline_backups FROM k_cyber_insurance_policies "
+        "WHERE COALESCE(policy_code, '') LIKE 'CYI-%' AND insured_entity_name IS NOT NULL "
+        "AND TRIM(insured_entity_name) <> ''"
+    )
+    ai = _static_rows(
+        "SELECT org_id, shadow_ai_unapproved, model_card_published, human_override_enabled "
+        "FROM k_ai_rmf_iso42001_systems"
+    )
+
+    def nd_prohibited(r):
+        waiver = _flag(r.get("waiver_active"), 0) == 1
+        return (not waiver) and (_flag(r.get("part_a_does_not_provide"), 0) == 0
+                                 or _flag(r.get("part_b_does_not_use"), 0) == 0
+                                 or _f(r.get("prohibited_oem_findings")) > 0)
+
+    def nd_fasc(r):
+        return _flag(r.get("fasc_order_screened"), 0) == 0
+
+    def bc_breach(r):
+        return (_f(r.get("actual_rto_hours")) > _f(r.get("target_rto_hours"))
+                or _f(r.get("actual_rpo_hours")) > _f(r.get("target_rpo_hours")))
+
+    def bc_backup(r):
+        return _flag(r.get("immutable_backup_verified"), 0) == 0
+
+    def fo_over(r):
+        return _f(r.get("monthly_effective_spend_usd")) > _f(r.get("monthly_budget_usd"))
+
+    def fo_focus(r):
+        return _flag(r.get("focus_v11_normalized"), 0) == 0
+
+    def cy_mismatch(r):
+        return _f(r.get("questionnaire_mismatch_count")) > 0
+
+    def cy_warranty(r):
+        return (_flag(r.get("mfa_all_remote_priv_backups"), 0) == 0
+                or _flag(r.get("immutable_offline_backups"), 0) == 0)
+
+    def ai_shadow(r):
+        return _flag(r.get("shadow_ai_unapproved"), 0) == 1
+
+    def ai_card(r):
+        return _flag(r.get("model_card_published"), 0) == 0
+
+    def n(rows, fn):
+        return sum(1 for r in rows if fn(r))
+
+    entries = [
+        {"record_count": len(ndaa), "prohibited_vendor_count": n(ndaa, nd_prohibited),
+         "fasc_unscreened_count": n(ndaa, nd_fasc)},
+        {"record_count": len(bcms), "rto_rpo_breach_count": n(bcms, bc_breach),
+         "immutable_backup_gap_count": n(bcms, bc_backup)},
+        {"record_count": len(finops), "budget_overrun_count": n(finops, fo_over),
+         "focus_v11_not_normalized_count": n(finops, fo_focus)},
+        {"record_count": len(cyi), "mismatch_policies_count": n(cyi, cy_mismatch),
+         "warranty_gap_count": n(cyi, cy_warranty)},
+        {"record_count": len(ai), "shadow_ai_count": n(ai, ai_shadow),
+         "model_card_gap_count": n(ai, ai_card)},
+    ]
+    present = [_table_present(t) for t in V13_TABLES]
+    out = {}
+    for i, key in enumerate(V13_ROLLUP_KEYS):
+        e = dict(entries[i])
+        e.update({"total": e["record_count"], "domain": V13_FRAMEWORKS[i], "framework": V13_FRAMEWORKS[i],
+                  "table": V13_TABLES[i], "endpoint": V13_AUDITOR_ENDPOINTS[i],
+                  "crosswalk_id": V13_CROSSWALK_IDS[i], "table_present": present[i]})
+        out[key] = e
+    net = _network_posture_domains()
+    srv = _server_posture_pillars()
+    total = sum(e["record_count"] for e in entries)
+    out.update({
+        "v13_milestone": V13_MILESTONE,
+        "cert_pack_version": "v13",
+        "auditors_total": len(V13_ROLLUP_KEYS),
+        "tables_present_count": sum(1 for p in present if p),
+        "total_v13_tracked_records": total,
+        "v13_auditors_populated": sum(1 for e in entries if e["record_count"] > 0),
+        "records_total": total,
+        "prohibited_vendor_count": entries[0]["prohibited_vendor_count"],
+        "rto_rpo_breach_count": entries[1]["rto_rpo_breach_count"],
+        "budget_overrun_count": entries[2]["budget_overrun_count"],
+        "mismatch_policies_count": entries[3]["mismatch_policies_count"],
+        "shadow_ai_count": entries[4]["shadow_ai_count"],
+        "v13_auditor_endpoints": list(V13_AUDITOR_ENDPOINTS),
+        "v13_crosswalk_ids": list(V13_CROSSWALK_IDS),
+        "network_posture_domains": net,
+        "server_posture_pillars": srv,
+        "combined_posture_domains_and_pillars": net + srv,
+        "posture_scale_label": f"{net + srv} Combined Posture Domains & Pillars ({srv} Server + {net} Network)",
+        "milestone_posture_target": "400 Combined Posture Domains & Pillars (300 Server + 100 Network)",
+    })
+    return out
+
 def build_enterprise_certification_pack(org_label=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -2640,6 +2781,7 @@ def build_enterprise_certification_pack(org_label=None):
     v10 = v10_global_sector_rollups()
     v11 = v11_defense_supply_privacy_rollups()
     v12 = v12_critical_infra_finance_zt_rollups()
+    v13 = v13_resilience_finops_ai_rollups()
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -2688,6 +2830,7 @@ def build_enterprise_certification_pack(org_label=None):
         "v10_milestone": V10_MILESTONE,
         "v11_milestone": V11_MILESTONE,
         "v12_milestone": V12_MILESTONE,
+        "v13_milestone": V13_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -2718,6 +2861,8 @@ def build_enterprise_certification_pack(org_label=None):
         "v12_critical_infra_finance_zt_rollups": v12,
         "total_v12_audited_records": v12["total_v12_audited_records"],
         "v12_auditors_populated": v12["v12_auditors_populated"],
+        "v13_resilience_finops_ai_rollups": v13,
+        "total_v13_tracked_records": v13["total_v13_tracked_records"],
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",
@@ -2791,6 +2936,7 @@ def render_certification_pack_markdown(rep):
         f"**Certification Pack v10 Milestone:** {rep.get('v10_milestone', V10_MILESTONE)} (Ed25519-Signed Milestone 13.0.0-beta.1, 300+ Combined Posture Domains & Pillars)",
         f"**Certification Pack v11 Milestone:** {rep.get('v11_milestone', V11_MILESTONE)} (Ed25519-Signed Milestone 14.0.0-beta.1, 340+ Combined Posture Domains & Pillars)",
         f"**Certification Pack v12 Milestone:** {rep.get('v12_milestone', V12_MILESTONE)} (Ed25519-Signed Milestone 15.0.0-beta.1, 365+ Combined Posture Domains & Pillars)",
+        f"**Certification Pack v13 Milestone:** {rep.get('v13_milestone', V13_MILESTONE)} (Ed25519-Signed Milestone 15.5.0-beta.1, 400 Combined Posture Domains & Pillars: 300 Server + 100 Network)",
         "",
         f"Pillars: {s['pillars_total']} | Certified ready: {s['certified_ready']} | Remediation required: {s['remediation_required']} | "
         f"Critical blockers: {s['critical_blocker']} | Evidence records: {s['evidence_total']}",
@@ -3102,6 +3248,35 @@ def render_certification_pack_markdown(rep):
                   f"| Network & firewall posture index domains (live, v12) | {v12.get('network_posture_domains', 0)} |",
                   f"| Server & infrastructure posture index pillars (live, v12) | {v12.get('server_posture_pillars', 0)} |",
                   f"| Combined posture domains & pillars (live, v12) | {v12.get('combined_posture_domains_and_pillars', 0)} |"]
+    v13 = rep.get("v13_resilience_finops_ai_rollups") or {}
+    if v13:
+        def _v13_note(key):
+            e = v13.get(key) or {}
+            return "live" if e.get("table_present") else "not yet provisioned"
+        nd = v13.get("ndaa_889_fasc_supply") or {}
+        bc = v13.get("iso22301_bcms_bia_dr") or {}
+        fo = v13.get("finops_focus_cloud_spend") or {}
+        cy = v13.get("cyber_insurance_underwriting") or {}
+        ar = v13.get("nist_ai_rmf_iso42001") or {}
+        lines += ["", f"## Milestone {rep.get('v13_milestone', V13_MILESTONE)} (Cert Pack v13) Resilience, Supply Chain, FinOps, Cyber Insurance & AI Governance Rollup", "",
+                  f"Target milestone: **{v13.get('milestone_posture_target', '400 Combined Posture Domains & Pillars (300 Server + 100 Network)')}**. "
+                  f"Live posture scale: **{v13.get('posture_scale_label', '')}**.", "",
+                  "| Metric | Live Value |", "|---|---|",
+                  f"| NDAA Section 889 / FASC ICT supply vendors ({BT}k_ndaa_889_fasc_vendors{BT}, {_v13_note('ndaa_889_fasc_supply')}) | {nd.get('record_count', 0)} |",
+                  f"| Vendors with prohibited supply, use or OEM hits and no waiver | {nd.get('prohibited_vendor_count', 0)} |",
+                  f"| ISO 22301:2019 BCMS business services ({BT}k_iso22301_bcms_services{BT}, {_v13_note('iso22301_bcms_bia_dr')}) | {bc.get('record_count', 0)} |",
+                  f"| Services with an RTO or RPO exercise breach | {bc.get('rto_rpo_breach_count', 0)} |",
+                  f"| FinOps FOCUS v1.1 cloud accounts ({BT}k_finops_focus_cloud_accounts{BT}, {_v13_note('finops_focus_cloud_spend')}) | {fo.get('record_count', 0)} |",
+                  f"| Cloud accounts over monthly budget | {fo.get('budget_overrun_count', 0)} |",
+                  f"| Cyber insurance underwriting policies ({BT}k_cyber_insurance_policies{BT}, {_v13_note('cyber_insurance_underwriting')}) | {cy.get('record_count', 0)} |",
+                  f"| Policies with questionnaire mismatches | {cy.get('mismatch_policies_count', 0)} |",
+                  f"| NIST AI RMF 1.0 / ISO/IEC 42001 AI systems ({BT}k_ai_rmf_iso42001_systems{BT}, {_v13_note('nist_ai_rmf_iso42001')}) | {ar.get('record_count', 0)} |",
+                  f"| Unapproved shadow-AI systems | {ar.get('shadow_ai_count', 0)} |",
+                  f"| Total v13 tracked records | {v13.get('total_v13_tracked_records', 0)} |",
+                  f"| v13 auditors populated | {v13.get('v13_auditors_populated', 0)} |",
+                  f"| Combined posture domains & pillars (live, v13) | {v13.get('combined_posture_domains_and_pillars', 0)} |",
+                  "",
+                  "**v13 crosswalks:** " + ", ".join(v13.get("v13_crosswalk_ids") or [])]
     lines += ["", "## Attestation Manifest", "", "| Evidence Endpoint | Domain | Frameworks |", "|---|---|---|"]
     for a in rep["attestation_manifest"]:
         lines.append(f"| {BT}{a['endpoint']}{BT} | {_md(a['domain'])} | {_md(', '.join(a['frameworks']))} |")

@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 15.8.0-beta.1 (2026-12-25) — Enterprise Certification Pack v13 & 400 Combined Posture Milestone Buyer GTM Refresh
+
+### Highlights
+- **Enterprise Certification Pack v13 (`v1580-cert-pack-v13-400p-gtm-refresh`):**
+  - Added `v13_resilience_finops_ai_rollups` across NDAA 889, ISO 22301 BCMS, FinOps FOCUS v1.1, Cyber Insurance Underwriting, and NIST AI RMF 1.0 / ISO 42001 (preserving all v1..v12 keys).
+  - Refreshed all 4 buyer GTM & Testing Matrix docs (`docs/EXECUTIVE-OVERVIEW.md`, `docs/COMPETITIVE-BATTLECARD.md`, `docs/GOVCON-CAPTURE-TO-DELIVERY.md`, `docs/TESTING-MATRIX.md`) for the **400 Combined Posture Domains & Pillars (300 Server + 100 Network)** milestone.
+
 ## 15.7.0-beta.1 (2026-12-25) — SmartNIC/DPU Hardware-Offload Firewall, SDP/SPA Dark-Cloud, Hardware Root-of-Trust & SRv6 Auditors
 
 ### Highlights
