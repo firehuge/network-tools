@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 7.7.0-beta.1 (2026-12-25)
+- **SASE/SSE/CASB/SWG, API Gateway WAF OWASP & PQC Crypto-Agility Auditors (`v760-fw-sase-api-pqc-suite`):** Added `fw_sase_sse_casb_swg_auditor.py` (per-app ZTNA, SWG TLS inspection, CASB tenant restrictions, SaaS DLP, RBI, split-tunnel bypass), `fw_api_gateway_waf_owasp_auditor.py` (OWASP API Security Top 10 2023 & PCI-DSS 4.0 Req 6.4.2 WAF blocking, mTLS/OAuth2, OpenAPI schema validation, shadow APIs), and `fw_pqc_crypto_agility_inventory_auditor.py` (NSA CNSA 2.0 & NIST FIPS 203/204 TLS 1.3, hybrid ML-KEM, IKEv2 RFC 8784 PPK, >=3072b transition keys, ACME agility).
+
 ## 7.6.0-beta.1 (2026-12-25)
 - **K8s CNI NetworkPolicy, Enterprise Wi-Fi 802.1X/WIPS & SOC NetFlow/SIEM OMB M-21-31 Auditors (`v750-fw-k8s-wifi-telemetry-suite`):** Added `fw_k8s_cni_networkpolicy_auditor.py` (NSA/CISA K8s NetworkPolicy, default-deny, IMDS blocking, kube-system isolation), `fw_enterprise_wifi_8021x_wips_auditor.py` (NIST 800-153 / PCI-DSS 4.0 WPA3-Enterprise, 802.1X EAP-TLS, 802.11w PMF, WIPS rogue AP), and `fw_soc_netflow_siem_coverage_auditor.py` (Syslog-over-TLS, NetFlow/IPFIX, authenticated NTP, 365-day retention, OMB M-21-31 EL0–EL3 tiering).
 

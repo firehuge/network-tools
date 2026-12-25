@@ -54381,6 +54381,97 @@
         ]
       }
     },
+    "/api/v1/network/api-gateway-waf-owasp/audit": {
+      "post": {
+        "description": "Evaluates public/partner API gateway routes for WAF blocking mode, mTLS/OAuth2 auth, OpenAPI schema validation, rate limiting, and shadow API discovery.",
+        "operationId": "auditApiGatewayWafOwasp",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "api_waf_score": {
+                      "description": "OWASP API Top 10 / WAF protection score (0-100)",
+                      "type": "integer"
+                    },
+                    "apis_evaluated": {
+                      "description": "Total API gateway routes audited",
+                      "type": "integer"
+                    },
+                    "owasp_api_ready": {
+                      "description": "True when score >= 85 and zero unauthenticated/non-blocking criticals",
+                      "type": "boolean"
+                    },
+                    "unauthenticated_apis": {
+                      "description": "APIs lacking mTLS or OAuth2/OIDC auth enforcement",
+                      "type": "integer"
+                    },
+                    "unvalidated_schemas": {
+                      "description": "APIs without edge OpenAPI schema validation",
+                      "type": "integer"
+                    },
+                    "waf_not_blocking": {
+                      "description": "APIs without WAF in active blocking mode",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit API gateways & WAFs against OWASP API Top 10 (2023) & PCI-DSS 4.0 Req 6.4.2",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/appid-l7-identity-firewall/audit": {
       "post": {
         "description": "Audits PAN-OS App-ID/User-ID, FortiGate App-Control/FSSO, and Cisco FTD AVC/ISE SGT for elimination of port-only application-any rules, User-ID/SGT binding, application-default enforcement, Tor/RMM blocking, TLS decryption, and SIEM logging.",
@@ -66374,6 +66465,97 @@
         ]
       }
     },
+    "/api/v1/network/pqc-crypto-agility-inventory/audit": {
+      "post": {
+        "description": "Audits firewall/VPN/TLS gateways for TLS 1.3, hybrid ML-KEM key exchange, IKEv2 RFC 8784 PPK, >=3072-bit transition keys, and ACME cert agility.",
+        "operationId": "auditPqcCryptoAgilityInventory",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "cnsa20_on_track": {
+                      "description": "True when score >= 85 and zero weak-key / missing-TLS1.3 blockers",
+                      "type": "boolean"
+                    },
+                    "gateways_evaluated": {
+                      "description": "Total TLS/IPsec network gateways audited",
+                      "type": "integer"
+                    },
+                    "missing_ml_kem_hybrid": {
+                      "description": "Gateways without ML-KEM hybrid TLS key exchange",
+                      "type": "integer"
+                    },
+                    "missing_tls13": {
+                      "description": "Gateways lacking TLS 1.3 prerequisite",
+                      "type": "integer"
+                    },
+                    "pqc_readiness_score": {
+                      "description": "NSA CNSA 2.0 / FIPS 203-204 PQC readiness score (0-100)",
+                      "type": "integer"
+                    },
+                    "weak_classical_keys": {
+                      "description": "Gateways using RSA < 3072 bits during PQC transition",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit TLS/IPsec gateways for NSA CNSA 2.0 & NIST FIPS 203/204 Post-Quantum Cryptography readiness",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/pqc-hybrid-tls-ipsec-readiness/audit": {
       "post": {
         "description": "Audits TLS 1.3 proxies, NGFWs, and strongSwan/IPsec gateways for legacy non-PFS removal, hybrid ML-KEM-768/1024 TLS, RFC 8784/9370 IPsec PPK/KEM, AES-256-GCM/SHA-384 floor, CBOM/cert agility, and PQC SIEM telemetry.",
@@ -68342,6 +68524,97 @@
           }
         ],
         "summary": "Audit SASE, SSE, CASB & Inline Cloud-DLP Edge Security (NIST SC-7 / CISA ZTMM)",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/sase-sse-casb-swg/audit": {
+      "post": {
+        "description": "Audits Secure Service Edge (SSE) and SASE tenant profiles against Gartner SSE and CISA ZTMM 2.0.",
+        "operationId": "auditSaseSseCasbSwg",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "missing_swg_tls_inspect": {
+                      "description": "Profiles without SWG TLS decryption/inspection",
+                      "type": "integer"
+                    },
+                    "missing_ztna_least_priv": {
+                      "description": "Profiles lacking per-app ZTNA least-privilege enforcement",
+                      "type": "integer"
+                    },
+                    "profiles_evaluated": {
+                      "description": "Total SASE/SSE tenant profiles audited",
+                      "type": "integer"
+                    },
+                    "sase_ready": {
+                      "description": "True when score >= 85 and zero ZTNA/SWG criticals",
+                      "type": "boolean"
+                    },
+                    "sase_score": {
+                      "description": "SASE/SSE security maturity score (0-100)",
+                      "type": "integer"
+                    },
+                    "split_tunnel_exposed": {
+                      "description": "Profiles allowing uninspected direct split-tunnel bypass",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit SASE/SSE profiles for per-app ZTNA, SWG TLS inspection, CASB, DLP & split-tunnel blocking",
         "tags": [
           "Firewall"
         ]

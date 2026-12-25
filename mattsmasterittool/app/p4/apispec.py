@@ -150,6 +150,9 @@ from . import fw_net_compliance_evidence_packager as FWEVPK
 from . import fw_k8s_cni_networkpolicy_auditor as FWK8NP
 from . import fw_enterprise_wifi_8021x_wips_auditor as FWEWIPS
 from . import fw_soc_netflow_siem_coverage_auditor as FWSOCT
+from . import fw_sase_sse_casb_swg_auditor as FWSSWG
+from . import fw_api_gateway_waf_owasp_auditor as FWAPIG
+from . import fw_pqc_crypto_agility_inventory_auditor as FWPQCI
 from . import fw_macsec_link_encryption as FWMAC
 from . import fw_api_gateway_mtls as FWAGW
 from . import fw_snmp_telemetry_security as FWSNMP
@@ -607,6 +610,9 @@ PUBLIC = {
     ("POST", "/api/v1/network/k8s-cni-networkpolicy/audit"): _I("auditK8sCniNetworkPolicies", "Audit Kubernetes CNI NetworkPolicies, default-deny pod rules & IMDS blocking against NSA/CISA guidance", "compliance:read", "Firewall", FWK8NP.COLS_K8S_CNI_NETPOL, desc="Audits Kubernetes namespaces for CNI NetworkPolicy enforcement, default-deny ingress/egress, cloud metadata (IMDS) blocking, and kube-system isolation."),
     ("POST", "/api/v1/network/enterprise-wifi-8021x-wips/audit"): _I("auditEnterpriseWifi8021xWips", "Audit enterprise wireless SSIDs for WPA3-Enterprise/802.1X EAP-TLS, 802.11w PMF, WIPS & guest isolation", "compliance:read", "Firewall", FWEWIPS.COLS_WIFI_8021X, desc="Audits corporate and guest/IoT SSID profiles against NIST SP 800-153 and PCI-DSS 4.0 wireless requirements."),
     ("POST", "/api/v1/network/soc-netflow-siem-coverage/audit"): _I("auditSocNetworkTelemetryCoverage", "Audit firewall/network Syslog-TLS, NetFlow/IPFIX, NTP auth & OMB M-21-31 Event Logging tier", "compliance:read", "Firewall", FWSOCT.COLS_SOC_TELEMETRY, desc="Scores network device SOC telemetry readiness and classifies OMB M-21-31 Event Logging maturity (EL0-EL3)."),
+    ("POST", "/api/v1/network/sase-sse-casb-swg/audit"): _I("auditSaseSseCasbSwg", "Audit SASE/SSE profiles for per-app ZTNA, SWG TLS inspection, CASB, DLP & split-tunnel blocking", "compliance:read", "Firewall", FWSSWG.COLS_SASE_SSE, desc="Audits Secure Service Edge (SSE) and SASE tenant profiles against Gartner SSE and CISA ZTMM 2.0."),
+    ("POST", "/api/v1/network/api-gateway-waf-owasp/audit"): _I("auditApiGatewayWafOwasp", "Audit API gateways & WAFs against OWASP API Top 10 (2023) & PCI-DSS 4.0 Req 6.4.2", "compliance:read", "Firewall", FWAPIG.COLS_API_GW_WAF, desc="Evaluates public/partner API gateway routes for WAF blocking mode, mTLS/OAuth2 auth, OpenAPI schema validation, rate limiting, and shadow API discovery."),
+    ("POST", "/api/v1/network/pqc-crypto-agility-inventory/audit"): _I("auditPqcCryptoAgilityInventory", "Audit TLS/IPsec gateways for NSA CNSA 2.0 & NIST FIPS 203/204 Post-Quantum Cryptography readiness", "compliance:read", "Firewall", FWPQCI.COLS_PQC_INVENTORY, desc="Audits firewall/VPN/TLS gateways for TLS 1.3, hybrid ML-KEM key exchange, IKEv2 RFC 8784 PPK, >=3072-bit transition keys, and ACME cert agility."),
     ("POST", "/api/v1/network/enterprise-posture/audit"): _I("auditEnterpriseNetworkPosture", "Unified 100-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Security Posture Index", "compliance:read", "Firewall", FWEP.COLS_ENTERPRISE_NET_POSTURE, desc="Aggregates up to 100 multi-vendor network and firewall security auditors into a single boardroom posture index."),
     ("POST", "/api/v1/network/enterprise-posture/audit"): _I("auditEnterpriseNetworkPosture", "Unified 70-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Security Posture Index", "compliance:read", "Firewall", FWEP.COLS_ENTERPRISE_NET_POSTURE, desc="Aggregates up to 70 multi-vendor network and firewall security auditors into a single boardroom posture index."),
     ("POST", "/api/v1/network/enterprise-posture/audit"): _I("auditEnterpriseNetworkPosture", "Unified 68-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Security Posture Index", "compliance:read", "Firewall", FWEP.COLS_ENTERPRISE_NET_POSTURE, desc="Aggregates up to 68 multi-vendor network and firewall security auditors into a single boardroom posture index."),
@@ -1352,6 +1358,9 @@ _EXTRA_TREES = {
     ("POST", "/api/v1/network/k8s-cni-networkpolicy/audit"): {c[0]: True for c in FWK8NP.COLS_K8S_CNI_NETPOL},
     ("POST", "/api/v1/network/enterprise-wifi-8021x-wips/audit"): {c[0]: True for c in FWEWIPS.COLS_WIFI_8021X},
     ("POST", "/api/v1/network/soc-netflow-siem-coverage/audit"): {c[0]: True for c in FWSOCT.COLS_SOC_TELEMETRY},
+    ("POST", "/api/v1/network/sase-sse-casb-swg/audit"): {c[0]: True for c in FWSSWG.COLS_SASE_SSE},
+    ("POST", "/api/v1/network/api-gateway-waf-owasp/audit"): {c[0]: True for c in FWAPIG.COLS_API_GW_WAF},
+    ("POST", "/api/v1/network/pqc-crypto-agility-inventory/audit"): {c[0]: True for c in FWPQCI.COLS_PQC_INVENTORY},
     ("POST", "/api/v1/network/split-tunnel-local-breakout/audit"): {c[0]: True for c in FWST.COLS_SPLIT_TUNNEL_BREAKOUT},
     ("POST", "/api/v1/network/macsec-link-encryption/audit"): {c[0]: True for c in FWMAC.COLS_MACSEC_LINK_ENCRYPTION},
     ("POST", "/api/v1/network/api-gateway-mtls/audit"): {c[0]: True for c in FWAGW.COLS_API_GATEWAY_MTLS},
