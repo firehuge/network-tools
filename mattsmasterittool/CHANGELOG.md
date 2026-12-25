@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 2.3.0-beta.1 (2026-12-25)
+- Added Firewall & Network Pre-Change Blast-Radius, Regression & CAB Risk Gate (`POST /api/v1/network/change-blast-radius/audit` & `.md`, NIST CM-3/CM-4 & PCI-DSS 4.0).
+- Added Network Config Backup, Golden-Baseline Drift & Ransomware Recovery Auditor (`POST /api/v1/network/config-backup-dr/audit` & `.md`, NIST CP-9/CM-2).
+- Added NIST CA-7/CM-6/RA-5/AU-9, CIS Cloud & FedRAMP ConMon Cloud Posture & Evidence Vault Integrity Auditor (`GET /api/v1/sbom/cloud-posture-evidence-audit`, JSON & Markdown).
+
 ## 2.2.0-beta.1 (2026-12-25)
 - Upgraded Unified Enterprise Network & Firewall Posture Index (`POST /api/v1/network/enterprise-posture/audit` & `.md`) to 27 domains (adds Network PKI/ACME/CNSA 2.0 PQC and NGFW IDS/IPS Threat Prevention).
 - Added Data Center Spine-Leaf, EVPN-VXLAN & Overlay Fabric Security Auditor (`POST /api/v1/network/evpn-vxlan-fabric/audit` & `.md`, NIST SC-7/SC-8 / RFC 7432).

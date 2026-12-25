@@ -3911,3 +3911,282 @@ def api_endpoint_agent_hygiene_audit(
     if str(format or "").lower() in ("md", "markdown"):
         return PlainTextResponse(_endpoint_agent_hygiene_markdown(report), media_type="text/markdown; charset=utf-8")
     return JSONResponse(report)
+
+
+def audit_cloud_posture_evidence(
+    max_sync_stale_hours: int = 24,
+) -> dict:
+    """NIST SP 800-53 CA-7/CM-8/RA-5/AU-9/IA-5, CIS Cloud Benchmarks & FedRAMP ConMon Multi-Cloud Posture & Evidence Vault Auditor."""
+    from datetime import datetime, timezone
+
+    now = datetime.now(timezone.utc)
+    now_iso = now.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    max_sync_stale_hours = max(1, min(int(max_sync_stale_hours or 24), 720))
+
+    def _safe_rows(sql: str) -> list:
+        try:
+            return q(sql) or []
+        except Exception:
+            return []
+
+    def _parse_ts(val: str):
+        s = str(val or "").strip()
+        if not s:
+            return None
+        try:
+            dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
+            return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+        except Exception:
+            return None
+
+    connectors = _safe_rows(
+        "SELECT id, provider, label, enabled, auth_mode, account_or_project, last_sync_at, last_status FROM cloud_inv_connectors WHERE COALESCE(enabled, 0) = 1 ORDER BY id"
+    )
+    inv_findings = _safe_rows(
+        "SELECT id, provider, account_or_project, resource_id, resource_type, rule_id, severity, status, summary FROM cloud_inv_posture_findings ORDER BY id"
+    )
+    cp_findings = _safe_rows(
+        "SELECT id, provider, service, check_id, title, resource_id, status, severity FROM cloud_posture_findings ORDER BY id"
+    )
+    artifacts = _safe_rows(
+        "SELECT id, title, filename, sha256, control_id, verified_ok FROM evidence_vault_artifacts ORDER BY id"
+    )
+    links = _safe_rows(
+        "SELECT artifact_id, framework_key, control_id FROM evidence_vault_links"
+    )
+
+    findings: list[dict] = []
+    penalty = 0
+
+    def _add(severity: str, control: str, code: str, resource: str, detail: str, remediation: str):
+        nonlocal penalty
+        weights = {"critical": 15, "high": 10, "medium": 5, "low": 2}
+        penalty += weights.get(severity, 2)
+        findings.append(
+            {
+                "severity": severity,
+                "control": control,
+                "code": code,
+                "resource": resource,
+                "detail": detail,
+                "remediation": remediation,
+            }
+        )
+
+    # 1. Multi-Cloud Connector Sync Freshness & Auth Hygiene (CM-8 / CA-7 / IA-5)
+    conn_errors = 0
+    conn_stale = 0
+    conn_static_keys = 0
+    for cn in connectors:
+        res_name = f"{cn.get('provider')}:{cn.get('label') or cn.get('account_or_project') or cn['id']}"
+        st = str(cn.get("last_status") or "").strip().lower()
+        if st in ("error", "failed", "auth_failed"):
+            conn_errors += 1
+            _add(
+                "high",
+                "CM-8 / CA-7",
+                "CLOUD_CONNECTOR_ERROR",
+                res_name,
+                f"Enabled cloud connector '{res_name}' is in status '{st}'.",
+                "Verify cloud IAM role/workload identity permissions and rerun connector sync.",
+            )
+        sync_dt = _parse_ts(cn.get("last_sync_at"))
+        if sync_dt is None or (now - sync_dt).total_seconds() / 3600.0 > max_sync_stale_hours:
+            conn_stale += 1
+            _add(
+                "medium",
+                "CA-7 / CM-8",
+                "CLOUD_CONNECTOR_STALE_SYNC",
+                res_name,
+                f"Enabled cloud connector '{res_name}' last synced at '{cn.get('last_sync_at') or 'never'}' (max {max_sync_stale_hours}h).",
+                "Restore scheduled cloud inventory polling to maintain continuous monitoring.",
+            )
+        auth = str(cn.get("auth_mode") or "").strip().lower()
+        if auth in ("access_key", "static_key", "secret_key", "service_account_key", "client_secret"):
+            conn_static_keys += 1
+            _add(
+                "medium",
+                "IA-5 / CIS Cloud 1.x",
+                "CLOUD_CONNECTOR_STATIC_KEYS",
+                res_name,
+                f"Cloud connector '{res_name}' uses static credential mode '{auth}' instead of short-lived IAM role / OIDC federation.",
+                "Migrate connector to IAM Role / Managed Identity / Workload Identity Federation.",
+            )
+
+    # 2. Multi-Cloud CSPM Posture Findings (RA-5 / CM-6 / CIS AWS-Azure-GCP)
+    cloud_crit = 0
+    cloud_high = 0
+    for f in inv_findings:
+        st = str(f.get("status") or "").strip().lower()
+        sev = str(f.get("severity") or "").strip().lower()
+        if st not in ("fail", "failed", "open", "non_compliant"):
+            continue
+        rlabel = f"{f.get('provider')}:{f.get('resource_type')}/{f.get('resource_id')}"
+        if sev == "critical":
+            cloud_crit += 1
+            _add(
+                "critical",
+                "RA-5 / CM-6",
+                "CLOUD_POSTURE_CRITICAL_FAIL",
+                rlabel,
+                f"Critical cloud posture failure [{f.get('rule_id')}] on {rlabel}: {f.get('summary') or 'non-compliant'}.",
+                "Remediate misconfiguration immediately and rerun CSPM posture scan.",
+            )
+        elif sev == "high":
+            cloud_high += 1
+            _add(
+                "high",
+                "RA-5 / CM-6",
+                "CLOUD_POSTURE_HIGH_FAIL",
+                rlabel,
+                f"High cloud posture failure [{f.get('rule_id')}] on {rlabel}: {f.get('summary') or 'non-compliant'}.",
+                "Apply CIS cloud benchmark hardening and verify remediation.",
+            )
+
+    for f in cp_findings:
+        st = str(f.get("status") or "").strip().lower()
+        sev = str(f.get("severity") or "").strip().lower()
+        if st not in ("fail", "failed", "open", "non_compliant"):
+            continue
+        rlabel = f"{f.get('provider')}:{f.get('service')}/{f.get('resource_id')}"
+        if sev == "critical":
+            cloud_crit += 1
+            _add(
+                "critical",
+                "RA-5 / CM-6",
+                "CLOUD_POSTURE_CRITICAL_FAIL",
+                rlabel,
+                f"Critical cloud posture check [{f.get('check_id')}] failed on {rlabel}: {f.get('title')}.",
+                "Remediate cloud misconfiguration immediately.",
+            )
+        elif sev == "high":
+            cloud_high += 1
+            _add(
+                "high",
+                "RA-5 / CM-6",
+                "CLOUD_POSTURE_HIGH_FAIL",
+                rlabel,
+                f"High cloud posture check [{f.get('check_id')}] failed on {rlabel}: {f.get('title')}.",
+                "Remediate cloud misconfiguration per CIS/NIST guidance.",
+            )
+
+    # 3. Compliance Evidence Vault Integrity & Control Traceability (AU-9 / FedRAMP ConMon)
+    linked_ids = {int(lk["artifact_id"]) for lk in links}
+    ev_integrity_failed = 0
+    ev_missing_hash = 0
+    ev_orphaned = 0
+    for art in artifacts:
+        aid = int(art["id"])
+        label = f"artifact-{aid}:{art.get('filename') or art.get('title')}"
+        if int(art.get("verified_ok") if art.get("verified_ok") is not None else 1) == 0:
+            ev_integrity_failed += 1
+            _add(
+                "critical",
+                "AU-9 / SI-7",
+                "EVIDENCE_INTEGRITY_FAILED",
+                label,
+                f"Evidence vault artifact '{art.get('title')}' failed SHA-256 tamper verification.",
+                "Quarantine tampered file and re-upload verified audit evidence.",
+            )
+        if not str(art.get("sha256") or "").strip():
+            ev_missing_hash += 1
+            _add(
+                "high",
+                "AU-9 / SOC 2 CC7.2",
+                "EVIDENCE_MISSING_SHA256",
+                label,
+                f"Evidence vault artifact '{art.get('title')}' has no recorded SHA-256 digest.",
+                "Compute and seal cryptographic SHA-256 digest for chain-of-custody.",
+            )
+        if aid not in linked_ids and not str(art.get("control_id") or "").strip():
+            ev_orphaned += 1
+            _add(
+                "low",
+                "CA-7 / FedRAMP ConMon",
+                "EVIDENCE_UNLINKED_ORPHAN",
+                label,
+                f"Evidence vault artifact '{art.get('title')}' is not linked to any framework control.",
+                "Link artifact to its corresponding NIST/SOC 2/CMMC control in evidence_vault_links.",
+            )
+
+    score = max(0, min(100, 100 - penalty))
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    sev_counts = {
+        s: sum(1 for f in findings if f["severity"] == s)
+        for s in ("critical", "high", "medium", "low")
+    }
+
+    return {
+        "audited_at": now_iso,
+        "frameworks": [
+            "NIST SP 800-53 CA-7 / CM-6 / CM-8 / RA-5 / AU-9 / IA-5",
+            "CIS AWS / Azure / GCP Foundations Benchmarks",
+            "FedRAMP Continuous Monitoring (ConMon) & SOC 2 CC7.2",
+        ],
+        "thresholds": {
+            "max_sync_stale_hours": max_sync_stale_hours,
+        },
+        "summary": {
+            "score": score,
+            "grade": grade,
+            "connectors_enabled": len(connectors),
+            "connectors_error": conn_errors,
+            "connectors_stale": conn_stale,
+            "connectors_static_keys": conn_static_keys,
+            "cloud_findings_total": len(inv_findings) + len(cp_findings),
+            "cloud_posture_critical": cloud_crit,
+            "cloud_posture_high": cloud_high,
+            "evidence_artifacts_total": len(artifacts),
+            "evidence_integrity_failed": ev_integrity_failed,
+            "evidence_missing_hash": ev_missing_hash,
+            "evidence_orphaned": ev_orphaned,
+            "findings_total": len(findings),
+            "severity_counts": sev_counts,
+        },
+        "findings": findings,
+    }
+
+
+def _cloud_posture_evidence_markdown(report: dict) -> str:
+    s = report["summary"]
+    lines = [
+        "# Multi-Cloud Posture (CSPM) & Compliance Evidence Vault Integrity Audit",
+        "",
+        f"- **Audited At:** {report['audited_at']}",
+        f"- **Score:** {s['score']}/100 (Grade {s['grade']})",
+        f"- **Cloud Connectors:** {s['connectors_enabled']} enabled ({s['connectors_error']} error, {s['connectors_stale']} stale, {s['connectors_static_keys']} static keys)",
+        f"- **Cloud Posture:** {s['cloud_findings_total']} evaluated ({s['cloud_posture_critical']} critical fail, {s['cloud_posture_high']} high fail)",
+        f"- **Evidence Vault:** {s['evidence_artifacts_total']} artifacts ({s['evidence_integrity_failed']} tamper-failed, {s['evidence_missing_hash']} missing SHA-256, {s['evidence_orphaned']} unlinked)",
+        f"- **Findings:** {s['findings_total']} total (critical: {s['severity_counts']['critical']}, high: {s['severity_counts']['high']}, medium: {s['severity_counts']['medium']}, low: {s['severity_counts']['low']})",
+        "",
+        "## Findings",
+        "",
+        "| Severity | Control | Code | Resource | Detail |",
+        "|---|---|---|---|---|",
+    ]
+    for f in report["findings"]:
+        lines.append(f"| {f['severity']} | {f['control']} | {f['code']} | {f['resource']} | {f['detail']} |")
+    if not report["findings"]:
+        lines.append("| clean | CA-7/AU-9 | CLEAN | cloud-evidence | Zero cloud posture or evidence vault integrity findings |")
+    return chr(10).join(lines) + chr(10)
+
+
+@router.get("/api/v1/sbom/cloud-posture-evidence-audit")
+def api_cloud_posture_evidence_audit(
+    request: Request,
+    max_sync_stale_hours: int = 24,
+    format: str = "json",
+):
+    from . import apiq
+
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        u = user(request)
+        require(u, *VIEW)
+
+    report = audit_cloud_posture_evidence(max_sync_stale_hours=max_sync_stale_hours)
+    if str(format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_cloud_posture_evidence_markdown(report), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(report)
