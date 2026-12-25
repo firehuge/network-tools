@@ -3010,6 +3010,16 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("server_hr_notes", "Server HR Case Encrypted Notes Visibility Audit", "Governance & Risk", "/api/v1/compliance/server-hr-notes-audit", lambda: audit_server_hr_notes()),
         ("server_iface_stats", "Server Interface Telemetry Errors & Link-State Audit", "Network & Telemetry", "/api/v1/compliance/server-iface-stats-audit", lambda: audit_server_iface_stats()),
         ("server_intel_awards", "Server GovCon Intel Awards Bounds & Provenance Audit", "FinOps & Portfolio", "/api/v1/compliance/server-intel-awards-audit", lambda: audit_server_intel_awards()),
+        ("server_intel_fx_rates_cache", "Server Treasury FX Rates Cache Integrity Audit", "FinOps & Portfolio", "/api/v1/compliance/server-intel-fx-rates-cache-audit", lambda: audit_server_intel_fx_rates_cache()),
+        ("server_intel_sec_edgar_cache", "Server SEC EDGAR Vendor Cache Schema Audit", "FinOps & Portfolio", "/api/v1/compliance/server-intel-sec-edgar-cache-audit", lambda: audit_server_intel_sec_edgar_cache()),
+        ("server_intel_toptier_agencies_cache", "Server USAspending Agency Budget Cache Audit", "FinOps & Portfolio", "/api/v1/compliance/server-intel-toptier-agencies-cache-audit", lambda: audit_server_intel_toptier_agencies_cache()),
+        ("server_intel_watch", "Server Intelligence Watchlist Ownership Audit", "Governance & Risk", "/api/v1/compliance/server-intel-watch-audit", lambda: audit_server_intel_watch()),
+        ("server_ipam_dhcp_leases", "Server IPAM DHCP Lease Binding & State Audit", "Network & Telemetry", "/api/v1/compliance/server-ipam-dhcp-leases-audit", lambda: audit_server_ipam_dhcp_leases()),
+        ("server_ipam_dhcp_scopes", "Server IPAM DHCP Scope Bounds & Subnet Audit", "Network & Telemetry", "/api/v1/compliance/server-ipam-dhcp-scopes-audit", lambda: audit_server_ipam_dhcp_scopes()),
+        ("server_itential_replays", "Server Itential Replay Protection Hygiene Audit", "Infrastructure & Operations", "/api/v1/compliance/server-itential-replays-audit", lambda: audit_server_itential_replays()),
+        ("server_itil_iso20k_assessments", "Server ITIL ISO 20000 Assessments Governance Audit", "Governance & Risk", "/api/v1/compliance/server-itil-iso20k-assessments-audit", lambda: audit_server_itil_iso20k_assessments()),
+        ("server_itsm_events", "Server ITSM Event Trail Attribution Audit", "Infrastructure & Operations", "/api/v1/compliance/server-itsm-events-audit", lambda: audit_server_itsm_events()),
+        ("server_itsm_seq", "Server ITSM Sequence Counter Monotonicity Audit", "Infrastructure & Operations", "/api/v1/compliance/server-itsm-seq-audit", lambda: audit_server_itsm_seq()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -23523,6 +23533,7 @@ async def api_server_fin_events_audit(request: Request, format: str = "json"):
     return JSONResponse(data)
 
 
+
 def _q580(sql: str) -> list:
     try:
         from .. import db as _db
@@ -24254,4 +24265,340 @@ async def api_server_intel_awards_audit(request: Request, format: str = "json"):
     data = audit_server_intel_awards()
     if format == "md":
         return PlainTextResponse(_render_core_ops_md("Server Intel Awards Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+# --- Pillars 591-600: Intel Caches, IPAM DHCP, Itential Replays, ISO 20000 & ITSM Event/Seq (v20.3.0 — 600 Server / 700 Combined Landmark) ---
+
+def audit_server_intel_fx_rates_cache() -> dict:
+    """Pillar 591: Treasury FX Rates Cache Freshness & Positive-Rate Integrity Audit."""
+    findings = []
+    rows = _q580("SELECT record_date, country_currency_desc, currency, exchange_rate, fetched_ts, source FROM intel_fx_rates_cache ORDER BY record_date")
+    for r in rows:
+        res_id = f"{(r.get('record_date') or 'blank')}/{(r.get('country_currency_desc') or 'blank')}"
+        rate = r.get("exchange_rate")
+        if rate is None or rate <= 0:
+            findings.append({"severity": "high", "code": "FX_CACHE_BAD_RATE", "resource": res_id, "detail": f"FX cache has non-positive exchange_rate={rate}."})
+        if not (r.get("currency") or "").strip():
+            findings.append({"severity": "medium", "code": "FX_CACHE_NO_CURRENCY", "resource": res_id, "detail": "FX cache row is missing currency code."})
+        if not (r.get("fetched_ts") or "").strip() or not (r.get("source") or "").strip():
+            findings.append({"severity": "low", "code": "FX_CACHE_NO_PROVENANCE", "resource": res_id, "detail": "FX cache row missing fetched_ts or source."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 8 * sum(1 for f in findings if f["severity"] == "medium") - 3 * sum(1 for f in findings if f["severity"] == "low"))
+    return {
+        "pillar": "server_intel_fx_rates_cache",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_rates": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-intel-fx-rates-cache-audit")
+async def api_server_intel_fx_rates_cache_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_intel_fx_rates_cache()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Intel FX Rates Cache Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_intel_sec_edgar_cache() -> dict:
+    """Pillar 592: SEC EDGAR Vendor Intelligence Cache Schema & Filings JSON Audit."""
+    findings = []
+    rows = _q580("SELECT ticker, cik, company_name, recent_filings_json, fetched_ts FROM intel_sec_edgar_cache ORDER BY ticker")
+    for r in rows:
+        res_id = (r.get("ticker") or "").strip() or "blank-ticker"
+        if not (r.get("cik") or "").strip() or not (r.get("company_name") or "").strip():
+            findings.append({"severity": "medium", "code": "EDGAR_CACHE_MISSING_IDENTITY", "resource": res_id, "detail": "EDGAR cache entry missing cik or company_name."})
+        try:
+            parsed = json.loads(r.get("recent_filings_json") or "[]")
+            if not isinstance(parsed, list):
+                findings.append({"severity": "medium", "code": "EDGAR_CACHE_BAD_FILINGS_TYPE", "resource": res_id, "detail": "recent_filings_json is not a JSON list."})
+        except Exception:
+            findings.append({"severity": "high", "code": "EDGAR_CACHE_CORRUPT_JSON", "resource": res_id, "detail": "recent_filings_json failed JSON parsing."})
+        if not (r.get("fetched_ts") or "").strip():
+            findings.append({"severity": "low", "code": "EDGAR_CACHE_NO_FETCHED_TS", "resource": res_id, "detail": "EDGAR cache entry missing fetched_ts."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 8 * sum(1 for f in findings if f["severity"] == "medium") - 3 * sum(1 for f in findings if f["severity"] == "low"))
+    return {
+        "pillar": "server_intel_sec_edgar_cache",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_tickers": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-intel-sec-edgar-cache-audit")
+async def api_server_intel_sec_edgar_cache_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_intel_sec_edgar_cache()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server SEC EDGAR Cache Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_intel_toptier_agencies_cache() -> dict:
+    """Pillar 593: USAspending Toptier Agency Budget Cache Bounds & Provenance Audit."""
+    findings = []
+    rows = _q580("SELECT toptier_code, agency_name, budget_authority_amount, outlay_amount, percentage_of_total_budget, fetched_ts FROM intel_toptier_agencies_cache ORDER BY toptier_code")
+    for r in rows:
+        res_id = (r.get("toptier_code") or "").strip() or "blank-code"
+        if not (r.get("agency_name") or "").strip():
+            findings.append({"severity": "medium", "code": "AGENCY_CACHE_NO_NAME", "resource": res_id, "detail": "Toptier agency cache row missing agency_name."})
+        for col in ("budget_authority_amount", "outlay_amount", "percentage_of_total_budget"):
+            v = r.get(col)
+            if v is not None and v < 0:
+                findings.append({"severity": "high", "code": "AGENCY_CACHE_NEG_METRIC", "resource": res_id, "detail": f"Toptier agency cache has negative {col}={v}."})
+        if not (r.get("fetched_ts") or "").strip():
+            findings.append({"severity": "low", "code": "AGENCY_CACHE_NO_FETCHED_TS", "resource": res_id, "detail": "Toptier agency cache row missing fetched_ts."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 8 * sum(1 for f in findings if f["severity"] == "medium") - 3 * sum(1 for f in findings if f["severity"] == "low"))
+    return {
+        "pillar": "server_intel_toptier_agencies_cache",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_agencies": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-intel-toptier-agencies-cache-audit")
+async def api_server_intel_toptier_agencies_cache_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_intel_toptier_agencies_cache()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Toptier Agencies Cache Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_intel_watch() -> dict:
+    """Pillar 594: Intelligence Watchlist Target Reference & Ownership Audit."""
+    findings = []
+    rows = _q580("SELECT id, kind, ref, owner, created_ts FROM intel_watch ORDER BY id")
+    for r in rows:
+        res_id = f"intel-watch-{r.get('id')}"
+        if not (r.get("kind") or "").strip() or not (r.get("ref") or "").strip():
+            findings.append({"severity": "high", "code": "INTEL_WATCH_BLANK_TARGET", "resource": res_id, "detail": "Watchlist entry missing kind or ref."})
+        if not (r.get("owner") or "").strip():
+            findings.append({"severity": "medium", "code": "INTEL_WATCH_NO_OWNER", "resource": res_id, "detail": "Watchlist entry missing owner attribution."})
+        if not (r.get("created_ts") or "").strip():
+            findings.append({"severity": "low", "code": "INTEL_WATCH_NO_TS", "resource": res_id, "detail": "Watchlist entry missing created_ts."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 8 * sum(1 for f in findings if f["severity"] == "medium") - 3 * sum(1 for f in findings if f["severity"] == "low"))
+    return {
+        "pillar": "server_intel_watch",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_watches": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-intel-watch-audit")
+async def api_server_intel_watch_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_intel_watch()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Intel Watchlist Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ipam_dhcp_leases() -> dict:
+    """Pillar 595: IPAM DHCP Lease MAC Binding, State & Provenance Audit."""
+    findings = []
+    rows = _q580("SELECT ip, vrf, mac, state, source, imported FROM ipam_dhcp_leases ORDER BY ip, vrf")
+    valid_states = {"active", "free", "expired", "reserved", "abandoned", "static"}
+    for r in rows:
+        ip = (r.get("ip") or "").strip()
+        res_id = f"{ip or 'blank'}/{(r.get('vrf') or 'global').strip()}"
+        if not ip or not (r.get("mac") or "").strip():
+            findings.append({"severity": "high", "code": "DHCP_LEASE_MISSING_BINDING", "resource": res_id, "detail": "DHCP lease missing IP or MAC binding."})
+        st = (r.get("state") or "").strip().lower()
+        if st and st not in valid_states:
+            findings.append({"severity": "medium", "code": "DHCP_LEASE_BAD_STATE", "resource": res_id, "detail": f"Unrecognized DHCP lease state '{st}'."})
+        if not (r.get("source") or "").strip() or not (r.get("imported") or "").strip():
+            findings.append({"severity": "low", "code": "DHCP_LEASE_NO_PROVENANCE", "resource": res_id, "detail": "DHCP lease missing source or imported timestamp."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 8 * sum(1 for f in findings if f["severity"] == "medium") - 3 * sum(1 for f in findings if f["severity"] == "low"))
+    return {
+        "pillar": "server_ipam_dhcp_leases",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_leases": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-ipam-dhcp-leases-audit")
+async def api_server_ipam_dhcp_leases_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ipam_dhcp_leases()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server IPAM DHCP Leases Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ipam_dhcp_scopes() -> dict:
+    """Pillar 596: IPAM DHCP Scope Bounds, Subnet Linkage & Server Attribution Audit."""
+    findings = []
+    rows = _q580("SELECT id, subnet_id, start_ip, end_ip, server, name FROM ipam_dhcp_scopes ORDER BY id")
+    for r in rows:
+        res_id = f"dhcp-scope-{r.get('id')}"
+        if not r.get("subnet_id"):
+            findings.append({"severity": "high", "code": "DHCP_SCOPE_ORPHAN_SUBNET", "resource": res_id, "detail": "DHCP scope is missing subnet_id."})
+        if not (r.get("start_ip") or "").strip() or not (r.get("end_ip") or "").strip():
+            findings.append({"severity": "high", "code": "DHCP_SCOPE_MISSING_BOUNDS", "resource": res_id, "detail": "DHCP scope missing start_ip or end_ip."})
+        if not (r.get("server") or "").strip() or not (r.get("name") or "").strip():
+            findings.append({"severity": "low", "code": "DHCP_SCOPE_NO_META", "resource": res_id, "detail": "DHCP scope missing server or name."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 8 * sum(1 for f in findings if f["severity"] == "medium") - 3 * sum(1 for f in findings if f["severity"] == "low"))
+    return {
+        "pillar": "server_ipam_dhcp_scopes",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_scopes": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-ipam-dhcp-scopes-audit")
+async def api_server_ipam_dhcp_scopes_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ipam_dhcp_scopes()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server IPAM DHCP Scopes Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_itential_replays() -> dict:
+    """Pillar 597: Itential Webhook Replay-Protection Digest & Timestamp Hygiene Audit."""
+    findings = []
+    rows = _q580("SELECT org_id, sig_hash, idem_key, ts FROM itential_replays ORDER BY org_id, sig_hash")
+    for r in rows:
+        sh = (r.get("sig_hash") or "").strip()
+        res_id = f"org-{r.get('org_id')}/{sh[:12] or 'blank'}"
+        if not sh:
+            findings.append({"severity": "high", "code": "ITENTIAL_REPLAY_BLANK_SIG", "resource": res_id, "detail": "Itential replay entry has blank sig_hash."})
+        ts = r.get("ts")
+        if ts is None or ts <= 0:
+            findings.append({"severity": "high", "code": "ITENTIAL_REPLAY_BAD_TS", "resource": res_id, "detail": f"Itential replay entry has non-positive ts={ts}."})
+        if not (r.get("idem_key") or "").strip():
+            findings.append({"severity": "low", "code": "ITENTIAL_REPLAY_NO_IDEM_KEY", "resource": res_id, "detail": "Itential replay entry missing idem_key."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 8 * sum(1 for f in findings if f["severity"] == "medium") - 3 * sum(1 for f in findings if f["severity"] == "low"))
+    return {
+        "pillar": "server_itential_replays",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_replays": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-itential-replays-audit")
+async def api_server_itential_replays_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_itential_replays()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Itential Replay Protection Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_itil_iso20k_assessments() -> dict:
+    """Pillar 598: ITIL / ISO 20000 Service Management Assessment Ownership & Trail Audit."""
+    findings = []
+    rows = _q580("SELECT id, framework, item_code, owner_group, updated_by, updated_at FROM itil_iso20k_assessments ORDER BY id")
+    for r in rows:
+        fw = (r.get("framework") or "").strip()
+        ic = (r.get("item_code") or "").strip()
+        res_id = f"{fw or 'blank'}/{ic or 'blank'}"
+        if not fw or not ic:
+            findings.append({"severity": "high", "code": "ISO20K_BLANK_REF", "resource": res_id, "detail": "ITIL/ISO20k assessment missing framework or item_code."})
+        if not (r.get("owner_group") or "").strip():
+            findings.append({"severity": "medium", "code": "ISO20K_NO_OWNER_GROUP", "resource": res_id, "detail": "ITIL/ISO20k assessment missing owner_group."})
+        if not (r.get("updated_by") or "").strip() or not (r.get("updated_at") or "").strip():
+            findings.append({"severity": "low", "code": "ISO20K_NO_AUDIT_TRAIL", "resource": res_id, "detail": "ITIL/ISO20k assessment missing updated_by or updated_at."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 8 * sum(1 for f in findings if f["severity"] == "medium") - 3 * sum(1 for f in findings if f["severity"] == "low"))
+    return {
+        "pillar": "server_itil_iso20k_assessments",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_assessments": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-itil-iso20k-assessments-audit")
+async def api_server_itil_iso20k_assessments_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_itil_iso20k_assessments()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server ITIL ISO20k Assessments Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_itsm_events() -> dict:
+    """Pillar 599: ITSM Ticket/Change Event Audit Trail Completeness & Actor Attribution Audit."""
+    findings = []
+    rows = _q580("SELECT id, kind, ref_id, ts, actor, field FROM itsm_events ORDER BY id")
+    for r in rows:
+        res_id = f"itsm-event-{r.get('id')}"
+        if not (r.get("kind") or "").strip() or not (r.get("ts") or "").strip():
+            findings.append({"severity": "high", "code": "ITSM_EVENT_MISSING_CORE", "resource": res_id, "detail": "ITSM event missing kind or timestamp."})
+        if not (r.get("actor") or "").strip():
+            findings.append({"severity": "medium", "code": "ITSM_EVENT_NO_ACTOR", "resource": res_id, "detail": "ITSM event missing actor attribution."})
+        if not (r.get("field") or "").strip():
+            findings.append({"severity": "low", "code": "ITSM_EVENT_NO_FIELD", "resource": res_id, "detail": "ITSM event missing changed field name."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 8 * sum(1 for f in findings if f["severity"] == "medium") - 3 * sum(1 for f in findings if f["severity"] == "low"))
+    return {
+        "pillar": "server_itsm_events",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_events": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-itsm-events-audit")
+async def api_server_itsm_events_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_itsm_events()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server ITSM Events Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_itsm_seq() -> dict:
+    """Pillar 600: ITSM Ticket Sequence Counter Monotonicity & Prefix Audit (600-Pillar Landmark)."""
+    findings = []
+    rows = _q580("SELECT prefix, n FROM itsm_seq ORDER BY prefix")
+    for r in rows:
+        prefix = (r.get("prefix") or "").strip()
+        n = r.get("n")
+        res_id = prefix or "blank-prefix"
+        if not prefix:
+            findings.append({"severity": "high", "code": "ITSM_SEQ_BLANK_PREFIX", "resource": res_id, "detail": "ITSM sequence counter has blank prefix."})
+        if n is None or n < 0:
+            findings.append({"severity": "high", "code": "ITSM_SEQ_NEG_COUNTER", "resource": res_id, "detail": f"ITSM sequence counter has negative value n={n}."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high"))
+    return {
+        "pillar": "server_itsm_seq",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_sequences": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-itsm-seq-audit")
+async def api_server_itsm_seq_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_itsm_seq()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server ITSM Sequence Counter Audit", data), media_type="text/markdown")
     return JSONResponse(data)

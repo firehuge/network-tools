@@ -641,6 +641,7 @@ def migrate():
         c.executescript(CLOUD_CSPM_ACCOUNTS_SCHEMA)
         c.executescript(RANSOMWARE_CLEANROOM_VAULTS_SCHEMA)
         c.executescript(IOT_EDGE_DEVICE_FLEETS_SCHEMA)
+        c.executescript(CSCRM_HARDWARE_LOTS_SCHEMA)
 
 
 # ---------------- access ----------------
@@ -40772,5 +40773,363 @@ def api_contracts_iot_edge_firmware_sb327_cra_audit(request: Request):
             render_iot_edge_firmware_sb327_cra_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-iot-edge-firmware-sb327-cra-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+
+# ---------------- v19.70 enterprise hardware and ICT supply-chain risk management auditor (C-SCRM, NDAA Sec. 889, DFARS 252.246-7007 counterfeit parts, FIPS 140-3 hardware root of trust) ----------------
+
+CSCRM_HARDWARE_LOTS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_cscrm_hardware_lots (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    lot_code TEXT NOT NULL,
+    lot_name TEXT NOT NULL,
+    hardware_category TEXT NOT NULL,
+    business_unit TEXT NOT NULL,
+    regime TEXT NOT NULL,
+    unit_count INTEGER NOT NULL DEFAULT 0,
+    authorized_distributor_verified INTEGER NOT NULL DEFAULT 0,
+    ndaa889_prohibited_oem_count INTEGER NOT NULL DEFAULT 0,
+    hbom_attested_pct REAL NOT NULL DEFAULT 0.0,
+    hw_rot_attestation_pct REAL NOT NULL DEFAULT 0.0,
+    tamper_seal_chain_verified INTEGER NOT NULL DEFAULT 0,
+    counterfeit_test_passed INTEGER NOT NULL DEFAULT 0,
+    gidep_open_alerts INTEGER NOT NULL DEFAULT 0,
+    last_provenance_audit_date TEXT,
+    owner_team TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(org_id, lot_code)
+);
+"""
+
+
+CSCRM_HARDWARE_CATEGORIES = ("datacenter_server", "network_appliance", "crypto_hsm", "endpoint_workstation", "edge_sensor")
+
+
+CSCRM_REGIMES = ("federal_dfars_ndaa889", "enterprise_nist_161", "critical_infra", "commercial_soc2")
+
+
+CSCRM_VERDICTS = ("fail", "warn", "pass")
+
+
+CSCRM_HBOM_FAIL_PCT = 80.0
+
+
+CSCRM_ROT_FAIL_PCT = 85.0
+
+
+CSCRM_ATTEST_TARGET_PCT = 95.0
+
+
+CSCRM_AUDIT_WARN_DAYS = 90
+
+
+CSCRM_AUDIT_FAIL_DAYS = 180
+
+
+CSCRM_CROSSWALK = [
+    "NIST-SP-800-161r1-SR-3",
+    "NIST-SP-800-161r1-SR-6",
+    "NIST-SP-800-161r1-SR-9",
+    "NIST-SP-800-161r1-SR-11",
+    "DFARS-252.246-7007",
+    "NDAA-SEC-889",
+    "SAE-AS5553",
+    "FIPS-140-3",
+]
+
+
+def ensure_cscrm_hardware_lots_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(CSCRM_HARDWARE_LOTS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _cscrm_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def _cscrm_float(v, default: float = 0.0) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def _cscrm_only_filter(v) -> bool:
+    return str(v if v is not None else "").strip().lower() in ("1", "true", "yes")
+
+
+def build_cscrm_ndaa889_counterfeit_hw_audit(hardware_category: str = "", business_unit: str = "", regime: str = "",
+                                             status: str = "", authorized_only=None, ndaa889_violation_only=None,
+                                             org_id=None) -> dict:
+    """Audit hardware lots for authorized distribution, NDAA Sec. 889 prohibited OEMs, HBOM and hardware root-of-trust attestation, tamper-seal chain, counterfeit inspection, GIDEP alerts and provenance audit freshness."""
+    ensure_cscrm_hardware_lots_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    category_filter = str(hardware_category or "").strip().lower()
+    if category_filter not in CSCRM_HARDWARE_CATEGORIES:
+        category_filter = ""
+    unit_filter = str(business_unit or "").strip().lower()
+    regime_filter = str(regime or "").strip().lower()
+    if regime_filter not in CSCRM_REGIMES:
+        regime_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in CSCRM_VERDICTS:
+        status_filter = ""
+    authorized_filter = _cscrm_only_filter(authorized_only)
+    ndaa_filter = _cscrm_only_filter(ndaa889_violation_only)
+    org_filter = None if org_id is None or org_id == "" else str(org_id).strip()
+
+    rows = _safe_rows(
+        "SELECT id, org_id, lot_code, lot_name, hardware_category, business_unit, regime, unit_count, "
+        "authorized_distributor_verified, ndaa889_prohibited_oem_count, hbom_attested_pct, hw_rot_attestation_pct, "
+        "tamper_seal_chain_verified, counterfeit_test_passed, gidep_open_alerts, last_provenance_audit_date, "
+        "owner_team, notes "
+        "FROM k_cscrm_hardware_lots ORDER BY lot_code, id"
+    )
+
+    lots: list[dict] = []
+    for r in rows:
+        if org_filter is not None and str(r.get("org_id")).strip() != org_filter:
+            continue
+        code = str(r.get("lot_code") or "").strip()
+        name = str(r.get("lot_name") or "").strip()
+        label = f"{code} {name}".strip()
+        category = str(r.get("hardware_category") or "").strip().lower()
+        unit = str(r.get("business_unit") or "").strip()
+        lot_regime = str(r.get("regime") or "").strip().lower()
+        units = max(0, _ci_int(r.get("unit_count"), 0))
+        authorized = 1 if _bcp_flag(r.get("authorized_distributor_verified"), 0) else 0
+        ndaa = max(0, _ci_int(r.get("ndaa889_prohibited_oem_count"), 0))
+        hbom = _cscrm_float(r.get("hbom_attested_pct"), 0.0)
+        rot = _cscrm_float(r.get("hw_rot_attestation_pct"), 0.0)
+        tamper = 1 if _bcp_flag(r.get("tamper_seal_chain_verified"), 0) else 0
+        counterfeit = 1 if _bcp_flag(r.get("counterfeit_test_passed"), 0) else 0
+        gidep = max(0, _ci_int(r.get("gidep_open_alerts"), 0))
+
+        audit_raw = str(r.get("last_provenance_audit_date") or "").strip()
+        audit_d = _vt_date(audit_raw)
+        audit_age = (today - audit_d).days if audit_d is not None else None
+
+        fail_gaps: list[str] = []
+        warn_gaps: list[str] = []
+        details: dict[str, str] = {}
+        if ndaa > 0:
+            fail_gaps.append("ndaa889_prohibited_oem_present")
+            details["ndaa889_prohibited_oem_present"] = f"{label}: {ndaa} unit source(s) from an OEM prohibited under NDAA Sec. 889"
+        if not authorized:
+            fail_gaps.append("unauthorized_distributor_channel")
+            details["unauthorized_distributor_channel"] = f"{label}: hardware was not procured through an authorized distributor or OEM channel"
+        if not counterfeit:
+            fail_gaps.append("counterfeit_inspection_failed")
+            details["counterfeit_inspection_failed"] = f"{label}: counterfeit-parts inspection and testing has not passed"
+        if gidep > 0:
+            fail_gaps.append("gidep_alerts_unresolved")
+            details["gidep_alerts_unresolved"] = f"{label}: {gidep} GIDEP alert(s) remain open"
+        if not tamper:
+            fail_gaps.append("tamper_chain_unverified")
+            details["tamper_chain_unverified"] = f"{label}: tamper-evident seal chain of custody is not verified"
+        if hbom < CSCRM_HBOM_FAIL_PCT:
+            fail_gaps.append("hbom_attestation_critical")
+            details["hbom_attestation_critical"] = f"{label}: hardware bill of materials attestation {hbom}% is below 80%"
+        elif hbom < CSCRM_ATTEST_TARGET_PCT:
+            warn_gaps.append("hbom_attestation_partial")
+            details["hbom_attestation_partial"] = f"{label}: hardware bill of materials attestation {hbom}% is below the 95% target"
+        if rot < CSCRM_ROT_FAIL_PCT:
+            fail_gaps.append("hw_rot_attestation_critical")
+            details["hw_rot_attestation_critical"] = f"{label}: hardware root-of-trust attestation {rot}% is below 85%"
+        elif rot < CSCRM_ATTEST_TARGET_PCT:
+            warn_gaps.append("hw_rot_attestation_partial")
+            details["hw_rot_attestation_partial"] = f"{label}: hardware root-of-trust attestation {rot}% is below the 95% target"
+        if audit_age is None:
+            fail_gaps.append("provenance_audit_overdue")
+            details["provenance_audit_overdue"] = f"{label}: no provenance audit date is recorded"
+        elif audit_age > CSCRM_AUDIT_FAIL_DAYS:
+            fail_gaps.append("provenance_audit_overdue")
+            details["provenance_audit_overdue"] = f"{label}: last provenance audit was {audit_age} day(s) ago, more than 180 days"
+        elif audit_age > CSCRM_AUDIT_WARN_DAYS:
+            warn_gaps.append("provenance_audit_aging")
+            details["provenance_audit_aging"] = f"{label}: last provenance audit was {audit_age} day(s) ago, more than 90 days"
+
+        if fail_gaps:
+            verdict = "fail"
+        elif warn_gaps:
+            verdict = "warn"
+        else:
+            verdict = "pass"
+        gaps = fail_gaps + warn_gaps
+        findings = [{"severity": "critical", "code": g, "detail": details[g]} for g in fail_gaps]
+        findings += [{"severity": "medium", "code": g, "detail": details[g]} for g in warn_gaps]
+
+        lots.append({
+            "lot_id": int(r["id"]), "org_id": r.get("org_id"),
+            "lot_code": code, "lot_name": name,
+            "hardware_category": category,
+            "business_unit": unit,
+            "regime": lot_regime,
+            "unit_count": units,
+            "authorized_distributor_verified": authorized,
+            "ndaa889_prohibited_oem_count": ndaa,
+            "hbom_attested_pct": hbom,
+            "hw_rot_attestation_pct": rot,
+            "tamper_seal_chain_verified": tamper,
+            "counterfeit_test_passed": counterfeit,
+            "gidep_open_alerts": gidep,
+            "last_provenance_audit_date": audit_raw or None,
+            "audit_age_days": audit_age,
+            "owner_team": str(r.get("owner_team") or ""),
+            "status": verdict,
+            "verdict": verdict,
+            "gaps": gaps,
+            "fail_gaps": fail_gaps,
+            "warn_gaps": warn_gaps,
+            "findings": findings,
+            "notes": str(r.get("notes") or ""),
+        })
+
+    if category_filter:
+        lots = [x for x in lots if x["hardware_category"] == category_filter]
+    if unit_filter:
+        lots = [x for x in lots if x["business_unit"].lower() == unit_filter]
+    if regime_filter:
+        lots = [x for x in lots if x["regime"] == regime_filter]
+    if status_filter:
+        lots = [x for x in lots if x["status"] == status_filter]
+    if authorized_filter:
+        lots = [x for x in lots if x["authorized_distributor_verified"] == 1]
+    if ndaa_filter:
+        lots = [x for x in lots if x["ndaa889_prohibited_oem_count"] > 0]
+
+    n = len(lots)
+    pass_n = sum(1 for x in lots if x["status"] == "pass")
+    warn_n = sum(1 for x in lots if x["status"] == "warn")
+    fail_n = sum(1 for x in lots if x["status"] == "fail")
+    if fail_n:
+        overall = "fail"
+    elif warn_n:
+        overall = "warn"
+    else:
+        overall = "pass"
+    summary = {
+        "total_lots": n,
+        "total_units": sum(x["unit_count"] for x in lots),
+        "pass_count": pass_n,
+        "warn_count": warn_n,
+        "fail_count": fail_n,
+        "ndaa889_violation_lots": sum(1 for x in lots if x["ndaa889_prohibited_oem_count"] > 0),
+        "total_ndaa889_prohibited_oems": sum(x["ndaa889_prohibited_oem_count"] for x in lots),
+        "total_gidep_open_alerts": sum(x["gidep_open_alerts"] for x in lots),
+        "unauthorized_channel_lots": sum(1 for x in lots if x["authorized_distributor_verified"] != 1),
+        "counterfeit_failed_lots": sum(1 for x in lots if x["counterfeit_test_passed"] != 1),
+        "tamper_unverified_lots": sum(1 for x in lots if x["tamper_seal_chain_verified"] != 1),
+        "avg_hbom_attested_pct": round(sum(x["hbom_attested_pct"] for x in lots) / n, 1) if n else 0.0,
+        "avg_hw_rot_attestation_pct": round(sum(x["hw_rot_attestation_pct"] for x in lots) / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "compliance_crosswalk": list(CSCRM_CROSSWALK),
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "hardware_category": category_filter or None,
+            "business_unit": unit_filter or None,
+            "regime": regime_filter or None,
+            "status": status_filter or None,
+            "authorized_only": True if authorized_filter else None,
+            "ndaa889_violation_only": True if ndaa_filter else None,
+        },
+        "summary": summary,
+        "lots": lots,
+        "crosswalk": list(CSCRM_CROSSWALK),
+        "crosswalk_ids": list(CSCRM_CROSSWALK),
+        "compliance_crosswalk": list(CSCRM_CROSSWALK),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "status is fail when any NDAA Sec. 889 prohibited OEM is present, the distributor channel is not authorized, counterfeit inspection has not passed, GIDEP alerts are open, the tamper-seal chain is not verified, HBOM attestation is below 80%, hardware root-of-trust attestation is below 85%, or the last provenance audit date is missing or more than 180 days old",
+            "status is warn when not fail and HBOM attestation is below 95%, hardware root-of-trust attestation is below 95%, or the last provenance audit is more than 90 and at most 180 days old; otherwise pass",
+            "warn gap flags are still recorded on a lot whose status is fail",
+            "averages are the unweighted mean across the lots returned",
+            "overall_status is fail when any lot fails, warn when none fail and any lot warns, otherwise pass",
+            "crosswalk identifiers only; no licensed standard text is stored",
+        ],
+    }
+
+
+def render_cscrm_ndaa889_counterfeit_hw_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _cscrm_md
+    dv = lambda v: v if v is not None and v != "" else "-"
+    lines = [
+        "# Enterprise Hardware & ICT Supply-Chain Risk Management (C-SCRM / NDAA Sec. 889 / Counterfeit Parts) Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Lots audited: {s['total_lots']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Overall status: {s['overall_status']}",
+        f"- Total units: {s['total_units']}",
+        f"- Lots with NDAA Sec. 889 prohibited OEMs: {s['ndaa889_violation_lots']}",
+        f"- NDAA Sec. 889 prohibited OEM sources: {s['total_ndaa889_prohibited_oems']}",
+        f"- Open GIDEP alerts: {s['total_gidep_open_alerts']}",
+        f"- Lots from an unauthorized channel: {s['unauthorized_channel_lots']}",
+        f"- Lots failing counterfeit inspection: {s['counterfeit_failed_lots']}",
+        f"- Lots with an unverified tamper-seal chain: {s['tamper_unverified_lots']}",
+        f"- Average HBOM attestation: {s['avg_hbom_attested_pct']}%",
+        f"- Average hardware root-of-trust attestation: {s['avg_hw_rot_attestation_pct']}%",
+        "",
+        "## Lots",
+        "",
+        "| Lot | Name | Category | Business unit | Regime | Units | Authorized | NDAA 889 OEMs | HBOM % | HW RoT % | Tamper chain | Counterfeit test | GIDEP alerts | Last provenance audit | Audit age (days) | Status | Gaps |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+    for x in rep["lots"]:
+        lines.append(
+            f"| {md(x['lot_code'])} | {md(x['lot_name'])} | {md(x['hardware_category'])} | {md(x['business_unit'])} | "
+            f"{md(x['regime'])} | {x['unit_count']} | {x['authorized_distributor_verified']} | {x['ndaa889_prohibited_oem_count']} | "
+            f"{x['hbom_attested_pct']} | {x['hw_rot_attestation_pct']} | {x['tamper_seal_chain_verified']} | "
+            f"{x['counterfeit_test_passed']} | {x['gidep_open_alerts']} | {dv(x['last_provenance_audit_date'])} | "
+            f"{dv(x['audit_age_days'])} | {x['status']} | {md(', '.join(x['gaps'])) or '-'} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["lots"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['lot_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings. Lots meet the audited authorized distributor, NDAA Sec. 889 prohibited OEM, counterfeit inspection, GIDEP alert, tamper-seal chain, HBOM attestation, hardware root-of-trust attestation and provenance audit freshness checks.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/cscrm-ndaa889-counterfeit-hw-audit")
+def api_contracts_cscrm_ndaa889_counterfeit_hw_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    fmt = str(p.get("format") or "json").strip().lower()
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    rep = build_cscrm_ndaa889_counterfeit_hw_audit(
+        hardware_category=p.get("hardware_category") or "", business_unit=p.get("business_unit") or "",
+        regime=p.get("regime") or "", status=p.get("status") or "",
+        authorized_only=p.get("authorized_only"),
+        ndaa889_violation_only=p.get("ndaa889_violation_only"),
+        org_id=org_id,
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_cscrm_ndaa889_counterfeit_hw_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-cscrm-ndaa889-counterfeit-hw-audit.md"'},
         )
     return JSONResponse(rep)

@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 20.4.0-beta.1 (2026-12-25) — 700 Combined Posture (600 Server + 100 Network), C-SCRM / NDAA Sec. 889 Hardware Provenance & GUE/OTV/LSRR/DSCP Suite
+
+### Highlights
+- **Enterprise Server Posture 600-Pillar Landmark (`v2030-server-posture-600p-milestone`):**
+  - Added Server Posture Pillars 591–600, advancing MMIT to **700 Combined Posture Domains & Pillars (600 Server + 100 Network)**.
+- **C-SCRM / NDAA Sec. 889 / DFARS 252.246-7007 Counterfeit-Hardware & Provenance Auditor (`v1970-cscrm-ndaa889-counterfeit-hw-audit`):**
+  - Added `GET /api/v1/contracts/cscrm-ndaa889-counterfeit-hw-audit` auditing NIST SP 800-161r1 C-SCRM, NDAA Sec. 889 prohibited OEMs, authorized-distributor provenance, GIDEP alerts, HBOM, and FIPS 140-3 Hardware Root-of-Trust (`k_cscrm_hardware_lots`).
+- **GUE/FOU, OTV/FabricPath, LSRR/RH0/ICMP & QoS DSCP Trust-Boundary Suite (`v2040-fw-gue-otv-lsrr-dscp-suite`, `FWV96A`–`FWV96D`):**
+  - Added four enterprise network/firewall auditors covering GUE & FOU (RFC 8086), OTV & FabricPath AED/IS-IS, IPv4 LSRR/SSRR (RFC 7126) / IPv6 RH0 (RFC 5095) & ICMP Redirect/Timestamp, and QoS DSCP trust-boundary / CS6-EF starvation guard.
+
 ## 20.3.0-beta.1 (2026-12-25) — 690 Combined Posture (590 Server + 100 Network), IoT/Edge SB-327/CRA Firmware Auditor & OSPF-TE/DCCP/MVR/MIPv4 Suite
 
 ### Highlights
