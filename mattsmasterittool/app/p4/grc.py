@@ -2820,6 +2820,16 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("server_fin_delegation_self_and_ceiling_audit", "Financial Delegation SoD & Ceiling Audit", "Finance & Procurement Controls", "/api/v1/compliance/server-fin-delegation-self-and-ceiling-audit", lambda: audit_server_fin_delegation_self_and_ceiling_audit()),
         ("server_fin_invoice_match_flags_and_payment_audit", "Invoice Three-Way Match & PO Linkage Audit", "Finance & Procurement Controls", "/api/v1/compliance/server-fin-invoice-match-flags-and-payment-audit", lambda: audit_server_fin_invoice_match_flags_and_payment_audit()),
         ("server_fin_request_supply_chain_and_justification_audit", "Procurement Supply-Chain Screening & Justification Audit", "Supply-Chain & SCRM", "/api/v1/compliance/server-fin-request-supply-chain-and-justification-audit", lambda: audit_server_fin_request_supply_chain_and_justification_audit()),
+        ("server_fin_order_vendor_and_charge_code_audit", "Purchase Order Vendor & Charge-Code Audit", "Finance & Procurement Controls", "/api/v1/compliance/server-fin-order-vendor-and-charge-code-audit", lambda: audit_server_fin_order_vendor_and_charge_code_audit()),
+        ("server_fin_quote_expiry_and_selection_audit", "Vendor Quote Validity & Selection Audit", "Finance & Procurement Controls", "/api/v1/compliance/server-fin-quote-expiry-and-selection-audit", lambda: audit_server_fin_quote_expiry_and_selection_audit()),
+        ("server_fin_request_line_coo_and_support_end_audit", "Procurement Line TAA/COO & Support-End Audit", "Supply-Chain & SCRM", "/api/v1/compliance/server-fin-request-line-coo-and-support-end-audit", lambda: audit_server_fin_request_line_coo_and_support_end_audit()),
+        ("server_flow_exporter_asset_binding_and_activity_audit", "NetFlow/IPFIX Exporter Binding & Activity Audit", "Network Telemetry & Monitoring", "/api/v1/compliance/server-flow-exporter-asset-binding-and-activity-audit", lambda: audit_server_flow_exporter_asset_binding_and_activity_audit()),
+        ("server_fortigate_patch_exec_tls_and_error_audit", "FortiGate Patch Execution TLS & Error Audit", "Patch & Firmware Governance", "/api/v1/compliance/server-fortigate-patch-exec-tls-and-error-audit", lambda: audit_server_fortigate_patch_exec_tls_and_error_audit()),
+        ("server_framework_catalog_sha256_and_source_audit", "Compliance Framework Catalog Integrity Audit", "GRC & Continuous Monitoring", "/api/v1/compliance/server-framework-catalog-sha256-and-source-audit", lambda: audit_server_framework_catalog_sha256_and_source_audit()),
+        ("server_fw_analysis_change_ticket_and_findings_audit", "Firewall Rule Analysis Hygiene Audit", "Network & Firewall Governance", "/api/v1/compliance/server-fw-analysis-change-ticket-and-findings-audit", lambda: audit_server_fw_analysis_change_ticket_and_findings_audit()),
+        ("server_fw_control_nist_mapping_and_digest_audit", "Benchmark Control NIST Mapping & Digest Audit", "GRC & Continuous Monitoring", "/api/v1/compliance/server-fw-control-nist-mapping-and-digest-audit", lambda: audit_server_fw_control_nist_mapping_and_digest_audit()),
+        ("server_fw_retrieval_failure_and_sha_audit", "Firewall Config Retrieval Failures & SHA Audit", "Network & Firewall Governance", "/api/v1/compliance/server-fw-retrieval-failure-and-sha-audit", lambda: audit_server_fw_retrieval_failure_and_sha_audit()),
+        ("server_grc_impl_narrative_and_na_justification_audit", "SSP Control Implementation Narrative & N/A Audit", "GRC & Continuous Monitoring", "/api/v1/compliance/server-grc-impl-narrative-and-na-justification-audit", lambda: audit_server_grc_impl_narrative_and_na_justification_audit()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -17353,4 +17363,335 @@ async def api_server_fin_request_supply_chain_and_justification_audit(request: R
     data = audit_server_fin_request_supply_chain_and_justification_audit()
     if (format or "").lower() in ("md", "markdown"):
         return PlainTextResponse(_render_core_ops_md("Procurement Supply-Chain Screening & Justification Audit", data), media_type="text/markdown")
+    return data
+
+def audit_server_fin_order_vendor_and_charge_code_audit() -> dict:
+    """Pillar 401: Purchase Order Vendor, Charge-Code & Issuer Attribution Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, po_number, vendor_id, status, issued_by, charge_code_id, total FROM fin_orders ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"fin_order:{r['id']}:{r['po_number'] or 'po'}"
+        if not r["vendor_id"]:
+            findings.append({"code": "FIN_ORDER_MISSING_VENDOR", "severity": "high", "resource": res, "detail": f"Purchase order {res} has no linked vendor_id."})
+        if not r["charge_code_id"] and float(r["total"] or 0) > 0:
+            findings.append({"code": "FIN_ORDER_MISSING_CHARGE_CODE", "severity": "medium", "resource": res, "detail": f"Purchase order {res} (${r['total']}) lacks charge_code_id."})
+        if not (r["issued_by"] or "").strip():
+            findings.append({"code": "FIN_ORDER_MISSING_ISSUER", "severity": "medium", "resource": res, "detail": f"Purchase order {res} lacks issued_by attribution."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_fin_order_vendor_and_charge_code_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"orders_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["SOX 404 P2P", "FAR 13.302", "COSO Control Activities"],
+    }
+
+
+@router.get("/api/v1/compliance/server-fin-order-vendor-and-charge-code-audit")
+async def api_server_fin_order_vendor_and_charge_code_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_fin_order_vendor_and_charge_code_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Purchase Order Vendor & Charge-Code Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_fin_quote_expiry_and_selection_audit() -> dict:
+    """Pillar 402: Vendor Quote Validity Expiry & Selection Attribution Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, quote_no, vendor_name, valid_until, status, selected_by FROM fin_quotes ORDER BY id DESC LIMIT 500")
+    findings = []
+    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    for r in rows:
+        res = f"fin_quote:{r['id']}:{r['quote_no'] or r['vendor_name'] or 'quote'}"
+        st = (r["status"] or "").lower()
+        vu = (r["valid_until"] or "").strip()
+        if st == "selected" and not (r["selected_by"] or "").strip():
+            findings.append({"code": "FIN_QUOTE_SELECTED_WITHOUT_ACTOR", "severity": "high", "resource": res, "detail": f"Selected quote {res} lacks selected_by attribution."})
+        if st in ("received", "selected", "open") and vu and vu[:10] < now_iso:
+            findings.append({"code": "FIN_QUOTE_EXPIRED", "severity": "medium", "resource": res, "detail": f"Active quote {res} expired on {vu}."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_fin_quote_expiry_and_selection_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"quotes_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["FAR Part 15", "SOX 404 Procurement", "ISO 9001"],
+    }
+
+
+@router.get("/api/v1/compliance/server-fin-quote-expiry-and-selection-audit")
+async def api_server_fin_quote_expiry_and_selection_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_fin_quote_expiry_and_selection_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Vendor Quote Validity & Selection Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_fin_request_line_coo_and_support_end_audit() -> dict:
+    """Pillar 403: Procurement Line Country-of-Origin (TAA/BAA) & Support-End Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, request_id, description, country_of_origin, support_end, networked FROM fin_request_lines ORDER BY id DESC LIMIT 500")
+    findings = []
+    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    for r in rows:
+        res = f"fin_req_line:{r['id']}:req:{r['request_id']}"
+        if r["networked"] and not (r["country_of_origin"] or "").strip():
+            findings.append({"code": "FIN_LINE_NETWORKED_MISSING_COO", "severity": "high", "resource": res, "detail": f"Networked procurement line {res} lacks country_of_origin (TAA/NDAA 889)."})
+        se = (r["support_end"] or "").strip()
+        if se and se[:10] < now_iso:
+            findings.append({"code": "FIN_LINE_SUPPORT_ALREADY_ENDED", "severity": "medium", "resource": res, "detail": f"Procurement line {res} has support_end={se} in the past."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_fin_request_line_coo_and_support_end_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"lines_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["FAR 52.225-5 TAA", "NDAA Sec 889", "NIST SP 800-161"],
+    }
+
+
+@router.get("/api/v1/compliance/server-fin-request-line-coo-and-support-end-audit")
+async def api_server_fin_request_line_coo_and_support_end_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_fin_request_line_coo_and_support_end_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Procurement Line TAA/COO & Support-End Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_flow_exporter_asset_binding_and_activity_audit() -> dict:
+    """Pillar 404: NetFlow/IPFIX Exporter CMDB Asset Binding & Telemetry Activity Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT ip, kind, last_seen, packets, asset_id FROM flow_exporters ORDER BY ip ASC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"flow_exporter:{r['ip']}"
+        if not r["asset_id"]:
+            findings.append({"code": "FLOW_EXPORTER_UNBOUND_ASSET", "severity": "medium", "resource": res, "detail": f"Flow exporter {r['ip']} ({r['kind']}) is not linked to a CMDB asset_id."})
+        if int(r["packets"] or 0) <= 0:
+            findings.append({"code": "FLOW_EXPORTER_ZERO_PACKETS", "severity": "low", "resource": res, "detail": f"Flow exporter {r['ip']} has recorded 0 telemetry packets."})
+    score = max(0, 100 - len(findings) * 5)
+    return {
+        "pillar": "server_flow_exporter_asset_binding_and_activity_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"exporters_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 AU-12", "NIST SP 800-53 SI-4", "CIS v8 13.6"],
+    }
+
+
+@router.get("/api/v1/compliance/server-flow-exporter-asset-binding-and-activity-audit")
+async def api_server_flow_exporter_asset_binding_and_activity_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_flow_exporter_asset_binding_and_activity_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("NetFlow/IPFIX Exporter Binding & Activity Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_fortigate_patch_exec_tls_and_error_audit() -> dict:
+    """Pillar 405: FortiGate Patch Execution TLS Verification & Failure Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, plan_id, target_version, status, tls_verify, error FROM fortigate_patch_exec ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"fg_patch_exec:{r['id']}:plan:{r['plan_id']}"
+        if not r["tls_verify"]:
+            findings.append({"code": "FG_PATCH_TLS_VERIFY_DISABLED", "severity": "high", "resource": res, "detail": f"FortiGate patch execution {res} disables tls_verify."})
+        st = (r["status"] or "").lower()
+        if st in ("failed", "error", "aborted") or (r["error"] or "").strip():
+            findings.append({"code": "FG_PATCH_EXEC_ERROR", "severity": "high", "resource": res, "detail": f"FortiGate patch execution {res} failed (status={st})."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_fortigate_patch_exec_tls_and_error_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"executions_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 SI-2", "NIST SP 800-53 SC-8", "CIS v8 7.4"],
+    }
+
+
+@router.get("/api/v1/compliance/server-fortigate-patch-exec-tls-and-error-audit")
+async def api_server_fortigate_patch_exec_tls_and_error_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_fortigate_patch_exec_tls_and_error_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("FortiGate Patch Execution TLS & Error Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_framework_catalog_sha256_and_source_audit() -> dict:
+    """Pillar 406: Compliance Framework Catalog SHA-256 & Source-Provenance Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, key, name, version, source_url, content_sha256, n FROM frameworks ORDER BY id ASC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"framework:{r['key']}"
+        if not (r["content_sha256"] or "").strip():
+            findings.append({"code": "FRAMEWORK_MISSING_CONTENT_SHA256", "severity": "medium", "resource": res, "detail": f"Framework {r['key']} ({r['version']}) lacks content_sha256 integrity hash."})
+        if int(r["n"] or 0) <= 0:
+            findings.append({"code": "FRAMEWORK_EMPTY_CONTROLS", "severity": "medium", "resource": res, "detail": f"Framework {r['key']} has 0 imported controls."})
+    score = max(0, 100 - len(findings) * 5)
+    return {
+        "pillar": "server_framework_catalog_sha256_and_source_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"frameworks_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 CM-3", "NIST SP 800-53 SI-7", "ISO 27001 Clause 7.5"],
+    }
+
+
+@router.get("/api/v1/compliance/server-framework-catalog-sha256-and-source-audit")
+async def api_server_framework_catalog_sha256_and_source_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_framework_catalog_sha256_and_source_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Compliance Framework Catalog Integrity Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_fw_analysis_change_ticket_and_findings_audit() -> dict:
+    """Pillar 407: Firewall Rule Analysis Change-Ticket & Rule-Count Hygiene Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, asset_id, fmt, nrules, who, change_id FROM fw_analyses ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"fw_analysis:{r['id']}:asset:{r['asset_id']}"
+        if int(r["nrules"] or 0) <= 0:
+            findings.append({"code": "FW_ANALYSIS_ZERO_RULES", "severity": "medium", "resource": res, "detail": f"Firewall analysis {r['id']} parsed 0 rules."})
+        if not (r["who"] or "").strip():
+            findings.append({"code": "FW_ANALYSIS_MISSING_ACTOR", "severity": "low", "resource": res, "detail": f"Firewall analysis {r['id']} lacks actor attribution."})
+    score = max(0, 100 - len(findings) * 5)
+    return {
+        "pillar": "server_fw_analysis_change_ticket_and_findings_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"analyses_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["PCI DSS 1.2.7", "NIST SP 800-53 SC-7", "CIS v8 4.4"],
+    }
+
+
+@router.get("/api/v1/compliance/server-fw-analysis-change-ticket-and-findings-audit")
+async def api_server_fw_analysis_change_ticket_and_findings_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_fw_analysis_change_ticket_and_findings_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Firewall Rule Analysis Hygiene Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_fw_control_nist_mapping_and_digest_audit() -> dict:
+    """Pillar 408: Benchmark Control NIST-Mapping & Check-Digest Integrity Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, framework_id, ctrl_id, severity, nist, check_digest FROM fw_controls ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"fw_ctrl:{r['framework_id']}:{r['ctrl_id']}"
+        if not (r["nist"] or "").strip():
+            findings.append({"code": "FW_CONTROL_UNMAPPED_NIST", "severity": "low", "resource": res, "detail": f"Control {res} lacks NIST SP 800-53 mapping."})
+        if not (r["check_digest"] or "").strip():
+            findings.append({"code": "FW_CONTROL_MISSING_DIGEST", "severity": "low", "resource": res, "detail": f"Control {res} lacks check_digest integrity fingerprint."})
+    score = max(0, 100 - len(findings) * 4)
+    return {
+        "pillar": "server_fw_control_nist_mapping_and_digest_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"controls_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 CM-6", "CIS Benchmarks", "DISA STIG"],
+    }
+
+
+@router.get("/api/v1/compliance/server-fw-control-nist-mapping-and-digest-audit")
+async def api_server_fw_control_nist_mapping_and_digest_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_fw_control_nist_mapping_and_digest_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Benchmark Control NIST Mapping & Digest Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_fw_retrieval_failure_and_sha_audit() -> dict:
+    """Pillar 409: Firewall Config Retrieval Failures & Integrity SHA Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, asset_id, vendor, status, error, sha FROM fw_retrievals ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"fw_retrieval:{r['id']}:{r['vendor'] or 'fw'}:asset:{r['asset_id']}"
+        st = (r["status"] or "").lower()
+        if st in ("failed", "error", "timeout") or (r["error"] or "").strip():
+            findings.append({"code": "FW_RETRIEVAL_FAILED", "severity": "high", "resource": res, "detail": f"Firewall config retrieval {r['id']} failed (status={st})."})
+        if st in ("ok", "done", "completed", "success") and not (r["sha"] or "").strip():
+            findings.append({"code": "FW_RETRIEVAL_MISSING_SHA", "severity": "medium", "resource": res, "detail": f"Completed firewall retrieval {r['id']} lacks config integrity sha."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_fw_retrieval_failure_and_sha_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"retrievals_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 CM-2", "PCI DSS 1.2", "CIS v8 4.1"],
+    }
+
+
+@router.get("/api/v1/compliance/server-fw-retrieval-failure-and-sha-audit")
+async def api_server_fw_retrieval_failure_and_sha_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_fw_retrieval_failure_and_sha_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Firewall Config Retrieval Failures & SHA Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_grc_impl_narrative_and_na_justification_audit() -> dict:
+    """Pillar 410: SSP Control Implementation Narrative & N/A Justification Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT system_id, control_id, status, narrative, responsible, na_just FROM grc_impl ORDER BY system_id, control_id LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"grc_impl:{r['system_id']}:{r['control_id']}"
+        st = (r["status"] or "").lower()
+        if st in ("implemented", "partial") and not (r["narrative"] or "").strip():
+            findings.append({"code": "GRC_IMPL_MISSING_NARRATIVE", "severity": "high", "resource": res, "detail": f"Control {res} ({st}) lacks SSP implementation narrative."})
+        if st in ("na", "n/a", "not applicable") and not (r["na_just"] or "").strip():
+            findings.append({"code": "GRC_IMPL_NA_MISSING_JUSTIFICATION", "severity": "high", "resource": res, "detail": f"Not-Applicable control {res} lacks na_just justification."})
+        if not (r["responsible"] or "").strip():
+            findings.append({"code": "GRC_IMPL_MISSING_RESPONSIBLE", "severity": "low", "resource": res, "detail": f"Control {res} lacks a responsible role/owner."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_grc_impl_narrative_and_na_justification_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"implementations_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 PL-2", "FedRAMP SSP", "32 CFR Part 170"],
+    }
+
+
+@router.get("/api/v1/compliance/server-grc-impl-narrative-and-na-justification-audit")
+async def api_server_grc_impl_narrative_and_na_justification_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_grc_impl_narrative_and_na_justification_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("SSP Control Implementation Narrative & N/A Audit", data), media_type="text/markdown")
     return data

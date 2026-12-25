@@ -619,6 +619,9 @@ def migrate():
 
         c.executescript(SOC_SIEM_M2131_PROGRAMS_SCHEMA)
 
+        c.executescript(ZTA_CISA_ZTMM_ENCLAVES_SCHEMA)
+
+
 # ---------------- access ----------------
 def _gate(u):
     if not (R.has_role(u, "Contracts", "Executive") or R.has_role(u, "Finance", "PM")):
@@ -35640,5 +35643,380 @@ def api_contracts_soc_siem_omb_m2131_log_audit(request: Request):
             render_soc_siem_omb_m2131_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-soc-siem-omb-m2131-log-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+
+
+
+# ---------------- v17.90 enterprise Zero Trust Architecture maturity (CISA ZTMM v2.0 / DoD ZT Strategy FY27 / OMB M-22-09), microsegmentation & phishing-resistant FIDO2/PIV enforcement ----------------
+
+ZTA_CISA_ZTMM_ENCLAVES_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_zta_cisa_ztmm_enclaves (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER,
+    enclave_code TEXT NOT NULL,
+    enclave_name TEXT NOT NULL,
+    enclave_owner TEXT,
+    identity_stage TEXT NOT NULL DEFAULT 'traditional',
+    devices_stage TEXT NOT NULL DEFAULT 'traditional',
+    networks_stage TEXT NOT NULL DEFAULT 'traditional',
+    apps_workloads_stage TEXT NOT NULL DEFAULT 'traditional',
+    data_stage TEXT NOT NULL DEFAULT 'traditional',
+    phishing_resistant_mfa_pct REAL NOT NULL DEFAULT 0,
+    device_edr_attestation_pct REAL NOT NULL DEFAULT 0,
+    east_west_microseg_pct REAL NOT NULL DEFAULT 0,
+    tls13_mtls_enforced INTEGER NOT NULL DEFAULT 0,
+    data_at_rest_encrypted_pct REAL NOT NULL DEFAULT 0,
+    token_max_ttl_minutes INTEGER NOT NULL DEFAULT 480,
+    dod_fy27_target_pct REAL NOT NULL DEFAULT 0,
+    last_zt_assessment_date TEXT,
+    open_implicit_trust_exceptions INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'active',
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (org_id, enclave_code)
+);
+"""
+
+
+ZTA_STAGES = ("traditional", "initial", "advanced", "optimal")
+
+
+ZTA_ENCLAVE_STATUSES = ("active", "remediation", "archived")
+
+
+ZTA_PILLAR_COLUMNS = ("identity_stage", "devices_stage", "networks_stage", "apps_workloads_stage", "data_stage")
+
+
+ZTA_ASSESSMENT_MAX_DAYS = 180
+
+
+ZTA_CROSSWALK_IDS = [
+    "CISA-ZTMM-v2.0",
+    "DoD-Zero-Trust-Strategy-FY27",
+    "OMB-M-22-09",
+    "NIST-SP-800-207",
+    "NIST-SP-800-53-AC-2",
+    "NIST-SP-800-53-AC-3",
+    "NIST-SP-800-53-SC-7",
+    "NIST-SP-800-53-SC-8",
+]
+
+
+def ensure_zta_cisa_ztmm_enclaves_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(ZTA_CISA_ZTMM_ENCLAVES_SCHEMA)
+    except Exception:
+        pass
+
+
+def _zta_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def _zta_float(v, default: float = 0.0) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def _zta_stage(v) -> str:
+    s = str(v or "").strip().lower().replace("-", "_").replace(" ", "_")
+    return s if s in ZTA_STAGES else "traditional"
+
+
+def zta_overall_stage(stages) -> str:
+    """Lowest CISA ZTMM v2.0 maturity stage across the five pillars (traditional < initial < advanced < optimal)."""
+    vals = [_zta_stage(s) for s in stages]
+    if not vals:
+        return "traditional"
+    return min(vals, key=ZTA_STAGES.index)
+
+
+def build_zta_cisa_ztmm_dod_m2209_audit(overall_stage: str = "", status: str = "", phishing_mfa_gap=None,
+                                        microseg_gap=None, device_attest_gap=None, dod_fy27_at_risk=None) -> dict:
+    """Audit enterprise Zero Trust enclaves for CISA ZTMM v2.0 maturity across the Identity, Devices, Networks, Applications & Workloads and Data pillars, phishing-resistant FIDO2 / WebAuthn / PIV / CAC MFA, device EDR attestation, east-west microsegmentation, TLS 1.3 mutual TLS, data-at-rest encryption, short-lived tokens, DoD Zero Trust Strategy FY27 Target Level progress, the 180-day Zero Trust assessment cadence and open implicit-trust exceptions."""
+    ensure_zta_cisa_ztmm_enclaves_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    stage_filter = str(overall_stage or "").strip().lower()
+    if stage_filter not in ZTA_STAGES:
+        stage_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in ZTA_ENCLAVE_STATUSES:
+        status_filter = ""
+    mfa_filter = _vt_bool_filter(phishing_mfa_gap)
+    micro_filter = _vt_bool_filter(microseg_gap)
+    attest_filter = _vt_bool_filter(device_attest_gap)
+    dod_filter = _vt_bool_filter(dod_fy27_at_risk)
+
+    rows = _safe_rows(
+        "SELECT id, org_id, enclave_code, enclave_name, enclave_owner, identity_stage, devices_stage, "
+        "networks_stage, apps_workloads_stage, data_stage, phishing_resistant_mfa_pct, "
+        "device_edr_attestation_pct, east_west_microseg_pct, tls13_mtls_enforced, data_at_rest_encrypted_pct, "
+        "token_max_ttl_minutes, dod_fy27_target_pct, last_zt_assessment_date, open_implicit_trust_exceptions, "
+        "status, notes, created_at, updated_at "
+        "FROM k_zta_cisa_ztmm_enclaves ORDER BY enclave_code, id"
+    )
+
+    enclaves: list[dict] = []
+    for r in rows:
+        code = str(r.get("enclave_code") or "").strip()
+        name = str(r.get("enclave_name") or "").strip()
+        label = f"{code} {name}".strip()
+        pillars = {k: _zta_stage(r.get(k)) for k in ZTA_PILLAR_COLUMNS}
+        overall = zta_overall_stage(pillars.values())
+        mfa = _zta_float(r.get("phishing_resistant_mfa_pct"))
+        attest = _zta_float(r.get("device_edr_attestation_pct"))
+        micro = _zta_float(r.get("east_west_microseg_pct"))
+        mtls = 1 if _bcp_flag(r.get("tls13_mtls_enforced"), 0) else 0
+        rest = _zta_float(r.get("data_at_rest_encrypted_pct"))
+        ttl = max(0, _ci_int(r.get("token_max_ttl_minutes"), 0))
+        dod = _zta_float(r.get("dod_fy27_target_pct"))
+        exceptions = max(0, _ci_int(r.get("open_implicit_trust_exceptions"), 0))
+        assess_raw = str(r.get("last_zt_assessment_date") or "").strip()
+        assess_d = _vt_date(assess_raw)
+        days_assess = (today - assess_d).days if assess_d is not None else None
+        assess_overdue = days_assess is None or days_assess > ZTA_ASSESSMENT_MAX_DAYS
+
+        found: list[dict] = []
+
+        def add(severity, fcode, crosswalk, detail):
+            found.append({"severity": severity, "code": fcode, "crosswalk_id": crosswalk, "detail": detail})
+
+        if overall == "traditional":
+            add("critical", "zta_overall_stage_traditional", "CISA-ZTMM-v2.0",
+                f"{label}: overall CISA ZTMM v2.0 maturity is Traditional (lowest pillar stage)")
+        if mfa < 90.0:
+            add("critical", "zta_phishing_resistant_mfa_below_90", "OMB-M-22-09",
+                f"{label}: phishing-resistant FIDO2 / WebAuthn / PIV / CAC MFA on {mfa:g}% of users (below 90%)")
+        if attest < 85.0:
+            add("critical", "zta_device_edr_attestation_below_85", "NIST-SP-800-207",
+                f"{label}: device EDR health attestation on {attest:g}% of devices (below 85%)")
+        if micro < 50.0:
+            add("critical", "zta_east_west_microseg_below_50", "NIST-SP-800-53-SC-7",
+                f"{label}: east-west microsegmentation on {micro:g}% of workloads (below 50%)")
+        if mtls == 0:
+            add("critical", "zta_tls13_mtls_not_enforced", "NIST-SP-800-53-SC-8",
+                f"{label}: TLS 1.3 mutual TLS not enforced for service-to-service traffic")
+        if rest < 95.0:
+            add("critical", "zta_data_at_rest_encryption_below_95", "NIST-SP-800-53-SC-8",
+                f"{label}: data at rest encrypted on {rest:g}% of data stores (below 95%)")
+        if ttl > 480:
+            add("critical", "zta_token_ttl_over_480_minutes", "NIST-SP-800-53-AC-3",
+                f"{label}: maximum access token lifetime {ttl} minutes (over 480 minutes)")
+        if dod < 60.0:
+            add("critical", "zta_dod_fy27_target_below_60", "DoD-Zero-Trust-Strategy-FY27",
+                f"{label}: {dod:g}% of DoD Zero Trust FY27 Target Level activities complete (below 60%)")
+        if exceptions > 3:
+            add("critical", "zta_implicit_trust_exceptions_over_3", "NIST-SP-800-53-AC-2",
+                f"{label}: {exceptions} open implicit-trust exceptions (over 3)")
+
+        is_fail = any(f["severity"] == "critical" for f in found)
+        if not is_fail:
+            if overall == "initial":
+                add("high", "zta_overall_stage_initial", "CISA-ZTMM-v2.0",
+                    f"{label}: overall CISA ZTMM v2.0 maturity is Initial (lowest pillar stage)")
+            if 90.0 <= mfa < 100.0:
+                add("high", "zta_phishing_resistant_mfa_below_100", "OMB-M-22-09",
+                    f"{label}: phishing-resistant FIDO2 / WebAuthn / PIV / CAC MFA on {mfa:g}% of users (below 100%)")
+            if 85.0 <= attest < 95.0:
+                add("high", "zta_device_edr_attestation_below_95", "NIST-SP-800-207",
+                    f"{label}: device EDR health attestation on {attest:g}% of devices (below 95%)")
+            if 50.0 <= micro < 80.0:
+                add("high", "zta_east_west_microseg_below_80", "NIST-SP-800-53-SC-7",
+                    f"{label}: east-west microsegmentation on {micro:g}% of workloads (below 80%)")
+            if 60 < ttl <= 480:
+                add("high", "zta_token_ttl_over_60_minutes", "NIST-SP-800-53-AC-3",
+                    f"{label}: maximum access token lifetime {ttl} minutes (over the recommended 60 minutes)")
+            if 60.0 <= dod < 85.0:
+                add("high", "zta_dod_fy27_target_below_85", "DoD-Zero-Trust-Strategy-FY27",
+                    f"{label}: {dod:g}% of DoD Zero Trust FY27 Target Level activities complete (below 85%)")
+            if 0 < exceptions <= 3:
+                add("high", "zta_implicit_trust_exceptions_open", "NIST-SP-800-53-AC-2",
+                    f"{label}: {exceptions} open implicit-trust exception(s)")
+            if assess_overdue:
+                if days_assess is None:
+                    add("high", "zta_assessment_overdue_180d", "CISA-ZTMM-v2.0",
+                        f"{label}: Zero Trust maturity assessment missing or older than 180 days (assessment date missing)")
+                else:
+                    add("high", "zta_assessment_overdue_180d", "CISA-ZTMM-v2.0",
+                        f"{label}: Zero Trust maturity assessment older than 180 days (last held {days_assess} day(s) ago)")
+
+        if is_fail:
+            verdict = "fail"
+        elif found:
+            verdict = "warn"
+        else:
+            verdict = "pass"
+
+        enclaves.append({
+            "enclave_id": int(r["id"]), "org_id": r.get("org_id"),
+            "enclave_code": code, "enclave_name": name,
+            "enclave_owner": str(r.get("enclave_owner") or "").strip(),
+            "identity_stage": pillars["identity_stage"],
+            "devices_stage": pillars["devices_stage"],
+            "networks_stage": pillars["networks_stage"],
+            "apps_workloads_stage": pillars["apps_workloads_stage"],
+            "data_stage": pillars["data_stage"],
+            "overall_stage": overall,
+            "phishing_resistant_mfa_pct": mfa,
+            "device_edr_attestation_pct": attest,
+            "east_west_microseg_pct": micro,
+            "tls13_mtls_enforced": mtls,
+            "data_at_rest_encrypted_pct": rest,
+            "token_max_ttl_minutes": ttl,
+            "dod_fy27_target_pct": dod,
+            "last_zt_assessment_date": assess_raw or None,
+            "days_since_zt_assessment": days_assess,
+            "assessment_overdue": bool(assess_overdue),
+            "open_implicit_trust_exceptions": exceptions,
+            "phishing_mfa_gap": bool(mfa < 100.0),
+            "device_attest_gap": bool(attest < 95.0),
+            "microseg_gap": bool(micro < 80.0),
+            "mtls_gap": bool(mtls == 0),
+            "dod_fy27_at_risk": bool(dod < 85.0),
+            "status": str(r.get("status") or "").strip().lower() or "active",
+            "notes": str(r.get("notes") or ""),
+            "created_at": str(r.get("created_at") or "") or None,
+            "updated_at": str(r.get("updated_at") or "") or None,
+            "verdict": verdict,
+            "findings": found,
+        })
+
+    if stage_filter:
+        enclaves = [x for x in enclaves if x["overall_stage"] == stage_filter]
+    if status_filter:
+        enclaves = [x for x in enclaves if x["status"] == status_filter]
+    if mfa_filter is not None:
+        enclaves = [x for x in enclaves if int(x["phishing_mfa_gap"]) == mfa_filter]
+    if micro_filter is not None:
+        enclaves = [x for x in enclaves if int(x["microseg_gap"]) == micro_filter]
+    if attest_filter is not None:
+        enclaves = [x for x in enclaves if int(x["device_attest_gap"]) == attest_filter]
+    if dod_filter is not None:
+        enclaves = [x for x in enclaves if int(x["dod_fy27_at_risk"]) == dod_filter]
+
+    n = len(enclaves)
+    pass_n = sum(1 for x in enclaves if x["verdict"] == "pass")
+    warn_n = sum(1 for x in enclaves if x["verdict"] == "warn")
+    fail_n = sum(1 for x in enclaves if x["verdict"] == "fail")
+    summary = {
+        "total_enclaves": n,
+        "pass_count": pass_n,
+        "warn_count": warn_n,
+        "fail_count": fail_n,
+        "stage_counts": {st: sum(1 for x in enclaves if x["overall_stage"] == st) for st in ZTA_STAGES},
+        "phishing_mfa_gap_count": sum(1 for x in enclaves if x["phishing_mfa_gap"]),
+        "device_attest_gap_count": sum(1 for x in enclaves if x["device_attest_gap"]),
+        "microseg_gap_count": sum(1 for x in enclaves if x["microseg_gap"]),
+        "mtls_gap_count": sum(1 for x in enclaves if x["mtls_gap"]),
+        "dod_fy27_at_risk_count": sum(1 for x in enclaves if x["dod_fy27_at_risk"]),
+        "assessment_overdue_count": sum(1 for x in enclaves if x["assessment_overdue"]),
+        "open_implicit_trust_exceptions_total": sum(x["open_implicit_trust_exceptions"] for x in enclaves),
+        "avg_phishing_mfa_pct": round(sum(x["phishing_resistant_mfa_pct"] for x in enclaves) / n, 1) if n else 0.0,
+        "avg_microseg_pct": round(sum(x["east_west_microseg_pct"] for x in enclaves) / n, 1) if n else 0.0,
+        "avg_dod_fy27_pct": round(sum(x["dod_fy27_target_pct"] for x in enclaves) / n, 1) if n else 0.0,
+        "compliance_score_pct": round((pass_n * 100.0 + warn_n * 50.0) / n, 1) if n else 100.0,
+        "crosswalk_ids": list(ZTA_CROSSWALK_IDS),
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "overall_stage": stage_filter or None,
+            "status": status_filter or None,
+            "phishing_mfa_gap": None if mfa_filter is None else bool(mfa_filter),
+            "microseg_gap": None if micro_filter is None else bool(micro_filter),
+            "device_attest_gap": None if attest_filter is None else bool(attest_filter),
+            "dod_fy27_at_risk": None if dod_filter is None else bool(dod_filter),
+        },
+        "summary": summary,
+        "enclaves": enclaves,
+        "crosswalk_ids": list(ZTA_CROSSWALK_IDS),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "overall_stage is the lowest CISA ZTMM v2.0 stage across the Identity, Devices, Networks, Applications & Workloads and Data pillars (traditional < initial < advanced < optimal); an unrecognized stage is treated as traditional",
+            "verdict is fail when overall_stage is traditional, phishing-resistant MFA is below 90%, device EDR attestation is below 85%, east-west microsegmentation is below 50%, TLS 1.3 mutual TLS is not enforced, data-at-rest encryption is below 95%, the maximum token lifetime is over 480 minutes, DoD FY27 Target Level completion is below 60%, or more than 3 implicit-trust exceptions are open",
+            "verdict is warn when not fail and overall_stage is initial, phishing-resistant MFA is below 100%, device EDR attestation is below 95%, east-west microsegmentation is below 80%, the maximum token lifetime is over 60 minutes, DoD FY27 Target Level completion is below 85%, any implicit-trust exception is open, or the last Zero Trust assessment is missing or more than 180 days old; otherwise pass",
+            "gap flags use the warn thresholds: phishing_mfa_gap when MFA is below 100%, device_attest_gap when attestation is below 95%, microseg_gap when microsegmentation is below 80%, dod_fy27_at_risk when FY27 completion is below 85%, mtls_gap when TLS 1.3 mutual TLS is not enforced",
+            "compliance_score_pct is 100 times (pass count + half the warn count) divided by the enclave count, or 100.0 when no enclaves match",
+            "crosswalk identifiers only; no licensed standard text is stored",
+        ],
+    }
+
+
+def render_zta_cisa_ztmm_dod_m2209_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _zta_md
+    sc = s["stage_counts"]
+    lines = [
+        "# Enterprise Zero Trust Architecture Maturity (CISA ZTMM v2.0 / DoD ZT Strategy FY27 / OMB M-22-09), Microsegmentation & Phishing-Resistant FIDO2/PIV Enforcement Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Enclaves audited: {s['total_enclaves']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Compliance score: {s['compliance_score_pct']}%",
+        f"- Overall stage counts: traditional {sc['traditional']}, initial {sc['initial']}, advanced {sc['advanced']}, optimal {sc['optimal']}",
+        f"- Enclaves below 100% phishing-resistant FIDO2 / WebAuthn / PIV / CAC MFA: {s['phishing_mfa_gap_count']} (average {s['avg_phishing_mfa_pct']}%)",
+        f"- Enclaves below 95% device EDR attestation: {s['device_attest_gap_count']}",
+        f"- Enclaves below 80% east-west microsegmentation: {s['microseg_gap_count']} (average {s['avg_microseg_pct']}%)",
+        f"- Enclaves without TLS 1.3 mutual TLS enforced: {s['mtls_gap_count']}",
+        f"- Enclaves below 85% DoD FY27 Target Level completion: {s['dod_fy27_at_risk_count']} (average {s['avg_dod_fy27_pct']}%)",
+        f"- Enclaves with the Zero Trust assessment missing or older than 180 days: {s['assessment_overdue_count']}",
+        f"- Open implicit-trust exceptions: {s['open_implicit_trust_exceptions_total']}",
+        "",
+        "## Enclaves",
+        "",
+        "| Enclave | Name | Owner | Overall stage | Verdict | Phishing-resistant MFA % | EDR attestation % | Microsegmentation % | TLS 1.3 mTLS | Data at rest % | Token TTL (min) | DoD FY27 % | Last ZT assessment | Days since | Open exceptions | Status |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in rep["enclaves"]:
+        dv = lambda v: "-" if v is None else str(v)
+        lines.append(
+            f"| {md(x['enclave_code'])} | {md(x['enclave_name'])} | {md(x['enclave_owner'])} | {x['overall_stage']} | {x['verdict']} | "
+            f"{x['phishing_resistant_mfa_pct']:g} | {x['device_edr_attestation_pct']:g} | {x['east_west_microseg_pct']:g} | "
+            f"{x['tls13_mtls_enforced']} | {x['data_at_rest_encrypted_pct']:g} | {x['token_max_ttl_minutes']} | {x['dod_fy27_target_pct']:g} | "
+            f"{dv(x['last_zt_assessment_date'])} | {dv(x['days_since_zt_assessment'])} | {x['open_implicit_trust_exceptions']} | {md(x['status'])} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["enclaves"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['enclave_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings. Enclaves meet the audited CISA ZTMM v2.0 maturity, phishing-resistant MFA, device attestation, microsegmentation, TLS 1.3 mutual TLS, data-at-rest encryption, token lifetime, DoD FY27 Target Level, assessment cadence and implicit-trust exception checks.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/zta-cisa-ztmm-dod-m2209-audit")
+def api_contracts_zta_cisa_ztmm_dod_m2209_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_zta_cisa_ztmm_dod_m2209_audit(
+        overall_stage=p.get("overall_stage") or "", status=p.get("status") or "",
+        phishing_mfa_gap=p.get("phishing_mfa_gap"),
+        microseg_gap=p.get("microseg_gap"),
+        device_attest_gap=p.get("device_attest_gap"),
+        dod_fy27_at_risk=p.get("dod_fy27_at_risk"),
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_zta_cisa_ztmm_dod_m2209_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-zta-cisa-ztmm-dod-m2209-audit.md"'},
         )
     return JSONResponse(rep)

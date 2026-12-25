@@ -422,6 +422,16 @@ def test_enterprise_server_posture_aggregates_all_12_pillars_and_markdown(monkey
         "server_fin_delegation_self_and_ceiling_audit",
         "server_fin_invoice_match_flags_and_payment_audit",
         "server_fin_request_supply_chain_and_justification_audit",
+        "server_fin_order_vendor_and_charge_code_audit",
+        "server_fin_quote_expiry_and_selection_audit",
+        "server_fin_request_line_coo_and_support_end_audit",
+        "server_flow_exporter_asset_binding_and_activity_audit",
+        "server_fortigate_patch_exec_tls_and_error_audit",
+        "server_framework_catalog_sha256_and_source_audit",
+        "server_fw_analysis_change_ticket_and_findings_audit",
+        "server_fw_control_nist_mapping_and_digest_audit",
+        "server_fw_retrieval_failure_and_sha_audit",
+        "server_grc_impl_narrative_and_na_justification_audit",
         } == keys
 
         md = grc._enterprise_server_posture_markdown(rep)

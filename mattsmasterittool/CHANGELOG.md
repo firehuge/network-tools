@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 18.2.0-beta.1 (2026-12-25) — 510 Combined Posture (410 Server + 100 Network) & Zero Trust Architecture (CISA ZTMM v2.0 / DoD ZT / OMB M-22-09)
+
+### Highlights
+- **Enterprise Server Posture 410-Pillar Milestone (`v1810-server-posture-410p-milestone`):**
+  - Added Server Posture Pillars 401–410, advancing MMIT to **510 Combined Posture Domains & Pillars (410 Server + 100 Network)**.
+- **Enterprise Zero Trust Architecture (ZTA) Maturity Auditor (`v1790-zta-cisa-ztmm-dod-m2209-audit`):**
+  - Added CISA ZTMM v2.0 / DoD ZT Strategy FY27 / OMB M-22-09 microsegmentation and phishing-resistant FIDO2/PIV enforcement governance auditor (`k_zta_cisa_ztmm_enclaves`, `ZTA-01`..`ZTA-06` seeded).
+
 ## 18.1.0-beta.1 (2026-12-25) — SOC SIEM OMB M-21-31 Log Audit & IPsec VTI / DNS Cookies / SSH-CA / IXP Firewall Suite
 
 ### Highlights

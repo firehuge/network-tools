@@ -485,8 +485,18 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/compliance/server-fin-customer-contract-pop-and-cui-owner-audit` | `compliance:read` | Audit active customer contracts for expired periods of performance and CUI PM ownership |
 | `GET /api/v1/compliance/server-fin-delegation-self-and-ceiling-audit` | `compliance:read` | Audit financial delegations for self-delegation and unbounded spending ceilings |
 | `GET /api/v1/compliance/server-fin-invoice-match-flags-and-payment-audit` | `compliance:read` | Audit invoices for unresolved three-way match flags and paid items lacking a PO |
+| `GET /api/v1/compliance/server-fin-order-vendor-and-charge-code-audit` | `compliance:read` | Audit purchase orders for linked vendors, charge codes, and issuer attribution |
+| `GET /api/v1/compliance/server-fin-quote-expiry-and-selection-audit` | `compliance:read` | Audit vendor quotes for validity expiration and selection actor attribution |
+| `GET /api/v1/compliance/server-fin-request-line-coo-and-support-end-audit` | `compliance:read` | Audit procurement lines for networked TAA/COO origin and past support-end dates |
 | `GET /api/v1/compliance/server-fin-request-supply-chain-and-justification-audit` | `compliance:read` | Audit procurement requests for NDAA/SCRM supply-chain vetting and business justifications |
 | `GET /api/v1/compliance/server-fleet-lifecycle-decommission-hygiene-audit` | `compliance:read` | Zombie EOL server decommission drift (allocated IP, active entitlement, valid TLS cert) audit (JSON or Markdown) |
+| `GET /api/v1/compliance/server-flow-exporter-asset-binding-and-activity-audit` | `compliance:read` | Audit NetFlow/IPFIX exporters for CMDB asset bindings and packet telemetry activity |
+| `GET /api/v1/compliance/server-fortigate-patch-exec-tls-and-error-audit` | `compliance:read` | Audit FortiGate patch executions for TLS verification and execution failures |
+| `GET /api/v1/compliance/server-framework-catalog-sha256-and-source-audit` | `compliance:read` | Audit compliance framework catalogs for SHA-256 hashes and populated controls |
+| `GET /api/v1/compliance/server-fw-analysis-change-ticket-and-findings-audit` | `compliance:read` | Audit firewall rule analyses for zero-rule parses and actor attribution |
+| `GET /api/v1/compliance/server-fw-control-nist-mapping-and-digest-audit` | `compliance:read` | Audit benchmark controls for NIST SP 800-53 mappings and check-digest fingerprints |
+| `GET /api/v1/compliance/server-fw-retrieval-failure-and-sha-audit` | `compliance:read` | Audit firewall configuration retrievals for failures and SHA integrity hashes |
+| `GET /api/v1/compliance/server-grc-impl-narrative-and-na-justification-audit` | `compliance:read` | Audit SSP control implementations for narratives, N/A justifications, and owners |
 | `GET /api/v1/compliance/server-host-firewall-drift-and-permissive-mode-audit` | `compliance:read` | Host firewall ruleset drift, non-enforcing mode & sync failure audit (JSON or Markdown) |
 | `GET /api/v1/compliance/server-host-fw-rule-expiry-and-any-source-audit` | `compliance:read` | Audit host firewall wildcard exposure, CAB approval, and rule expiry |
 | `GET /api/v1/compliance/server-host-fw-sync-drift-and-hash-mismatch-audit` | `compliance:read` | Audit host firewall sync drift, ruleset hash mismatch, and backend failures |
@@ -673,6 +683,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/contracts/workforce-8140-key-personnel-audit` | `compliance:read` | Enterprise & GovCon DoD 8140 / NICE cyber-workforce certification compliance & contract Key Personnel bench auditor (JSON or Markdown) |
 | `GET /api/v1/contracts/wrap-rate-pricing-audit` | `compliance:read` | DCAA indirect wrap-rate, labor margin & FAR 15.403-4 TINA pricing sanity auditor (JSON or Markdown) |
 | `GET /api/v1/contracts/zero-trust-m2209-governance-audit` | `compliance:read` | Enterprise & Federal Zero Trust Architecture (OMB M-22-09 / CISA ZTMM 2.0 / DoD Zero Trust FY27) executive governance & pillar maturity auditor (JSON or Markdown) |
+| `GET /api/v1/contracts/zta-cisa-ztmm-dod-m2209-audit` | `compliance:read` | Enterprise Zero Trust Architecture (ZTA) Maturity (CISA ZTMM v2.0 / DoD ZT Strategy FY27 / OMB M-22-09), Microsegmentation & Phishing-Resistant FIDO2/PIV Enforcement auditor (JSON or Markdown) |
 | `GET /api/v1/contracts/{kid}/evm` | `compliance:read` | List ANSI/EIA-748 Earned Value Management periods for a contract |
 | `POST /api/v1/contracts/{kid}/evm` | `compliance:write` | Record or update an ANSI/EIA-748 EVM reporting period on a contract |
 | `GET /api/v1/contracts/{kid}/transition` | `compliance:read` | List Post-Award 30/60/90-day Transition-In milestones for a contract |
