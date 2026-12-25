@@ -502,6 +502,16 @@ def test_enterprise_server_posture_aggregates_all_12_pillars_and_markdown(monkey
         "server_path_trace_hop_deny_and_spof_audit",
         "server_path_trace_spof_and_ha_resilience_audit",
         "server_org_assign_batch_audit_trail_and_note_audit",
+        "server_api_idem",
+        "server_asset_frameworks",
+        "server_bd_activity",
+        "server_bd_capture_plan",
+        "server_bd_criteria",
+        "server_bd_documents",
+        "server_bd_feed_budget",
+        "server_bd_feed_items",
+        "server_bd_feed_runs",
+        "server_bd_gate_defs",
         } == keys
 
         md = grc._enterprise_server_posture_markdown(rep)

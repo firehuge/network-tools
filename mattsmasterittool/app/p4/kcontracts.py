@@ -631,6 +631,8 @@ def migrate():
 
         c.executescript(EMAIL_DMARC_PHISHING_DOMAINS_SCHEMA)
 
+        c.executescript(SAAS_SSPM_TENANTS_SCHEMA)
+
 
 # ---------------- access ----------------
 def _gate(u):
@@ -37777,5 +37779,346 @@ def api_contracts_email_dmarc_mtasts_phishing_sim_audit(request: Request):
             render_email_dmarc_mtasts_phishing_sim_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-email-dmarc-mtasts-phishing-sim-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+# ---------------- v18.80 enterprise SaaS security posture management (SSPM), shadow-SaaS OAuth-app consent, SSO/SCIM enforcement & external-sharing governance ----------------
+
+SAAS_SSPM_TENANTS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_saas_sspm_tenants (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER,
+    tenant_code TEXT NOT NULL,
+    saas_app_name TEXT NOT NULL,
+    app_owner TEXT,
+    app_tier TEXT NOT NULL DEFAULT 'tier-2-collab',
+    sso_mfa_enforced INTEGER NOT NULL DEFAULT 0,
+    scim_auto_deprov INTEGER NOT NULL DEFAULT 0,
+    high_risk_oauth_grants INTEGER NOT NULL DEFAULT 0,
+    public_anonymous_share_links INTEGER NOT NULL DEFAULT 0,
+    stale_admin_accounts INTEGER NOT NULL DEFAULT 0,
+    audit_log_siem_streaming INTEGER NOT NULL DEFAULT 0,
+    sspm_cis_pass_pct REAL NOT NULL DEFAULT 0,
+    last_sspm_review_date TEXT,
+    status TEXT NOT NULL DEFAULT 'active',
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (org_id, tenant_code)
+);
+"""
+
+
+SAAS_SSPM_STATUSES = ("active", "remediation", "archived")
+
+
+SAAS_SSPM_APP_TIERS = ("tier-0-identity-hr", "tier-1-erp-crm", "tier-2-collab")
+
+
+SAAS_SSPM_REVIEW_MAX_DAYS = 90
+
+
+SAAS_SSPM_OAUTH_FAIL_GRANTS = 3
+
+
+SAAS_SSPM_SHARE_FAIL_LINKS = 5
+
+
+SAAS_SSPM_CIS_FAIL_PCT = 80.0
+
+
+SAAS_SSPM_CIS_WARN_PCT = 95.0
+
+
+SAAS_SSPM_CROSSWALK_IDS = [
+    "NIST-SP-800-53-AC-2",
+    "NIST-SP-800-53-AC-3",
+    "NIST-SP-800-53-AC-20",
+    "NIST-SP-800-53-CM-7",
+    "SOC2-CC6.1",
+    "SOC2-CC6.6",
+    "SOC2-CC6.7",
+    "ISO-27001-A.5.15",
+    "ISO-27001-A.5.23",
+    "CIS-SaaS-Foundations-Benchmark",
+]
+
+
+def ensure_saas_sspm_tenants_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(SAAS_SSPM_TENANTS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _saas_sspm_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def _saas_sspm_float(v, default: float = 0.0) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def build_saas_sspm_oauth_shadow_sharing_audit(app_tier: str = "", status: str = "", sso_scim_gap=None,
+                                               oauth_risk_gap=None, external_share_gap=None, siem_log_gap=None) -> dict:
+    """Audit enterprise SaaS tenants for SaaS Security Posture Management (SSPM): SSO with phishing-resistant MFA, SCIM automated joiner-mover-leaver deprovisioning, unapproved high-risk third-party OAuth app grants (shadow SaaS), public anonymous external share links, stale admin accounts, SaaS audit log streaming to the SIEM, the CIS SaaS Foundations benchmark pass rate and the 90-day SSPM review cadence."""
+    ensure_saas_sspm_tenants_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    tier_filter = str(app_tier or "").strip().lower()
+    if tier_filter not in SAAS_SSPM_APP_TIERS:
+        tier_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in SAAS_SSPM_STATUSES:
+        status_filter = ""
+    sso_filter = _vt_bool_filter(sso_scim_gap)
+    oauth_filter = _vt_bool_filter(oauth_risk_gap)
+    share_filter = _vt_bool_filter(external_share_gap)
+    siem_filter = _vt_bool_filter(siem_log_gap)
+
+    rows = _safe_rows(
+        "SELECT id, org_id, tenant_code, saas_app_name, app_owner, app_tier, sso_mfa_enforced, "
+        "scim_auto_deprov, high_risk_oauth_grants, public_anonymous_share_links, stale_admin_accounts, "
+        "audit_log_siem_streaming, sspm_cis_pass_pct, last_sspm_review_date, status, notes, "
+        "created_at, updated_at FROM k_saas_sspm_tenants ORDER BY tenant_code, id"
+    )
+
+    tenants: list[dict] = []
+    for r in rows:
+        code = str(r.get("tenant_code") or "").strip()
+        name = str(r.get("saas_app_name") or "").strip()
+        label = f"{code} {name}".strip()
+        tier = str(r.get("app_tier") or "").strip().lower() or "tier-2-collab"
+        sso = 1 if _bcp_flag(r.get("sso_mfa_enforced"), 0) else 0
+        scim = 1 if _bcp_flag(r.get("scim_auto_deprov"), 0) else 0
+        oauth = max(0, _ci_int(r.get("high_risk_oauth_grants"), 0))
+        shares = max(0, _ci_int(r.get("public_anonymous_share_links"), 0))
+        stale = max(0, _ci_int(r.get("stale_admin_accounts"), 0))
+        siem = 1 if _bcp_flag(r.get("audit_log_siem_streaming"), 0) else 0
+        cis = _saas_sspm_float(r.get("sspm_cis_pass_pct"), 0.0)
+        tstatus = str(r.get("status") or "active").strip().lower() or "active"
+
+        rev_raw = str(r.get("last_sspm_review_date") or "").strip()
+        rev_d = _vt_date(rev_raw)
+        days_rev = (today - rev_d).days if rev_d is not None else None
+        review_overdue = days_rev is None or days_rev > SAAS_SSPM_REVIEW_MAX_DAYS
+
+        sso_gap = sso == 0
+        scim_gap = scim == 0
+        sso_scim = sso_gap or scim_gap
+        oauth_gap = oauth > 0
+        share_gap = shares > 0
+        siem_gap = siem == 0
+
+        found: list[dict] = []
+
+        def add(severity, fcode, crosswalk, detail):
+            found.append({"severity": severity, "code": fcode, "crosswalk_id": crosswalk, "detail": detail})
+
+        if sso_gap:
+            add("critical", "saas_sso_phishing_resistant_mfa_not_enforced", "NIST-SP-800-53-AC-2",
+                f"{label}: SAML/OIDC single sign-on with phishing-resistant MFA is not enforced")
+        if siem_gap:
+            add("critical", "saas_audit_log_not_streamed_to_siem", "SOC2-CC6.1",
+                f"{label}: SaaS tenant audit logs are not streamed to the SIEM")
+        if oauth > SAAS_SSPM_OAUTH_FAIL_GRANTS:
+            add("critical", "saas_high_risk_oauth_grants_above_3", "NIST-SP-800-53-AC-20",
+                f"{label}: {oauth} unapproved third-party OAuth app grant(s) with write/admin scopes exceed the limit of 3")
+        if shares > SAAS_SSPM_SHARE_FAIL_LINKS:
+            add("critical", "saas_public_anonymous_share_links_above_5", "SOC2-CC6.7",
+                f"{label}: {shares} public anonymous external share link(s) exceed the limit of 5")
+        if stale > 0:
+            add("critical", "saas_stale_admin_accounts_present", "NIST-SP-800-53-AC-2",
+                f"{label}: {stale} admin account(s) inactive for more than 30 days")
+        if cis < SAAS_SSPM_CIS_FAIL_PCT:
+            add("critical", "saas_sspm_cis_pass_below_80_pct", "CIS-SaaS-Foundations-Benchmark",
+                f"{label}: CIS SaaS Foundations benchmark pass rate {cis}% is below 80%")
+        if scim_gap:
+            add("medium", "saas_scim_auto_deprovisioning_missing", "ISO-27001-A.5.15",
+                f"{label}: SCIM automated joiner-mover-leaver deprovisioning is not enabled")
+        if 0 < oauth <= SAAS_SSPM_OAUTH_FAIL_GRANTS:
+            add("medium", "saas_high_risk_oauth_grants_present", "NIST-SP-800-53-CM-7",
+                f"{label}: {oauth} unapproved third-party OAuth app grant(s) with write/admin scopes (shadow SaaS)")
+        if 0 < shares <= SAAS_SSPM_SHARE_FAIL_LINKS:
+            add("medium", "saas_public_anonymous_share_links_present", "SOC2-CC6.6",
+                f"{label}: {shares} public anonymous external share link(s) expose content outside the organization")
+        if SAAS_SSPM_CIS_FAIL_PCT <= cis < SAAS_SSPM_CIS_WARN_PCT:
+            add("medium", "saas_sspm_cis_pass_below_95_pct", "CIS-SaaS-Foundations-Benchmark",
+                f"{label}: CIS SaaS Foundations benchmark pass rate {cis}% is below 95%")
+        if review_overdue:
+            if days_rev is None:
+                add("medium", "saas_sspm_review_overdue_90d", "ISO-27001-A.5.23",
+                    f"{label}: SSPM posture review overdue (last review date missing; reviews required at least every 90 days)")
+            else:
+                add("medium", "saas_sspm_review_overdue_90d", "ISO-27001-A.5.23",
+                    f"{label}: SSPM posture review overdue (last review {days_rev} day(s) ago; reviews required at least every 90 days)")
+
+        fail_hit = (sso_gap or siem_gap or oauth > SAAS_SSPM_OAUTH_FAIL_GRANTS
+                    or shares > SAAS_SSPM_SHARE_FAIL_LINKS or stale > 0 or cis < SAAS_SSPM_CIS_FAIL_PCT)
+        warn_hit = (scim_gap or oauth_gap or share_gap or cis < SAAS_SSPM_CIS_WARN_PCT or review_overdue)
+        if fail_hit:
+            verdict = "fail"
+        elif warn_hit:
+            verdict = "warn"
+        else:
+            verdict = "pass"
+
+        tenants.append({
+            "tenant_id": int(r["id"]), "org_id": r.get("org_id"),
+            "tenant_code": code, "saas_app_name": name,
+            "app_owner": str(r.get("app_owner") or "").strip(),
+            "app_tier": tier,
+            "sso_mfa_enforced": sso,
+            "scim_auto_deprov": scim,
+            "sso_scim_gap": bool(sso_scim),
+            "high_risk_oauth_grants": oauth,
+            "oauth_risk_gap": bool(oauth_gap),
+            "public_anonymous_share_links": shares,
+            "external_share_gap": bool(share_gap),
+            "stale_admin_accounts": stale,
+            "audit_log_siem_streaming": siem,
+            "siem_log_gap": bool(siem_gap),
+            "sspm_cis_pass_pct": cis,
+            "last_sspm_review_date": rev_raw or None,
+            "days_since_sspm_review": days_rev,
+            "review_overdue": bool(review_overdue),
+            "status": tstatus,
+            "verdict": verdict,
+            "notes": str(r.get("notes") or ""),
+            "created_at": str(r.get("created_at") or "") or None,
+            "updated_at": str(r.get("updated_at") or "") or None,
+            "findings": found,
+        })
+
+    if tier_filter:
+        tenants = [x for x in tenants if x["app_tier"] == tier_filter]
+    if status_filter:
+        tenants = [x for x in tenants if x["status"] == status_filter]
+    if sso_filter is not None:
+        tenants = [x for x in tenants if int(x["sso_scim_gap"]) == sso_filter]
+    if oauth_filter is not None:
+        tenants = [x for x in tenants if int(x["oauth_risk_gap"]) == oauth_filter]
+    if share_filter is not None:
+        tenants = [x for x in tenants if int(x["external_share_gap"]) == share_filter]
+    if siem_filter is not None:
+        tenants = [x for x in tenants if int(x["siem_log_gap"]) == siem_filter]
+
+    n = len(tenants)
+    pass_n = sum(1 for x in tenants if x["verdict"] == "pass")
+    warn_n = sum(1 for x in tenants if x["verdict"] == "warn")
+    fail_n = sum(1 for x in tenants if x["verdict"] == "fail")
+    summary = {
+        "total_tenants": n,
+        "pass_count": pass_n,
+        "warn_count": warn_n,
+        "fail_count": fail_n,
+        "sso_scim_gap_count": sum(1 for x in tenants if x["sso_scim_gap"]),
+        "oauth_risk_gap_count": sum(1 for x in tenants if x["oauth_risk_gap"]),
+        "external_share_gap_count": sum(1 for x in tenants if x["external_share_gap"]),
+        "siem_log_gap_count": sum(1 for x in tenants if x["siem_log_gap"]),
+        "review_overdue_count": sum(1 for x in tenants if x["review_overdue"]),
+        "high_risk_oauth_grants_total": sum(x["high_risk_oauth_grants"] for x in tenants),
+        "public_anonymous_share_links_total": sum(x["public_anonymous_share_links"] for x in tenants),
+        "stale_admin_accounts_total": sum(x["stale_admin_accounts"] for x in tenants),
+        "avg_sspm_cis_pass_pct": round(sum(x["sspm_cis_pass_pct"] for x in tenants) / n, 1) if n else 0.0,
+        "compliance_score_pct": round((pass_n + 0.5 * warn_n) * 100.0 / n, 1) if n else 100.0,
+        "crosswalk_ids": list(SAAS_SSPM_CROSSWALK_IDS),
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "app_tier": tier_filter or None,
+            "status": status_filter or None,
+            "sso_scim_gap": None if sso_filter is None else bool(sso_filter),
+            "oauth_risk_gap": None if oauth_filter is None else bool(oauth_filter),
+            "external_share_gap": None if share_filter is None else bool(share_filter),
+            "siem_log_gap": None if siem_filter is None else bool(siem_filter),
+        },
+        "summary": summary,
+        "tenants": tenants,
+        "crosswalk_ids": list(SAAS_SSPM_CROSSWALK_IDS),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "verdict is fail when SSO with phishing-resistant MFA is not enforced, SaaS audit logs are not streamed to the SIEM, high-risk third-party OAuth app grants exceed 3, public anonymous share links exceed 5, any stale admin account is present, or the CIS SaaS Foundations pass rate is below 80%",
+            "verdict is warn when not fail and SCIM automated deprovisioning is not enabled, any high-risk OAuth grant or public anonymous share link is present, the CIS SaaS Foundations pass rate is below 95%, or the last SSPM review is missing or more than 90 days old; otherwise pass",
+            "compliance_score_pct is pass tenants plus half of warn tenants, divided by total tenants, times 100 (100.0 when no tenants match)",
+            "crosswalk identifiers only; no licensed standard text is stored",
+        ],
+    }
+
+
+def render_saas_sspm_oauth_shadow_sharing_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _saas_sspm_md
+    dv = lambda v: v if v else "-"
+    lines = [
+        "# Enterprise SaaS Security Posture Management (SSPM), Shadow-SaaS OAuth-App Consent, SSO/SCIM Enforcement & External-Sharing Governance Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- SaaS tenants audited: {s['total_tenants']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Compliance score: {s['compliance_score_pct']}%",
+        f"- Tenants without enforced SSO/MFA or SCIM automated deprovisioning: {s['sso_scim_gap_count']}",
+        f"- Tenants with unapproved high-risk third-party OAuth app grants: {s['oauth_risk_gap_count']}",
+        f"- Tenants with public anonymous external share links: {s['external_share_gap_count']}",
+        f"- Tenants without SaaS audit log streaming to the SIEM: {s['siem_log_gap_count']}",
+        f"- Tenants with SSPM review missing or older than 90 days: {s['review_overdue_count']}",
+        f"- High-risk OAuth app grants: {s['high_risk_oauth_grants_total']}",
+        f"- Public anonymous share links: {s['public_anonymous_share_links_total']}",
+        f"- Stale admin accounts: {s['stale_admin_accounts_total']}",
+        f"- Average CIS SaaS Foundations pass rate: {s['avg_sspm_cis_pass_pct']}%",
+        "",
+        "## SaaS Tenants",
+        "",
+        "| Tenant | SaaS app | Tier | SSO+MFA | SCIM | High-risk OAuth | Public share links | Stale admins | Audit log to SIEM | CIS pass % | Last SSPM review | Status | Verdict |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+    for x in rep["tenants"]:
+        lines.append(
+            f"| {md(x['tenant_code'])} | {md(x['saas_app_name'])} | {md(x['app_tier'])} | {x['sso_mfa_enforced']} | "
+            f"{x['scim_auto_deprov']} | {x['high_risk_oauth_grants']} | {x['public_anonymous_share_links']} | "
+            f"{x['stale_admin_accounts']} | {x['audit_log_siem_streaming']} | {x['sspm_cis_pass_pct']} | "
+            f"{dv(x['last_sspm_review_date'])} | {md(x['status'])} | {x['verdict']} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["tenants"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['tenant_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings. SaaS tenants meet the audited SSO with phishing-resistant MFA, SCIM automated deprovisioning, high-risk third-party OAuth app grant, public anonymous share link, stale admin account, SIEM audit log streaming, CIS SaaS Foundations pass rate and 90-day SSPM review checks.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/saas-sspm-oauth-shadow-sharing-audit")
+def api_contracts_saas_sspm_oauth_shadow_sharing_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_saas_sspm_oauth_shadow_sharing_audit(
+        app_tier=p.get("app_tier") or "", status=p.get("status") or "",
+        sso_scim_gap=p.get("sso_scim_gap"),
+        oauth_risk_gap=p.get("oauth_risk_gap"),
+        external_share_gap=p.get("external_share_gap"),
+        siem_log_gap=p.get("siem_log_gap"),
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_saas_sspm_oauth_shadow_sharing_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-saas-sspm-oauth-shadow-sharing-audit.md"'},
         )
     return JSONResponse(rep)

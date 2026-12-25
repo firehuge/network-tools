@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 19.1.0-beta.1 (2026-12-25) — 590 Combined Posture (490 Server + 100 Network), SaaS SSPM/OAuth Auditor & PPPoE/MPLS-OAM/VPLS/BGP-RTC Suite
+
+### Highlights
+- **Enterprise Server Posture 490-Pillar Milestone (`v1890-server-posture-490p-milestone`):**
+  - Added Server Posture Pillars 481–490, advancing MMIT to **590 Combined Posture Domains & Pillars (490 Server + 100 Network)**.
+- **Enterprise SaaS Security Posture Management (SSPM), Shadow-SaaS OAuth-App Consent & External-Sharing Auditor (`v1880-saas-sspm-oauth-shadow-sharing-audit`):**
+  - Added `GET /api/v1/contracts/saas-sspm-oauth-shadow-sharing-audit` and `k_saas_sspm_tenants` (6 seeded demo tenants `SSP-01`..`SSP-06`).
+- **PPPoE/BNG, MPLS OAM LSP-Ping/BFD, VPLS BGP MAC-Withdraw & BGP RTC Suite (`v1910-fw-pppoe-mplsoam-vpls-bgprtc-suite`, `FWV84A`–`FWV84D`):**
+  - Added four enterprise network/firewall auditors covering RFC 2516 PPPoE/BNG subscriber isolation, RFC 8029/5884 MPLS OAM, RFC 4761 VPLS BGP MAC-withdraw storm protection, and RFC 4684 BGP Route-Target Constraint.
+
 ## 19.0.0-beta.1 (2026-12-25) — Ed25519-Signed Milestone: 580 Combined Posture, Cert Pack v16, Cloud/K8s/DB/Email Auditors & `FWV79A`–`FWV83D` Mega-Suite
 
 ### Highlights
