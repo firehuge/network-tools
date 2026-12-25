@@ -285,3 +285,204 @@ def inbound_webhook_del(hid: int, u=Depends(user)):
     ex("UPDATE inbound_webhooks SET active=0 WHERE id=?", (hid,))
     audit(u, f"inbound webhook #{hid} disabled")
     return go("/orgs", "Inbound webhook disabled")
+
+
+def audit_inbound_webhook_security(
+    max_secret_age_days: int = 180,
+    max_unused_days: int = 90,
+    max_stale_replays: int = 5000,
+) -> dict:
+    """NIST SP 800-53 IA-3 / SC-8 / SI-10 / AU-12 & OWASP API2/API4 Inbound HMAC Webhook Security & Secret Hygiene Auditor."""
+    from datetime import datetime, timezone
+
+    now_dt = datetime.now(timezone.utc)
+    now_iso = now_dt.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    max_secret_age_days = max(1, min(int(max_secret_age_days or 180), 3650))
+    max_unused_days = max(1, min(int(max_unused_days or 90), 3650))
+    max_stale_replays = max(1, min(int(max_stale_replays or 5000), 1000000))
+
+    try:
+        hooks = q(
+            "SELECT id, org_id, name, source, secret_enc, active, ts, last_used FROM inbound_webhooks WHERE COALESCE(active, 1) = 1"
+        )
+    except Exception:
+        hooks = []
+
+    try:
+        cutoff = time.time() - 86400.0
+        r_rep = q("SELECT COUNT(*) AS c FROM inbound_webhook_replays WHERE ts < ?", (cutoff,), one=True)
+        stale_replays = int((r_rep or {}).get("c") or 0)
+    except Exception:
+        stale_replays = 0
+
+    findings: list[dict] = []
+    penalty = 0
+
+    def _add(severity: str, control: str, code: str, resource: str, detail: str, remediation: str):
+        nonlocal penalty
+        weights = {"critical": 15, "high": 10, "medium": 5, "low": 2}
+        penalty += weights.get(severity, 2)
+        findings.append(
+            {
+                "severity": severity,
+                "control": control,
+                "code": code,
+                "resource": resource,
+                "detail": detail,
+                "remediation": remediation,
+            }
+        )
+
+    def _parse_iso(val: str):
+        s = str(val or "").strip().replace("Z", "+00:00")
+        if not s:
+            return None
+        try:
+            dt = datetime.fromisoformat(s)
+            return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+        except Exception:
+            return None
+
+    for h in hooks:
+        hid = h.get("id")
+        name = str(h.get("name") or f"hook-{hid}")
+        secret_enc = str(h.get("secret_enc") or "").strip()
+        source = str(h.get("source") or "").strip()
+        dt_created = _parse_iso(h.get("ts") or "")
+        dt_used = _parse_iso(h.get("last_used") or "")
+
+        if not secret_enc:
+            _add(
+                "critical",
+                "NIST IA-3 / SC-8",
+                "INWH_MISSING_SECRET",
+                f"inbound_webhook:{hid}:{name}",
+                f"Active inbound webhook '{name}' has no stored HMAC signing secret.",
+                "Rotate or revoke this webhook immediately so unsigned requests cannot be accepted.",
+            )
+
+        if not source:
+            _add(
+                "low",
+                "NIST AU-12 / CM-8",
+                "INWH_MISSING_SOURCE_ATTRIBUTION",
+                f"inbound_webhook:{hid}:{name}",
+                f"Active inbound webhook '{name}' has no documented upstream source system.",
+                "Record the sending system name in the source field for incident triage and ownership.",
+            )
+
+        if dt_created is not None:
+            age_d = (now_dt - dt_created).total_seconds() / 86400.0
+            if age_d > max_secret_age_days:
+                _add(
+                    "medium",
+                    "NIST IA-5 / SC-12",
+                    "INWH_SECRET_ROTATION_OVERDUE",
+                    f"inbound_webhook:{hid}:{name}",
+                    f"Active inbound webhook '{name}' HMAC secret is {round(age_d, 1)} days old (max {max_secret_age_days} days).",
+                    "Rotate the HMAC-SHA256 signing secret and update the upstream event sender.",
+                )
+
+        ref_dt = dt_used or dt_created
+        if ref_dt is not None:
+            idle_d = (now_dt - ref_dt).total_seconds() / 86400.0
+            if idle_d > max_unused_days:
+                _add(
+                    "low",
+                    "NIST AC-2 / OWASP API2",
+                    "INWH_DORMANT_ACTIVE_HOOK",
+                    f"inbound_webhook:{hid}:{name}",
+                    f"Active inbound webhook '{name}' has been unused for {round(idle_d, 1)} days (max {max_unused_days} days).",
+                    "Disable or delete unused inbound webhooks to reduce event-ingestion attack surface.",
+                )
+
+    if stale_replays > max_stale_replays:
+        _add(
+            "medium",
+            "NIST SI-10 / AU-4",
+            "INWH_REPLAY_TABLE_UNPRUNED",
+            "inbound_webhook_replays",
+            f"{stale_replays} expired HMAC replay-cache entries (>24h old) exceed threshold {max_stale_replays}.",
+            "Verify scheduled replay-table pruning to prevent unbounded SQLite growth.",
+        )
+
+    score = max(0, min(100, 100 - penalty))
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    sev_counts = {
+        s: sum(1 for f in findings if f["severity"] == s)
+        for s in ("critical", "high", "medium", "low")
+    }
+
+    return {
+        "audited_at": now_iso,
+        "frameworks": [
+            "NIST SP 800-53 IA-3 / SC-8 / SI-10 / AU-12",
+            "OWASP API Security API2 & API4",
+            "SOC 2 CC6.1 & CC7.2 Event Ingestion Integrity",
+        ],
+        "thresholds": {
+            "max_secret_age_days": max_secret_age_days,
+            "max_unused_days": max_unused_days,
+            "max_stale_replays": max_stale_replays,
+        },
+        "summary": {
+            "score": score,
+            "grade": grade,
+            "active_webhooks": len(hooks),
+            "stale_replay_entries": stale_replays,
+            "max_skew_seconds": MAX_SKEW,
+            "findings_total": len(findings),
+            "severity_counts": sev_counts,
+        },
+        "findings": findings,
+    }
+
+
+def _inbound_webhook_security_markdown(report: dict) -> str:
+    s = report["summary"]
+    lines = [
+        "# Inbound HMAC Webhook Security & Secret Hygiene Audit",
+        "",
+        f"- **Audited At:** {report['audited_at']}",
+        f"- **Score:** {s['score']}/100 (Grade {s['grade']})",
+        f"- **Webhooks:** active={s['active_webhooks']}, replay_skew={s['max_skew_seconds']}s, stale_replays={s['stale_replay_entries']}",
+        f"- **Findings:** {s['findings_total']} total (critical: {s['severity_counts']['critical']}, high: {s['severity_counts']['high']}, medium: {s['severity_counts']['medium']}, low: {s['severity_counts']['low']})",
+        "",
+        "## Findings",
+        "",
+        "| Severity | Control | Code | Resource | Detail |",
+        "|---|---|---|---|---|",
+    ]
+    for f in report["findings"]:
+        lines.append(f"| {f['severity']} | {f['control']} | {f['code']} | {f['resource']} | {f['detail']} |")
+    if not report["findings"]:
+        lines.append("| clean | IA-3 / SC-8 | CLEAN | inbound_webhooks | Zero inbound HMAC webhook secret hygiene or replay-cache findings |")
+    return chr(10).join(lines) + chr(10)
+
+
+@router.get("/api/v1/compliance/inbound-webhook-security-audit")
+def api_inbound_webhook_security_audit(
+    request: Request,
+    max_secret_age_days: int = 180,
+    max_unused_days: int = 90,
+    max_stale_replays: int = 5000,
+    format: str = "json",
+):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from ..main import require
+
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        u = user(request)
+        require(u, "Admin", "ISSO", "Auditor", "Server", "Network")
+
+    report = audit_inbound_webhook_security(
+        max_secret_age_days=max_secret_age_days,
+        max_unused_days=max_unused_days,
+        max_stale_replays=max_stale_replays,
+    )
+    if str(format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_inbound_webhook_security_markdown(report), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(report)

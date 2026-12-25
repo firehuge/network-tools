@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 4.4.0-beta.1 (2026-12-25)
+- Added **Inbound HMAC Webhook Security & Secret Hygiene Auditor** (`GET /api/v1/compliance/inbound-webhook-security-audit`) and upgraded **Unified Enterprise Server & Infrastructure Posture Index** to **36 pillars**.
+
 ## 4.3.0-beta.1 (2026-12-25)
 - Hit the **35-Pillar Unified Enterprise Server & Infrastructure Posture Index** milestone (`feat(server): 35-Pillar Enterprise Server Posture Milestone (Agent Update + Self-Backup + CISA KEV Patch-SLA)`).
 
