@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 10.3.0-beta.1 (2026-12-25)
+
+### Highlights
+- **Firewall & Network Enterprise Suite (`v1020-fw-evpn-wpad-scada-ato-suite`):**
+  - Data Center EVPN-VXLAN VTEP Authentication & Multi-Tenant VNI Isolation Auditor (`POST /api/v1/network/dc-evpn-vxlan-vtep-isolation/audit` + `.md`).
+  - Enterprise Proxy PAC / WPAD Spoofing & SSL Bypass Perimeter Auditor (`POST /api/v1/network/proxy-pac-wpad-spoofing-hardening/audit` + `.md`).
+  - Industrial SCADA Protocol DPI (Modbus / DNP3 / IEC-104) Firewall Auditor (`POST /api/v1/network/scada-dnp3-modbus-iec104-dpi/audit` + `.md`).
+  - Edge WAF Credential-Stuffing, Account-Takeover & Origin Cloaking Auditor (`POST /api/v1/network/edge-waf-ato-credential-stuffing/audit` + `.md`).
+
 ## 10.2.0-beta.1 (2026-12-25)
 
 ### Highlights

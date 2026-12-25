@@ -64742,6 +64742,113 @@
         ]
       }
     },
+    "/api/v1/network/dc-evpn-vxlan-vtep-isolation/audit": {
+      "post": {
+        "description": "Evaluates spine-leaf EVPN-VXLAN VTEP authentication and multi-tenant VNI isolation against NIST SC-7 and RFC 7432/8365.",
+        "operationId": "auditDcEvpnVxlanVtepIsolation",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "bum_storm_control_active": {
+                      "description": "Broadcast/unknown-unicast/multicast (BUM) storm control enforced",
+                      "type": "boolean"
+                    },
+                    "evpn_bgp_peer_auth": {
+                      "description": "BGP EVPN spine-leaf sessions authenticated via TCP-AO or MD5",
+                      "type": "boolean"
+                    },
+                    "fabric_name": {
+                      "description": "Data center EVPN-VXLAN fabric or pod name",
+                      "type": "string"
+                    },
+                    "fabric_vendor": {
+                      "description": "Vendor (Arista EOS, Cisco NX-OS, Juniper QFX, Cumulus)",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "Identified EVPN-VXLAN VTEP isolation findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "inter_vrf_fw_inspected": {
+                      "description": "Inter-VRF/VNI route-leaking forced through stateful NGFW",
+                      "type": "boolean"
+                    },
+                    "mac_mobility_alerts_siem": {
+                      "description": "Rapid MAC-mobility / rogue VTEP events alerted in SIEM",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "vtep_peer_allowlist_locked": {
+                      "description": "VXLAN UDP/4789 accepted strictly from authorized VTEP loopbacks",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit data center EVPN-VXLAN fabrics for BGP TCP-AO/MD5 auth, VTEP loopback ACLs, inter-VRF NGFW inspection & BUM storm control",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/dci-multisite-stretch/audit": {
       "post": {
         "description": "Audits Cisco NX-OS EVPN Multi-Site BGW, Arista EVPN-DCI, Juniper EVPN Type-5 DCI, and NSX Federation for underlay encryption, BUM storm-control/ARP suppression, BGW VNI/RT boundary filters, BPDU isolation, BGP TCP-AO, and split-brain tracking.",
@@ -66198,6 +66305,113 @@
           }
         ],
         "summary": "Audit Kubernetes/container clusters for eBPF L7 identity policies, kernel reverse-shell blocks, denied hostNetwork & FQDN egress",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/edge-waf-ato-credential-stuffing/audit": {
+      "post": {
+        "description": "Evaluates edge WAF account-takeover, credential-stuffing and origin-cloaking controls against OWASP and PCI-DSS v4.0.1.",
+        "operationId": "auditEdgeWafAtoCredentialStuffing",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "ato_telemetry_to_siem": {
+                      "description": "Credential-stuffing spikes and WAF blocks streamed to SOC SIEM",
+                      "type": "boolean"
+                    },
+                    "auth_rate_limit_bot_score": {
+                      "description": "Login, MFA and reset endpoints enforce rate limits + bot scoring",
+                      "type": "boolean"
+                    },
+                    "edge_property": {
+                      "description": "Public web app or API edge WAF property name",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "Identified Edge WAF ATO & origin-cloaking findings",
+                      "type": "string"
+                    },
+                    "geo_asn_velocity_rules": {
+                      "description": "Anomalous ASN, datacenter-IP and impossible-travel velocity blocked",
+                      "type": "boolean"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "leaked_cred_check_active": {
+                      "description": "WAF blocks or challenges known breached credential pairs",
+                      "type": "boolean"
+                    },
+                    "origin_ip_cloaked_mtls": {
+                      "description": "Origin firewall drops all non-WAF IPs and enforces origin mTLS",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "waf_provider": {
+                      "description": "Provider (Cloudflare WAF, AWS WAF, Akamai App & API, F5 XC)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit edge WAF properties for auth rate-limiting & bot scoring, leaked-credential blocks, ASN velocity & strict origin-IP cloaking",
         "tags": [
           "Firewall"
         ]
@@ -78782,6 +78996,113 @@
         ]
       }
     },
+    "/api/v1/network/proxy-pac-wpad-spoofing-hardening/audit": {
+      "post": {
+        "description": "Evaluates Proxy PAC / WPAD spoofing and SSL bypass governance against NIST SC-7 and CISA WPAD Hardening.",
+        "operationId": "auditProxyPacWpadSpoofingHardening",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "direct_web_evasion_blocked": {
+                      "description": "Perimeter firewall blocks direct TCP 80/443/QUIC proxy bypass",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified Proxy PAC / WPAD spoofing findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "pac_https_signed_only": {
+                      "description": "PAC files delivered strictly over HTTPS from hardened internal host",
+                      "type": "boolean"
+                    },
+                    "proxy_auth_saml_kerberos": {
+                      "description": "Explicit proxy authentication enforced via SAML/OIDC or Kerberos",
+                      "type": "boolean"
+                    },
+                    "proxy_platform": {
+                      "description": "Platform (Zscaler, Netskope, Squid, Cisco WSA, Symantec)",
+                      "type": "string"
+                    },
+                    "proxy_zone": {
+                      "description": "Enterprise proxy PAC or egress zone name",
+                      "type": "string"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "ssl_bypass_list_governed": {
+                      "description": "SSL-decrypt bypass list minimal, ticketed and reviewed quarterly",
+                      "type": "boolean"
+                    },
+                    "wpad_autodiscovery_disabled": {
+                      "description": "WPAD DNS/DHCP-252 auto-discovery disabled & blocked at DNS/GPO",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit enterprise web proxy discovery for disabled WPAD spoofing, HTTPS signed PAC files, SAML/Kerberos auth & blocked direct evasion",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/ptp-ieee1588-timing/audit": {
       "post": {
         "description": "Audits Meinberg LANTIME, Microchip SyncServer, Cisco, and Arista PTP configs for IEEE 1588-2019 Prong A AUTHENTICATION TLV, BMCA role locking, GNSS anti-spoofing/holdover, dedicated PTP VLANs, and SIEM offset alerts.",
@@ -81372,6 +81693,113 @@
           }
         ],
         "summary": "Audit LEO Satellite / Starlink, Cellular Failover & Hybrid Remote WAN Security (CISA / NIST SC-8)",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/scada-dnp3-modbus-iec104-dpi/audit": {
+      "post": {
+        "description": "Evaluates industrial SCADA protocol DPI controls against NIST SP 800-82r3, IEC 62443-3-3 and NERC CIP-005.",
+        "operationId": "auditScadaDnp3ModbusIec104Dpi",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "dnp3_sav5_tls_enforced": {
+                      "description": "DNP3 Secure Auth (SAv5) or TLS wrapper enforced on WAN telemetry",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified SCADA protocol DPI findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "historian_unidirectional": {
+                      "description": "Historian telemetry uses unidirectional data-diode or DMZ broker",
+                      "type": "boolean"
+                    },
+                    "l7_write_cmd_dpi_locked": {
+                      "description": "OT NGFW L7 DPI blocks unauthorized write/coil/program-download codes",
+                      "type": "boolean"
+                    },
+                    "ot_ids_alerts_soc": {
+                      "description": "Passive OT IDS (Nozomi/Claroty/Dragos) streams alerts to SOC",
+                      "type": "boolean"
+                    },
+                    "ot_protocols": {
+                      "description": "Protocols (Modbus TCP, DNP3, IEC-104, OPC-UA)",
+                      "type": "string"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "scada_zone": {
+                      "description": "OT/ICS SCADA conduit or substation firewall zone name",
+                      "type": "string"
+                    },
+                    "zero_it_to_plc_direct": {
+                      "description": "Zero direct corporate IT-to-PLC/RTU sessions permitted",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit OT/ICS industrial firewalls for Modbus/IEC-104 L7 write-command DPI, DNP3 SAv5/TLS, historian diodes & zero IT-to-PLC rules",
         "tags": [
           "Firewall"
         ]
