@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 17.8.0-beta.1 (2026-12-25) — 490 Combined Posture Domains & Pillars (390 Server + 100 Network) & SWIFT / LoRaWAN / TSN / Matter Suite
+
+### Highlights
+- **490 Combined Posture Domains & Pillars (390 Server + 100 Network — `v1760-server-posture-390p-milestone`):**
+  - Expanded Enterprise Server Posture through **390 Pillars (Pillars 381–390)** with regenerated OpenAPI v1 specs and full test coverage.
+- **SWIFT Alliance/ISO 20022/FIX, Private LoRaWAN/LPWAN/NTN, Industrial TSN 802.1Qbv/Qci & Matter/Thread/Zigbee/BLE Suite (`v1760-fw-swift-lorawan-tsn-matter-suite`, `FWV74A`–`FWV74D`):**
+  - Added four specialized enterprise network/firewall posture auditors covering financial payment switches, private LPWAN/satellite backhaul, deterministic industrial TSN OT, and smart-facility IoT border routers.
+
 ## 17.7.0-beta.1 (2026-12-25) — 480 Combined Posture Domains & Pillars (380 Server + 100 Network) & PKI / KMS / HSM / PQC Agility Auditor
 
 ### Highlights

@@ -2800,6 +2800,16 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("server_control_eval_failed_and_expired_audit", "Control Evaluation Failures & Expiry Audit", "GRC & Continuous Monitoring", "/api/v1/compliance/server-control-eval-failed-and-expired-audit", lambda: audit_server_control_eval_failed_and_expired_audit()),
         ("server_crosswalk_attestation_expiry_and_sha_audit", "Crosswalk Attestation Expiry & Evidence SHA Audit", "GRC & Continuous Monitoring", "/api/v1/compliance/server-crosswalk-attestation-expiry-and-sha-audit", lambda: audit_server_crosswalk_attestation_expiry_and_sha_audit()),
         ("server_crypto_rotation_failure_and_incomplete_audit", "Cryptographic Key Rotation Failures & Re-Encryption Audit", "Cryptography & Key Governance", "/api/v1/compliance/server-crypto-rotation-failure-and-incomplete-audit", lambda: audit_server_crypto_rotation_failure_and_incomplete_audit()),
+        ("server_dcim_pdu_poll_snmpv3_tls_and_thermal_audit", "DCIM PDU SNMPv3, TLS & Thermal Alert Audit", "Data Center & Physical Security", "/api/v1/compliance/server-dcim-pdu-poll-snmpv3-tls-and-thermal-audit", lambda: audit_server_dcim_pdu_poll_snmpv3_tls_and_thermal_audit()),
+        ("server_dcim_pdu_feed_and_circuit_binding_audit", "DCIM PDU Feed & Circuit Binding Audit", "Data Center & Physical Security", "/api/v1/compliance/server-dcim-pdu-feed-and-circuit-binding-audit", lambda: audit_server_dcim_pdu_feed_and_circuit_binding_audit()),
+        ("server_dcim_rack_power_budget_and_height_audit", "DCIM Rack Power Budget & U-Height Audit", "Data Center & Physical Security", "/api/v1/compliance/server-dcim-rack-power-budget-and-height-audit", lambda: audit_server_dcim_rack_power_budget_and_height_audit()),
+        ("server_dfars_incident_72h_dibnet_and_image_audit", "DFARS 72-Hour DIBNet & Image Preservation Audit", "GovCon & Incident Response", "/api/v1/compliance/server-dfars-incident-72h-dibnet-and-image-audit", lambda: audit_server_dfars_incident_72h_dibnet_and_image_audit()),
+        ("server_dr_service_target_site_owner_and_cadence_audit", "DR Service Target Recovery-Site & Cadence Audit", "Backup & Disaster Recovery", "/api/v1/compliance/server-dr-service-target-site-owner-and-cadence-audit", lambda: audit_server_dr_service_target_site_owner_and_cadence_audit()),
+        ("server_export_control_item_regime_and_review_audit", "Export Control (ITAR/EAR) Item Classification Audit", "GovCon & Export Control", "/api/v1/compliance/server-export-control-item-regime-and-review-audit", lambda: audit_server_export_control_item_regime_and_review_audit()),
+        ("server_export_control_review_open_and_resolution_audit", "Export Control Review Open Queue & Resolution Audit", "GovCon & Export Control", "/api/v1/compliance/server-export-control-review-open-and-resolution-audit", lambda: audit_server_export_control_review_open_and_resolution_audit()),
+        ("server_eol_catalog_expired_cycle_coverage_audit", "EOL Software Catalog Hygiene Audit", "Vulnerability & Lifecycle", "/api/v1/compliance/server-eol-catalog-expired-cycle-coverage-audit", lambda: audit_server_eol_catalog_expired_cycle_coverage_audit()),
+        ("server_eol_feed_config_https_and_products_audit", "EOL Feed HTTPS Transport & Product-List Audit", "Vulnerability & Lifecycle", "/api/v1/compliance/server-eol-feed-config-https-and-products-audit", lambda: audit_server_eol_feed_config_https_and_products_audit()),
+        ("server_escalation_policy_steps_and_group_audit", "Incident Escalation Policy & On-Call Coverage Audit", "Incident Response & SRE", "/api/v1/compliance/server-escalation-policy-steps-and-group-audit", lambda: audit_server_escalation_policy_steps_and_group_audit()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -16651,4 +16661,347 @@ async def api_server_crypto_rotation_failure_and_incomplete_audit(request: Reque
     data = audit_server_crypto_rotation_failure_and_incomplete_audit()
     if (format or "").lower() in ("md", "markdown"):
         return PlainTextResponse(_render_core_ops_md("Cryptographic Key Rotation Failures & Re-Encryption Audit", data), media_type="text/markdown")
+    return data
+
+def audit_server_dcim_pdu_poll_snmpv3_tls_and_thermal_audit() -> dict:
+    """Pillar 381: DCIM PDU Polling SNMPv3, TLS Verification & Thermal Alert Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT pdu_id, ip, vendor, enabled, error, protocol, tls_verify, alert_level, thermal_alert_level, snmp_needs_v3, snmp_had_v2c FROM dcim_pdu_poll ORDER BY pdu_id ASC LIMIT 500")
+    findings = []
+    for r in rows:
+        if not r["enabled"]:
+            continue
+        res = f"dcim_pdu_poll:{r['pdu_id']}:{r['ip'] or 'pdu'}"
+        proto = (r["protocol"] or "").lower()
+        if proto in ("snmpv1", "snmpv2", "snmpv2c") or r["snmp_needs_v3"] or r["snmp_had_v2c"]:
+            findings.append({"code": "DCIM_PDU_LEGACY_SNMP", "severity": "high", "resource": res, "detail": f"Enabled PDU {res} uses or requires migration from legacy SNMP ({proto})."})
+        if not r["tls_verify"]:
+            findings.append({"code": "DCIM_PDU_TLS_VERIFY_DISABLED", "severity": "high", "resource": res, "detail": f"Enabled PDU {res} disables tls_verify."})
+        if (r["error"] or "").strip():
+            findings.append({"code": "DCIM_PDU_POLL_ERROR", "severity": "medium", "resource": res, "detail": f"PDU {res} reported poll error: {(r['error'] or '')[:100]}."})
+        if int(r["thermal_alert_level"] or 0) > 0 or int(r["alert_level"] or 0) > 0:
+            findings.append({"code": "DCIM_PDU_ACTIVE_ALERT", "severity": "medium", "resource": res, "detail": f"PDU {res} has active power/thermal alert (power={r['alert_level']}, thermal={r['thermal_alert_level']})."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_dcim_pdu_poll_snmpv3_tls_and_thermal_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"pdus_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 PE-11", "NIST SP 800-53 SC-8", "CIS v8 12.6"],
+    }
+
+
+@router.get("/api/v1/compliance/server-dcim-pdu-poll-snmpv3-tls-and-thermal-audit")
+async def api_server_dcim_pdu_poll_snmpv3_tls_and_thermal_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_dcim_pdu_poll_snmpv3_tls_and_thermal_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("DCIM PDU SNMPv3, TLS & Thermal Alert Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_dcim_pdu_feed_and_circuit_binding_audit() -> dict:
+    """Pillar 382: DCIM PDU Power-Feed Redundancy & Circuit Binding Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, rack_id, circuit_id, name, feed, asset_id FROM dcim_pdus ORDER BY id ASC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"dcim_pdu:{r['id']}:{r['name'] or 'pdu'}"
+        if not r["circuit_id"]:
+            findings.append({"code": "DCIM_PDU_UNBOUND_CIRCUIT", "severity": "medium", "resource": res, "detail": f"PDU {res} is not bound to an upstream electrical circuit_id."})
+        if (r["feed"] or "").upper() not in ("A", "B"):
+            findings.append({"code": "DCIM_PDU_INVALID_FEED", "severity": "low", "resource": res, "detail": f"PDU {res} has non-standard feed={r['feed']!r} (expected A or B)."})
+    score = max(0, 100 - len(findings) * 5)
+    return {
+        "pillar": "server_dcim_pdu_feed_and_circuit_binding_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"pdus_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 PE-11", "Uptime Tier III", "ISO 27001 A.7.11"],
+    }
+
+
+@router.get("/api/v1/compliance/server-dcim-pdu-feed-and-circuit-binding-audit")
+async def api_server_dcim_pdu_feed_and_circuit_binding_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_dcim_pdu_feed_and_circuit_binding_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("DCIM PDU Feed & Circuit Binding Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_dcim_rack_power_budget_and_height_audit() -> dict:
+    """Pillar 383: DCIM Rack Power Budget & U-Height Governance Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, row_id, name, u_height, power_kw FROM dcim_racks ORDER BY id ASC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"dcim_rack:{r['id']}:{r['name'] or 'rack'}"
+        if float(r["power_kw"] or 0) <= 0:
+            findings.append({"code": "DCIM_RACK_MISSING_POWER_BUDGET", "severity": "medium", "resource": res, "detail": f"Rack {res} has power_kw={r['power_kw']} (no power budget set)."})
+        if int(r["u_height"] or 0) <= 0 or int(r["u_height"] or 0) > 60:
+            findings.append({"code": "DCIM_RACK_INVALID_U_HEIGHT", "severity": "low", "resource": res, "detail": f"Rack {res} has out-of-range u_height={r['u_height']}."})
+    score = max(0, 100 - len(findings) * 5)
+    return {
+        "pillar": "server_dcim_rack_power_budget_and_height_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"racks_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 PE-11", "NIST SP 800-53 PE-14", "TIA-942"],
+    }
+
+
+@router.get("/api/v1/compliance/server-dcim-rack-power-budget-and-height-audit")
+async def api_server_dcim_rack_power_budget_and_height_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_dcim_rack_power_budget_and_height_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("DCIM Rack Power Budget & U-Height Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_dfars_incident_72h_dibnet_and_image_audit() -> dict:
+    """Pillar 384: DFARS 252.204-7012 72-Hour DIBNet Reporting & 90-Day Image Preservation Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, title, report_due_ts, dibnet_report_no, reported_ts, image_preserved_until, cui_involved, status FROM dfars_incidents ORDER BY id DESC LIMIT 500")
+    findings = []
+    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    for r in rows:
+        res = f"dfars_incident:{r['id']}:{r['title'] or 'inc'}"
+        due = (r["report_due_ts"] or "").strip()
+        rep = (r["reported_ts"] or "").strip()
+        if not rep and due and due[:10] < now_iso:
+            findings.append({"code": "DFARS_72H_REPORT_OVERDUE", "severity": "high", "resource": res, "detail": f"DFARS incident {r['id']} missed 72-hour DIBNet report_due_ts ({due})."})
+        if r["cui_involved"] and not (r["dibnet_report_no"] or "").strip():
+            findings.append({"code": "DFARS_MISSING_DIBNET_REPORT_NO", "severity": "high", "resource": res, "detail": f"CUI DFARS incident {r['id']} has no DIBNet report number."})
+        if not (r["image_preserved_until"] or "").strip():
+            findings.append({"code": "DFARS_MISSING_90D_IMAGE_PRESERVATION", "severity": "medium", "resource": res, "detail": f"DFARS incident {r['id']} lacks 90-day forensic image_preserved_until date."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_dfars_incident_72h_dibnet_and_image_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"incidents_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["DFARS 252.204-7012", "NIST SP 800-171 3.6.1", "32 CFR Part 170"],
+    }
+
+
+@router.get("/api/v1/compliance/server-dfars-incident-72h-dibnet-and-image-audit")
+async def api_server_dfars_incident_72h_dibnet_and_image_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_dfars_incident_72h_dibnet_and_image_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("DFARS 72-Hour DIBNet & Image Preservation Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_dr_service_target_site_owner_and_cadence_audit() -> dict:
+    """Pillar 385: DR Service Target Recovery-Site, Owner & Test-Cadence Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, service_name, tier, target_rto_minutes, target_rpo_minutes, test_cadence_days, recovery_site, owner_name, status FROM dr_service_targets ORDER BY id ASC LIMIT 500")
+    findings = []
+    for r in rows:
+        if (r["status"] or "").lower() != "active":
+            continue
+        res = f"dr_service_target:{r['id']}:{r['service_name']}"
+        if not (r["recovery_site"] or "").strip():
+            findings.append({"code": "DR_TARGET_MISSING_RECOVERY_SITE", "severity": "high", "resource": res, "detail": f"Active DR service target {r['service_name']} has no recovery_site defined."})
+        if not (r["owner_name"] or "").strip():
+            findings.append({"code": "DR_TARGET_MISSING_OWNER", "severity": "medium", "resource": res, "detail": f"Active DR service target {r['service_name']} has no owner_name."})
+        if int(r["test_cadence_days"] or 0) > 365:
+            findings.append({"code": "DR_TARGET_CADENCE_EXCEEDS_ANNUAL", "severity": "medium", "resource": res, "detail": f"DR service target {r['service_name']} test_cadence_days={r['test_cadence_days']} exceeds 365 days."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_dr_service_target_site_owner_and_cadence_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"targets_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 CP-4", "ISO 22301 Clause 8.5", "FFIEC BCP"],
+    }
+
+
+@router.get("/api/v1/compliance/server-dr-service-target-site-owner-and-cadence-audit")
+async def api_server_dr_service_target_site_owner_and_cadence_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_dr_service_target_site_owner_and_cadence_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("DR Service Target Recovery-Site & Cadence Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_export_control_item_regime_and_review_audit() -> dict:
+    """Pillar 386: Export Control (ITAR/EAR) Item Classification & TCP/Review Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, ref_label, regime, license_ref, tcp_ref, reviewed_ts FROM ec_items ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"ec_item:{r['id']}:{r['ref_label'] or 'item'}"
+        reg = (r["regime"] or "").lower()
+        if reg in ("", "unknown", "unclassified"):
+            findings.append({"code": "EC_ITEM_UNKNOWN_REGIME", "severity": "high", "resource": res, "detail": f"Export-control item {res} has unclassified regime={r['regime']!r}."})
+        if reg in ("itar", "ear") and not (r["tcp_ref"] or "").strip():
+            findings.append({"code": "EC_ITEM_MISSING_TCP_REF", "severity": "medium", "resource": res, "detail": f"{reg.upper()} item {res} lacks a Technology Control Plan (tcp_ref)."})
+        if not (r["reviewed_ts"] or "").strip():
+            findings.append({"code": "EC_ITEM_UNREVIEWED", "severity": "low", "resource": res, "detail": f"Export-control item {res} has never been reviewed."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_export_control_item_regime_and_review_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"items_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["ITAR 22 CFR 120-130", "EAR 15 CFR 730-774", "NIST SP 800-171"],
+    }
+
+
+@router.get("/api/v1/compliance/server-export-control-item-regime-and-review-audit")
+async def api_server_export_control_item_regime_and_review_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_export_control_item_regime_and_review_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Export Control (ITAR/EAR) Item Classification Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_export_control_review_open_and_resolution_audit() -> dict:
+    """Pillar 387: Export Control Access Review Open Queue & Resolution Attribution Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, item_id, username, status, resolved_by, resolution FROM ec_reviews ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"ec_review:{r['id']}:{r['username'] or 'user'}"
+        st = (r["status"] or "").lower()
+        if st == "open":
+            findings.append({"code": "EC_REVIEW_STILL_OPEN", "severity": "high", "resource": res, "detail": f"Export-control review {r['id']} for {r['username']} remains open."})
+        if st in ("closed", "resolved", "approved") and not (r["resolved_by"] or "").strip():
+            findings.append({"code": "EC_REVIEW_MISSING_RESOLVER", "severity": "medium", "resource": res, "detail": f"Resolved export-control review {r['id']} lacks resolved_by attribution."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_export_control_review_open_and_resolution_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"reviews_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["ITAR 22 CFR 120.50", "EAR 15 CFR 734.13", "NIST SP 800-53 AC-2"],
+    }
+
+
+@router.get("/api/v1/compliance/server-export-control-review-open-and-resolution-audit")
+async def api_server_export_control_review_open_and_resolution_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_export_control_review_open_and_resolution_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Export Control Review Open Queue & Resolution Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_eol_catalog_expired_cycle_coverage_audit() -> dict:
+    """Pillar 388: EOL Software Catalog Expired-Cycle & Missing-Date Hygiene Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT product, cycle, eol_date, support_date, latest_version FROM eol_catalog_entries ORDER BY product, cycle LIMIT 500")
+    findings = []
+    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    for r in rows:
+        res = f"eol_catalog:{r['product']}:{r['cycle']}"
+        eol = (r["eol_date"] or "").strip()
+        if not eol:
+            findings.append({"code": "EOL_CATALOG_MISSING_EOL_DATE", "severity": "low", "resource": res, "detail": f"EOL catalog entry {res} lacks an eol_date."})
+        elif len(eol) >= 10 and eol[:10] < now_iso and not (r["latest_version"] or "").strip():
+            findings.append({"code": "EOL_CATALOG_EXPIRED_NO_LATEST", "severity": "medium", "resource": res, "detail": f"Expired EOL cycle {res} (eol={eol}) lacks latest_version guidance."})
+    score = max(0, 100 - len(findings) * 5)
+    return {
+        "pillar": "server_eol_catalog_expired_cycle_coverage_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"entries_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 SA-22", "CIS v8 2.2", "PCI DSS 6.3.3"],
+    }
+
+
+@router.get("/api/v1/compliance/server-eol-catalog-expired-cycle-coverage-audit")
+async def api_server_eol_catalog_expired_cycle_coverage_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_eol_catalog_expired_cycle_coverage_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("EOL Software Catalog Hygiene Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_eol_feed_config_https_and_products_audit() -> dict:
+    """Pillar 389: EOL Feed Configuration HTTPS Transport & Product-List Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT org_id, live_feed_enabled, products_csv, feed_base_url FROM eol_feed_config ORDER BY org_id ASC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"eol_feed_config:org:{r['org_id']}"
+        url = (r["feed_base_url"] or "").strip().lower()
+        if url and not url.startswith("https://"):
+            findings.append({"code": "EOL_FEED_NON_HTTPS_URL", "severity": "high", "resource": res, "detail": f"Org {r['org_id']} EOL feed_base_url uses non-HTTPS transport ({url})."})
+        if r["live_feed_enabled"] and not (r["products_csv"] or "").strip():
+            findings.append({"code": "EOL_FEED_EMPTY_PRODUCTS", "severity": "medium", "resource": res, "detail": f"Org {r['org_id']} enabled live EOL feed with empty products_csv."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_eol_feed_config_https_and_products_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"configs_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 SC-8", "NIST SP 800-53 SA-22", "CIS v8 2.2"],
+    }
+
+
+@router.get("/api/v1/compliance/server-eol-feed-config-https-and-products-audit")
+async def api_server_eol_feed_config_https_and_products_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_eol_feed_config_https_and_products_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("EOL Feed HTTPS Transport & Product-List Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_escalation_policy_steps_and_group_audit() -> dict:
+    """Pillar 390: Incident Escalation Policy Steps & On-Call Group Coverage Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, name, group_name, steps, repeat FROM esc_policies ORDER BY id ASC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"esc_policy:{r['id']}:{r['name'] or 'policy'}"
+        steps = (r["steps"] or "").strip()
+        if not steps or steps in ("[]", "{}"):
+            findings.append({"code": "ESC_POLICY_EMPTY_STEPS", "severity": "high", "resource": res, "detail": f"Escalation policy {res} has no escalation steps configured."})
+        if not (r["group_name"] or "").strip():
+            findings.append({"code": "ESC_POLICY_MISSING_GROUP", "severity": "medium", "resource": res, "detail": f"Escalation policy {res} has no target on-call group_name."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_escalation_policy_steps_and_group_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"policies_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 IR-6", "ISO 27001 A.5.24", "SOC 2 CC7.4"],
+    }
+
+
+@router.get("/api/v1/compliance/server-escalation-policy-steps-and-group-audit")
+async def api_server_escalation_policy_steps_and_group_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_escalation_policy_steps_and_group_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Incident Escalation Policy & On-Call Coverage Audit", data), media_type="text/markdown")
     return data
