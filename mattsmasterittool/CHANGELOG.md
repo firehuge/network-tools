@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 18.5.0-beta.1 (2026-12-25) — Ed25519-Signed Milestone: 540 Combined Posture (440 Server + 100 Network), OWASP API Security & CT-Log/464XLAT/TWAMP/RPKI-RTR Suite
+
+### Highlights
+- **Enterprise Server Posture 440-Pillar Milestone (`v1840-server-posture-440p-milestone`):**
+  - Added Server Posture Pillars 431–440, advancing MMIT to **540 Combined Posture Domains & Pillars (440 Server + 100 Network)**.
+- **Enterprise API Security (OWASP API Top 10 2023), Shadow-API & OAuth2/mTLS Governance Auditor (`v1830-api-security-owasp-shadow-oauth-audit`):**
+  - Added OWASP API Top 10 2023, shadow-API inventory, OAuth2/mTLS enforcement, and rate-limit WAF auditing (`k_api_security_owasp_gateways`, `API-01`..`API-06` seeded).
+- **CT-Log/OCSP/CAA, IPv6-Only 464XLAT/DNS64, TWAMP/OWAMP/BFD Auth & RPKI-RTR/ASPA Suite (`v1840-fw-ctlog-464xlat-twamp-rpkirtr-suite`, `FWV78A`–`FWV78D`):**
+  - Added four enterprise network/firewall auditors covering Certificate Transparency SCT/OCSP Must-Staple/CAA, IPv6-only 464XLAT/DNS64/PREF64, TWAMP/OWAMP/BFD auth, and RPKI-to-Router (RFC 8210)/BGP ASPA route-leak defense.
+- **Ed25519-Signed Public Beta Prerelease:** Published signed bundles, CycloneDX SBOM, `SHA256SUMS.sig`, and `.cdx.json.sig` as `mmit-v18.5.0-beta.1`.
+
 ## 18.4.0-beta.1 (2026-12-25) — 530 Combined Posture Domains & Pillars (430 Server + 100 Network)
 
 ### Highlights

@@ -623,6 +623,8 @@ def migrate():
 
         c.executescript(OT_ICS_IEC62443_ZONES_SCHEMA)
 
+        c.executescript(API_SECURITY_OWASP_GATEWAYS_SCHEMA)
+
 
 # ---------------- access ----------------
 def _gate(u):
@@ -36379,5 +36381,347 @@ def api_contracts_ot_ics_nerc_cip_iec62443_audit(request: Request):
             render_ot_ics_nerc_cip_iec62443_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-ot-ics-nerc-cip-iec62443-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+
+
+# ---------------- v18.30 enterprise API security (OWASP API Security Top 10 2023), shadow-API inventory, OAuth2 / mTLS enforcement & rate-limit WAF governance ----------------
+
+API_SECURITY_OWASP_GATEWAYS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_api_security_owasp_gateways (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER,
+    gateway_code TEXT NOT NULL,
+    gateway_name TEXT NOT NULL,
+    api_owner TEXT,
+    gateway_platform TEXT,
+    exposure_tier TEXT NOT NULL DEFAULT 'internal-mesh',
+    openapi_registered_pct REAL NOT NULL DEFAULT 0,
+    shadow_zombie_endpoints INTEGER NOT NULL DEFAULT 0,
+    unauthenticated_sensitive_endpoints INTEGER NOT NULL DEFAULT 0,
+    oauth2_mtls_enforced INTEGER NOT NULL DEFAULT 0,
+    rate_limit_waf_enforced INTEGER NOT NULL DEFAULT 0,
+    schema_validation_blocking INTEGER NOT NULL DEFAULT 0,
+    bola_negative_test_pass_pct REAL NOT NULL DEFAULT 0,
+    open_crit_high_api_findings INTEGER NOT NULL DEFAULT 0,
+    last_api_pentest_date TEXT,
+    status TEXT NOT NULL DEFAULT 'active',
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (org_id, gateway_code)
+);
+"""
+
+
+API_SECURITY_EXPOSURE_TIERS = ("internet-public", "partner-b2b", "internal-mesh")
+
+
+API_SECURITY_GATEWAY_STATUSES = ("active", "remediation", "archived")
+
+
+API_SECURITY_PENTEST_MAX_DAYS = 180
+
+
+API_SECURITY_CROSSWALK_IDS = [
+    "OWASP-API-Top-10-2023-API1",
+    "OWASP-API-Top-10-2023-API2",
+    "OWASP-API-Top-10-2023-API4",
+    "OWASP-API-Top-10-2023-API8",
+    "OWASP-API-Top-10-2023-API9",
+    "NIST-SP-800-204",
+    "NIST-SP-800-204B",
+    "PCI-DSS-v4.0-Req-6.4",
+    "PCI-DSS-v4.0-Req-11.6",
+    "SOC-2-CC6.1",
+    "SOC-2-CC6.6",
+]
+
+
+def ensure_api_security_owasp_gateways_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(API_SECURITY_OWASP_GATEWAYS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _apisec_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def _apisec_float(v, default: float = 0.0) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def _apisec_tier(v) -> str:
+    s = str(v or "").strip().lower().replace("_", "-").replace(" ", "-")
+    return s if s in API_SECURITY_EXPOSURE_TIERS else "internal-mesh"
+
+
+def build_api_security_owasp_shadow_oauth_audit(exposure_tier: str = "", status: str = "", shadow_api_gap=None,
+                                                auth_mtls_gap=None, rate_limit_gap=None, bola_test_gap=None) -> dict:
+    """Audit enterprise API gateways for OWASP API Security Top 10 2023 risks: broken object level authorization negative tests (API1), broken authentication and OAuth2 / mutual TLS enforcement (API2), unrestricted resource consumption with rate limiting and WAF (API4), security misconfiguration with blocking schema validation (API8), and improper inventory management with OpenAPI registration and shadow or zombie endpoints (API9), plus open critical or high API findings and the 180-day API penetration test cadence."""
+    ensure_api_security_owasp_gateways_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    tier_filter = str(exposure_tier or "").strip().lower()
+    if tier_filter not in API_SECURITY_EXPOSURE_TIERS:
+        tier_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in API_SECURITY_GATEWAY_STATUSES:
+        status_filter = ""
+    shadow_filter = _vt_bool_filter(shadow_api_gap)
+    auth_filter = _vt_bool_filter(auth_mtls_gap)
+    rate_filter = _vt_bool_filter(rate_limit_gap)
+    bola_filter = _vt_bool_filter(bola_test_gap)
+
+    rows = _safe_rows(
+        "SELECT id, org_id, gateway_code, gateway_name, api_owner, gateway_platform, exposure_tier, "
+        "openapi_registered_pct, shadow_zombie_endpoints, unauthenticated_sensitive_endpoints, "
+        "oauth2_mtls_enforced, rate_limit_waf_enforced, schema_validation_blocking, bola_negative_test_pass_pct, "
+        "open_crit_high_api_findings, last_api_pentest_date, status, notes, created_at, updated_at "
+        "FROM k_api_security_owasp_gateways ORDER BY gateway_code, id"
+    )
+
+    gateways: list[dict] = []
+    for r in rows:
+        code = str(r.get("gateway_code") or "").strip()
+        name = str(r.get("gateway_name") or "").strip()
+        label = f"{code} {name}".strip()
+        tier = _apisec_tier(r.get("exposure_tier"))
+        openapi = _apisec_float(r.get("openapi_registered_pct"))
+        shadow = max(0, _ci_int(r.get("shadow_zombie_endpoints"), 0))
+        unauth = max(0, _ci_int(r.get("unauthenticated_sensitive_endpoints"), 0))
+        oauth = 1 if _bcp_flag(r.get("oauth2_mtls_enforced"), 0) else 0
+        rate = 1 if _bcp_flag(r.get("rate_limit_waf_enforced"), 0) else 0
+        schema = 1 if _bcp_flag(r.get("schema_validation_blocking"), 0) else 0
+        bola = _apisec_float(r.get("bola_negative_test_pass_pct"))
+        findings_open = max(0, _ci_int(r.get("open_crit_high_api_findings"), 0))
+        pentest_raw = str(r.get("last_api_pentest_date") or "").strip()
+        pentest_d = _vt_date(pentest_raw)
+        days_pentest = (today - pentest_d).days if pentest_d is not None else None
+        pentest_overdue = days_pentest is None or days_pentest > API_SECURITY_PENTEST_MAX_DAYS
+
+        found: list[dict] = []
+
+        def add(severity, fcode, crosswalk, detail):
+            found.append({"severity": severity, "code": fcode, "crosswalk_id": crosswalk, "detail": detail})
+
+        if unauth > 0:
+            add("critical", "api_unauthenticated_sensitive_endpoints", "OWASP-API-Top-10-2023-API2",
+                f"{label}: {unauth} sensitive endpoint(s) reachable without authentication")
+        if oauth == 0:
+            add("critical", "api_oauth2_mtls_not_enforced", "NIST-SP-800-204B",
+                f"{label}: OAuth2 token validation and mutual TLS not enforced at the gateway")
+        if rate == 0:
+            add("critical", "api_rate_limit_waf_not_enforced", "OWASP-API-Top-10-2023-API4",
+                f"{label}: rate limiting and WAF protection not enforced (unrestricted resource consumption)")
+        if shadow > 5:
+            add("critical", "api_shadow_zombie_endpoints_over_5", "OWASP-API-Top-10-2023-API9",
+                f"{label}: {shadow} shadow or zombie endpoints outside the API inventory (over 5)")
+        if openapi < 80.0:
+            add("critical", "api_openapi_registered_below_80", "OWASP-API-Top-10-2023-API9",
+                f"{label}: {openapi:g}% of live endpoints registered in an OpenAPI specification (below 80%)")
+        if bola < 80.0:
+            add("critical", "api_bola_negative_tests_below_80", "OWASP-API-Top-10-2023-API1",
+                f"{label}: broken object level authorization negative tests pass at {bola:g}% (below 80%)")
+        if findings_open > 0:
+            add("critical", "api_open_crit_high_findings", "PCI-DSS-v4.0-Req-6.4",
+                f"{label}: {findings_open} open critical or high API security finding(s)")
+
+        is_fail = any(f["severity"] == "critical" for f in found)
+        if not is_fail:
+            if shadow > 0:
+                add("high", "api_shadow_zombie_endpoints_present", "OWASP-API-Top-10-2023-API9",
+                    f"{label}: {shadow} shadow or zombie endpoint(s) outside the API inventory")
+            if openapi < 95.0:
+                add("high", "api_openapi_registered_below_95", "OWASP-API-Top-10-2023-API9",
+                    f"{label}: {openapi:g}% of live endpoints registered in an OpenAPI specification (below 95%)")
+            if schema == 0:
+                add("high", "api_schema_validation_not_blocking", "OWASP-API-Top-10-2023-API8",
+                    f"{label}: request and response schema validation is not blocking non-conforming traffic")
+            if bola < 95.0:
+                add("high", "api_bola_negative_tests_below_95", "OWASP-API-Top-10-2023-API1",
+                    f"{label}: broken object level authorization negative tests pass at {bola:g}% (below 95%)")
+            if pentest_overdue:
+                if days_pentest is None:
+                    add("high", "api_pentest_overdue_180d", "PCI-DSS-v4.0-Req-11.6",
+                        f"{label}: API penetration test missing or older than 180 days (test date missing)")
+                else:
+                    add("high", "api_pentest_overdue_180d", "PCI-DSS-v4.0-Req-11.6",
+                        f"{label}: API penetration test older than 180 days (last run {days_pentest} day(s) ago)")
+
+        if is_fail:
+            verdict = "fail"
+        elif found:
+            verdict = "warn"
+        else:
+            verdict = "pass"
+
+        gateways.append({
+            "gateway_id": int(r["id"]), "org_id": r.get("org_id"),
+            "gateway_code": code, "gateway_name": name,
+            "api_owner": str(r.get("api_owner") or "").strip(),
+            "gateway_platform": str(r.get("gateway_platform") or "").strip(),
+            "exposure_tier": tier,
+            "openapi_registered_pct": openapi,
+            "shadow_zombie_endpoints": shadow,
+            "unauthenticated_sensitive_endpoints": unauth,
+            "oauth2_mtls_enforced": oauth,
+            "rate_limit_waf_enforced": rate,
+            "schema_validation_blocking": schema,
+            "bola_negative_test_pass_pct": bola,
+            "open_crit_high_api_findings": findings_open,
+            "last_api_pentest_date": pentest_raw or None,
+            "days_since_api_pentest": days_pentest,
+            "pentest_overdue": bool(pentest_overdue),
+            "shadow_api_gap": bool(shadow > 0 or openapi < 95.0),
+            "auth_mtls_gap": bool(oauth == 0 or unauth > 0),
+            "rate_limit_gap": bool(rate == 0),
+            "schema_validation_gap": bool(schema == 0),
+            "bola_test_gap": bool(bola < 95.0),
+            "status": str(r.get("status") or "").strip().lower() or "active",
+            "notes": str(r.get("notes") or ""),
+            "created_at": str(r.get("created_at") or "") or None,
+            "updated_at": str(r.get("updated_at") or "") or None,
+            "verdict": verdict,
+            "findings": found,
+        })
+
+    if tier_filter:
+        gateways = [x for x in gateways if x["exposure_tier"] == tier_filter]
+    if status_filter:
+        gateways = [x for x in gateways if x["status"] == status_filter]
+    if shadow_filter is not None:
+        gateways = [x for x in gateways if int(x["shadow_api_gap"]) == shadow_filter]
+    if auth_filter is not None:
+        gateways = [x for x in gateways if int(x["auth_mtls_gap"]) == auth_filter]
+    if rate_filter is not None:
+        gateways = [x for x in gateways if int(x["rate_limit_gap"]) == rate_filter]
+    if bola_filter is not None:
+        gateways = [x for x in gateways if int(x["bola_test_gap"]) == bola_filter]
+
+    n = len(gateways)
+    pass_n = sum(1 for x in gateways if x["verdict"] == "pass")
+    warn_n = sum(1 for x in gateways if x["verdict"] == "warn")
+    fail_n = sum(1 for x in gateways if x["verdict"] == "fail")
+    summary = {
+        "total_gateways": n,
+        "pass_count": pass_n,
+        "warn_count": warn_n,
+        "fail_count": fail_n,
+        "exposure_tier_counts": {t: sum(1 for x in gateways if x["exposure_tier"] == t) for t in API_SECURITY_EXPOSURE_TIERS},
+        "shadow_api_gap_count": sum(1 for x in gateways if x["shadow_api_gap"]),
+        "auth_mtls_gap_count": sum(1 for x in gateways if x["auth_mtls_gap"]),
+        "rate_limit_gap_count": sum(1 for x in gateways if x["rate_limit_gap"]),
+        "schema_validation_gap_count": sum(1 for x in gateways if x["schema_validation_gap"]),
+        "bola_test_gap_count": sum(1 for x in gateways if x["bola_test_gap"]),
+        "pentest_overdue_count": sum(1 for x in gateways if x["pentest_overdue"]),
+        "shadow_zombie_endpoints_total": sum(x["shadow_zombie_endpoints"] for x in gateways),
+        "unauthenticated_sensitive_total": sum(x["unauthenticated_sensitive_endpoints"] for x in gateways),
+        "open_crit_high_findings_total": sum(x["open_crit_high_api_findings"] for x in gateways),
+        "avg_openapi_registered_pct": round(sum(x["openapi_registered_pct"] for x in gateways) / n, 1) if n else 0.0,
+        "avg_bola_test_pass_pct": round(sum(x["bola_negative_test_pass_pct"] for x in gateways) / n, 1) if n else 0.0,
+        "compliance_score_pct": round((pass_n * 100.0 + warn_n * 50.0) / n, 1) if n else 100.0,
+        "crosswalk_ids": list(API_SECURITY_CROSSWALK_IDS),
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "exposure_tier": tier_filter or None,
+            "status": status_filter or None,
+            "shadow_api_gap": None if shadow_filter is None else bool(shadow_filter),
+            "auth_mtls_gap": None if auth_filter is None else bool(auth_filter),
+            "rate_limit_gap": None if rate_filter is None else bool(rate_filter),
+            "bola_test_gap": None if bola_filter is None else bool(bola_filter),
+        },
+        "summary": summary,
+        "gateways": gateways,
+        "crosswalk_ids": list(API_SECURITY_CROSSWALK_IDS),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "verdict is fail when any sensitive endpoint is reachable without authentication, OAuth2 and mutual TLS are not enforced, rate limiting and WAF are not enforced, more than 5 shadow or zombie endpoints exist, OpenAPI registration is below 80%, broken object level authorization negative tests pass below 80%, or any critical or high API finding is open",
+            "verdict is warn when not fail and any shadow or zombie endpoint exists, OpenAPI registration is below 95%, schema validation is not blocking, broken object level authorization negative tests pass below 95%, or the last API penetration test is missing or more than 180 days old; otherwise pass",
+            "gap flags: shadow_api_gap when any shadow or zombie endpoint exists or OpenAPI registration is below 95%, auth_mtls_gap when OAuth2 and mutual TLS are not enforced or any sensitive endpoint lacks authentication, rate_limit_gap when rate limiting and WAF are not enforced, bola_test_gap when broken object level authorization negative tests pass below 95%",
+            "compliance_score_pct is 100 times (pass count + half the warn count) divided by the gateway count, or 100.0 when no gateways match",
+            "crosswalk identifiers only; no licensed standard text is stored",
+        ],
+    }
+
+
+def render_api_security_owasp_shadow_oauth_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _apisec_md
+    tc = s["exposure_tier_counts"]
+    lines = [
+        "# Enterprise API Security (OWASP API Security Top 10 2023), Shadow-API Inventory, OAuth2/mTLS Enforcement & Rate-Limit WAF Governance Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- API gateways audited: {s['total_gateways']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Compliance score: {s['compliance_score_pct']}%",
+        f"- Exposure tiers: internet-public {tc['internet-public']}, partner-b2b {tc['partner-b2b']}, internal-mesh {tc['internal-mesh']}",
+        f"- Gateways with a shadow-API inventory gap: {s['shadow_api_gap_count']} (shadow or zombie endpoints total {s['shadow_zombie_endpoints_total']}; average OpenAPI registration {s['avg_openapi_registered_pct']}%)",
+        f"- Gateways with an OAuth2 / mutual TLS authentication gap: {s['auth_mtls_gap_count']} (unauthenticated sensitive endpoints total {s['unauthenticated_sensitive_total']})",
+        f"- Gateways without rate limiting and WAF enforced: {s['rate_limit_gap_count']}",
+        f"- Gateways without blocking schema validation: {s['schema_validation_gap_count']}",
+        f"- Gateways below 95% broken object level authorization negative-test pass rate: {s['bola_test_gap_count']} (average {s['avg_bola_test_pass_pct']}%)",
+        f"- Gateways with the API penetration test missing or older than 180 days: {s['pentest_overdue_count']}",
+        f"- Open critical or high API findings: {s['open_crit_high_findings_total']}",
+        "",
+        "## Gateways",
+        "",
+        "| Gateway | Name | Owner | Platform | Exposure | Verdict | OpenAPI % | Shadow/zombie | Unauth sensitive | OAuth2/mTLS | Rate limit/WAF | Schema blocking | BOLA test % | Open crit/high | Last API pentest | Days since | Status |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for x in rep["gateways"]:
+        dv = lambda v: "-" if v is None else str(v)
+        lines.append(
+            f"| {md(x['gateway_code'])} | {md(x['gateway_name'])} | {md(x['api_owner'])} | {md(x['gateway_platform'])} | {x['exposure_tier']} | {x['verdict']} | "
+            f"{x['openapi_registered_pct']:g} | {x['shadow_zombie_endpoints']} | {x['unauthenticated_sensitive_endpoints']} | "
+            f"{x['oauth2_mtls_enforced']} | {x['rate_limit_waf_enforced']} | {x['schema_validation_blocking']} | {x['bola_negative_test_pass_pct']:g} | "
+            f"{x['open_crit_high_api_findings']} | {dv(x['last_api_pentest_date'])} | {dv(x['days_since_api_pentest'])} | {md(x['status'])} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["gateways"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['gateway_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings. Gateways meet the audited OWASP API Security Top 10 2023 authorization, authentication, OAuth2 / mutual TLS, rate limiting and WAF, schema validation, OpenAPI inventory, shadow-API, open finding and API penetration test cadence checks.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/api-security-owasp-shadow-oauth-audit")
+def api_contracts_api_security_owasp_shadow_oauth_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_api_security_owasp_shadow_oauth_audit(
+        exposure_tier=p.get("exposure_tier") or "", status=p.get("status") or "",
+        shadow_api_gap=p.get("shadow_api_gap"),
+        auth_mtls_gap=p.get("auth_mtls_gap"),
+        rate_limit_gap=p.get("rate_limit_gap"),
+        bola_test_gap=p.get("bola_test_gap"),
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_api_security_owasp_shadow_oauth_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-api-security-owasp-shadow-oauth-audit.md"'},
         )
     return JSONResponse(rep)

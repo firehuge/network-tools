@@ -452,6 +452,16 @@ def test_enterprise_server_posture_aggregates_all_12_pillars_and_markdown(monkey
         "server_junos_hardening_run_failure_and_backup_audit",
         "server_junos_log_integrity_and_sha256_audit",
         "server_junos_pki_cert_expiry_and_status_audit",
+        "server_legal_ack_version_and_ip_audit",
+        "server_lifecycle_flag_unacknowledged_eol_audit",
+        "server_lifecycle_preview_stale_pending_audit",
+        "server_linux_evid_item_sha256_and_rc_audit",
+        "server_linux_evid_result_unsigned_and_failed_audit",
+        "server_linux_fix_high_disruption_and_gate_audit",
+        "server_linux_scan_artifact_sha256_and_size_audit",
+        "server_linux_scan_history_low_score_audit",
+        "server_linux_scan_profile_failing_rules_audit",
+        "server_syslog_critical_severity_and_asset_audit",
         } == keys
 
         md = grc._enterprise_server_posture_markdown(rep)

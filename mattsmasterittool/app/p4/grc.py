@@ -2850,6 +2850,16 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("server_junos_hardening_run_failure_and_backup_audit", "Junos Hardening Run & Pre-Flight Backup Audit", "Configuration & Hardening", "/api/v1/compliance/server-junos-hardening-run-failure-and-backup-audit", lambda: audit_server_junos_hardening_run_failure_and_backup_audit()),
         ("server_junos_log_integrity_and_sha256_audit", "Junos Log Integrity & SHA-256 Audit", "Logging & Telemetry Integrity", "/api/v1/compliance/server-junos-log-integrity-and-sha256-audit", lambda: audit_server_junos_log_integrity_and_sha256_audit()),
         ("server_junos_pki_cert_expiry_and_status_audit", "Junos PKI Certificate Expiry & Status Audit", "PKI & Certificate Lifecycle", "/api/v1/compliance/server-junos-pki-cert-expiry-and-status-audit", lambda: audit_server_junos_pki_cert_expiry_and_status_audit()),
+        ("server_legal_ack_version_and_ip_audit", "User Legal/AUP Acknowledgement Audit", "Governance & Policy", "/api/v1/compliance/server-legal-ack-version-and-ip-audit", lambda: audit_server_legal_ack_version_and_ip_audit()),
+        ("server_lifecycle_flag_unacknowledged_eol_audit", "Unacknowledged Lifecycle Flag Audit", "Lifecycle & EOL Governance", "/api/v1/compliance/server-lifecycle-flag-unacknowledged-eol-audit", lambda: audit_server_lifecycle_flag_unacknowledged_eol_audit()),
+        ("server_lifecycle_preview_stale_pending_audit", "Pending Lifecycle Preview Backlog Audit", "Lifecycle & EOL Governance", "/api/v1/compliance/server-lifecycle-preview-stale-pending-audit", lambda: audit_server_lifecycle_preview_stale_pending_audit()),
+        ("server_linux_evid_item_sha256_and_rc_audit", "Linux Evidence Item Integrity & Exit-Code Audit", "Linux Compliance & STIG", "/api/v1/compliance/server-linux-evid-item-sha256-and-rc-audit", lambda: audit_server_linux_evid_item_sha256_and_rc_audit()),
+        ("server_linux_evid_result_unsigned_and_failed_audit", "Linux Evidence Verdict & Sign-Off Audit", "Linux Compliance & STIG", "/api/v1/compliance/server-linux-evid-result-unsigned-and-failed-audit", lambda: audit_server_linux_evid_result_unsigned_and_failed_audit()),
+        ("server_linux_fix_high_disruption_and_gate_audit", "Linux Remediation Gate & Disruption Audit", "Linux Compliance & STIG", "/api/v1/compliance/server-linux-fix-high-disruption-and-gate-audit", lambda: audit_server_linux_fix_high_disruption_and_gate_audit()),
+        ("server_linux_scan_artifact_sha256_and_size_audit", "OpenSCAP Linux Artifact Integrity Audit", "Linux Compliance & STIG", "/api/v1/compliance/server-linux-scan-artifact-sha256-and-size-audit", lambda: audit_server_linux_scan_artifact_sha256_and_size_audit()),
+        ("server_linux_scan_history_low_score_audit", "Linux Scan History Compliance Score Audit", "Linux Compliance & STIG", "/api/v1/compliance/server-linux-scan-history-low-score-audit", lambda: audit_server_linux_scan_history_low_score_audit()),
+        ("server_linux_scan_profile_failing_rules_audit", "Linux Active Profile Failing-Rules Audit", "Linux Compliance & STIG", "/api/v1/compliance/server-linux-scan-profile-failing-rules-audit", lambda: audit_server_linux_scan_profile_failing_rules_audit()),
+        ("server_syslog_critical_severity_and_asset_audit", "Syslog Critical Severity & Asset Correlation Audit", "Logging & Telemetry Integrity", "/api/v1/compliance/server-syslog-critical-severity-and-asset-audit", lambda: audit_server_syslog_critical_severity_and_asset_audit()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -18390,4 +18400,328 @@ async def api_server_junos_pki_cert_expiry_and_status_audit(request: Request, fo
     data = audit_server_junos_pki_cert_expiry_and_status_audit()
     if (format or "").lower() in ("md", "markdown"):
         return PlainTextResponse(_render_core_ops_md("Junos PKI Certificate Expiry & Status Audit", data), media_type="text/markdown")
+    return data
+
+def audit_server_legal_ack_version_and_ip_audit() -> dict:
+    """Pillar 431: User Legal/AUP Acknowledgement Version & Source-IP Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT username, ts, version, ip FROM legal_acks ORDER BY username ASC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"legal_ack:{r['username']}"
+        if not (r["version"] or "").strip():
+            findings.append({"code": "LEGAL_ACK_MISSING_VERSION", "severity": "medium", "resource": res, "detail": f"Legal acknowledgement for {res} lacks a policy version."})
+        if not (r["ip"] or "").strip():
+            findings.append({"code": "LEGAL_ACK_MISSING_SOURCE_IP", "severity": "low", "resource": res, "detail": f"Legal acknowledgement for {res} lacks client source IP."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_legal_ack_version_and_ip_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"acks_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 PL-4", "SOC 2 CC1.4", "ISO 27001 A.5.10"],
+    }
+
+
+@router.get("/api/v1/compliance/server-legal-ack-version-and-ip-audit")
+async def api_server_legal_ack_version_and_ip_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_legal_ack_version_and_ip_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("User Legal/AUP Acknowledgement Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_lifecycle_flag_unacknowledged_eol_audit() -> dict:
+    """Pillar 432: Unacknowledged Asset Lifecycle & EOL Change-Flag Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, asset_id, scope, field, old_date, new_date, seen FROM lifecycle_flags ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"lifecycle_flag:{r['id']}:asset:{r['asset_id']}:{r['field'] or 'date'}"
+        if not r["seen"]:
+            findings.append({"code": "LIFECYCLE_FLAG_UNACKNOWLEDGED", "severity": "medium", "resource": res, "detail": f"Lifecycle change flag {res} ({r['old_date']} -> {r['new_date']}) is unacknowledged."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_lifecycle_flag_unacknowledged_eol_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"flags_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 SA-22", "CIS v8 2.2", "ISO 27001 A.8.8"],
+    }
+
+
+@router.get("/api/v1/compliance/server-lifecycle-flag-unacknowledged-eol-audit")
+async def api_server_lifecycle_flag_unacknowledged_eol_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_lifecycle_flag_unacknowledged_eol_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Unacknowledged Lifecycle Flag Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_lifecycle_preview_stale_pending_audit() -> dict:
+    """Pillar 433: Pending Lifecycle Update Preview Backlog Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, asset_id, who, status FROM lifecycle_previews ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"lifecycle_preview:{r['id']}:asset:{r['asset_id']}"
+        st = (r["status"] or "").lower()
+        if st in ("pending", "failed", "error"):
+            sev = "high" if st in ("failed", "error") else "medium"
+            findings.append({"code": "LIFECYCLE_PREVIEW_PENDING_OR_FAILED", "severity": sev, "resource": res, "detail": f"Lifecycle preview {res} is in status={st}."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_lifecycle_preview_stale_pending_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"previews_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 CM-8", "NIST SP 800-53 SA-22", "CIS v8 1.1"],
+    }
+
+
+@router.get("/api/v1/compliance/server-lifecycle-preview-stale-pending-audit")
+async def api_server_lifecycle_preview_stale_pending_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_lifecycle_preview_stale_pending_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Pending Lifecycle Preview Backlog Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_linux_evid_item_sha256_and_rc_audit() -> dict:
+    """Pillar 434: Linux Compliance Evidence Item SHA-256 & Collector Exit-Code Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, result_id, op, rc, sha256, size, legal_hold FROM linux_evid_items ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"linux_evid_item:{r['id']}:result:{r['result_id']}:{r['op'] or 'op'}"
+        if not (r["sha256"] or "").strip():
+            findings.append({"code": "LINUX_EVID_ITEM_MISSING_SHA256", "severity": "high", "resource": res, "detail": f"Linux evidence item {res} lacks SHA-256 chain-of-custody digest."})
+        if r["rc"] is not None and int(r["rc"]) != 0:
+            findings.append({"code": "LINUX_EVID_ITEM_NONZERO_RC", "severity": "medium", "resource": res, "detail": f"Linux evidence item {res} exited with rc={r['rc']}."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_linux_evid_item_sha256_and_rc_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"items_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 CA-7", "NIST SP 800-53 AU-9", "FedRAMP ConMon"],
+    }
+
+
+@router.get("/api/v1/compliance/server-linux-evid-item-sha256-and-rc-audit")
+async def api_server_linux_evid_item_sha256_and_rc_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_linux_evid_item_sha256_and_rc_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Linux Evidence Item Integrity & Exit-Code Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_linux_evid_result_unsigned_and_failed_audit() -> dict:
+    """Pillar 435: Linux Evidence Verdict Failure, Sign-Off Expiry & Manifest Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, asset_id, rule, verdict, severity, manifest_sha, signoff_by, signoff_expires FROM linux_evid_results ORDER BY id DESC LIMIT 500")
+    findings = []
+    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    for r in rows:
+        res = f"linux_evid:{r['id']}:asset:{r['asset_id']}:{r['rule'] or 'rule'}"
+        v = (r["verdict"] or "").lower()
+        if v in ("fail", "failed", "non_compliant"):
+            findings.append({"code": "LINUX_EVID_RESULT_FAILED", "severity": "high", "resource": res, "detail": f"Linux compliance evidence {res} evaluated as {v}."})
+        exp = (r["signoff_expires"] or "").strip()
+        if exp and exp[:10] < now_iso:
+            findings.append({"code": "LINUX_EVID_SIGNOFF_EXPIRED", "severity": "medium", "resource": res, "detail": f"Linux compliance sign-off on {res} expired on {exp}."})
+        if not (r["manifest_sha"] or "").strip():
+            findings.append({"code": "LINUX_EVID_MISSING_MANIFEST_SHA", "severity": "low", "resource": res, "detail": f"Linux compliance evidence {res} lacks manifest_sha."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_linux_evid_result_unsigned_and_failed_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"results_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 CA-2", "DISA STIG", "CIS Linux Benchmarks"],
+    }
+
+
+@router.get("/api/v1/compliance/server-linux-evid-result-unsigned-and-failed-audit")
+async def api_server_linux_evid_result_unsigned_and_failed_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_linux_evid_result_unsigned_and_failed_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Linux Evidence Verdict & Sign-Off Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_linux_fix_high_disruption_and_gate_audit() -> dict:
+    """Pillar 436: Linux Remediation Playbook High-Disruption & Reboot-Gate Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, asset_id, rule, gate, disruption, reboot, ansible, bash FROM linux_fixes ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"linux_fix:{r['id']}:asset:{r['asset_id']}:{r['rule'] or 'rule'}"
+        disr = (r["disruption"] or "").lower()
+        gate = (r["gate"] or "").lower()
+        if disr in ("high", "critical") and gate in ("", "auto", "none"):
+            findings.append({"code": "LINUX_FIX_HIGH_DISRUPTION_UNGATED", "severity": "high", "resource": res, "detail": f"High-disruption Linux fix {res} lacks an explicit approval gate."})
+        if not (r["ansible"] or "").strip() and not (r["bash"] or "").strip():
+            findings.append({"code": "LINUX_FIX_EMPTY_REMEDIATION", "severity": "medium", "resource": res, "detail": f"Linux fix {res} contains neither Ansible nor Bash remediation logic."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_linux_fix_high_disruption_and_gate_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"fixes_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 CM-3", "NIST SP 800-53 CM-6", "CIS v8 4.1"],
+    }
+
+
+@router.get("/api/v1/compliance/server-linux-fix-high-disruption-and-gate-audit")
+async def api_server_linux_fix_high_disruption_and_gate_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_linux_fix_high_disruption_and_gate_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Linux Remediation Gate & Disruption Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_linux_scan_artifact_sha256_and_size_audit() -> dict:
+    """Pillar 437: OpenSCAP Linux Scan Artifact SHA-256 & Size Integrity Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, asset_id, profile_id, kind, fname, sha256, size FROM linux_scan_artifacts ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"linux_artifact:{r['id']}:asset:{r['asset_id']}:{r['fname'] or r['kind']}"
+        if not (r["sha256"] or "").strip():
+            findings.append({"code": "LINUX_SCAN_ARTIFACT_MISSING_SHA256", "severity": "high", "resource": res, "detail": f"OpenSCAP artifact {res} lacks SHA-256 integrity hash."})
+        if int(r["size"] or 0) <= 0:
+            findings.append({"code": "LINUX_SCAN_ARTIFACT_ZERO_BYTES", "severity": "medium", "resource": res, "detail": f"OpenSCAP artifact {res} has zero byte size."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_linux_scan_artifact_sha256_and_size_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"artifacts_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 CA-7", "SCAP 1.3", "FedRAMP ConMon"],
+    }
+
+
+@router.get("/api/v1/compliance/server-linux-scan-artifact-sha256-and-size-audit")
+async def api_server_linux_scan_artifact_sha256_and_size_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_linux_scan_artifact_sha256_and_size_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("OpenSCAP Linux Artifact Integrity Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_linux_scan_history_low_score_audit() -> dict:
+    """Pillar 438: Linux OpenSCAP Scan History Threshold & Failure-Rate Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, asset_id, profile_id, passed, failed, score FROM linux_scan_history ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"linux_scan_hist:{r['id']}:asset:{r['asset_id']}:{r['profile_id'] or 'prof'}"
+        sc = int(r["score"] or 0)
+        if sc < 80:
+            findings.append({"code": "LINUX_SCAN_HISTORY_BELOW_THRESHOLD", "severity": "high" if sc < 60 else "medium", "resource": res, "detail": f"Linux scan {res} scored {sc}% (<80% baseline, failed={r['failed']})."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_linux_scan_history_low_score_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"scans_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 CM-6", "DISA STIG", "CIS Linux Benchmarks"],
+    }
+
+
+@router.get("/api/v1/compliance/server-linux-scan-history-low-score-audit")
+async def api_server_linux_scan_history_low_score_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_linux_scan_history_low_score_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Linux Scan History Compliance Score Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_linux_scan_profile_failing_rules_audit() -> dict:
+    """Pillar 439: Active Linux Compliance Profile Failing-Rules & Score Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT asset_id, profile_id, profile_title, passed, failed, score FROM linux_scan_profiles ORDER BY asset_id ASC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"linux_profile:asset:{r['asset_id']}:{r['profile_id']}"
+        sc = int(r["score"] or 0)
+        fl = int(r["failed"] or 0)
+        if sc < 80 or fl > 10:
+            findings.append({"code": "LINUX_PROFILE_NONCOMPLIANT", "severity": "high" if sc < 60 else "medium", "resource": res, "detail": f"Linux profile {res} has score={sc}% and {fl} failing rules."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_linux_scan_profile_failing_rules_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"profiles_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["NIST SP 800-53 CM-6", "CIS Linux Benchmarks", "DISA STIG"],
+    }
+
+
+@router.get("/api/v1/compliance/server-linux-scan-profile-failing-rules-audit")
+async def api_server_linux_scan_profile_failing_rules_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_linux_scan_profile_failing_rules_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Linux Active Profile Failing-Rules Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_syslog_critical_severity_and_asset_audit() -> dict:
+    """Pillar 440: Syslog Emergency/Alert/Critical Severity & Unmapped-Asset Audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, host, src_ip, asset_id, severity, app FROM logs ORDER BY id DESC LIMIT 500")
+    findings = []
+    for r in rows:
+        res = f"syslog:{r['id']}:{r['host'] or r['src_ip'] or 'host'}"
+        sev = r["severity"]
+        if sev is not None and int(sev) <= 2:
+            findings.append({"code": "SYSLOG_CRITICAL_SEVERITY_EVENT", "severity": "high", "resource": res, "detail": f"Syslog event {res} reported RFC 5424 severity={sev} (emerg/alert/crit)."})
+        if not r["asset_id"]:
+            findings.append({"code": "SYSLOG_UNMAPPED_ASSET", "severity": "low", "resource": res, "detail": f"Syslog event {res} is not correlated to a CMDB asset_id."})
+    score = max(0, 100 - len(findings) * 6)
+    return {
+        "pillar": "server_syslog_critical_severity_and_asset_audit",
+        "score": score,
+        "status": "pass" if score >= 80 and not any(f["severity"] in ("critical", "high") for f in findings) else "fail",
+        "summary": {"logs_checked": len(rows), "findings_count": len(findings)},
+        "findings": findings[:200],
+        "standards": ["RFC 5424 Syslog", "OMB M-21-31", "NIST SP 800-53 AU-6"],
+    }
+
+
+@router.get("/api/v1/compliance/server-syslog-critical-severity-and-asset-audit")
+async def api_server_syslog_critical_severity_and_asset_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_syslog_critical_severity_and_asset_audit()
+    if (format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Syslog Critical Severity & Asset Correlation Audit", data), media_type="text/markdown")
     return data
