@@ -544,26 +544,36 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/compliance/server-domain-email-auth-bod1801-posture-audit` | `compliance:read` | Audit domain DNSSEC signing, DMARC enforcement, and CISA BOD 18-01 posture |
 | `GET /api/v1/compliance/server-dr-exercise-rto-rpo-sla-and-evidence-audit` | `compliance:read` | DR exercise RTO/RPO SLA breach & missing SHA-256 evidence digest audit (JSON or Markdown) |
 | `GET /api/v1/compliance/server-dr-service-target-site-owner-and-cadence-audit` | `compliance:read` | Audit DR service targets for recovery sites, owners, and annual test cadences |
+| `GET /api/v1/compliance/server-ec-person-audit` | `compliance:read` | Audit export-control personnel records for missing encrypted U.S.-person status, authorization, and attribution. |
 | `GET /api/v1/compliance/server-entitlement-expiry-and-orphan-audit` | `compliance:read` | Hardware/software entitlement 30d expiry & orphan asset/contract link audit (JSON or Markdown) |
 | `GET /api/v1/compliance/server-eol-catalog-expired-cycle-coverage-audit` | `compliance:read` | Audit EOL software catalog entries for missing EOL dates and expired-cycle upgrade guidance |
 | `GET /api/v1/compliance/server-eol-compliance-exposure-audit` | `compliance:read` | Cross-table EOL asset compliance failure & unowned critical-finding exposure audit (JSON or Markdown) |
 | `GET /api/v1/compliance/server-eol-feed-config-https-and-products-audit` | `compliance:read` | Audit EOL feed configurations for HTTPS transport and populated product lists |
+| `GET /api/v1/compliance/server-eol-import-runs-audit` | `compliance:read` | Audit EOL catalog import runs for missing SHA-256 hashes, empty imports, and missing operator attribution. |
 | `GET /api/v1/compliance/server-escalation-policy-steps-and-group-audit` | `compliance:read` | Audit incident escalation policies for configured steps and on-call group assignments |
 | `GET /api/v1/compliance/server-esign-chain-hash-and-signature-integrity-audit` | `compliance:read` | Audit electronic signatures for hash-chain completeness, signatures, and algorithms |
+| `GET /api/v1/compliance/server-esign-fail-audit` | `compliance:read` | Audit electronic signature failure logs for burst thresholds and missing timestamps. |
 | `GET /api/v1/compliance/server-evidence-event-hash-chain-integrity-audit` | `compliance:read` | Audit evidence event tamper-evident SHA-256 hash chain integrity |
 | `GET /api/v1/compliance/server-evidence-package-sha256-and-manifest-audit` | `compliance:read` | Audit evidence packages for SHA-256 digests, manifests, and non-empty file counts |
 | `GET /api/v1/compliance/server-evidence-vault-artifact-verification-audit` | `compliance:read` | Audit evidence vault artifact SHA-256 digests, verification, and control linkage |
+| `GET /api/v1/compliance/server-evidence-vault-links-audit` | `compliance:read` | Audit evidence vault control links for missing control bindings, assessment refs, and attribution. |
 | `GET /api/v1/compliance/server-exec-board-pack-sha256-and-payload-audit` | `compliance:read` | Audit executive board packs for SHA-256 integrity hashes and populated payloads |
+| `GET /api/v1/compliance/server-exec-roi-scenarios-audit` | `compliance:read` | Audit executive ROI scenarios for invalid model parameters, empty JSON payloads, and missing creators. |
+| `GET /api/v1/compliance/server-exec-tile-prefs-audit` | `compliance:read` | Audit executive dashboard tile preferences for pinned-and-hidden conflicts and missing timestamps. |
 | `GET /api/v1/compliance/server-export-control-item-regime-and-review-audit` | `compliance:read` | Audit export-control items for ITAR/EAR classification, TCP references, and reviews |
 | `GET /api/v1/compliance/server-export-control-review-open-and-resolution-audit` | `compliance:read` | Audit export-control reviews for open backlog and resolver attribution |
 | `GET /api/v1/compliance/server-falcon-connector-https-secret-and-sync-audit` | `compliance:read` | Audit CrowdStrike Falcon EDR connectors for HTTPS transport, credentials, and sync health |
 | `GET /api/v1/compliance/server-falcon-edr-host-containment-and-vulns-audit` | `compliance:read` | Audit Falcon EDR hosts for containment state, Spotlight vulns, and sensor versions |
+| `GET /api/v1/compliance/server-fedramp-marketplace-audit` | `compliance:read` | Audit FedRAMP Marketplace catalog entries for missing package IDs, authorization fields, and attribution. |
 | `GET /api/v1/compliance/server-fim-baseline-sha256-and-ownership-audit` | `compliance:read` | Audit FIM baselines for SHA-256 digests, world-writable permissions, and ownership |
 | `GET /api/v1/compliance/server-fim-critical-unreviewed-drift-audit` | `compliance:read` | Critical FIM unreviewed file-integrity change & missing actor audit (JSON or Markdown) |
 | `GET /api/v1/compliance/server-fim-host-silent-and-baseline-coverage-audit` | `compliance:read` | Audit FIM host silent-alert telemetry and baseline file coverage |
 | `GET /api/v1/compliance/server-fin-approval-pending-and-esign-audit` | `compliance:read` | Audit finance approval steps for e-signatures and approver attribution |
+| `GET /api/v1/compliance/server-fin-attachments-audit` | `compliance:read` | Audit financial request attachments for missing SHA-256 digests, zero-byte files, and missing attribution. |
+| `GET /api/v1/compliance/server-fin-budget-lines-audit` | `compliance:read` | Audit financial budget lines for invalid fiscal years, missing cost centers, negative amounts, and missing owners. |
 | `GET /api/v1/compliance/server-fin-customer-contract-pop-and-cui-owner-audit` | `compliance:read` | Audit active customer contracts for expired periods of performance and CUI PM ownership |
 | `GET /api/v1/compliance/server-fin-delegation-self-and-ceiling-audit` | `compliance:read` | Audit financial delegations for self-delegation and unbounded spending ceilings |
+| `GET /api/v1/compliance/server-fin-events-audit` | `compliance:read` | Audit financial event ledger entries for missing actor attribution, blank actions, and missing timestamps. |
 | `GET /api/v1/compliance/server-fin-invoice-match-flags-and-payment-audit` | `compliance:read` | Audit invoices for unresolved three-way match flags and paid items lacking a PO |
 | `GET /api/v1/compliance/server-fin-order-vendor-and-charge-code-audit` | `compliance:read` | Audit purchase orders for linked vendors, charge codes, and issuer attribution |
 | `GET /api/v1/compliance/server-fin-quote-expiry-and-selection-audit` | `compliance:read` | Audit vendor quotes for validity expiration and selection actor attribution |
@@ -1078,6 +1088,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/edge-proxy-http-smuggling-h2-sec/audit` | `compliance:read` | Audit edge reverse proxies (Envoy/NGINX/HAProxy) for strict RFC 9112 CL/TE smuggling rejection, HTTP/2 Rapid-Reset caps, untrusted XFF stripping & upstream backend mTLS |
 | `POST /api/v1/network/edge-waf-ato-credential-stuffing/audit` | `compliance:read` | Audit edge WAF properties for auth rate-limiting & bot scoring, leaked-credential blocks, ASN velocity & strict origin-IP cloaking |
 | `POST /api/v1/network/edr-xdr-network-containment/audit` | `compliance:read` | Audit EDR/XDR-to-NGFW quarantine pipelines for <=60s SLA, mTLS/HMAC auth, DC safelists & rollback drills |
+| `POST /api/v1/network/efm-8023ah-link-oam-loopback-sec/audit` | `compliance:read` | Enterprise IEEE 802.3ah EFM Ethernet Link OAM Remote-Loopback & Dying-Gasp Spoofing Guard |
 | `POST /api/v1/network/egress-dlp-c2-beaconing/audit` | `compliance:read` | Audit outbound egress zones for NIST SC-7(5) default-deny, DoH/Tor bypass, C2 EDL sinkhole & DLP |
 | `POST /api/v1/network/eigrp-rfc7868-hmac-stub-sia-sec/audit` | `compliance:read` | Enterprise EIGRP (RFC 7868) Named-Mode HMAC-SHA-256 Auth, Stub-Router Scope & SIA-DoS Guard |
 | `POST /api/v1/network/email-gateway-dmarc/audit` | `compliance:read` | Audit Secure Email Gateway, DMARC/SPF/DKIM, MTA-STS & DANE (CISA BOD 18-01) |
@@ -1096,6 +1107,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/ew-ransomware-lateral-killswitch/audit` | `compliance:read` | Audit east-west ransomware containment for workstation SMB/RDP blocking, Tier-0 AD/hypervisor isolation, air-gapped backup repos & drilled killswitches |
 | `POST /api/v1/network/executive-boardroom-scorecard/generate` | `compliance:read` | CISO & Boardroom 100-Domain Enterprise Network Security Executive Scorecard across 8 risk categories |
 | `POST /api/v1/network/external-tls13-hsts-ct-monitor-audit/audit` | `compliance:read` | Audit public HTTPS edges for TLS 1.2/1.3 only, AEAD forward-secret ciphers, HSTS preload headers & Certificate Transparency rogue-cert monitoring |
+| `POST /api/v1/network/fcoe-fip-t11-fcf-snooping-san-sec/audit` | `compliance:read` | Enterprise FCoE / FIP (T11 FC-BB-5) FCF Snooping, Rogue-Switch Fabric-Join & Storage-VLAN Isolation Guard |
 | `POST /api/v1/network/fhrp-vrrpv3-hsrpv2-glbp-hijack-sec/audit` | `compliance:read` | Audit FHRP (VRRP v3 / HSRP v2 / GLBP) first-hop gateway hijack defenses: crypto auth, access-port PACL multicast drops, preemption hold-down & BFD failover |
 | `POST /api/v1/network/firewall-change-governance-cab/audit` | `compliance:read` | Audit firewall rule pushes for ITSM/CAB tickets, SoD, temp-rule expiry & pre-change risk gates |
 | `POST /api/v1/network/fw-ha-stateful-failover-parity/audit` | `compliance:read` | Audit firewall HA clusters for encrypted HA1/HA2 sync links, OS/content parity, link/path monitoring & quarterly stateful failover drills |
@@ -1166,6 +1178,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/ipsec-ikev2-crypto-pfs-dpd-audit/audit` | `compliance:read` | Audit site-to-site IPsec VPN fleets for IKEv2-only enforcement, AES-256-GCM + DH19/20/21 PFS, X.509 cert peer auth & scoped Phase-2 proxy-IDs |
 | `POST /api/v1/network/ipsec-pqc-ikev2-ppk-rfc8784-sec/audit` | `compliance:read` | Post-Quantum IPsec / IKEv2 PPK (RFC 8784 & ML-KEM-1024 RFC 9370) & SD-WAN Overlay Crypto Auditor |
 | `POST /api/v1/network/ipsec-vti-bgp-route-based-sec/audit` | `compliance:read` | Enterprise Multi-Vendor Route-Based IPsec VTI & BGP-over-VTI Anti-Replay Firewall Auditor |
+| `POST /api/v1/network/ipsla-active-probe-responder-auth-sec/audit` | `compliance:read` | Enterprise IP-SLA / Active-Probe Responder (UDP 1967) Cryptographic Auth & Reflection/Amplification Guard |
 | `POST /api/v1/network/ipv6-dual-stack-parity/audit` | `compliance:read` | Audit dual-stack interfaces for IPv4/IPv6 firewall parity, RA-Guard, DHCPv6-Guard & transition tunnels |
 | `POST /api/v1/network/ipv6-dualstack-ra-guard-parity-sec/audit` | `compliance:read` | Audit IPv6 dual-stack firewall policy parity, First-Hop Security (RA Guard, DHCPv6 Guard & NDP inspection), RFC 7112 extension-header filters & Teredo/6to4 tunnel blocking |
 | `POST /api/v1/network/ipv6-dualstack-raguard-dhcpv6-parity/audit` | `compliance:read` | Audit IPv6 dual-stack networks for 1:1 IPv6/IPv4 NGFW policy parity, RA-Guard/DHCPv6-Guard/SAVI, blocked 6to4/Teredo tunnels & RFC 4890 ICMPv6 |
@@ -1412,6 +1425,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/socks5-http-connect-proxy-sec/audit` | `compliance:read` | Enterprise SOCKS5 (RFC 1928) & Explicit HTTP CONNECT Egress Proxy Anti-Pivot Firewall Auditor |
 | `POST /api/v1/network/spb-8021aq-trill-fabric-isis-sec/audit` | `compliance:read` | Enterprise IEEE 802.1aq Shortest Path Bridging (SPB) & TRILL (RFC 6325) Fabric IS-IS Control-Plane Guard |
 | `POST /api/v1/network/split-tunnel-local-breakout/audit` | `compliance:read` | Audit SD-Branch & SASE local-breakout split-tunnel policies against CISA TIC 3.0 & NIST SP 800-46r2 |
+| `POST /api/v1/network/sr-flex-algo-rfc9350-affinity-bypass-sec/audit` | `compliance:read` | Enterprise Segment Routing Flex-Algo (RFC 9350) FAD Election, Admin-Group Affinity & Security-Plane Bypass Guard |
 | `POST /api/v1/network/srv6-srmpls-sid-boundary-hmac-sec/audit` | `compliance:read` | Audit Segment Routing (SRv6 / SR-MPLS) domain-boundary SID ingress ACLs, SRH HMAC TLV verification, PCEP-TLS controller encryption & TI-LFA failover |
 | `POST /api/v1/network/ssh-cert-ca-bastion-perimeter/audit` | `compliance:read` | Audit SSH bastion domains for ephemeral SSH CA certs, disabled port-forwarding, FIDO2 MFA & SIEM TTY recording |
 | `POST /api/v1/network/ssl-tls-decryption-privacy/audit` | `compliance:read` | Audit NGFW SSL/TLS decryption coverage, HIPAA/PCI privacy bypass, QUIC blocking & CA key strength |

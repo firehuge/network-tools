@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 19.9.0-beta.1 (2026-12-25) — 670 Combined Posture (570 Server + 100 Network) & EFM/FCoE/IP-SLA/Flex-Algo Suite
+
+### Highlights
+- **Enterprise Server Posture 570-Pillar Milestone (`v1980-server-posture-570p-milestone`):**
+  - Added Server Posture Pillars 561–570, advancing MMIT to **670 Combined Posture Domains & Pillars (570 Server + 100 Network)**.
+- **EFM Link OAM, FCoE/FIP, IP-SLA & SR Flex-Algo Suite (`v1990-fw-efm-fcoe-ipsla-flexalgo-suite`, `FWV91A`–`FWV91D`):**
+  - Added four enterprise network/firewall auditors covering IEEE 802.3ah EFM Link OAM, FCoE/FIP T11 FC-BB-5 storage-VLAN isolation, IP-SLA UDP-1967 responder auth, and SR Flex-Algo (RFC 9350) FAD election & affinity-bypass guard.
+
 ## 19.8.0-beta.1 (2026-12-25) — 660 Combined Posture (560 Server + 100 Network), Data Residency/Sovereign CMEK & ERPS/PBR/Babel/MVRP Suite
 
 ### Highlights
