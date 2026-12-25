@@ -2655,6 +2655,11 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("server_sbom_osv_kev_and_high_epss_audit", "SBOM OSV KEV Hits & High-EPSS Package Exposure", "EO 14028 SBOM / CISA KEV / EPSS", "/api/v1/compliance/server-sbom-osv-kev-and-high-epss-audit", lambda: audit_server_sbom_osv_kev_and_high_epss_audit()),
         ("server_container_finding_critical_remediation_audit", "Container Workload Critical/High Findings & Remediation", "CIS Container / NIST SP 800-190", "/api/v1/compliance/server-container-finding-critical-remediation-audit", lambda: audit_server_container_finding_critical_remediation_audit()),
         ("server_dr_exercise_rto_rpo_sla_and_evidence_audit", "DR Exercise RTO/RPO SLA Breaches & Evidence Integrity", "NIST CP-4 / ISO 22301 DR Testing", "/api/v1/compliance/server-dr-exercise-rto-rpo-sla-and-evidence-audit", lambda: audit_server_dr_exercise_rto_rpo_sla_and_evidence_audit()),
+        ("server_poam_overdue_and_milestone_drift_audit", "POA&M Overdue Completion, Chronic Milestone Slip & POC", "FedRAMP POA&M / NIST CA-5", "/api/v1/compliance/server-poam-overdue-and-milestone-drift-audit", lambda: audit_server_poam_overdue_and_milestone_drift_audit()),
+        ("server_risk_waiver_expiry_and_compensating_audit", "Expired Risk Waivers & Missing Compensating Controls", "NIST PM-9 / Risk Acceptance Governance", "/api/v1/compliance/server-risk-waiver-expiry-and-compensating-audit", lambda: audit_server_risk_waiver_expiry_and_compensating_audit()),
+        ("server_host_firewall_drift_and_permissive_mode_audit", "Host Firewall Ruleset Drift, Permissive Mode & Sync Failure", "CIS Host Firewall / NIST SC-7", "/api/v1/compliance/server-host-firewall-drift-and-permissive-mode-audit", lambda: audit_server_host_firewall_drift_and_permissive_mode_audit()),
+        ("server_stig_rereview_and_open_cat1_audit", "DISA STIG Pending Re-Review & Unattributed Open Findings", "DISA STIG / DoD RMF", "/api/v1/compliance/server-stig-rereview-and-open-cat1-audit", lambda: audit_server_stig_rereview_and_open_cat1_audit()),
+        ("server_ct_log_shadow_cert_cmdb_gap_audit", "Certificate Transparency Shadow Certs & 14d Expiry Gap", "NIST SC-12 / External Attack Surface Mgmt", "/api/v1/compliance/server-ct-log-shadow-cert-cmdb-gap-audit", lambda: audit_server_ct_log_shadow_cert_cmdb_gap_audit()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -8757,4 +8762,315 @@ def api_server_dr_exercise_rto_rpo_sla_and_evidence_audit(request: Request, form
     data = audit_server_dr_exercise_rto_rpo_sla_and_evidence_audit()
     if format.lower() in ("md", "markdown"):
         return PlainTextResponse(_render_core_ops_md("DR Exercise RTO/RPO SLA & Evidence Integrity Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_poam_overdue_and_milestone_drift_audit() -> dict:
+    """Audit open POA&M items for overdue scheduled_completion, chronic milestone changes (>=3), and missing POC."""
+    from ..db import q as _q
+    from datetime import date
+    findings = []
+    today = date.today()
+    rows = _q("SELECT id, item_key, weakness, poc, scheduled_completion, milestone_changes, risk_level, status FROM poam_items")
+
+    overdue = 0
+    chronic_slip = 0
+    no_poc = 0
+    for r in rows:
+        if (r["status"] or "").strip().lower() in ("closed", "completed", "resolved", "remediated"):
+            continue
+        sc = (r["scheduled_completion"] or "").strip()[:10]
+        if sc:
+            try:
+                if date.fromisoformat(sc) < today:
+                    overdue += 1
+                    findings.append({
+                        "severity": "high",
+                        "code": "POAM_ITEM_OVERDUE",
+                        "resource": f"poam:{r['item_key'] or r['id']}",
+                        "detail": f"Open POA&M '{r['item_key']}' missed scheduled_completion {sc}.",
+                    })
+            except ValueError:
+                pass
+        if int(r["milestone_changes"] or 0) >= 3:
+            chronic_slip += 1
+            findings.append({
+                "severity": "medium",
+                "code": "POAM_CHRONIC_MILESTONE_SLIP",
+                "resource": f"poam:{r['item_key'] or r['id']}",
+                "detail": f"Open POA&M '{r['item_key']}' has {r['milestone_changes']} milestone changes (>=3).",
+            })
+        if not (r["poc"] or "").strip():
+            no_poc += 1
+            findings.append({
+                "severity": "medium",
+                "code": "POAM_ITEM_MISSING_POC",
+                "resource": f"poam:{r['item_key'] or r['id']}",
+                "detail": f"Open POA&M '{r['item_key']}' has no assigned POC.",
+            })
+
+    ded = sum(18 if f["severity"] == "high" else 10 for f in findings)
+    score = max(0, 100 - ded)
+    return {
+        "pillar": "server_poam_overdue_and_milestone_drift_audit",
+        "score": score,
+        "status": "pass" if score >= 80 else ("warn" if score >= 60 else "fail"),
+        "summary": {
+            "poam_total": len(rows),
+            "overdue": overdue,
+            "chronic_slip": chronic_slip,
+            "no_poc": no_poc,
+            "findings_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+def audit_server_risk_waiver_expiry_and_compensating_audit() -> dict:
+    """Audit approved/active risk waivers for expired expires_at and missing compensating_controls/decided_by."""
+    from ..db import q as _q
+    from datetime import date
+    findings = []
+    today = date.today()
+    rows = _q("SELECT id, waiver_code, title, risk_severity, compensating_controls, expires_at, status, decided_by FROM risk_waivers")
+
+    expired = 0
+    no_comp = 0
+    for r in rows:
+        st = (r["status"] or "").strip().lower()
+        if st in ("closed", "revoked", "rejected", "expired_closed"):
+            continue
+        ex = (r["expires_at"] or "").strip()[:10]
+        if ex:
+            try:
+                if date.fromisoformat(ex) < today:
+                    expired += 1
+                    findings.append({
+                        "severity": "high",
+                        "code": "RISK_WAIVER_EXPIRED_STILL_ACTIVE",
+                        "resource": f"waiver:{r['waiver_code'] or r['id']}",
+                        "detail": f"Risk waiver '{r['waiver_code']}' expired on {ex} while still '{r['status']}'.",
+                    })
+            except ValueError:
+                pass
+        if (r["risk_severity"] or "").strip().lower() in ("critical", "high") and (not (r["compensating_controls"] or "").strip() or not (r["decided_by"] or "").strip()):
+            no_comp += 1
+            findings.append({
+                "severity": "high",
+                "code": "HIGH_WAIVER_MISSING_COMPENSATING_OR_APPROVER",
+                "resource": f"waiver:{r['waiver_code'] or r['id']}",
+                "detail": f"High/Critical waiver '{r['waiver_code']}' lacks compensating_controls or decided_by.",
+            })
+
+    ded = sum(18 for _ in findings)
+    score = max(0, 100 - ded)
+    return {
+        "pillar": "server_risk_waiver_expiry_and_compensating_audit",
+        "score": score,
+        "status": "pass" if score >= 80 else ("warn" if score >= 60 else "fail"),
+        "summary": {
+            "waivers_total": len(rows),
+            "expired": expired,
+            "no_comp": no_comp,
+            "findings_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+def audit_server_host_firewall_drift_and_permissive_mode_audit() -> dict:
+    """Audit host_fw_hosts for local firewall ruleset drift, disabled/permissive modes, and sync failures."""
+    from ..db import q as _q
+    findings = []
+    rows = _q("SELECT asset_id, mode, backend, last_status, drift FROM host_fw_hosts")
+
+    drifted = 0
+    permissive = 0
+    sync_fail = 0
+    for r in rows:
+        if int(r["drift"] or 0) == 1:
+            drifted += 1
+            findings.append({
+                "severity": "high",
+                "code": "HOST_FIREWALL_RULESET_DRIFT",
+                "resource": f"host_fw:asset:{r['asset_id']}",
+                "detail": f"Asset {r['asset_id']} ({r['backend']}) has unapproved local host firewall ruleset drift.",
+            })
+        if (r["mode"] or "").strip().lower() in ("disabled", "permissive", "off", "audit"):
+            permissive += 1
+            findings.append({
+                "severity": "high",
+                "code": "HOST_FIREWALL_NON_ENFORCING_MODE",
+                "resource": f"host_fw:asset:{r['asset_id']}",
+                "detail": f"Asset {r['asset_id']} host firewall is in non-enforcing mode '{r['mode']}'.",
+            })
+        if (r["last_status"] or "").strip().lower() in ("fail", "failed", "error"):
+            sync_fail += 1
+            findings.append({
+                "severity": "medium",
+                "code": "HOST_FIREWALL_SYNC_FAILED",
+                "resource": f"host_fw:asset:{r['asset_id']}",
+                "detail": f"Asset {r['asset_id']} host firewall last sync failed ('{r['last_status']}').",
+            })
+
+    ded = sum(18 if f["severity"] == "high" else 10 for f in findings)
+    score = max(0, 100 - ded)
+    return {
+        "pillar": "server_host_firewall_drift_and_permissive_mode_audit",
+        "score": score,
+        "status": "pass" if score >= 80 else ("warn" if score >= 60 else "fail"),
+        "summary": {
+            "host_fw_total": len(rows),
+            "drifted": drifted,
+            "permissive": permissive,
+            "sync_fail": sync_fail,
+            "findings_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+def audit_server_stig_rereview_and_open_cat1_audit() -> dict:
+    """Audit stig_reviews for pending re-reviews and open STIG findings missing reviewer comments or attribution."""
+    from ..db import q as _q
+    findings = []
+    rows = _q("SELECT id, asset_id, rule_ver, status, comments, who, needs_rereview FROM stig_reviews")
+
+    needs_rr = 0
+    unattributed_open = 0
+    for r in rows:
+        if int(r["needs_rereview"] or 0) == 1:
+            needs_rr += 1
+            findings.append({
+                "severity": "high",
+                "code": "STIG_REVIEW_NEEDS_REREVIEW",
+                "resource": f"stig_review:{r['id']}",
+                "detail": f"STIG review {r['id']} ({r['rule_ver']}) on asset {r['asset_id']} requires re-review.",
+            })
+        if (r["status"] or "").strip().lower() in ("open", "not_reviewed", "fail") and (not (r["comments"] or "").strip() or not (r["who"] or "").strip()):
+            unattributed_open += 1
+            findings.append({
+                "severity": "medium",
+                "code": "STIG_OPEN_FINDING_UNATTRIBUTED",
+                "resource": f"stig_review:{r['id']}",
+                "detail": f"Open STIG review {r['id']} ({r['rule_ver']}) lacks reviewer comments or actor (who).",
+            })
+
+    ded = sum(18 if f["severity"] == "high" else 10 for f in findings)
+    score = max(0, 100 - ded)
+    return {
+        "pillar": "server_stig_rereview_and_open_cat1_audit",
+        "score": score,
+        "status": "pass" if score >= 80 else ("warn" if score >= 60 else "fail"),
+        "summary": {
+            "stig_reviews_total": len(rows),
+            "needs_rr": needs_rr,
+            "unattributed_open": unattributed_open,
+            "findings_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+def audit_server_ct_log_shadow_cert_cmdb_gap_audit() -> dict:
+    """Audit cert_ct_discoveries for shadow TLS certificates untracked in CMDB and 14-day expiring CT certs."""
+    from ..db import q as _q
+    from datetime import date, timedelta
+    findings = []
+    horizon = date.today() + timedelta(days=14)
+    rows = _q("SELECT id, domain, common_name, issuer, not_after, tracked_in_cmdb FROM cert_ct_discoveries")
+
+    shadow_certs = 0
+    imminent = 0
+    for r in rows:
+        if int(r["tracked_in_cmdb"] or 0) == 0:
+            shadow_certs += 1
+            findings.append({
+                "severity": "high",
+                "code": "CT_LOG_SHADOW_CERT_UNTRACKED_IN_CMDB",
+                "resource": f"ct_cert:{r['common_name'] or r['domain']}",
+                "detail": f"CT-discovered certificate for '{r['common_name'] or r['domain']}' (issuer '{r['issuer']}') is untracked in CMDB.",
+            })
+        na = (r["not_after"] or "").strip()[:10]
+        if na:
+            try:
+                if date.fromisoformat(na) <= horizon:
+                    imminent += 1
+                    findings.append({
+                        "severity": "medium",
+                        "code": "CT_LOG_CERT_IMMINENT_14D_EXPIRY",
+                        "resource": f"ct_cert:{r['common_name'] or r['domain']}",
+                        "detail": f"CT-discovered certificate for '{r['common_name'] or r['domain']}' expires {na} (<=14d).",
+                    })
+            except ValueError:
+                pass
+
+    ded = sum(18 if f["severity"] == "high" else 10 for f in findings)
+    score = max(0, 100 - ded)
+    return {
+        "pillar": "server_ct_log_shadow_cert_cmdb_gap_audit",
+        "score": score,
+        "status": "pass" if score >= 80 else ("warn" if score >= 60 else "fail"),
+        "summary": {
+            "ct_certs_total": len(rows),
+            "shadow_certs": shadow_certs,
+            "imminent": imminent,
+            "findings_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-poam-overdue-and-milestone-drift-audit")
+def api_server_poam_overdue_and_milestone_drift_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_poam_overdue_and_milestone_drift_audit()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("POA&M Overdue & Milestone Drift Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+@router.get("/api/v1/compliance/server-risk-waiver-expiry-and-compensating-audit")
+def api_server_risk_waiver_expiry_and_compensating_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_risk_waiver_expiry_and_compensating_audit()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Risk Waiver Expiry & Compensating Controls Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+@router.get("/api/v1/compliance/server-host-firewall-drift-and-permissive-mode-audit")
+def api_server_host_firewall_drift_and_permissive_mode_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_host_firewall_drift_and_permissive_mode_audit()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Host Firewall Drift & Permissive Mode Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+@router.get("/api/v1/compliance/server-stig-rereview-and-open-cat1-audit")
+def api_server_stig_rereview_and_open_cat1_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_stig_rereview_and_open_cat1_audit()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("DISA STIG Re-Review & Attribution Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+@router.get("/api/v1/compliance/server-ct-log-shadow-cert-cmdb-gap-audit")
+def api_server_ct_log_shadow_cert_cmdb_gap_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ct_log_shadow_cert_cmdb_gap_audit()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("CT Log Shadow Certificate & CMDB Gap Audit", data), media_type="text/markdown")
     return JSONResponse(data)

@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 13.6.0-beta.1 (2026-12-25) — 340 Combined Posture Domains & Pillars (240 Server + 100 Network), NISPOM FCL/FOCI/Insider Threat Auditor & Private-5G/SEG/Bastion/Mgmt-Plane FW Suite
+
+### Highlights
+- **240-Pillar Enterprise Server Posture Milestone (`v1350-server-posture-240p-milestone`):**
+  - Added Pillars 236–240 (POAM Slip, Risk Waivers, Host Firewall Drift, DISA STIG Re-Review, CT Log Shadow Certs), bringing MMIT to **340 Combined Posture Domains & Pillars** (100 Network + 240 Server).
+- **NISPOM (32 CFR Part 117) FCL, FOCI Mitigation, Insider Threat Program & DCSA SVA Auditor (`v1330-nispom-fcl-foci-insider-audit`):**
+  - Added cleared-facility compliance auditor (`GET /api/v1/contracts/nispom-fcl-foci-insider-audit` + `?format=md`), backed by `k_nispom_fcl_foci_facilities` and demo seed data.
+- **Enterprise Network & Firewall Suite (`v1360-fw-p5g-seg-bastion-mgmtplane-suite`):**
+  - Private 5G / CBRS & MEC Network-Slicing Firewall Auditor.
+  - Secure Email Gateway (SEG) DMARC `p=reject`, DKIM & MTA-STS Perimeter Auditor.
+  - Network Bastion / Jump-Host Ephemeral SSH-CA & Session Recording Auditor.
+  - Network Mgmt-Plane NETCONF/RESTCONF TLS & SNMPv3 Hardening Auditor.
+
 ## 13.5.0-beta.1 (2026-12-25) — Ed25519-Signed Milestone (335 Combined Posture Domains & Pillars + ITAR/EAR Export Control + Ransomware-Killswitch/Cloud-Egress/WPA3-WIPS/Dual-WAN Suite)
 
 ### Highlights

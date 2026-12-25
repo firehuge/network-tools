@@ -558,6 +558,7 @@ def migrate():
         c.executescript(FERPA_DSA_SCHEMA)
         c.executescript(DORA_ICT_SCHEMA)
         c.executescript(ITAR_EAR_SCHEMA)
+        c.executescript(NISPOM_FOCI_SCHEMA)
         c.execute("CREATE TABLE IF NOT EXISTS fin_customer_contracts(id INTEGER PRIMARY KEY, org_id INTEGER, opp_id INTEGER, name TEXT, kind TEXT, start TEXT, end_date TEXT, value REAL, status TEXT DEFAULT 'Active', notes TEXT, created TEXT)")
         have = {r[1] for r in c.execute("PRAGMA table_info(fin_customer_contracts)").fetchall()}
         for col, decl in K_COLS:
@@ -24432,5 +24433,335 @@ def api_contracts_itar_ear_export_control_audit(request: Request):
             render_itar_ear_export_control_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-itar-ear-export-control-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+NISPOM_FOCI_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_nispom_fcl_foci_facilities (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER,
+    cage_code TEXT NOT NULL,
+    facility_name TEXT NOT NULL,
+    fcl_level TEXT NOT NULL DEFAULT 'secret',
+    fso_assigned INTEGER NOT NULL DEFAULT 0,
+    itpso_assigned INTEGER NOT NULL DEFAULT 0,
+    foci_mitigation_type TEXT NOT NULL DEFAULT 'none',
+    sf328_current INTEGER NOT NULL DEFAULT 0,
+    last_self_inspection_date TEXT,
+    dcsa_sva_rating TEXT NOT NULL DEFAULT 'satisfactory',
+    open_sva_findings INTEGER NOT NULL DEFAULT 0,
+    cv_enrollment_pct INTEGER NOT NULL DEFAULT 0,
+    dd254_flowdown_gaps INTEGER NOT NULL DEFAULT 0,
+    annual_briefing_pct INTEGER NOT NULL DEFAULT 0,
+    owner_name TEXT,
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (org_id, cage_code)
+);
+"""
+
+
+NISPOM_FOCI_LEVELS = ("confidential", "secret", "top_secret", "ts_sci")
+
+
+NISPOM_FOCI_TS_LEVELS = ("top_secret", "ts_sci")
+
+
+NISPOM_FOCI_MITIGATIONS = ("none", "board_resolution", "ssa", "sca", "proxy", "voting_trust")
+
+
+NISPOM_FOCI_SVA_RATINGS = ("superior", "commendable", "satisfactory", "marginal", "unsatisfactory")
+
+
+NISPOM_FOCI_STATUSES = ("pass", "warn", "fail")
+
+
+NISPOM_FOCI_CROSSWALK_IDS = [
+    "NISPOM-32CFR117.7-FSO-SelfInsp",
+    "NISPOM-32CFR117.11-FOCI-SF328",
+    "NISPOM-32CFR117.12-InsiderThreat",
+    "NISPOM-32CFR117.15-DD254",
+    "DCSA-SVA-CV-SEAD3",
+]
+
+
+NISPOM_FOCI_SELF_INSPECTION_DAYS = 365
+
+
+def ensure_nispom_fcl_foci_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(NISPOM_FOCI_SCHEMA)
+    except Exception:
+        pass
+
+
+def _nispom_foci_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def build_nispom_fcl_foci_insider_audit(fcl_level: str = "", status: str = "", dcsa_sva_rating: str = "",
+                                        foci_mitigation_type: str = "", sf328_current=None, q: str = "") -> dict:
+    """Audit cleared contractor facilities against NISPOM (32 CFR Part 117) FCL, FOCI mitigation, Insider Threat Program and DCSA SVA expectations."""
+    ensure_nispom_fcl_foci_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    level_filter = str(fcl_level or "").strip().lower().replace("-", "_").replace(" ", "_").replace("/", "_")
+    if level_filter not in NISPOM_FOCI_LEVELS:
+        level_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in NISPOM_FOCI_STATUSES:
+        status_filter = ""
+    sva_filter = str(dcsa_sva_rating or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if sva_filter not in NISPOM_FOCI_SVA_RATINGS:
+        sva_filter = ""
+    foci_filter = str(foci_mitigation_type or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if foci_filter not in NISPOM_FOCI_MITIGATIONS:
+        foci_filter = ""
+    sf328_filter = _vt_bool_filter(sf328_current)
+    q_filter = str(q or "").strip().lower()
+
+    rows = _safe_rows(
+        "SELECT id, org_id, cage_code, facility_name, fcl_level, fso_assigned, itpso_assigned, foci_mitigation_type, "
+        "sf328_current, last_self_inspection_date, dcsa_sva_rating, open_sva_findings, cv_enrollment_pct, "
+        "dd254_flowdown_gaps, annual_briefing_pct, owner_name, notes, created_at "
+        "FROM k_nispom_fcl_foci_facilities ORDER BY cage_code, id"
+    )
+
+    facilities: list[dict] = []
+    for r in rows:
+        cage = str(r.get("cage_code") or "").strip()
+        name = str(r.get("facility_name") or "").strip()
+        level = str(r.get("fcl_level") or "").strip().lower()
+        label = f"{cage} {name}".strip()
+        found: list[dict] = []
+
+        def add(severity, fcode, crosswalk, penalty, detail):
+            found.append({"severity": severity, "code": fcode, "crosswalk_id": crosswalk, "penalty": penalty, "detail": detail})
+
+        fso = 1 if _bcp_flag(r.get("fso_assigned"), 0) else 0
+        if fso == 0:
+            add("critical", "fso_unassigned", "NISPOM-32CFR117.7-FSO-SelfInsp", 30,
+                f"{label}: 32 CFR 117.7(b)(2) Facility Security Officer (FSO) is unassigned")
+
+        itpso = 1 if _bcp_flag(r.get("itpso_assigned"), 0) else 0
+        if itpso == 0:
+            add("critical", "itpso_unassigned", "NISPOM-32CFR117.12-InsiderThreat", 25,
+                f"{label}: 32 CFR 117.12 Insider Threat Program Senior Official (ITPSO) is unassigned")
+
+        sf328 = 1 if _bcp_flag(r.get("sf328_current"), 0) else 0
+        if sf328 == 0:
+            add("critical", "sf328_stale_or_incomplete", "NISPOM-32CFR117.11-FOCI-SF328", 25,
+                f"{label}: 32 CFR 117.11 SF 328 Certificate Pertaining to Foreign Interests filing is stale or incomplete")
+
+        sva = str(r.get("dcsa_sva_rating") or "").strip().lower()
+        if sva == "unsatisfactory":
+            add("critical", "dcsa_sva_unsatisfactory", "DCSA-SVA-CV-SEAD3", 35,
+                f"{label}: DCSA Security Vulnerability Assessment rating is Unsatisfactory")
+        elif sva == "marginal":
+            add("high", "dcsa_sva_marginal", "DCSA-SVA-CV-SEAD3", 20,
+                f"{label}: DCSA Security Vulnerability Assessment rating is Marginal")
+
+        open_sva = max(0, _ci_int(r.get("open_sva_findings"), 0))
+        if open_sva >= 3:
+            add("high", "open_sva_findings", "DCSA-SVA-CV-SEAD3", 20,
+                f"{label}: {open_sva} open DCSA SVA finding(s), 3 or more")
+        elif open_sva > 0:
+            add("medium", "open_sva_findings", "DCSA-SVA-CV-SEAD3", 10,
+                f"{label}: {open_sva} open DCSA SVA finding(s)")
+
+        insp_raw = str(r.get("last_self_inspection_date") or "").strip()
+        insp_d = _vt_date(insp_raw)
+        days_insp = max(0, (today - insp_d).days) if insp_d is not None else None
+        insp_overdue = days_insp is None or days_insp > NISPOM_FOCI_SELF_INSPECTION_DAYS
+        if days_insp is None:
+            add("high", "annual_self_inspection_overdue", "NISPOM-32CFR117.7-FSO-SelfInsp", 15,
+                f"{label}: 32 CFR 117.7(h)(2) annual self-inspection date is missing")
+        elif days_insp > NISPOM_FOCI_SELF_INSPECTION_DAYS:
+            add("high", "annual_self_inspection_overdue", "NISPOM-32CFR117.7-FSO-SelfInsp", 15,
+                f"{label}: 32 CFR 117.7(h)(2) annual self-inspection was {days_insp} days ago, more than 365 days")
+
+        cv = max(0, min(100, _ci_int(r.get("cv_enrollment_pct"), 0)))
+        if cv < 90:
+            add("high", "cv_enrollment_below_90", "DCSA-SVA-CV-SEAD3", 15,
+                f"{label}: Continuous Vetting enrollment is {cv}%, below 90%")
+        elif cv < 100:
+            add("medium", "cv_enrollment_incomplete", "DCSA-SVA-CV-SEAD3", 5,
+                f"{label}: Continuous Vetting enrollment is {cv}%, below 100%")
+
+        dd254 = max(0, _ci_int(r.get("dd254_flowdown_gaps"), 0))
+        if dd254 >= 3:
+            add("high", "dd254_flowdown_gaps", "NISPOM-32CFR117.15-DD254", 15,
+                f"{label}: {dd254} subcontract(s) missing a current DD Form 254, 3 or more")
+        elif dd254 > 0:
+            add("medium", "dd254_flowdown_gaps", "NISPOM-32CFR117.15-DD254", 10,
+                f"{label}: {dd254} subcontract(s) missing a current DD Form 254")
+
+        briefing = max(0, min(100, _ci_int(r.get("annual_briefing_pct"), 0)))
+        if briefing < 90:
+            add("high", "annual_briefing_below_90", "NISPOM-32CFR117.12-InsiderThreat", 10,
+                f"{label}: annual security briefing completion is {briefing}%, below 90%")
+        elif briefing < 100:
+            add("medium", "annual_briefing_incomplete", "NISPOM-32CFR117.12-InsiderThreat", 5,
+                f"{label}: annual security briefing completion is {briefing}%, below 100%")
+
+        score = max(0, 100 - sum(f["penalty"] for f in found))
+        crit = sum(1 for f in found if f["severity"] == "critical")
+        high = sum(1 for f in found if f["severity"] == "high")
+        med = sum(1 for f in found if f["severity"] == "medium")
+        if crit > 0 or score < 60:
+            computed = "fail"
+        elif score < 85 or high > 0 or med > 0:
+            computed = "warn"
+        else:
+            computed = "pass"
+
+        foci = str(r.get("foci_mitigation_type") or "none").strip().lower()
+        facilities.append({
+            "facility_id": int(r["id"]), "org_id": r.get("org_id"),
+            "cage_code": cage, "facility_name": name, "fcl_level": level,
+            "fso_assigned": fso, "itpso_assigned": itpso,
+            "foci_mitigation_type": foci,
+            "sf328_current": sf328,
+            "last_self_inspection_date": insp_raw or None,
+            "days_since_self_inspection": days_insp,
+            "self_inspection_overdue": bool(insp_overdue),
+            "dcsa_sva_rating": sva,
+            "open_sva_findings": open_sva,
+            "cv_enrollment_pct": cv,
+            "dd254_flowdown_gaps": dd254,
+            "annual_briefing_pct": briefing,
+            "owner_name": str(r.get("owner_name") or "").strip(),
+            "notes": str(r.get("notes") or ""),
+            "created_at": str(r.get("created_at") or "") or None,
+            "critical_findings": crit, "high_findings": high, "medium_findings": med,
+            "score": score, "status": computed,
+            "findings": found,
+        })
+
+    if level_filter:
+        facilities = [x for x in facilities if x["fcl_level"] == level_filter]
+    if status_filter:
+        facilities = [x for x in facilities if x["status"] == status_filter]
+    if sva_filter:
+        facilities = [x for x in facilities if x["dcsa_sva_rating"] == sva_filter]
+    if foci_filter:
+        facilities = [x for x in facilities if x["foci_mitigation_type"] == foci_filter]
+    if sf328_filter is not None:
+        facilities = [x for x in facilities if x["sf328_current"] == sf328_filter]
+    if q_filter:
+        facilities = [x for x in facilities if any(
+            q_filter in str(x.get(k) or "").lower()
+            for k in ("cage_code", "facility_name", "owner_name"))]
+
+    n = len(facilities)
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "fcl_level": level_filter or None,
+            "status": status_filter or None,
+            "dcsa_sva_rating": sva_filter or None,
+            "foci_mitigation_type": foci_filter or None,
+            "sf328_current": None if sf328_filter is None else bool(sf328_filter),
+            "q": q_filter or None,
+        },
+        "summary": {
+            "total_facilities": n,
+            "pass_count": sum(1 for x in facilities if x["status"] == "pass"),
+            "warn_count": sum(1 for x in facilities if x["status"] == "warn"),
+            "fail_count": sum(1 for x in facilities if x["status"] == "fail"),
+            "ts_or_sci_count": sum(1 for x in facilities if x["fcl_level"] in NISPOM_FOCI_TS_LEVELS),
+            "missing_fso_count": sum(1 for x in facilities if x["fso_assigned"] == 0),
+            "missing_itpso_count": sum(1 for x in facilities if x["itpso_assigned"] == 0),
+            "stale_sf328_count": sum(1 for x in facilities if x["sf328_current"] == 0),
+            "unsatisfactory_or_marginal_sva_count": sum(1 for x in facilities if x["dcsa_sva_rating"] in ("unsatisfactory", "marginal")),
+            "overdue_self_inspection_count": sum(1 for x in facilities if x["self_inspection_overdue"]),
+            "open_sva_findings_total": sum(x["open_sva_findings"] for x in facilities),
+            "dd254_flowdown_gaps_total": sum(x["dd254_flowdown_gaps"] for x in facilities),
+            "avg_readiness_score": round(sum(x["score"] for x in facilities) / n, 1) if n else 100.0,
+        },
+        "facilities": facilities,
+        "crosswalk_ids": list(NISPOM_FOCI_CROSSWALK_IDS),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "score starts at 100 and subtracts the penalty of each finding, floored at 0",
+            "status is fail when any critical finding exists or score is below 60, warn when score is 60 to 84 or any high or medium finding exists, else pass",
+            "an unassigned FSO, an unassigned ITPSO, a stale SF 328 filing and an Unsatisfactory DCSA SVA rating are critical; a Marginal DCSA SVA rating is high",
+            "3 or more open SVA findings is high, 1 or 2 is medium",
+            "an annual self-inspection missing or more than 365 days old is high",
+            "Continuous Vetting enrollment below 90% is high; 90% to 99% is medium",
+            "3 or more DD Form 254 flow-down gaps is high, 1 or 2 is medium",
+            "annual briefing completion below 90% is high; 90% to 99% is medium",
+        ],
+    }
+
+
+def render_nispom_fcl_foci_insider_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _nispom_foci_md
+    lines = [
+        "# NISPOM (32 CFR Part 117) FCL, FOCI Mitigation, Insider Threat Program & DCSA SVA Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Cleared facilities audited: {s['total_facilities']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Average readiness score: {s['avg_readiness_score']} / 100",
+        f"- Top Secret or TS/SCI facilities: {s['ts_or_sci_count']}",
+        f"- Facilities without an assigned FSO: {s['missing_fso_count']}",
+        f"- Facilities without an assigned ITPSO: {s['missing_itpso_count']}",
+        f"- Stale or incomplete SF 328 filings: {s['stale_sf328_count']}",
+        f"- Unsatisfactory or Marginal DCSA SVA ratings: {s['unsatisfactory_or_marginal_sva_count']}",
+        f"- Overdue annual self-inspections: {s['overdue_self_inspection_count']}",
+        f"- Open DCSA SVA findings: {s['open_sva_findings_total']}",
+        f"- DD Form 254 flow-down gaps: {s['dd254_flowdown_gaps_total']}",
+        "",
+        "## Facilities",
+        "",
+        "| CAGE | Facility | FCL level | FOCI mitigation | SVA rating | Score | Status | Days since self-inspection |",
+        "|---|---|---|---|---|---|---|---|",
+    ]
+
+    def dv(v):
+        return md(v) if v is not None else "-"
+
+    for x in rep["facilities"]:
+        lines.append(
+            f"| {md(x['cage_code'])} | {md(x['facility_name'])} | {md(x['fcl_level'])} | {md(x['foci_mitigation_type'])} | "
+            f"{md(x['dcsa_sva_rating'])} | {x['score']} | {x['status']} | {dv(x['days_since_self_inspection'])} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["facilities"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['cage_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/nispom-fcl-foci-insider-audit")
+def api_contracts_nispom_fcl_foci_insider_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_nispom_fcl_foci_insider_audit(
+        fcl_level=p.get("fcl_level") or "", status=p.get("status") or "",
+        dcsa_sva_rating=p.get("dcsa_sva_rating") or "", foci_mitigation_type=p.get("foci_mitigation_type") or "",
+        sf328_current=p.get("sf328_current"), q=p.get("q") or "",
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_nispom_fcl_foci_insider_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-nispom-fcl-foci-insider-audit.md"'},
         )
     return JSONResponse(rep)

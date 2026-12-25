@@ -36251,6 +36251,83 @@
         ]
       }
     },
+    "/api/v1/compliance/server-ct-log-shadow-cert-cmdb-gap-audit": {
+      "get": {
+        "operationId": "getServerCtLogShadowCertCmdbGapAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Certificate Transparency untracked shadow certs & 14d expiry audit (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/server-cve-kev-sla-audit": {
       "get": {
         "operationId": "getServerCveKevSlaAudit",
@@ -36708,6 +36785,83 @@
           }
         ],
         "summary": "Zombie EOL server decommission drift (allocated IP, active entitlement, valid TLS cert) audit (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/server-host-firewall-drift-and-permissive-mode-audit": {
+      "get": {
+        "operationId": "getServerHostFirewallDriftAndPermissiveModeAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Host firewall ruleset drift, non-enforcing mode & sync failure audit (JSON or Markdown)",
         "tags": [
           "Compliance"
         ]
@@ -37261,6 +37415,83 @@
         ]
       }
     },
+    "/api/v1/compliance/server-poam-overdue-and-milestone-drift-audit": {
+      "get": {
+        "operationId": "getServerPoamOverdueAndMilestoneDriftAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Open POA&M overdue completion, chronic milestone changes & missing POC audit (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/server-project-schedule-budget-health-audit": {
       "get": {
         "operationId": "getServerProjectScheduleBudgetHealthAudit",
@@ -37410,6 +37641,83 @@
           }
         ],
         "summary": "Unified 5-pillar CISO/ISSO server & infrastructure audit readiness bundle (Fleet, PKI/TLS, Containers 800-190, Zero Trust Identity, CP-9 Backups)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/server-risk-waiver-expiry-and-compensating-audit": {
+      "get": {
+        "operationId": "getServerRiskWaiverExpiryAndCompensatingAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Expired active risk waivers & missing compensating controls/approver audit (JSON or Markdown)",
         "tags": [
           "Compliance"
         ]
@@ -37795,6 +38103,83 @@
           }
         ],
         "summary": "SNMPv3 migration debt, SNMP login failures & physical DCIM asset_tag/site audit (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/server-stig-rereview-and-open-cat1-audit": {
+      "get": {
+        "operationId": "getServerStigRereviewAndOpenCat1Audit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "DISA STIG pending re-review & unattributed open finding audit (JSON or Markdown)",
         "tags": [
           "Compliance"
         ]
@@ -46746,6 +47131,74 @@
           }
         ],
         "summary": "EU NIS2 Directive (2022/2555) & UK NCSC CAF v3.2 Essential/Important Entity 24h Early-Warning / 72h Incident Notification, Management-Body Liability & Supply-Chain Security auditor (JSON or Markdown)",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
+    "/api/v1/contracts/nispom-fcl-foci-insider-audit": {
+      "get": {
+        "description": "Audits k_nispom_fcl_foci_facilities of cleared contractor facilities against NISPOM (32 CFR Part 117) facility security clearance, FOCI mitigation, Insider Threat Program and DCSA Security Vulnerability Assessment expectations; stores only regulation and crosswalk identifiers, with no licensed text; flags an unassigned 32 CFR 117.7(b)(2) Facility Security Officer, an unassigned 32 CFR 117.12 Insider Threat Program Senior Official, a stale or incomplete 32 CFR 117.11 SF 328 Certificate Pertaining to Foreign Interests filing and an Unsatisfactory DCSA SVA rating as critical, and flags a Marginal DCSA SVA rating, open DCSA SVA findings, a 32 CFR 117.7(h)(2) annual self-inspection missing or older than 365 days, Continuous Vetting enrollment below 100%, subcontracts missing a current DD Form 254 and annual security briefing completion below 100%; returns per-facility readiness score (starts at 100 minus finding penalties, floor 0), pass/warn/fail status, findings, days since self-inspection, summary rollups and crosswalk identifiers (?fcl_level=confidential|secret|top_secret|ts_sci&status=pass|warn|fail&dcsa_sva_rating=superior|commendable|satisfactory|marginal|unsatisfactory&foci_mitigation_type=none|board_resolution|ssa|sca|proxy|voting_trust&sf328_current=true|false&q=&format=md).",
+        "operationId": "getNispomFclFociInsiderAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "NISPOM (32 CFR Part 117) FCL, FOCI Mitigation, Insider Threat Program & DCSA SVA auditor (JSON or Markdown)",
         "tags": [
           "Contracts"
         ]
@@ -70895,6 +71348,113 @@
         ]
       }
     },
+    "/api/v1/network/bastion-ssh-ca-session-rec-audit/audit": {
+      "post": {
+        "description": "Evaluates enterprise bastion and PAM jump-host posture against NIST SP 800-53 AC-2/AU-12 and Zero Trust PAM.",
+        "operationId": "auditBastionSshCaSessionRec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "bastion_enclave": {
+                      "description": "Enterprise bastion / jump-host cluster or privileged access tier",
+                      "type": "string"
+                    },
+                    "bastion_platform": {
+                      "description": "Bastion / PAM Stack (Teleport SSH-CA, HashiCorp Boundary, CyberArk PSM, AWS SSM)",
+                      "type": "string"
+                    },
+                    "ephemeral_ssh_certs_under_8h": {
+                      "description": "Short-lived ephemeral SSH certificates (<=8h TTL) replace static authorized_keys",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified bastion / jump-host SSH-CA & session-recording findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "immutable_session_recording": {
+                      "description": "100% of SSH/RDP jump sessions recorded with searchable keystroke/command transcripts",
+                      "type": "boolean"
+                    },
+                    "mfa_jit_ticket_required": {
+                      "description": "Privileged bastion elevation requires FIDO2 MFA + JIT change-ticket approval",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "root_shell_commands_siem": {
+                      "description": "Privileged sudo/root commands and unauthorized bastion probes stream to SOC SIEM",
+                      "type": "boolean"
+                    },
+                    "zero_direct_ssh_rdp_to_targets": {
+                      "description": "Prod servers/firewalls accept SSH/RDP strictly from bastion IPs (zero direct internet/corp)",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit network bastions/jump-hosts for <=8h ephemeral SSH-CA certs, FIDO2 MFA+JIT approval, immutable session recording & zero direct prod SSH/RDP",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/bgp-flowspec-rtbh-ddos/audit": {
       "post": {
         "description": "Audits Cisco IOS-XR, Juniper Junos, Arista EOS, and scrubbing centers for RFC 8955 FlowSpec origin validation, TCAM max-prefix caps, RFC 7999 RTBH/scrubbing triggers, BCP 38 uRPF anti-spoofing, NetFlow/IPFIX anomaly detection, and SIEM logging.",
@@ -92034,6 +92594,113 @@
         ]
       }
     },
+    "/api/v1/network/net-mgmt-plane-netconf-snmpv3-sec/audit": {
+      "post": {
+        "description": "Evaluates network device management-plane hardening against DISA STIG Network Mgmt Plane and NIST CM-7/SC-8.",
+        "operationId": "auditNetMgmtPlaneNetconfSnmpv3Sec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "dedicated_oob_mgmt_vrf_isolated": {
+                      "description": "Management interfaces reside in dedicated OOB mgmt VRF isolated from data-plane routing",
+                      "type": "boolean"
+                    },
+                    "device_os_stack": {
+                      "description": "Device Stack (PAN-OS, FortiOS, Cisco IOS-XE/NX-OS, Arista EOS, Juniper Junos)",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "Identified network management-plane NETCONF/RESTCONF & SNMPv3 findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "mgmt_plane_cohort": {
+                      "description": "Enterprise firewall, router or switch management-plane cohort",
+                      "type": "string"
+                    },
+                    "netconf_restconf_modern_tls_ssh": {
+                      "description": "NETCONF/SSHv2 and RESTCONF/HTTPS enforce TLS 1.2/1.3 & strong AEAD ciphers (no CBC/SHA1)",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "snmpv3_authpriv_sha256_aes": {
+                      "description": "Monitoring uses SNMPv3 authPriv (SHA-256 + AES-128/256) exclusively",
+                      "type": "boolean"
+                    },
+                    "unauth_mgmt_probes_siem": {
+                      "description": "Unauthorized management-plane connection attempts and SNMP auth failures alert SIEM",
+                      "type": "boolean"
+                    },
+                    "zero_telnet_http_snmpv1v2_tftp": {
+                      "description": "Cleartext Telnet, HTTP, SNMPv1/v2c and TFTP completely disabled fleet-wide",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit network management planes for zero Telnet/HTTP/SNMPv1-v2c, exclusive SNMPv3 authPriv SHA256/AES, modern NETCONF/RESTCONF TLS & OOB mgmt VRF",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/netdevops-gitops-security/audit": {
       "post": {
         "description": "Audits Ansible, Nornir, Terraform, CI/CD, and vendor controller network automation pipelines for vault/OIDC secret injection with zero hardcoded credentials, pre-merge Batfish/dry-run diff validation, signed commits and two-person PR/CAB approval, automated config-drift detection and reconciliation, scoped least-privilege RBAC with ephemeral tokens, and immutable change-audit SIEM logging.",
@@ -96789,6 +97456,113 @@
         ]
       }
     },
+    "/api/v1/network/private-5g-cbrs-mec-slice-fw/audit": {
+      "post": {
+        "description": "Evaluates enterprise Private 5G/CBRS and MEC slicing firewall security against 3GPP TS 33.501 and NIST SP 1800-33.",
+        "operationId": "auditPrivate5gCbrsMecSliceFw",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "findings": {
+                      "description": "Identified Private 5G / CBRS & MEC slicing firewall findings",
+                      "type": "string"
+                    },
+                    "gnodeb_backhaul_ipsec_encrypted": {
+                      "description": "All gNodeB radio-to-core backhaul links enforce IPsec IKEv2 ESP encryption",
+                      "type": "boolean"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "mec_breakout_dpi_enforced": {
+                      "description": "Local MEC edge breakout traverses stateful NGFW DPI with strict egress allowlists",
+                      "type": "boolean"
+                    },
+                    "p5g_platform": {
+                      "description": "Private 5G Stack (Celona CBRS, Nokia DAC, Ericsson Private 5G, AWS Private 5G)",
+                      "type": "string"
+                    },
+                    "p5g_site_fabric": {
+                      "description": "Enterprise Private 5G / CBRS site or MEC breakout fabric",
+                      "type": "string"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "sim_slice_anomalies_siem": {
+                      "description": "Unauthorized SIM attach attempts and cross-slice firewall drops alert SIEM",
+                      "type": "boolean"
+                    },
+                    "suci_5g_aka_sim_auth": {
+                      "description": "Endpoints enforce 5G-AKA / SUCI SIM encryption (zero cleartext IMSI / rogue SIMs)",
+                      "type": "boolean"
+                    },
+                    "upf_slice_fw_isolated": {
+                      "description": "Per-slice UPF firewall strictly isolates OT/AGV/IoT slices from corporate IT VLANs",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Private 5G/CBRS & MEC fabrics for 5G-AKA/SUCI SIM auth, per-slice UPF firewall isolation, IPsec gNodeB backhaul & MEC breakout DPI",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/private-5g-cbrs-mec-slice-isolation/audit": {
       "post": {
         "description": "Evaluates enterprise Private 5G/CBRS and MEC network-slice isolation controls against 3GPP TS 33.501 and CISA 5G Guidance.",
@@ -101344,6 +102118,113 @@
           }
         ],
         "summary": "Audit secrets vault and KMS clusters for zero public IP, TLS 1.3/mTLS, PrivateLink & immutable SIEM audit stream",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/seg-dmarc-dkim-mtasts-perimeter/audit": {
+      "post": {
+        "description": "Evaluates enterprise email perimeter authentication and transport security against CISA BOD 18-01, RFC 7489 and RFC 8461.",
+        "operationId": "auditSegDmarcDkimMtastsPerimeter",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "dkim_2048_spf_hardfail_valid": {
+                      "description": "2048-bit DKIM rotated annually and SPF -all stays within <=10 DNS lookup limit",
+                      "type": "boolean"
+                    },
+                    "dmarc_p_reject_all_domains": {
+                      "description": "DMARC p=reject enforced on 100% of active and parked/non-sending corporate domains",
+                      "type": "boolean"
+                    },
+                    "email_domain_gateway": {
+                      "description": "Enterprise email domain portfolio or perimeter SEG cluster",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "Identified Secure Email Gateway DMARC, DKIM & MTA-STS perimeter findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "mta_sts_enforce_and_tlsrpt": {
+                      "description": "MTA-STS (mode: enforce) + TLS-RPT prevent SMTP STARTTLS downgrade/MITM attacks",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "sandbox_detonation_no_open_relay": {
+                      "description": "Inbound URL/attachment sandboxing active and zero open SMTP relays exist",
+                      "type": "boolean"
+                    },
+                    "seg_platform": {
+                      "description": "SEG Stack (Proofpoint, Mimecast, Microsoft EOP/Defender, Cisco ESA)",
+                      "type": "string"
+                    },
+                    "spoof_tls_downgrade_siem": {
+                      "description": "DMARC RUA/RUF spoofing bursts and MTA-STS TLS failures stream to SOC SIEM",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Secure Email Gateways for DMARC p=reject on active & parked domains, 2048-bit DKIM, SPF -all, MTA-STS enforce & inbound sandboxing",
         "tags": [
           "Firewall"
         ]
