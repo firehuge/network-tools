@@ -184,6 +184,10 @@ from . import fw_cdn_edge_bot_ddos_waf_auditor as FWCDNE
 from . import fw_network_automation_gitops_drift_auditor as FWGITO
 from . import fw_guest_byod_captive_portal_isolation_auditor as FWGUES
 from . import fw_branch_cellular_5g_starlink_failover_auditor as FW5GBK
+from . import fw_edr_xdr_network_containment_auditor as FWEDRX
+from . import fw_cloud_k8s_egress_fqdn_cilium_auditor as FWK8EG
+from . import fw_vdi_daas_zero_trust_egress_auditor as FWVDIZ
+from . import fw_third_party_vendor_b2b_extranet_vpn_auditor as FWB2BV
 from . import fw_macsec_link_encryption as FWMAC
 from . import fw_api_gateway_mtls as FWAGW
 from . import fw_snmp_telemetry_security as FWSNMP
@@ -675,6 +679,10 @@ PUBLIC = {
     ("POST", "/api/v1/network/netops-gitops-drift-guard/audit"): _I("auditNetopsGitopsDriftGuard", "Audit NetOps IaC pipelines for zero hardcoded secrets, auto drift reconciliation & signed commits", "compliance:read", "Firewall", FWGITO.COLS_NETOPS_GITOPS, desc="Evaluates Network-as-Code pipelines against NIST CM-3 and SLSA Level 3."),
     ("POST", "/api/v1/network/guest-byod-captive-isolation/audit"): _I("auditGuestByodCaptiveIsolation", "Audit guest/BYOD enclaves for L2 client isolation, RFC 1918 blocking, HTTPS portal & SMTP/SMB blocks", "compliance:read", "Firewall", FWGUES.COLS_GUEST_BYOD, desc="Evaluates guest/BYOD isolation against PCI-DSS 4.0 Req 1.3 and NIST SC-7."),
     ("POST", "/api/v1/network/branch-cellular-starlink-failover/audit"): _I("auditBranchCellularStarlinkFailover", "Audit branch 5G/LTE & LEO satellite backup WANs for IPsec overlay, SIM/APN lock & 90d failover drills", "compliance:read", "Firewall", FW5GBK.COLS_BACKUP_WAN, desc="Evaluates backup WAN resilience and encryption against NIST CP-8 and SC-8."),
+    ("POST", "/api/v1/network/edr-xdr-network-containment/audit"): _I("auditEdrXdrNetworkContainment", "Audit EDR/XDR-to-NGFW quarantine pipelines for <=60s SLA, mTLS/HMAC auth, DC safelists & rollback drills", "compliance:read", "Firewall", FWEDRX.COLS_EDR_CONTAIN, desc="Evaluates automated EDR/XDR network containment against NIST IR-4 and CIS v8 13.6."),
+    ("POST", "/api/v1/network/k8s-egress-fqdn-cilium-policy/audit"): _I("auditK8sEgressFqdnCiliumPolicy", "Audit Kubernetes clusters for default-deny pod egress, L7 FQDN allowlists, IMDSv2 block & NodePort hygiene", "compliance:read", "Firewall", FWK8EG.COLS_K8S_EGRESS, desc="Evaluates Kubernetes egress governance against CIS Kubernetes Benchmark and NSA-CISA K8s Hardening."),
+    ("POST", "/api/v1/network/vdi-daas-zero-trust-egress/audit"): _I("auditVdiDaasZeroTrustEgress", "Audit VDI/DaaS pools for SWG/NGFW egress, TLS 1.3 + MFA gateway, lateral isolation & clipboard/USB DLP lock", "compliance:read", "Firewall", FWVDIZ.COLS_VDI_DAAS, desc="Evaluates VDI/DaaS perimeter and egress posture against NIST SP 800-46r2 and PCI-DSS 4.0 Req 1.3."),
+    ("POST", "/api/v1/network/b2b-vendor-extranet-vpn/audit"): _I("auditB2bVendorExtranetVpn", "Audit third-party B2B partner VPNs for dedicated VRF/DMZ, /32 scoping, IKEv2 AES-256-GCM & 90d recertification", "compliance:read", "Firewall", FWB2BV.COLS_B2B_VPN, desc="Evaluates third-party vendor extranet VPN governance against NIST SA-9 and PCI-DSS 4.0 Req 12.8."),
     ("POST", "/api/v1/network/enterprise-posture/audit"): _I("auditEnterpriseNetworkPosture", "Unified 100-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Security Posture Index", "compliance:read", "Firewall", FWEP.COLS_ENTERPRISE_NET_POSTURE, desc="Aggregates up to 100 multi-vendor network and firewall security auditors into a single boardroom posture index."),
     ("POST", "/api/v1/network/enterprise-posture/audit"): _I("auditEnterpriseNetworkPosture", "Unified 70-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Security Posture Index", "compliance:read", "Firewall", FWEP.COLS_ENTERPRISE_NET_POSTURE, desc="Aggregates up to 70 multi-vendor network and firewall security auditors into a single boardroom posture index."),
     ("POST", "/api/v1/network/enterprise-posture/audit"): _I("auditEnterpriseNetworkPosture", "Unified 68-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Security Posture Index", "compliance:read", "Firewall", FWEP.COLS_ENTERPRISE_NET_POSTURE, desc="Aggregates up to 68 multi-vendor network and firewall security auditors into a single boardroom posture index."),
@@ -1482,6 +1490,10 @@ _EXTRA_TREES = {
     ("POST", "/api/v1/network/netops-gitops-drift-guard/audit"): {c[0]: True for c in FWGITO.COLS_NETOPS_GITOPS},
     ("POST", "/api/v1/network/guest-byod-captive-isolation/audit"): {c[0]: True for c in FWGUES.COLS_GUEST_BYOD},
     ("POST", "/api/v1/network/branch-cellular-starlink-failover/audit"): {c[0]: True for c in FW5GBK.COLS_BACKUP_WAN},
+    ("POST", "/api/v1/network/edr-xdr-network-containment/audit"): {c[0]: True for c in FWEDRX.COLS_EDR_CONTAIN},
+    ("POST", "/api/v1/network/k8s-egress-fqdn-cilium-policy/audit"): {c[0]: True for c in FWK8EG.COLS_K8S_EGRESS},
+    ("POST", "/api/v1/network/vdi-daas-zero-trust-egress/audit"): {c[0]: True for c in FWVDIZ.COLS_VDI_DAAS},
+    ("POST", "/api/v1/network/b2b-vendor-extranet-vpn/audit"): {c[0]: True for c in FWB2BV.COLS_B2B_VPN},
     ("POST", "/api/v1/network/split-tunnel-local-breakout/audit"): {c[0]: True for c in FWST.COLS_SPLIT_TUNNEL_BREAKOUT},
     ("POST", "/api/v1/network/macsec-link-encryption/audit"): {c[0]: True for c in FWMAC.COLS_MACSEC_LINK_ENCRYPTION},
     ("POST", "/api/v1/network/api-gateway-mtls/audit"): {c[0]: True for c in FWAGW.COLS_API_GATEWAY_MTLS},

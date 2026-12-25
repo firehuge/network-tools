@@ -56470,6 +56470,113 @@
         ]
       }
     },
+    "/api/v1/network/b2b-vendor-extranet-vpn/audit": {
+      "post": {
+        "description": "Evaluates third-party vendor extranet VPN governance against NIST SA-9 and PCI-DSS 4.0 Req 12.8.",
+        "operationId": "auditB2bVendorExtranetVpn",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "dedicated_vrf_dmz": {
+                      "description": "Terminated in dedicated per-vendor VRF/DMZ zone",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified B2B extranet findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "host_scoped_nat": {
+                      "description": "Policy scoped to explicit /32 hosts and ports (no broad /16)",
+                      "type": "boolean"
+                    },
+                    "ikev2_aes256_gcm_pfs": {
+                      "description": "Uses IKEv2 AES-256-GCM with PFS DH14+ and cert auth",
+                      "type": "boolean"
+                    },
+                    "partner_tunnel": {
+                      "description": "Partner B2B VPN or extranet tunnel name",
+                      "type": "string"
+                    },
+                    "recert_days_ago": {
+                      "description": "Days since last vendor access & contract recertification",
+                      "type": "integer"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "transitive_routing_blocked": {
+                      "description": "Vendor-to-vendor transitive routing explicitly denied",
+                      "type": "boolean"
+                    },
+                    "vendor_name": {
+                      "description": "Third-party vendor name",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit third-party B2B partner VPNs for dedicated VRF/DMZ, /32 scoping, IKEv2 AES-256-GCM & 90d recertification",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/bastion-jumpbox-pam-session/audit": {
       "post": {
         "description": "Evaluates privileged administrative boundaries against NIST AC-6 and PCI-DSS 4.0 Req 8.3.",
@@ -60023,6 +60130,117 @@
           }
         ],
         "summary": "Audit Cloud-Native eBPF / Cilium Host-Firewall & Tetragon runtime network security against NIST SP 800-190",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/edr-xdr-network-containment/audit": {
+      "post": {
+        "description": "Evaluates automated EDR/XDR network containment against NIST IR-4 and CIS v8 13.6.",
+        "operationId": "auditEdrXdrNetworkContainment",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "auto_expire_hours": {
+                      "description": "Auto-unquarantine safety TTL in hours (<=72h)",
+                      "type": "integer"
+                    },
+                    "containment_sla_sec": {
+                      "description": "Measured host-isolation SLA in seconds",
+                      "type": "integer"
+                    },
+                    "edr_vendor": {
+                      "description": "EDR/XDR platform vendor",
+                      "type": "string"
+                    },
+                    "enforcement_plane": {
+                      "description": "Firewall or NAC enforcement target",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "Identified containment governance findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "integration": {
+                      "description": "EDR/XDR-to-Firewall integration name",
+                      "type": "string"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "rollback_drill_days": {
+                      "description": "Days since last false-positive rollback drill",
+                      "type": "integer"
+                    },
+                    "safelist_crown_jewels": {
+                      "description": "Domain controllers and gateways safelisted from auto-block",
+                      "type": "boolean"
+                    },
+                    "webhook_mtls_or_hmac": {
+                      "description": "Webhook uses mTLS or HMAC-SHA256 signing",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit EDR/XDR-to-NGFW quarantine pipelines for <=60s SLA, mTLS/HMAC auth, DC safelists & rollback drills",
         "tags": [
           "Firewall"
         ]
@@ -65861,6 +66079,113 @@
           }
         ],
         "summary": "Audit Kubernetes CNI NetworkPolicies, default-deny pod rules & IMDS blocking against NSA/CISA guidance",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/k8s-egress-fqdn-cilium-policy/audit": {
+      "post": {
+        "description": "Evaluates Kubernetes egress governance against CIS Kubernetes Benchmark and NSA-CISA K8s Hardening.",
+        "operationId": "auditK8sEgressFqdnCiliumPolicy",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "cluster": {
+                      "description": "Kubernetes cluster name",
+                      "type": "string"
+                    },
+                    "cni_engine": {
+                      "description": "CNI dataplane (Cilium, Calico, etc.)",
+                      "type": "string"
+                    },
+                    "default_deny_egress_pct": {
+                      "description": "Percent of workload namespaces with default-deny egress",
+                      "type": "integer"
+                    },
+                    "egress_nat_attribution": {
+                      "description": "Dedicated egress gateway NAT IP attribution enabled",
+                      "type": "boolean"
+                    },
+                    "exposed_nodeports": {
+                      "description": "Count of unauthenticated NodePort services exposed",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Identified Kubernetes egress findings",
+                      "type": "string"
+                    },
+                    "fqdn_allowlist_enforced": {
+                      "description": "L7 FQDN egress allowlist enforced",
+                      "type": "boolean"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "imds_metadata_blocked": {
+                      "description": "Cloud link-local metadata endpoint blocked from workload pods",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Kubernetes clusters for default-deny pod egress, L7 FQDN allowlists, IMDSv2 block & NodePort hygiene",
         "tags": [
           "Firewall"
         ]
@@ -75243,6 +75568,113 @@
           }
         ],
         "summary": "Audit firewall/ADC TLS certificate revocation (OCSP stapling, CRL & CA pinning) against NIST SP 800-52r2",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/vdi-daas-zero-trust-egress/audit": {
+      "post": {
+        "description": "Evaluates VDI/DaaS perimeter and egress posture against NIST SP 800-46r2 and PCI-DSS 4.0 Req 1.3.",
+        "operationId": "auditVdiDaasZeroTrustEgress",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "clipboard_usb_locked": {
+                      "description": "Clipboard, USB, and local drive redirection locked down",
+                      "type": "boolean"
+                    },
+                    "egress_via_swg_ngfw": {
+                      "description": "Direct internet blocked; egress routed through SWG/NGFW",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified VDI/DaaS network findings",
+                      "type": "string"
+                    },
+                    "gateway_tls13_mfa": {
+                      "description": "Broker gateway enforces TLS 1.3 and phishing-resistant MFA",
+                      "type": "boolean"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "lateral_session_isolation": {
+                      "description": "Host-to-host lateral traffic blocked inside VDI VLAN",
+                      "type": "boolean"
+                    },
+                    "platform": {
+                      "description": "VDI platform (AVD, Citrix, Horizon, WorkSpaces)",
+                      "type": "string"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "siem_user_ip_attribution": {
+                      "description": "Ephemeral VDI IP-to-user mapping streamed to SIEM",
+                      "type": "boolean"
+                    },
+                    "vdi_pool": {
+                      "description": "VDI or DaaS desktop pool name",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit VDI/DaaS pools for SWG/NGFW egress, TLS 1.3 + MFA gateway, lateral isolation & clipboard/USB DLP lock",
         "tags": [
           "Firewall"
         ]

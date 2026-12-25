@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 8.8.0-beta.1 (2026-12-25)
+- **EDR Containment, K8s Cilium FQDN Egress, VDI/DaaS Zero-Trust & B2B Extranet VPN Suite (`v860-fw-edr-k8seg-vdi-b2b-suite`):** Added 4 enterprise perimeter/workload auditors (`fw_edr_xdr_network_containment_auditor`, `fw_cloud_k8s_egress_fqdn_cilium_auditor`, `fw_vdi_daas_zero_trust_egress_auditor`, `fw_third_party_vendor_b2b_extranet_vpn_auditor`).
+
 ## 8.7.0-beta.1 (2026-12-25)
 - **90-Pillar Enterprise Server Posture Milestone (`v860-server-posture-90p-milestone` — 190 Combined Network + Server Posture Domains & Pillars):** Wired Pillars 86–90 into `GET /api/v1/compliance/enterprise-server-posture` (Automated Compliance Evidence Freshness, Off-Box Config Replication & Immutability, CIS Manual Attestation & Dual-Control Hygiene, Workload Segmentation Matrix Governance, Infrastructure Topology & Graph Integrity).
 
