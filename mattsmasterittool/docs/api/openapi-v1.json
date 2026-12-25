@@ -35536,6 +35536,74 @@
         ]
       }
     },
+    "/api/v1/contracts/section508-vpat-accessibility-audit": {
+      "get": {
+        "description": "Audits k_section508_vpat_products against the Revised Section 508 Standards (36 CFR Part 1194), WCAG 2.2 Level AA, FAR Subpart 39.2 (FAR 39.203) and ITI VPAT 2.5 / DHS Trusted Tester v5 conformance reporting; flags a missing published VPAT / Accessibility Conformance Report without an approved FAR 39.203 exception, open critical Level A or screen-reader blocker defects, failed keyboard-only navigation, 5 or more serious Level AA defects, ACR / VPAT test evidence missing or older than 365 days, an automated WCAG 2.2 AA scan pass rate below 90%, missing manual screen-reader verification, 1 to 4 open serious defects, ACR test evidence older than 270 days and up to 365 days, and open defects without an approved remediation roadmap; returns per-product days since ACR test, accessibility readiness score and PASS/WARN/FAIL grade, summary KPIs, overall grade and prioritized remediation (?product_channel=public_web|federal_portal|mobile_app|saas_console|desktop_client|document_kit&status=active|remediating|blocked|certified&noncompliant_only=1|true|0|false&missing_acr_only=1|true|0|false&contract_id=&format=md).",
+        "operationId": "getSection508VpatAccessibilityAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Enterprise & Federal Section 508 (36 CFR Part 1194), WCAG 2.2 AA & VPAT 2.5 / Accessibility Conformance Report (ACR) procurement auditor (JSON or Markdown)",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/small-business-plan-audit": {
       "get": {
         "description": "Audits k_sb_subcontracting_plans for SB/SDB/WOSB/HUBZone/SDVOSB goal variance, FAR 52.219-16 liquidated damages exposure without good faith effort, eSRS ISR/SSR timeliness (FAR 52.219-9(l)), and missing SBLO; returns compliance score, grade and CPARS small business rating forecast (?contract_id=&shortfall_warn_pct=2.0&format=md).",
@@ -56148,6 +56216,113 @@
         ]
       }
     },
+    "/api/v1/network/ad-ldaps-kerberos-perimeter/audit": {
+      "post": {
+        "description": "Evaluates Active Directory network perimeter hardening against CISA AD Hardening and DISA AD STIG.",
+        "operationId": "auditAdLdapsKerberosPerimeter",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "ad_forest_zone": {
+                      "description": "Active Directory forest or Tier-0 DC network zone",
+                      "type": "string"
+                    },
+                    "cleartext_ldap_blocked": {
+                      "description": "Cleartext LDAP/389 blocked across network boundaries",
+                      "type": "boolean"
+                    },
+                    "dc_count": {
+                      "description": "Number of domain controllers in zone",
+                      "type": "integer"
+                    },
+                    "dc_internet_egress_denied": {
+                      "description": "Domain controller outbound internet egress explicitly denied",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified Tier-0 AD perimeter findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "rpc_ephemeral_scoped": {
+                      "description": "Dynamic RPC ports scoped via explicit App-ID/firewall profile",
+                      "type": "boolean"
+                    },
+                    "smb_signing_ntlmv1_blocked": {
+                      "description": "SMB signing enforced and NTLMv1/SMBv1 blocked at firewall",
+                      "type": "boolean"
+                    },
+                    "tier0_admin_paw_only": {
+                      "description": "RDP/WinRM/SSH to DCs restricted to Tier-0 PAW/bastion only",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Tier-0 AD Domain Controller network perimeter for LDAP/389 block, no DC internet, PAW-only & SMB signing",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/adc-loadbalancer/audit": {
       "post": {
         "description": "Audits F5 BIG-IP LTM, Citrix NetScaler, HAProxy, NGINX Plus, and AWS ALB/NLB configs for TLS 1.2/1.3 cipher enforcement, HttpOnly/Secure/encrypted persistence cookies, active health monitors, end-to-end backend TLS re-encryption, XFF/HSTS hygiene, and slowloris connection limits.",
@@ -57002,6 +57177,113 @@
           }
         ],
         "summary": "Audit third-party B2B partner VPNs for dedicated VRF/DMZ, /32 scoping, IKEv2 AES-256-GCM & 90d recertification",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/backup-airgap-vault-isolation/audit": {
+      "post": {
+        "description": "Evaluates ransomware backup cyber-vault air-gap isolation against NIST CP-9 and CISA Ransomware Guide.",
+        "operationId": "auditBackupAirgapVaultIsolation",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "backup_platform": {
+                      "description": "Backup/vault platform vendor",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "Identified backup cyber-vault findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "inbound_prod_mgmt_denied": {
+                      "description": "Inbound SMB/SSH/RDP/HTTPS from production LAN denied",
+                      "type": "boolean"
+                    },
+                    "non_ad_isolated_auth": {
+                      "description": "Vault uses non-AD hardware MFA identity plane",
+                      "type": "boolean"
+                    },
+                    "pull_only_replication": {
+                      "description": "Vault initiates pull-only replication (zero prod-initiated push)",
+                      "type": "boolean"
+                    },
+                    "restore_drill_days_ago": {
+                      "description": "Days since last isolated clean-room restore drill (<=90d)",
+                      "type": "integer"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "timed_airgap_schedule": {
+                      "description": "Firewall enforces timed air-gap replication window",
+                      "type": "boolean"
+                    },
+                    "vault_name": {
+                      "description": "Immutable backup cyber-vault name",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit immutable backup cyber-vaults for pull-only replication, zero prod inbound, non-AD auth & <=90d restore drills",
         "tags": [
           "Firewall"
         ]
@@ -59136,6 +59418,113 @@
           }
         ],
         "summary": "Audit multi-cloud VPC, Security Group, NACL & NSG firewall posture against CIS Cloud & NIST SC-7",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/cnsa2-network-pqc-migration/audit": {
+      "post": {
+        "description": "Evaluates network PQC hardware migration readiness against NSA CNSA 2.0 and OMB M-23-02.",
+        "operationId": "auditCnsa2NetworkPqcMigration",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "device_fleet": {
+                      "description": "Network hardware fleet or tier name",
+                      "type": "string"
+                    },
+                    "eol_non_pqc_pct": {
+                      "description": "Percent of fleet on EOL non-PQC-capable hardware (<=10%)",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Identified CNSA 2.0 PQC migration findings",
+                      "type": "string"
+                    },
+                    "fips140_3_hw_capable": {
+                      "description": "Hardware crypto module validated or on FIPS 140-3 roadmap",
+                      "type": "boolean"
+                    },
+                    "grade": {
+                      "description": "CNSA 2.0 readiness grade (A-F)",
+                      "type": "string"
+                    },
+                    "mlkem_hybrid_supported": {
+                      "description": "Supports ML-KEM-1024 hybrid TLS 1.3 / IKEv2 key exchange",
+                      "type": "boolean"
+                    },
+                    "pqc_firmware_signing": {
+                      "description": "Vendor firmware uses LMS/XMSS or ML-DSA code signing",
+                      "type": "boolean"
+                    },
+                    "rfc8784_ppk_deployed": {
+                      "description": "RFC 8784 Post-Quantum Pre-Shared Keys active on IPsec WAN",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "vendor_model": {
+                      "description": "Vendor and hardware model series",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit network hardware fleets for NSA CNSA 2.0 ML-KEM-1024 hybrid TLS/IKEv2, RFC 8784 PPK & FIPS 140-3 readiness",
         "tags": [
           "Firewall"
         ]
@@ -68240,6 +68629,113 @@
           }
         ],
         "summary": "Audit MPLS L3VPN, VRF-Lite Route-Leaking & PE-CE Isolation (NIST SC-7 / RFC 4364)",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/multi-cloud-fw-policy-parity/audit": {
+      "post": {
+        "description": "Evaluates multi-cloud firewall policy parity against NIST SC-7 and CISA Multi-Cloud Zero Trust.",
+        "operationId": "auditMultiCloudFwPolicyParity",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "automated_parity_ci": {
+                      "description": "CI/CD cross-cloud policy parity check runs on every commit",
+                      "type": "boolean"
+                    },
+                    "clouds_covered": {
+                      "description": "Cloud and on-prem enforcement targets",
+                      "type": "string"
+                    },
+                    "divergent_allow_rules": {
+                      "description": "Count of unapproved divergent allow rules across clouds",
+                      "type": "integer"
+                    },
+                    "edl_sync_lag_hours": {
+                      "description": "Max threat-intel/EDL sync lag across clouds in hours (<=24h)",
+                      "type": "integer"
+                    },
+                    "findings": {
+                      "description": "Identified multi-cloud policy parity findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "policy_domain": {
+                      "description": "Multi-cloud firewall policy domain name",
+                      "type": "string"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "unified_siem_schema": {
+                      "description": "Firewall logs normalized to common SIEM schema across clouds",
+                      "type": "boolean"
+                    },
+                    "uniform_tls_policy": {
+                      "description": "Uniform TLS 1.2+/1.3 inspection and cipher baseline enforced",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit AWS/Azure/GCP/on-prem firewall policy parity, <=24h EDL sync, uniform TLS & unified SIEM schema",
         "tags": [
           "Firewall"
         ]

@@ -539,6 +539,7 @@ def migrate():
         c.executescript(TECH_DEBT_SCHEMA)
         c.executescript(WORKFORCE_8140_SCHEMA)
         c.executescript(ZERO_TRUST_SCHEMA)
+        c.executescript(SECTION508_VPAT_SCHEMA)
         c.execute("CREATE TABLE IF NOT EXISTS fin_customer_contracts(id INTEGER PRIMARY KEY, org_id INTEGER, opp_id INTEGER, name TEXT, kind TEXT, start TEXT, end_date TEXT, value REAL, status TEXT DEFAULT 'Active', notes TEXT, created TEXT)")
         have = {r[1] for r in c.execute("PRAGMA table_info(fin_customer_contracts)").fetchall()}
         for col, decl in K_COLS:
@@ -16757,5 +16758,373 @@ def api_contracts_zero_trust_m2209_governance_audit(request: Request):
             render_zero_trust_m2209_governance_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-zero-trust-m2209-governance-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+
+SECTION508_VPAT_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_section508_vpat_products (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    product_code TEXT UNIQUE NOT NULL,
+    product_name TEXT NOT NULL,
+    business_unit TEXT NOT NULL,
+    product_channel TEXT NOT NULL,
+    contract_id INTEGER,
+    vpat_version TEXT NOT NULL DEFAULT 'VPAT 2.5 Rev 508',
+    acr_published INTEGER NOT NULL DEFAULT 1,
+    acr_last_tested_date TEXT,
+    wcag_target_level TEXT NOT NULL DEFAULT 'WCAG 2.2 AA',
+    critical_a11y_defects INTEGER NOT NULL DEFAULT 0,
+    serious_a11y_defects INTEGER NOT NULL DEFAULT 0,
+    automated_scan_pass_pct REAL NOT NULL DEFAULT 100.0,
+    manual_screen_reader_tested INTEGER NOT NULL DEFAULT 1,
+    keyboard_only_navigable INTEGER NOT NULL DEFAULT 1,
+    remediation_roadmap_approved INTEGER NOT NULL DEFAULT 1,
+    far_39203_exception_approved INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'active',
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+"""
+
+
+SECTION508_CHANNELS = ("public_web", "federal_portal", "mobile_app", "saas_console", "desktop_client", "document_kit")
+
+
+SECTION508_STATUSES = ("active", "remediating", "blocked", "certified")
+
+
+SECTION508_STALE_DAYS = 365
+
+
+SECTION508_RENEWAL_WINDOW_DAYS = 270
+
+
+SECTION508_SCAN_MIN_PCT = 90.0
+
+
+SECTION508_SERIOUS_ELEVATED = 5
+
+
+SECTION508_REFERENCES = [
+    {"citation": "Revised Section 508 \u2014 36 CFR Part 1194 ICT Accessibility Standards", "title": "Architectural and Transportation Barriers Compliance Board (Access Board) Revised Section 508 Standards", "relevance": "Federal agencies must ensure information and communication technology they develop, procure, maintain or use is accessible to people with disabilities, applying WCAG 2.0 Level A and AA success criteria"},
+    {"citation": "W3C Web Content Accessibility Guidelines (WCAG) 2.2 Level AA", "title": "World Wide Web Consortium Web Content Accessibility Guidelines 2.2", "relevance": "Testable success criteria for perceivable, operable, understandable and robust content, including keyboard access, no keyboard trap, focus visibility and contrast minimum"},
+    {"citation": "FAR Subpart 39.2 (FAR 39.203) Electronic & Information Technology Accessibility", "title": "Federal Acquisition Regulation Subpart 39.2 acquisition of information and communication technology", "relevance": "Contracting officers must identify applicable accessibility standards and require offerors to document conformance, unless a documented exception such as undue burden or fundamental alteration applies"},
+    {"citation": "ITI VPAT 2.5 & DHS Trusted Tester v5 Accessibility Conformance Reporting", "title": "Information Technology Industry Council Voluntary Product Accessibility Template 2.5 and DHS Trusted Tester process", "relevance": "Standard Accessibility Conformance Report formats and a repeatable manual test process for documenting how ICT conforms to Section 508 and WCAG"},
+]
+
+
+SECTION508_REMEDIATION = {
+    "missing_published_acr": ("Publish a current VPAT 2.5 Accessibility Conformance Report for the product so it can be evaluated for FAR 39.203 procurement", "FAR Subpart 39.2 (FAR 39.203) Electronic & Information Technology Accessibility"),
+    "critical_a11y_defects_open": ("Fix the open critical Level A, keyboard-trap or screen-reader blocker defects and re-test before the next solicitation", "Revised Section 508 \u2014 36 CFR Part 1194 ICT Accessibility Standards"),
+    "keyboard_only_navigation_failed": ("Make every function operable by keyboard alone and remove keyboard traps (WCAG 2.1.1 and 2.1.2)", "W3C Web Content Accessibility Guidelines (WCAG) 2.2 Level AA"),
+    "serious_a11y_defects_elevated": ("Remediate the elevated serious Level AA contrast, focus and ARIA defects (5 or more) with a prioritized sprint plan", "W3C Web Content Accessibility Guidelines (WCAG) 2.2 Level AA"),
+    "acr_test_evidence_stale": ("Re-test the product and refresh the ACR / VPAT test evidence, which is missing or older than 365 days", "ITI VPAT 2.5 & DHS Trusted Tester v5 Accessibility Conformance Reporting"),
+    "automated_scan_below_threshold": ("Raise the automated WCAG 2.2 AA scan pass rate to at least 90% and confirm fixes with manual testing", "W3C Web Content Accessibility Guidelines (WCAG) 2.2 Level AA"),
+    "manual_screen_reader_test_missing": ("Complete and record manual assistive-technology testing with JAWS, NVDA or VoiceOver", "ITI VPAT 2.5 & DHS Trusted Tester v5 Accessibility Conformance Reporting"),
+    "serious_a11y_defects_open": ("Schedule sprint remediation for the open serious Level AA accessibility defects", "W3C Web Content Accessibility Guidelines (WCAG) 2.2 Level AA"),
+    "acr_retest_approaching": ("Schedule the annual ACR / VPAT re-test before the 365-day renewal window closes", "ITI VPAT 2.5 & DHS Trusted Tester v5 Accessibility Conformance Reporting"),
+    "remediation_roadmap_missing": ("Approve a remediation roadmap with owners and dates for the open accessibility defects", "Revised Section 508 \u2014 36 CFR Part 1194 ICT Accessibility Standards"),
+}
+
+
+SECTION508_ORDER = list(SECTION508_REMEDIATION)
+
+
+def ensure_section508_vpat_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(SECTION508_VPAT_SCHEMA)
+    except Exception:
+        pass
+
+
+def _section508_grade(score: float, crit: int, high: int) -> str:
+    if crit > 0 or score < 60.0:
+        return "FAIL"
+    if score < 85.0 or high > 0:
+        return "WARN"
+    return "PASS"
+
+
+def _section508_norm(v) -> str:
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_")
+
+
+def _section508_float(v, default: float) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def _section508_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def build_section508_vpat_accessibility_audit(product_channel: str = "", status: str = "", noncompliant_only=None, missing_acr_only=None, contract_id: int = 0) -> dict:
+    """Audit enterprise and federal ICT products for Section 508, WCAG 2.2 AA and VPAT 2.5 / ACR procurement readiness."""
+    ensure_section508_vpat_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    channel_filter = _section508_norm(product_channel)
+    if channel_filter not in SECTION508_CHANNELS:
+        channel_filter = ""
+    status_filter = _section508_norm(status)
+    if status_filter not in SECTION508_STATUSES:
+        status_filter = ""
+    noncompliant_filter = _vt_bool_filter(noncompliant_only) == 1
+    missing_filter = _vt_bool_filter(missing_acr_only) == 1
+    cid_filter = max(0, _ci_int(contract_id, 0))
+
+    rows = _safe_rows(
+        "SELECT id, product_code, product_name, business_unit, product_channel, contract_id, vpat_version, acr_published, "
+        "acr_last_tested_date, wcag_target_level, critical_a11y_defects, serious_a11y_defects, automated_scan_pass_pct, "
+        "manual_screen_reader_tested, keyboard_only_navigable, remediation_roadmap_approved, far_39203_exception_approved, "
+        "status, notes, created_at, updated_at FROM k_section508_vpat_products ORDER BY product_code, id"
+    )
+    if cid_filter > 0:
+        rows = [r for r in rows if _ci_int(r.get("contract_id"), 0) == cid_filter]
+    if channel_filter:
+        rows = [r for r in rows if _section508_norm(r.get("product_channel")) == channel_filter]
+    if status_filter:
+        rows = [r for r in rows if _section508_norm(r.get("status")) == status_filter]
+
+    findings: list[dict] = []
+    products: list[dict] = []
+
+    for r in rows:
+        pid = int(r["id"])
+        raw_cid = r.get("contract_id")
+        cid = _ci_int(raw_cid, 0) if raw_cid is not None else 0
+        code = str(r.get("product_code") or "").strip()
+        name = str(r.get("product_name") or "").strip()
+        channel = _section508_norm(r.get("product_channel"))
+        st = _section508_norm(r.get("status"))
+        acr_pub = _bcp_flag(r.get("acr_published"), 1)
+        exception = _bcp_flag(r.get("far_39203_exception_approved"), 0)
+        tested_raw = str(r.get("acr_last_tested_date") or "").strip()
+        tested = _vt_date(tested_raw)
+        days_since = (today - tested).days if tested is not None else None
+        crit_def = max(0, _ci_int(r.get("critical_a11y_defects"), 0))
+        serious_def = max(0, _ci_int(r.get("serious_a11y_defects"), 0))
+        scan = round(min(100.0, max(0.0, _section508_float(r.get("automated_scan_pass_pct"), 100.0))), 2)
+        sr_tested = _bcp_flag(r.get("manual_screen_reader_tested"), 1)
+        keyboard = _bcp_flag(r.get("keyboard_only_navigable"), 1)
+        roadmap = _bcp_flag(r.get("remediation_roadmap_approved"), 1)
+        label = f"{code} {name}".strip()
+        row_findings: list[dict] = []
+
+        def add(severity, fcode, detail):
+            f = {
+                "severity": severity, "code": fcode, "product_id": pid, "product_code": code, "product_name": name,
+                "product_channel": channel, "status": st, "contract_id": cid or None, "detail": detail,
+                "clause": SECTION508_REMEDIATION[fcode][1],
+            }
+            findings.append(f)
+            row_findings.append(f)
+
+        if not acr_pub and not exception:
+            add("CRITICAL", "missing_published_acr", f"{label}: no published VPAT / Accessibility Conformance Report on file, which blocks a FAR 39.203 federal procurement award")
+        if crit_def > 0:
+            add("CRITICAL", "critical_a11y_defects_open", f"{label}: {crit_def} open critical Level A / screen-reader blocker accessibility defect(s)")
+        if not keyboard:
+            add("CRITICAL", "keyboard_only_navigation_failed", f"{label}: product fails keyboard-only navigation (WCAG 2.1.1 / 2.1.2 keyboard-trap failure)")
+
+        if serious_def >= SECTION508_SERIOUS_ELEVATED:
+            add("HIGH", "serious_a11y_defects_elevated", f"{label}: elevated serious Level AA accessibility defects ({serious_def}, at or above 5)")
+        if days_since is None or days_since > SECTION508_STALE_DAYS:
+            age = "missing or invalid" if days_since is None else f"{days_since} days old"
+            add("HIGH", "acr_test_evidence_stale", f"{label}: ACR / VPAT test evidence is {age}, missing or older than 365 days")
+        if scan < SECTION508_SCAN_MIN_PCT:
+            add("HIGH", "automated_scan_below_threshold", f"{label}: automated WCAG 2.2 AA scan pass rate {scan}%, below the 90% threshold")
+        if not sr_tested:
+            add("HIGH", "manual_screen_reader_test_missing", f"{label}: no manual assistive-technology screen-reader verification on file")
+
+        if 1 <= serious_def < SECTION508_SERIOUS_ELEVATED:
+            add("MEDIUM", "serious_a11y_defects_open", f"{label}: {serious_def} open serious Level AA accessibility defect(s) requiring sprint remediation")
+        if days_since is not None and SECTION508_RENEWAL_WINDOW_DAYS < days_since <= SECTION508_STALE_DAYS:
+            add("MEDIUM", "acr_retest_approaching", f"{label}: ACR / VPAT test evidence is {days_since} days old; annual re-test approaching the 365-day renewal window")
+        if (crit_def > 0 or serious_def > 0) and not roadmap:
+            add("MEDIUM", "remediation_roadmap_missing", f"{label}: open accessibility defects without an approved remediation roadmap")
+
+        crit = sum(1 for f in row_findings if f["severity"] == "CRITICAL")
+        high = sum(1 for f in row_findings if f["severity"] == "HIGH")
+        med = sum(1 for f in row_findings if f["severity"] == "MEDIUM")
+        score = round(max(0.0, 100.0 - 25.0 * crit - 12.0 * high - 5.0 * med), 1)
+        grade = _section508_grade(score, crit, high)
+
+        products.append({
+            "product_id": pid, "contract_id": cid or None, "product_code": code, "product_name": name,
+            "business_unit": str(r.get("business_unit") or "").strip(), "product_channel": channel, "status": st,
+            "vpat_version": str(r.get("vpat_version") or "").strip(),
+            "wcag_target_level": str(r.get("wcag_target_level") or "").strip(),
+            "acr_published": 1 if acr_pub else 0,
+            "acr_last_tested_date": tested_raw or None, "days_since_acr_test": days_since,
+            "acr_test_stale": bool(days_since is None or days_since > SECTION508_STALE_DAYS),
+            "critical_a11y_defects": crit_def, "serious_a11y_defects": serious_def,
+            "automated_scan_pass_pct": scan,
+            "manual_screen_reader_tested": 1 if sr_tested else 0,
+            "keyboard_only_navigable": 1 if keyboard else 0,
+            "remediation_roadmap_approved": 1 if roadmap else 0,
+            "far_39203_exception_approved": 1 if exception else 0,
+            "missing_acr": bool(not acr_pub),
+            "notes": str(r.get("notes") or ""),
+            "created_at": str(r.get("created_at") or "") or None, "updated_at": str(r.get("updated_at") or "") or None,
+            "critical_findings": crit, "high_findings": high, "medium_findings": med,
+            "a11y_readiness_score": score, "risk_grade": grade,
+            "has_findings": bool(row_findings), "finding_codes": [f["code"] for f in row_findings],
+        })
+
+    if noncompliant_filter:
+        products = [x for x in products if x["risk_grade"] != "PASS"]
+    if missing_filter:
+        products = [x for x in products if x["missing_acr"]]
+    keep = {x["product_id"] for x in products}
+    findings = [f for f in findings if f["product_id"] in keep]
+
+    order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2}
+    findings.sort(key=lambda f: (order.get(f["severity"], 9), f["product_code"], f["product_id"]))
+    crit = sum(1 for f in findings if f["severity"] == "CRITICAL")
+    high = sum(1 for f in findings if f["severity"] == "HIGH")
+    med = sum(1 for f in findings if f["severity"] == "MEDIUM")
+    n = len(products)
+    average = round(sum(x["a11y_readiness_score"] for x in products) / n, 1) if n else 100.0
+    overall = _section508_grade(average, crit, high)
+
+    remediation = []
+    for fcode in SECTION508_ORDER:
+        hits = [f for f in findings if f["code"] == fcode]
+        if hits:
+            action, clause = SECTION508_REMEDIATION[fcode]
+            remediation.append({
+                "priority": 0, "code": fcode, "severity": hits[0]["severity"], "affected_findings": len(hits),
+                "products": sorted({h["product_code"] or h["product_name"] for h in hits}),
+                "action": action, "clause": clause,
+            })
+    remediation.sort(key=lambda x: order.get(x["severity"], 9))
+    for i, x in enumerate(remediation, 1):
+        x["priority"] = i
+
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "product_channel": channel_filter or None,
+            "status": status_filter or None,
+            "noncompliant_only": noncompliant_filter,
+            "missing_acr_only": missing_filter,
+            "contract_id": cid_filter or None,
+        },
+        "summary": {
+            "total_products": n,
+            "pass_count": sum(1 for x in products if x["risk_grade"] == "PASS"),
+            "warn_count": sum(1 for x in products if x["risk_grade"] == "WARN"),
+            "fail_count": sum(1 for x in products if x["risk_grade"] == "FAIL"),
+            "overall_grade": overall,
+            "average_score": average,
+            "missing_acr_count": sum(1 for x in products if x["missing_acr"]),
+            "stale_acr_count": sum(1 for x in products if x["acr_test_stale"]),
+            "total_critical_defects": sum(x["critical_a11y_defects"] for x in products),
+            "total_serious_defects": sum(x["serious_a11y_defects"] for x in products),
+            "keyboard_failure_count": sum(1 for x in products if not x["keyboard_only_navigable"]),
+            "untested_screen_reader_count": sum(1 for x in products if not x["manual_screen_reader_tested"]),
+            "avg_automated_scan_pass_pct": round(sum(x["automated_scan_pass_pct"] for x in products) / n, 2) if n else 0.0,
+            "critical_findings": crit,
+            "high_findings": high,
+            "medium_findings": med,
+        },
+        "products": products,
+        "findings": findings,
+        "prioritized_remediation": remediation,
+        "calculation_notes": [
+            "days_since_acr_test = local date.today() - acr_last_tested_date, or null when acr_last_tested_date is missing or invalid",
+            "automated_scan_pass_pct is clamped to the range 0 to 100; negative critical and serious defect counts are treated as 0",
+            "a missing published ACR is Critical unless a documented FAR 39.203 exception is approved; the exception is reported per product and does not change the technical accessibility findings",
+            "ACR / VPAT test evidence is stale when missing or older than 365 days; evidence older than 270 days and up to 365 days is in the annual re-test window (Medium)",
+            "noncompliant_only keeps products whose grade is not PASS; missing_acr_only keeps products without a published ACR",
+            "a11y_readiness_score = max(0, 100 - 25 * critical - 12 * high - 5 * medium); FAIL if any critical or score < 60, WARN if score < 85 or any high, else PASS",
+            "overall_grade applies the same grade rule to average_score and the findings across the filtered products",
+        ],
+        "standards_references": [dict(x) for x in SECTION508_REFERENCES],
+    }
+
+
+def render_section508_vpat_accessibility_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    lines = [
+        "# Executive Section 508 (36 CFR Part 1194), WCAG 2.2 AA & VPAT 2.5 / ACR Procurement Accessibility Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Overall grade: **{s['overall_grade']}** (average score {s['average_score']})",
+        f"- Products audited: {s['total_products']} (PASS {s['pass_count']}, WARN {s['warn_count']}, FAIL {s['fail_count']})",
+        f"- Findings: Critical {s['critical_findings']}, High {s['high_findings']}, Medium {s['medium_findings']}",
+        f"- Products missing a published ACR: {s['missing_acr_count']}; products with stale or missing ACR test evidence: {s['stale_acr_count']}",
+        f"- Open critical defects: {s['total_critical_defects']}; open serious defects: {s['total_serious_defects']}",
+        f"- Keyboard-only navigation failures: {s['keyboard_failure_count']}; products without manual screen-reader testing: {s['untested_screen_reader_count']}",
+        f"- Average automated WCAG 2.2 AA scan pass rate: {s['avg_automated_scan_pass_pct']}%",
+        "",
+        "## Products",
+        "",
+    ]
+    if rep["products"]:
+        lines.append("| Product | Name | Business Unit | Channel | Status | VPAT | ACR Published | FAR 39.203 Exception | Last Tested | Days Since Test | Critical Defects | Serious Defects | Scan % | Screen Reader Tested | Keyboard Only | Roadmap Approved | Score | Grade |")
+        lines.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+        for x in rep["products"]:
+            days = x["days_since_acr_test"] if x["days_since_acr_test"] is not None else "n/a"
+            lines.append(
+                f"| {_section508_md(x['product_code'])} | {_section508_md(x['product_name'])} | {_section508_md(x['business_unit'])} | {x['product_channel']} | {x['status']} | "
+                f"{_section508_md(x['vpat_version'])} | {'yes' if x['acr_published'] else 'no'} | {'yes' if x['far_39203_exception_approved'] else 'no'} | "
+                f"{x['acr_last_tested_date'] or 'n/a'} | {days} | {x['critical_a11y_defects']} | {x['serious_a11y_defects']} | {x['automated_scan_pass_pct']} | "
+                f"{'yes' if x['manual_screen_reader_tested'] else 'no'} | {'yes' if x['keyboard_only_navigable'] else 'no'} | "
+                f"{'yes' if x['remediation_roadmap_approved'] else 'no'} | {x['a11y_readiness_score']} | {x['risk_grade']} |"
+            )
+    else:
+        lines.append("No products matched the selected filters.")
+    lines.extend(["", "## Findings", ""])
+    if rep["findings"]:
+        lines.append("| Severity | Code | Product | Channel | Detail | Reference |")
+        lines.append("|---|---|---|---|---|---|")
+        for f in rep["findings"]:
+            lines.append(f"| {f['severity']} | {f['code']} | {_section508_md(f['product_code'])} | {f['product_channel']} | {_section508_md(f['detail'])} | {f['clause']} |")
+    else:
+        lines.append("No findings. Products meet the audited ACR publication, defect, keyboard navigation, test freshness, automated scan and manual screen-reader checks.")
+    lines.extend(["", "## Prioritized Remediation", ""])
+    if rep["prioritized_remediation"]:
+        for x in rep["prioritized_remediation"]:
+            lines.append(f"- [ ] {x['priority']}. **[{x['severity']}] {x['code']}** ({x['affected_findings']} finding(s), {x['clause']}): {x['action']}")
+    else:
+        lines.append("No remediation required.")
+    lines.extend(["", "## Standards References", ""])
+    for x in rep["standards_references"]:
+        lines.append(f"- **{x['citation']}** \u2014 {x['title']}: {x['relevance']}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/section508-vpat-accessibility-audit")
+def api_contracts_section508_vpat_accessibility_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    raw_cid = p.get("contract_id")
+    try:
+        cid = int(raw_cid) if raw_cid not in (None, "") else 0
+    except (TypeError, ValueError):
+        cid = 0
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_section508_vpat_accessibility_audit(
+        product_channel=p.get("product_channel") or "", status=p.get("status") or "",
+        noncompliant_only=p.get("noncompliant_only"), missing_acr_only=p.get("missing_acr_only"), contract_id=cid,
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_section508_vpat_accessibility_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-section508-vpat-accessibility-audit.md"'},
         )
     return JSONResponse(rep)

@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 9.1.0-beta.1 (2026-12-25)
+- **Section 508 / WCAG 2.2 AA & VPAT 2.5 Accessibility Procurement Auditor (`v880-section508-vpat-accessibility-audit`):** Added `GET /api/v1/contracts/section508-vpat-accessibility-audit` (+ `?format=md`), `k_section508_vpat_products`, and seeded demo data.
+- **Multi-Cloud Parity, Tier-0 AD Perimeter, Immutable Backup Cyber-Vault & CNSA 2.0 Quantum-Safe Suite (`v900-fw-milestone-900-mega-suite`):** Added 4 enterprise network/security auditors (`fw_multi_cloud_firewall_policy_parity_auditor`, `fw_active_directory_ldaps_kerberos_perimeter_auditor`, `fw_backup_immutable_airgap_network_vault_auditor`, `fw_quantum_safe_bgp_macsec_ipsec_roadmap_auditor`).
+
 ## 9.0.0-beta.1 (2026-12-25) — Ed25519-Signed Milestone
 - **95-Pillar Enterprise Server Posture Milestone (`v880-server-posture-95p-milestone`):** Expanded `GET /api/v1/compliance/enterprise-server-posture` to 95 pillars (**195 Combined Posture Domains & Pillars: 100 Network + 95 Server**) with 5 new standalone `/api/v1/compliance/*` auditors: Cryptographic Audit Log Anchoring & Chain Integrity (Pillar 91), Automated Certificate Lifecycle & Push Hygiene (Pillar 92), Container Runtime Workload & Finding Security (Pillar 93), Data Center PDU Telemetry & Power Capacity Hygiene (Pillar 94), and Enterprise EDR/Ansible/Cloud Connector Health (Pillar 95).
 - **Ed25519-Signed GitHub Prerelease (`mmit-v9.0.0-beta.1`):** Consolidates all `8.6.0-beta.1` through `9.0.0-beta.1` enterprise additions (Enterprise Cert Pack v7, 16 new network/perimeter/FinOps/IoMT/SaaS/H2 auditors, and Server Posture Pillars 86–95) into a signed CycloneDX SBOM + tarball/wheel/installer prerelease.
