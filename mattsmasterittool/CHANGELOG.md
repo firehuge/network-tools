@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 19.4.0-beta.1 (2026-12-25) — 630 Combined Posture (530 Server + 100 Network) & MPLS-LDP/IGMP-Snooping/TI-LFA/RIPv2 Suite
+
+### Highlights
+- **Enterprise Server Posture 530-Pillar Milestone (`v1930-server-posture-530p-milestone`):**
+  - Added Server Posture Pillars 521–530, advancing MMIT to **630 Combined Posture Domains & Pillars (530 Server + 100 Network)**.
+- **MPLS LDP, IGMP/MLD Snooping, TI-LFA IP-FRR & RIPv2/RIPng Legacy Sunset Suite (`v1940-fw-mplsldp-igmp4541-tilfa-ripv2-suite`, `FWV87A`–`FWV87D`):**
+  - Added four enterprise network/firewall auditors covering RFC 5036 MPLS LDP targeted-session auth, RFC 4541 IGMP/MLD snooping mrouter-guard, RFC 5714 TI-LFA microloop guard, and RFC 4822 RIPv2/RIPng legacy sunset.
+
 ## 19.3.0-beta.1 (2026-12-25) — 620 Combined Posture (520 Server + 100 Network), NHI Secrets Vault Auditor & NPTv6/BIDIR-PIM/SPB/IP-in-IP Suite
 
 ### Highlights

@@ -542,6 +542,16 @@ def test_enterprise_server_posture_aggregates_all_12_pillars_and_markdown(monkey
         "server_checklist_history",
         "server_cis_controls_catalog",
         "server_cis_ctrl_map",
+        "server_cis_rollup_runs",
+        "server_cisco_devices",
+        "server_class_seed_load",
+        "server_cloud_inv_resources",
+        "server_cmdb_facts",
+        "server_cmdb_field_src",
+        "server_cmmc_catalog",
+        "server_cmmc_objectives",
+        "server_cmp_audit_dates",
+        "server_cmp_cdrl_log",
         } == keys
 
         md = grc._enterprise_server_posture_markdown(rep)

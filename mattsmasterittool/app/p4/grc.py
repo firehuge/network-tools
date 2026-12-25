@@ -2940,6 +2940,16 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("server_checklist_history", "Control Checklist History Audit Trail", "Compliance & GRC Governance", "/api/v1/compliance/server-checklist-history-audit", lambda: audit_server_checklist_history()),
         ("server_cis_controls_catalog", "CIS Controls Catalog Integrity Audit", "Compliance & GRC Governance", "/api/v1/compliance/server-cis-controls-catalog-audit", lambda: audit_server_cis_controls_catalog()),
         ("server_cis_ctrl_map", "CIS Control Crosswalk Integrity Audit", "Compliance & GRC Governance", "/api/v1/compliance/server-cis-ctrl-map-audit", lambda: audit_server_cis_ctrl_map()),
+        ("server_cis_rollup_runs", "CIS Controls Rollup Runs Audit", "Compliance & GRC Governance", "/api/v1/compliance/server-cis-rollup-runs-audit", lambda: audit_server_cis_rollup_runs()),
+        ("server_cisco_devices", "Cisco Catalyst Device Sync Audit", "CMDB & Asset Discovery", "/api/v1/compliance/server-cisco-devices-audit", lambda: audit_server_cisco_devices()),
+        ("server_class_seed_load", "Classification Seed Import Audit", "Compliance & GRC Governance", "/api/v1/compliance/server-class-seed-load-audit", lambda: audit_server_class_seed_load()),
+        ("server_cloud_inv_resources", "Cloud Inventory Tagging & Scope Audit", "Cloud & Infrastructure Posture", "/api/v1/compliance/server-cloud-inv-resources-audit", lambda: audit_server_cloud_inv_resources()),
+        ("server_cmdb_facts", "CMDB Fact Provenance Audit", "CMDB & Asset Discovery", "/api/v1/compliance/server-cmdb-facts-audit", lambda: audit_server_cmdb_facts()),
+        ("server_cmdb_field_src", "CMDB Field Authority Audit", "CMDB & Asset Discovery", "/api/v1/compliance/server-cmdb-field-src-audit", lambda: audit_server_cmdb_field_src()),
+        ("server_cmmc_catalog", "CMMC Objective Catalog Integrity Audit", "Compliance & GRC Governance", "/api/v1/compliance/server-cmmc-catalog-audit", lambda: audit_server_cmmc_catalog()),
+        ("server_cmmc_objectives", "CMMC Objective Assessment Evidence Audit", "Compliance & GRC Governance", "/api/v1/compliance/server-cmmc-objectives-audit", lambda: audit_server_cmmc_objectives()),
+        ("server_cmp_audit_dates", "Compliance Audit Schedule Governance", "Compliance & GRC Governance", "/api/v1/compliance/server-cmp-audit-dates-audit", lambda: audit_server_cmp_audit_dates()),
+        ("server_cmp_cdrl_log", "Contract Deliverable Log Integrity Audit", "Compliance & GRC Governance", "/api/v1/compliance/server-cmp-cdrl-log-audit", lambda: audit_server_cmp_cdrl_log()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -21699,4 +21709,399 @@ async def api_server_cis_ctrl_map_audit(request: Request, format: str = "json"):
     data = audit_server_cis_ctrl_map()
     if format == "md":
         return PlainTextResponse(_render_core_ops_md("Server CIS Control Crosswalk Integrity Audit", data), media_type="text/markdown")
+    return data
+
+
+# ---------------------------------------------------------------------------
+# Pillars 521-530 (530-Pillar Server / 630 Combined Posture Milestone)
+# ---------------------------------------------------------------------------
+
+def audit_server_cis_rollup_runs() -> dict:
+    from ..db import q as _q
+    rows = _q("SELECT id, ig, scope, who, summary FROM cis_rollup_runs")
+    findings = []
+    no_ig = 0
+    no_actor = 0
+    no_sum = 0
+    for r in rows:
+        res = f"cis_rollup:{r['id']}"
+        if not (r["ig"] or "").strip():
+            no_ig += 1
+            findings.append({"code": "CIS_ROLLUP_NO_IG", "severity": "medium", "resource": res, "detail": "CIS rollup run is missing implementation group (ig)."})
+        if not (r["who"] or "").strip():
+            no_actor += 1
+            findings.append({"code": "CIS_ROLLUP_NO_ACTOR", "severity": "medium", "resource": res, "detail": "CIS rollup run is missing who attribution."})
+        if not (r["summary"] or "").strip():
+            no_sum += 1
+            findings.append({"code": "CIS_ROLLUP_NO_SUMMARY", "severity": "medium", "resource": res, "detail": "CIS rollup run is missing summary payload."})
+    score = max(0, 100 - no_ig * 15 - no_actor * 10 - no_sum * 15)
+    status = "pass" if not findings else ("fail" if score < 60 else "warn")
+    return {
+        "pillar": "server_cis_rollup_runs",
+        "score": score,
+        "status": status,
+        "summary": {"total_runs": len(rows), "missing_ig": no_ig, "missing_actor": no_actor, "missing_summary": no_sum, "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-cis-rollup-runs-audit")
+async def api_server_cis_rollup_runs_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_cis_rollup_runs()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server CIS Controls Rollup Runs Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_cisco_devices() -> dict:
+    from ..db import q as _q
+    rows = _q("SELECT conn_id, remote_id, asset_id, serial, present, updated FROM cisco_devices")
+    findings = []
+    unlinked = 0
+    no_serial = 0
+    no_upd = 0
+    for r in rows:
+        res = f"cisco_dev:{r['conn_id']}:{r['remote_id']}"
+        if (r["present"] or 0) == 1 and (r["asset_id"] is None or r["asset_id"] <= 0):
+            unlinked += 1
+            findings.append({"code": "CISCO_DEV_UNLINKED_ASSET", "severity": "high", "resource": res, "detail": "Active Cisco device is not linked to a CMDB asset."})
+        if not (r["serial"] or "").strip():
+            no_serial += 1
+            findings.append({"code": "CISCO_DEV_NO_SERIAL", "severity": "medium", "resource": res, "detail": "Cisco device record is missing a serial number."})
+        if not (r["updated"] or "").strip():
+            no_upd += 1
+            findings.append({"code": "CISCO_DEV_NO_UPDATED_TS", "severity": "low", "resource": res, "detail": "Cisco device record is missing last updated timestamp."})
+    score = max(0, 100 - unlinked * 20 - no_serial * 10 - no_upd * 10)
+    status = "pass" if not findings else ("fail" if score < 60 else "warn")
+    return {
+        "pillar": "server_cisco_devices",
+        "score": score,
+        "status": status,
+        "summary": {"total_devices": len(rows), "unlinked_active": unlinked, "missing_serial": no_serial, "missing_updated": no_upd, "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-cisco-devices-audit")
+async def api_server_cisco_devices_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_cisco_devices()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Cisco Catalyst Device Sync Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_class_seed_load() -> dict:
+    from ..db import q as _q
+    rows = _q("SELECT id, file, sha256, unmatched, who FROM class_seed_load")
+    findings = []
+    no_sha = 0
+    has_unmatched = 0
+    no_actor = 0
+    for r in rows:
+        res = f"class_seed:{r['id']}"
+        if not (r["sha256"] or "").strip():
+            no_sha += 1
+            findings.append({"code": "CLASS_SEED_NO_SHA256", "severity": "high", "resource": res, "detail": "Classification seed load is missing SHA-256 digest."})
+        if (r["unmatched"] or 0) > 0:
+            has_unmatched += 1
+            findings.append({"code": "CLASS_SEED_UNMATCHED_ROWS", "severity": "medium", "resource": res, "detail": f"Classification seed load had {r['unmatched']} unmatched rows."})
+        if not (r["who"] or "").strip():
+            no_actor += 1
+            findings.append({"code": "CLASS_SEED_NO_ACTOR", "severity": "medium", "resource": res, "detail": "Classification seed load is missing actor attribution."})
+    score = max(0, 100 - no_sha * 20 - has_unmatched * 15 - no_actor * 10)
+    status = "pass" if not findings else ("fail" if score < 60 else "warn")
+    return {
+        "pillar": "server_class_seed_load",
+        "score": score,
+        "status": status,
+        "summary": {"total_loads": len(rows), "missing_sha256": no_sha, "loads_with_unmatched": has_unmatched, "missing_actor": no_actor, "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-class-seed-load-audit")
+async def api_server_class_seed_load_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_class_seed_load()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Classification Seed Import Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_cloud_inv_resources() -> dict:
+    from ..db import q as _q
+    rows = _q("SELECT id, provider, account_or_project, region, resource_id, tags_json FROM cloud_inv_resources")
+    findings = []
+    no_acct = 0
+    no_reg = 0
+    untagged = 0
+    for r in rows:
+        res = f"cloud_res:{r['provider']}:{r['resource_id']}"
+        if not (r["account_or_project"] or "").strip():
+            no_acct += 1
+            findings.append({"code": "CLOUD_INV_NO_ACCOUNT", "severity": "high", "resource": res, "detail": "Cloud inventory resource is missing account_or_project scope."})
+        if not (r["region"] or "").strip():
+            no_reg += 1
+            findings.append({"code": "CLOUD_INV_NO_REGION", "severity": "medium", "resource": res, "detail": "Cloud inventory resource is missing region attribution."})
+        if (r["tags_json"] or "").strip() in ("", "{}"):
+            untagged += 1
+            findings.append({"code": "CLOUD_INV_UNTAGGED", "severity": "medium", "resource": res, "detail": "Cloud inventory resource has no governance tags."})
+    score = max(0, 100 - no_acct * 20 - no_reg * 10 - untagged * 10)
+    status = "pass" if not findings else ("fail" if score < 60 else "warn")
+    return {
+        "pillar": "server_cloud_inv_resources",
+        "score": score,
+        "status": status,
+        "summary": {"total_resources": len(rows), "missing_account": no_acct, "missing_region": no_reg, "untagged": untagged, "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-cloud-inv-resources-audit")
+async def api_server_cloud_inv_resources_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_cloud_inv_resources()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Cloud Inventory Tagging & Scope Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_cmdb_facts() -> dict:
+    from ..db import q as _q
+    rows = _q("SELECT asset_id, source, k FROM cmdb_facts")
+    findings = []
+    bad_asset = 0
+    no_src = 0
+    no_key = 0
+    for r in rows:
+        res = f"cmdb_fact:{r['asset_id']}:{r['source']}:{r['k']}"
+        if r["asset_id"] is None or r["asset_id"] <= 0:
+            bad_asset += 1
+            findings.append({"code": "CMDB_FACT_INVALID_ASSET", "severity": "high", "resource": res, "detail": f"CMDB fact has invalid asset_id ({r['asset_id']})."})
+        if not (r["source"] or "").strip():
+            no_src += 1
+            findings.append({"code": "CMDB_FACT_NO_SOURCE", "severity": "medium", "resource": res, "detail": "CMDB fact is missing source provenance."})
+        if not (r["k"] or "").strip():
+            no_key += 1
+            findings.append({"code": "CMDB_FACT_BLANK_KEY", "severity": "medium", "resource": res, "detail": "CMDB fact has a blank attribute key."})
+    score = max(0, 100 - bad_asset * 20 - no_src * 10 - no_key * 10)
+    status = "pass" if not findings else ("fail" if score < 60 else "warn")
+    return {
+        "pillar": "server_cmdb_facts",
+        "score": score,
+        "status": status,
+        "summary": {"total_facts": len(rows), "invalid_asset_id": bad_asset, "missing_source": no_src, "blank_key": no_key, "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-cmdb-facts-audit")
+async def api_server_cmdb_facts_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_cmdb_facts()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server CMDB Fact Provenance Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_cmdb_field_src() -> dict:
+    from ..db import q as _q
+    rows = _q("SELECT asset_id, field, source, ts FROM cmdb_field_src")
+    findings = []
+    bad_asset = 0
+    no_src = 0
+    no_ts = 0
+    for r in rows:
+        res = f"cmdb_field:{r['asset_id']}:{r['field']}"
+        if r["asset_id"] is None or r["asset_id"] <= 0:
+            bad_asset += 1
+            findings.append({"code": "CMDB_FIELD_INVALID_ASSET", "severity": "high", "resource": res, "detail": f"CMDB field authority record has invalid asset_id ({r['asset_id']})."})
+        if not (r["source"] or "").strip():
+            no_src += 1
+            findings.append({"code": "CMDB_FIELD_NO_SOURCE", "severity": "medium", "resource": res, "detail": "CMDB field authority record is missing source."})
+        if not (r["ts"] or "").strip():
+            no_ts += 1
+            findings.append({"code": "CMDB_FIELD_NO_TIMESTAMP", "severity": "low", "resource": res, "detail": "CMDB field authority record is missing timestamp."})
+    score = max(0, 100 - bad_asset * 20 - no_src * 15 - no_ts * 10)
+    status = "pass" if not findings else ("fail" if score < 60 else "warn")
+    return {
+        "pillar": "server_cmdb_field_src",
+        "score": score,
+        "status": status,
+        "summary": {"total_fields": len(rows), "invalid_asset_id": bad_asset, "missing_source": no_src, "missing_timestamp": no_ts, "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-cmdb-field-src-audit")
+async def api_server_cmdb_field_src_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_cmdb_field_src()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server CMDB Field Authority Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_cmmc_catalog() -> dict:
+    from ..db import q as _q
+    rows = _q("SELECT req_id, objective, text, imported_by FROM cmmc_catalog")
+    findings = []
+    no_req = 0
+    no_txt = 0
+    no_imp = 0
+    for r in rows:
+        res = f"cmmc_cat:{r['objective']}"
+        if not (r["req_id"] or "").strip():
+            no_req += 1
+            findings.append({"code": "CMMC_CAT_NO_REQ_ID", "severity": "high", "resource": res, "detail": "CMMC catalog objective is missing req_id."})
+        if not (r["text"] or "").strip():
+            no_txt += 1
+            findings.append({"code": "CMMC_CAT_EMPTY_TEXT", "severity": "medium", "resource": res, "detail": "CMMC catalog objective has empty text."})
+        if not (r["imported_by"] or "").strip():
+            no_imp += 1
+            findings.append({"code": "CMMC_CAT_NO_IMPORTER", "severity": "low", "resource": res, "detail": "CMMC catalog objective is missing imported_by attribution."})
+    score = max(0, 100 - no_req * 20 - no_txt * 15 - no_imp * 10)
+    status = "pass" if not findings else ("fail" if score < 60 else "warn")
+    return {
+        "pillar": "server_cmmc_catalog",
+        "score": score,
+        "status": status,
+        "summary": {"total_objectives": len(rows), "missing_req_id": no_req, "empty_text": no_txt, "missing_importer": no_imp, "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-cmmc-catalog-audit")
+async def api_server_cmmc_catalog_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_cmmc_catalog()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server CMMC Objective Catalog Integrity Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_cmmc_objectives() -> dict:
+    from ..db import q as _q
+    rows = _q("SELECT assessment_id, objective, result, evidence_ids, assessed_by FROM cmmc_objectives")
+    findings = []
+    not_met = 0
+    met_no_ev = 0
+    no_assessor = 0
+    for r in rows:
+        res = f"cmmc_obj:{r['assessment_id']}:{r['objective']}"
+        rs = (r["result"] or "").strip().lower()
+        if rs in ("not_met", "not met", "fail"):
+            not_met += 1
+            findings.append({"code": "CMMC_OBJ_NOT_MET", "severity": "high", "resource": res, "detail": f"CMMC assessment objective result is '{r['result']}'."})
+        if rs in ("met", "pass") and (r["evidence_ids"] or "").strip() in ("", "[]"):
+            met_no_ev += 1
+            findings.append({"code": "CMMC_OBJ_MET_NO_EVIDENCE", "severity": "high", "resource": res, "detail": "CMMC objective marked met without linked evidence_ids."})
+        if rs and not (r["assessed_by"] or "").strip():
+            no_assessor += 1
+            findings.append({"code": "CMMC_OBJ_NO_ASSESSOR", "severity": "medium", "resource": res, "detail": "Assessed CMMC objective is missing assessed_by attribution."})
+    score = max(0, 100 - not_met * 25 - met_no_ev * 20 - no_assessor * 10)
+    status = "pass" if not findings else ("fail" if score < 60 else "warn")
+    return {
+        "pillar": "server_cmmc_objectives",
+        "score": score,
+        "status": status,
+        "summary": {"total_objectives": len(rows), "not_met": not_met, "met_without_evidence": met_no_ev, "missing_assessor": no_assessor, "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-cmmc-objectives-audit")
+async def api_server_cmmc_objectives_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_cmmc_objectives()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server CMMC Objective Assessment Evidence Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_cmp_audit_dates() -> dict:
+    from ..db import q as _q
+    rows = _q("SELECT id, title, due_date, who FROM cmp_audit_dates")
+    findings = []
+    no_title = 0
+    no_due = 0
+    no_owner = 0
+    for r in rows:
+        res = f"cmp_audit_date:{r['id']}"
+        if not (r["title"] or "").strip():
+            no_title += 1
+            findings.append({"code": "CMP_AUDIT_DATE_NO_TITLE", "severity": "medium", "resource": res, "detail": "Compliance audit milestone is missing title."})
+        if not (r["due_date"] or "").strip():
+            no_due += 1
+            findings.append({"code": "CMP_AUDIT_DATE_NO_DUE_DATE", "severity": "high", "resource": res, "detail": "Compliance audit milestone is missing due_date."})
+        if not (r["who"] or "").strip():
+            no_owner += 1
+            findings.append({"code": "CMP_AUDIT_DATE_NO_OWNER", "severity": "medium", "resource": res, "detail": "Compliance audit milestone is missing owner attribution."})
+    score = max(0, 100 - no_due * 20 - no_title * 15 - no_owner * 10)
+    status = "pass" if not findings else ("fail" if score < 60 else "warn")
+    return {
+        "pillar": "server_cmp_audit_dates",
+        "score": score,
+        "status": status,
+        "summary": {"total_milestones": len(rows), "missing_title": no_title, "missing_due_date": no_due, "missing_owner": no_owner, "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-cmp-audit-dates-audit")
+async def api_server_cmp_audit_dates_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_cmp_audit_dates()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Compliance Audit Schedule Governance", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_cmp_cdrl_log() -> dict:
+    from ..db import q as _q
+    rows = _q("SELECT id, cdrl_id, who, action FROM cmp_cdrl_log")
+    findings = []
+    bad_cdrl = 0
+    no_actor = 0
+    no_act = 0
+    for r in rows:
+        res = f"cmp_cdrl_log:{r['id']}"
+        if r["cdrl_id"] is None or r["cdrl_id"] <= 0:
+            bad_cdrl += 1
+            findings.append({"code": "CMP_CDRL_LOG_INVALID_CDRL", "severity": "high", "resource": res, "detail": f"Deliverable log entry has invalid cdrl_id ({r['cdrl_id']})."})
+        if not (r["who"] or "").strip():
+            no_actor += 1
+            findings.append({"code": "CMP_CDRL_LOG_NO_ACTOR", "severity": "medium", "resource": res, "detail": "Deliverable log entry is missing actor attribution."})
+        if not (r["action"] or "").strip():
+            no_act += 1
+            findings.append({"code": "CMP_CDRL_LOG_NO_ACTION", "severity": "medium", "resource": res, "detail": "Deliverable log entry is missing action type."})
+    score = max(0, 100 - bad_cdrl * 20 - no_actor * 10 - no_act * 10)
+    status = "pass" if not findings else ("fail" if score < 60 else "warn")
+    return {
+        "pillar": "server_cmp_cdrl_log",
+        "score": score,
+        "status": status,
+        "summary": {"total_entries": len(rows), "invalid_cdrl_id": bad_cdrl, "missing_actor": no_actor, "missing_action": no_act, "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-cmp-cdrl-log-audit")
+async def api_server_cmp_cdrl_log_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_cmp_cdrl_log()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Contract Deliverable Log Integrity Audit", data), media_type="text/markdown")
     return data

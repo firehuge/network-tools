@@ -463,21 +463,31 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/compliance/server-cis-attestation-expiry-and-esign-audit` | `compliance:read` | Audit CIS control attestations for expiry, e-signatures, and evidence hashes |
 | `GET /api/v1/compliance/server-cis-controls-catalog-audit` | `compliance:read` | Audit CIS safeguard catalog entries for missing titles, invalid control numbers, and unassigned implementation groups. |
 | `GET /api/v1/compliance/server-cis-ctrl-map-audit` | `compliance:read` | Audit CIS safeguard crosswalk mappings for blank safeguards, blank sources, and invalid framework IDs. |
+| `GET /api/v1/compliance/server-cis-rollup-runs-audit` | `compliance:read` | Audit CIS Controls rollup execution logs for missing implementation groups, actors, and rollup summaries. |
 | `GET /api/v1/compliance/server-cisco-connection-tls-verify-and-health-audit` | `compliance:read` | Audit Cisco controller connections for TLS verification, health, and secrets |
+| `GET /api/v1/compliance/server-cisco-devices-audit` | `compliance:read` | Audit synced Cisco devices for active records lacking CMDB asset links, serial numbers, or update timestamps. |
 | `GET /api/v1/compliance/server-class-c-capture-overdue-and-artifact-audit` | `compliance:read` | Audit Class-C manual evidence captures for overdue items, owners, and artifacts |
+| `GET /api/v1/compliance/server-class-seed-load-audit` | `compliance:read` | Audit control classification seed imports for missing SHA-256 digests, unmatched rows, and missing actors. |
 | `GET /api/v1/compliance/server-cloud-inv-connector-sync-and-posture-findings-audit` | `compliance:read` | Audit cloud inventory connector sync health and posture finding evidence hashes |
 | `GET /api/v1/compliance/server-cloud-inv-posture-run-critical-and-evidence-audit` | `compliance:read` | Audit cloud inventory posture runs for critical failures and evidence SHA-256 |
+| `GET /api/v1/compliance/server-cloud-inv-resources-audit` | `compliance:read` | Audit cloud inventory resources for missing account/project IDs, missing regions, and untagged resources. |
 | `GET /api/v1/compliance/server-cloud-posture-finding-critical-and-mapping-audit` | `compliance:read` | Audit cloud posture findings for open criticals, remediation, and NIST mappings |
 | `GET /api/v1/compliance/server-cloud-posture-run-failure-and-error-audit` | `compliance:read` | Audit cloud posture scan runs for errors and critical check failures |
 | `GET /api/v1/compliance/server-cloud-posture-target-cred-and-scope-audit` | `compliance:read` | Audit cloud posture targets for credential bindings and explicit scope IDs |
 | `GET /api/v1/compliance/server-cloud-spend-budget-envelope-audit` | `compliance:read` | Cloud account sync health, orphan cloud cost & FY Cloud budget envelope audit (JSON or Markdown) |
+| `GET /api/v1/compliance/server-cmdb-facts-audit` | `compliance:read` | Audit CMDB fact key-value records for invalid asset IDs, blank sources, and blank fact keys. |
+| `GET /api/v1/compliance/server-cmdb-field-src-audit` | `compliance:read` | Audit CMDB field-level source-of-truth records for invalid asset IDs, blank sources, and missing timestamps. |
 | `GET /api/v1/compliance/server-cmdb-sync-result-failure-and-latency-audit` | `compliance:read` | Audit CMDB sync results for failures and slow-sync latency |
 | `GET /api/v1/compliance/server-cmdb-sync-run-errors-and-drift-audit` | `compliance:read` | Audit CMDB sync run failures and asset reconciliation errors |
 | `GET /api/v1/compliance/server-cmmc-affirmation-expiry-and-esign-audit` | `compliance:read` | Audit CMMC annual affirmations for expiry, e-signatures, and SPRS references |
 | `GET /api/v1/compliance/server-cmmc-assessment-ssp-and-closeout-audit` | `compliance:read` | Audit CMMC assessments for SSP presence and 180-day closeout deadlines |
+| `GET /api/v1/compliance/server-cmmc-catalog-audit` | `compliance:read` | Audit CMMC assessment objective catalog rows for missing requirement IDs, empty text, and missing importer attribution. |
+| `GET /api/v1/compliance/server-cmmc-objectives-audit` | `compliance:read` | Audit CMMC objective assessments for unmet objectives, met objectives lacking evidence links, and missing assessors. |
 | `GET /api/v1/compliance/server-cmp-ar-campaign-overdue-and-esign-audit` | `compliance:read` | Audit access review campaigns for overdue schedules and e-sign attestations |
 | `GET /api/v1/compliance/server-cmp-ar-item-undecided-and-terminated-audit` | `compliance:read` | Audit access review items for terminated users and undecided access entries |
+| `GET /api/v1/compliance/server-cmp-audit-dates-audit` | `compliance:read` | Audit scheduled compliance audit milestones for blank titles, missing due dates, and missing owner attribution. |
 | `GET /api/v1/compliance/server-cmp-capa-overdue-and-verification-audit` | `compliance:read` | Audit compliance CAPAs for overdue items, unverified closures, and root causes |
+| `GET /api/v1/compliance/server-cmp-cdrl-log-audit` | `compliance:read` | Audit contract deliverable activity logs for invalid deliverable references, missing actors, and blank actions. |
 | `GET /api/v1/compliance/server-cmp-cdrl-overdue-and-acceptance-audit` | `compliance:read` | Audit GovCon CDRL deliverables for overdue dates, owners, and acceptance e-signs |
 | `GET /api/v1/compliance/server-cmp-dr-plan-review-and-rto-rpo-audit` | `compliance:read` | Audit DR plans for RTO/RPO definitions, failover steps, and annual reviews |
 | `GET /api/v1/compliance/server-cmp-dr-test-failure-and-witness-audit` | `compliance:read` | Audit DR tests for failures, remediation linkage, and independent witness attribution |
@@ -1084,6 +1094,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/ics-modbus-dnp3-opcua-dpi-fw-sec/audit` | `compliance:read` | ICS/SCADA Industrial Protocol Deep-Packet Firewall (Modbus/TCP, DNP3-SA, OPC-UA & IEC 60870-5-104) Auditor |
 | `POST /api/v1/network/idp-sso-radius-proxy-perimeter/audit` | `compliance:read` | Audit IdP/SSO/RADIUS proxy edges for DMZ WAF rate limits, legacy auth block, RadSec TLS & cert expiry |
 | `POST /api/v1/network/iec62443-purdue-sis-conduit-sec/audit` | `compliance:read` | IEC 62443 Zone/Conduit Segmentation & Safety Instrumented System (SIS / Triconex) Air-Gap Auditor |
+| `POST /api/v1/network/igmp-mld-snooping-mrouter-guard-sec/audit` | `compliance:read` | Enterprise L2 IGMPv3/MLDv2 Snooping (RFC 4541) Rogue-Querier & Unauthorized mRouter-Port Block Guard |
 | `POST /api/v1/network/igp-isis-ospfv3-crypt-auth-sec/audit` | `compliance:read` | Enterprise IGP Control-Plane Auth (IS-IS RFC 5310 HMAC-SHA & OSPFv3 RFC 7166 Trailer) Auditor |
 | `POST /api/v1/network/igp-ospf-isis-auth-passive/audit` | `compliance:read` | Audit IGP (OSPF/IS-IS) routing domains for HMAC-SHA-256 neighbor auth, passive-interface default, LSA/LSP prefix caps & authenticated BFD |
 | `POST /api/v1/network/igp-ospf-isis-security/audit` | `compliance:read` | Audit OSPF & IS-IS Interior Gateway Protocol (IGP) Routing Security (NIST SP 800-189 / DISA STIG) |
@@ -1182,6 +1193,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/mpls-l3vpn-sham-link-soo-sec/audit` | `compliance:read` | Enterprise MPLS L3VPN PE-CE Loop-Prevention (RFC 4577 OSPF Sham-Link / BGP SoO) Boundary Auditor |
 | `POST /api/v1/network/mpls-l3vpn-vrf-route-leak-isolation/audit` | `compliance:read` | Audit MPLS/L3VPN WAN edges for strict VRF Route-Target filtering, CE-PE BGP TCP-AO/MD5 & max-prefix, IPsec overlay & zero cross-VRF leaks |
 | `POST /api/v1/network/mpls-l3vpn-vrf-rt-leak-isolation/audit` | `compliance:read` | Audit MPLS L3VPN/carrier VRF backbones for strict Route-Target leak guards, authenticated PE-CE peering, RFC 4381 label-spoof filters & IPsec/GETVPN overlay crypto |
+| `POST /api/v1/network/mpls-ldp-targeted-session-auth-sec/audit` | `compliance:read` | Enterprise MPLS LDP (RFC 5036) & Targeted-LDP TCP-AO/MD5 Auth, GTSM & Label-Space Boundary Guard |
 | `POST /api/v1/network/mpls-oam-lsp-ping-bfd-sec/audit` | `compliance:read` | Enterprise MPLS OAM LSP-Ping (RFC 8029) & MPLS-BFD (RFC 5884) Control-Plane Anti-Spoofing Auditor |
 | `POST /api/v1/network/mpls-vrf-l3vpn-rt-isolation/audit` | `compliance:read` | Audit MPLS L3VPN & VRF-Lite backbones for strict Route-Target tenant isolation, firewall-inspected inter-VRF leaks & LDP/RSVP TCP-AO auth |
 | `POST /api/v1/network/mpls-vrf-l3vpn/audit` | `compliance:read` | Audit MPLS L3VPN, VRF-Lite Route-Leaking & PE-CE Isolation (NIST SC-7 / RFC 4364) |
@@ -1302,6 +1314,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/resilience-dr-tabletop/score` | `compliance:read` | Score enterprise network DR readiness, RTO failover compliance, immutable golden configs & tabletop SLA |
 | `POST /api/v1/network/retail-kiosk-cde-network-guard/audit` | `compliance:read` | Audit lobby kiosk/signage/CDE VLANs for zero corp routing, FQDN egress, 802.1X lobby jacks & <=90d ASV scans |
 | `POST /api/v1/network/reverse-proxy-smuggling-h2/audit` | `compliance:read` | Audit edge reverse proxies for strict RFC 9112 parsing, HTTP/2 Rapid-Reset limits, XFF strip & backend mTLS |
+| `POST /api/v1/network/ripv2-ripng-legacy-sunset-auth-sec/audit` | `compliance:read` | Enterprise Legacy RIPv2 (RFC 4822) & RIPng Sunset, Poison-Route Block & Cryptographic Auth Guard |
 | `GET /api/v1/network/routing-audit` | `compliance:read` | List routing-protocol and control-plane hardening audit findings (NIST SC-5 / SC-7) |
 | `POST /api/v1/network/routing-protocol-auth-bfd/audit` | `compliance:read` | Audit BGP/OSPF/IS-IS peering for TCP-AO/HMAC-SHA256 auth, GTSM TTL security, max-prefix & BFD |
 | `POST /api/v1/network/rpki-rtr-aspa-bgp-sec/audit` | `compliance:read` | Enterprise RPKI-to-Router (RFC 8210) Transport Security, Redundancy & BGP ASPA Route-Leak Auditor |
@@ -1371,6 +1384,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/syslog-tls-rfc5425-ipfix-siem-sec/audit` | `compliance:read` | Network Logging & Flow-Telemetry Integrity (Syslog-over-TLS RFC 5425, IPFIX/NetFlow v9 & Tamper-Proof SIEM) Auditor |
 | `POST /api/v1/network/telecom-sctp-diameter-gtp-sepp-fw-sec/audit` | `compliance:read` | Telecom & Private-5G Signaling Firewall (SCTP Multi-Homing, Diameter, GTP-U/C & HTTP/2 SEPP Roaming) Auditor |
 | `POST /api/v1/network/threat-intel-edl-security/audit` | `compliance:read` | Audit NGFW External Dynamic Lists (EDL) & Threat-Intel Feed Security (NIST SI-4 / CISA AIS) |
+| `POST /api/v1/network/ti-lfa-ip-frr-microloop-guard-sec/audit` | `compliance:read` | Enterprise TI-LFA / IP Fast Reroute (RFC 5714 / RFC 7490) Micro-Loop Avoidance & Repair-Path Security Guard |
 | `POST /api/v1/network/time-sync-nts-ptpv2-spoof-sec/audit` | `compliance:read` | Enterprise Time-Sync Security (NTS RFC 8915, Symmetric Auth, PTPv2 IEEE 1588v2.1 & NTP Amplification) Auditor |
 | `POST /api/v1/network/tls-decrypt-inspection-bypass-gov/audit` | `compliance:read` | Audit outbound TLS 1.3 SSL-decryption gateways for high-risk category inspection, audited privacy bypass lists, QUIC UDP/443 evasion control & HSM sub-CA |
 | `POST /api/v1/network/tls-inspect/audit` | `compliance:read` | Audit multi-vendor firewall TLS/SSL decryption & cipher compliance against NIST SP 800-52r2 |
