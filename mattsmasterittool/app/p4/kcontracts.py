@@ -49487,3 +49487,315 @@ def api_contracts_govcon_nispom_fcl_dcsa_clearance_scif_audit(request: Request):
     tok = apiq.authenticate(request, "compliance:read")
     org_id = tok.get("org_id") if isinstance(tok, dict) else None
     return JSONResponse(build_govcon_nispom_fcl_dcsa_clearance_scif_audit(org_id=org_id))
+
+
+
+
+# ---------------- v23.20 enterprise GovCon export-control (ITAR 22 CFR 120-130 / EAR 15 CFR 730-774), TAA/MLA license and Technology Control Plan (TCP) compliance auditor ----------------
+GOVCON_EXPORT_CONTROL_PROGRAMS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_export_control_programs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    program_code TEXT NOT NULL,
+    program_name TEXT NOT NULL,
+    regime TEXT NOT NULL,
+    classification_code TEXT NOT NULL,
+    classification_verified INTEGER NOT NULL DEFAULT 1,
+    ddtc_registration_active INTEGER NOT NULL DEFAULT 1,
+    ddtc_expiry_date TEXT,
+    license_type TEXT NOT NULL,
+    license_number TEXT NOT NULL,
+    license_expiry_date TEXT,
+    tcp_approved INTEGER NOT NULL DEFAULT 1,
+    tcp_last_review_date TEXT,
+    foreign_national_screening_passed INTEGER NOT NULL DEFAULT 1,
+    deemed_export_controls_active INTEGER NOT NULL DEFAULT 1,
+    badge_and_data_enclave_enforced INTEGER NOT NULL DEFAULT 1,
+    open_vsd_count INTEGER NOT NULL DEFAULT 0,
+    export_officer TEXT NOT NULL,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_export_control_programs_org_code
+    ON k_govcon_export_control_programs (org_id, program_code);
+"""
+
+
+GOVCON_EXPORT_REGIMES = ("ITAR", "EAR", "DUAL")
+
+
+GOVCON_EXPORT_ITAR_REGIMES = ("ITAR", "DUAL")
+
+
+GOVCON_EXPORT_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_EXPORT_EXPIRY_WARN_DAYS = 60
+
+
+GOVCON_EXPORT_TCP_REVIEW_DAYS = 365
+
+
+GOVCON_EXPORT_PENALTIES = {
+    "ddtc_expired": 35,
+    "license_expired": 30,
+    "deemed_export_gap": 25,
+    "classification_unverified": 20,
+    "tcp_missing_or_stale": 15,
+    "has_open_vsd": 15,
+    "ddtc_expiring_soon": 10,
+    "license_expiring_soon": 10,
+}
+
+
+GOVCON_EXPORT_NONCOMPLIANT_FLAGS = ("ddtc_expired", "license_expired", "deemed_export_gap", "classification_unverified")
+
+
+GOVCON_EXPORT_REGULATORY_REFS = [
+    "22 CFR 120-130 (ITAR)",
+    "15 CFR 730-774 (EAR)",
+    "22 CFR 122 DDTC Registration",
+    "22 CFR 124 Technical Assistance Agreements (TAA) and Manufacturing License Agreements (MLA)",
+    "15 CFR 734.13 EAR Deemed Export",
+    "22 CFR 127.12 / 15 CFR 764.5 Voluntary Self-Disclosure",
+]
+
+
+def ensure_govcon_export_control_programs_table() -> None:
+    """Create k_govcon_export_control_programs if missing."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_EXPORT_CONTROL_PROGRAMS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _gx_org_int(org_id):
+    if org_id is None or str(org_id).strip() == "":
+        return None
+    try:
+        return int(str(org_id).strip())
+    except (TypeError, ValueError):
+        return -1
+
+
+def _gx_flag(v, default: int = 0) -> int:
+    return 1 if _ci_int(v, default) == 1 else 0
+
+
+def _gx_date(v):
+    """Parse a strict YYYY-MM-DD date string; return None when empty or invalid."""
+    s = str(v or "").strip()
+    if len(s) != 10 or s[4] != "-" or s[7] != "-":
+        return None
+    try:
+        d = dt.date.fromisoformat(s)
+    except ValueError:
+        return None
+    return d if d.isoformat() == s else None
+
+
+def build_govcon_export_control_itar_ear_tcp_audit(org_id=None, regime: str = "", status: str = "") -> dict:
+    """Audit GovCon export-control programs for ITAR (22 CFR 120-130) and EAR (15 CFR 730-774) compliance: expired or soon-expiring DDTC registrations, expired or soon-expiring TAA/MLA/DSP-5/BIS licenses, missing or stale Technology Control Plans, foreign-national deemed-export and enclave gaps, unverified USML/ECCN classifications and open Voluntary Self-Disclosures."""
+    ensure_govcon_export_control_programs_table()
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _gx_org_int(org_id)
+    regime_filter = str(regime or "").strip().upper()
+    if regime_filter not in GOVCON_EXPORT_REGIMES:
+        regime_filter = ""
+    status_filter = str(status or "").strip().lower().replace("-", "_")
+    if status_filter not in GOVCON_EXPORT_STATUSES:
+        status_filter = ""
+    if org_filter is None:
+        rows = []
+    else:
+        rows = _safe_rows(
+            "SELECT id, org_id, program_code, program_name, regime, classification_code, classification_verified, "
+            "ddtc_registration_active, ddtc_expiry_date, license_type, license_number, license_expiry_date, "
+            "tcp_approved, tcp_last_review_date, foreign_national_screening_passed, deemed_export_controls_active, "
+            "badge_and_data_enclave_enforced, open_vsd_count, export_officer, notes, updated_at "
+            "FROM k_govcon_export_control_programs WHERE org_id = ? ORDER BY program_code, id",
+            (org_filter,),
+        )
+
+    programs: list[dict] = []
+    for r in rows:
+        code = str(r.get("program_code") or "").strip()
+        name = str(r.get("program_name") or "").strip()
+        reg = str(r.get("regime") or "").strip().upper()
+        itar = reg in GOVCON_EXPORT_ITAR_REGIMES
+        label = f"{code} {name}".strip()
+        cls_code = str(r.get("classification_code") or "").strip()
+        cls_ok = _gx_flag(r.get("classification_verified"), 1)
+        ddtc_active = _gx_flag(r.get("ddtc_registration_active"), 1)
+        ddtc_raw = str(r.get("ddtc_expiry_date") or "").strip()
+        ddtc_d = _gx_date(ddtc_raw)
+        lic_type = str(r.get("license_type") or "").strip()
+        lic_no = str(r.get("license_number") or "").strip()
+        lic_raw = str(r.get("license_expiry_date") or "").strip()
+        lic_d = _gx_date(lic_raw)
+        tcp_ok = _gx_flag(r.get("tcp_approved"), 1)
+        tcp_raw = str(r.get("tcp_last_review_date") or "").strip()
+        tcp_d = _gx_date(tcp_raw)
+        fn_ok = _gx_flag(r.get("foreign_national_screening_passed"), 1)
+        deemed_ok = _gx_flag(r.get("deemed_export_controls_active"), 1)
+        enclave_ok = _gx_flag(r.get("badge_and_data_enclave_enforced"), 1)
+        vsd = max(0, _ci_int(r.get("open_vsd_count"), 0))
+
+        days_ddtc = (ddtc_d - today).days if ddtc_d is not None else None
+        days_lic = (lic_d - today).days if lic_d is not None else None
+        days_tcp = (today - tcp_d).days if tcp_d is not None else None
+
+        flags = {
+            "ddtc_expired": bool(itar and (ddtc_active == 0 or (days_ddtc is not None and days_ddtc < 0))),
+            "ddtc_expiring_soon": bool(itar and ddtc_active == 1 and days_ddtc is not None
+                                       and 0 <= days_ddtc <= GOVCON_EXPORT_EXPIRY_WARN_DAYS),
+            "license_expired": bool(days_lic is not None and days_lic < 0),
+            "license_expiring_soon": bool(days_lic is not None and 0 <= days_lic <= GOVCON_EXPORT_EXPIRY_WARN_DAYS),
+            "tcp_missing_or_stale": bool(tcp_ok == 0 or days_tcp is None or days_tcp > GOVCON_EXPORT_TCP_REVIEW_DAYS),
+            "deemed_export_gap": bool(fn_ok == 0 or deemed_ok == 0 or enclave_ok == 0),
+            "classification_unverified": bool(cls_ok == 0),
+            "has_open_vsd": bool(vsd > 0),
+        }
+
+        found: list[dict] = []
+
+        def add(flag, severity, message, ref):
+            found.append({"code": flag, "severity": severity, "program_code": code, "program_name": name,
+                          "message": message, "regulatory_ref": ref, "penalty": GOVCON_EXPORT_PENALTIES[flag]})
+
+        if flags["ddtc_expired"]:
+            why = "is inactive" if ddtc_active == 0 else f"expired {-days_ddtc} day(s) ago ({ddtc_raw})"
+            add("ddtc_expired", "critical", f"{label}: DDTC registration {why}", "22 CFR 122 DDTC Registration")
+        if flags["ddtc_expiring_soon"]:
+            add("ddtc_expiring_soon", "medium",
+                f"{label}: DDTC registration expires in {days_ddtc} day(s) ({ddtc_raw}), within 60 days",
+                "22 CFR 122 DDTC Registration")
+        if flags["license_expired"]:
+            add("license_expired", "critical",
+                f"{label}: {lic_type} authorization {lic_no} expired {-days_lic} day(s) ago ({lic_raw})",
+                "22 CFR 124 / 15 CFR 748")
+        if flags["license_expiring_soon"]:
+            add("license_expiring_soon", "medium",
+                f"{label}: {lic_type} authorization {lic_no} expires in {days_lic} day(s) ({lic_raw}), within 60 days",
+                "22 CFR 124 / 15 CFR 748")
+        if flags["tcp_missing_or_stale"]:
+            if tcp_ok == 0:
+                why = "is not approved"
+            elif days_tcp is None:
+                why = "has no recorded review date"
+            else:
+                why = f"was last reviewed {days_tcp} days ago ({tcp_raw}), more than 365 days"
+            add("tcp_missing_or_stale", "high", f"{label}: Technology Control Plan {why}", "22 CFR 120-130 (ITAR)")
+        if flags["deemed_export_gap"]:
+            gaps = []
+            if fn_ok == 0:
+                gaps.append("foreign-national screening not passed")
+            if deemed_ok == 0:
+                gaps.append("deemed-export controls inactive")
+            if enclave_ok == 0:
+                gaps.append("badge and data enclave not enforced")
+            add("deemed_export_gap", "critical", f"{label}: " + ", ".join(gaps), "15 CFR 734.13 EAR Deemed Export")
+        if flags["classification_unverified"]:
+            add("classification_unverified", "high",
+                f"{label}: jurisdiction and classification {cls_code or '(none)'} is not verified",
+                "22 CFR 120.4 / 15 CFR 748.3")
+        if flags["has_open_vsd"]:
+            add("has_open_vsd", "high", f"{label}: {vsd} open Voluntary Self-Disclosure(s) pending resolution",
+                "22 CFR 127.12 / 15 CFR 764.5 Voluntary Self-Disclosure")
+
+        risk = min(100, sum(f["penalty"] for f in found))
+        if any(flags[k] for k in GOVCON_EXPORT_NONCOMPLIANT_FLAGS):
+            comp = "non_compliant"
+        elif found:
+            comp = "at_risk"
+        else:
+            comp = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _gx_org_int(r.get("org_id")),
+            "program_code": code,
+            "program_name": name,
+            "regime": reg,
+            "classification_code": cls_code,
+            "classification_verified": cls_ok,
+            "ddtc_registration_active": ddtc_active,
+            "ddtc_expiry_date": ddtc_raw or None,
+            "days_to_ddtc_expiry": days_ddtc,
+            "license_type": lic_type,
+            "license_number": lic_no,
+            "license_expiry_date": lic_raw or None,
+            "days_to_license_expiry": days_lic,
+            "tcp_approved": tcp_ok,
+            "tcp_last_review_date": tcp_raw or None,
+            "days_since_tcp_review": days_tcp,
+            "foreign_national_screening_passed": fn_ok,
+            "deemed_export_controls_active": deemed_ok,
+            "badge_and_data_enclave_enforced": enclave_ok,
+            "open_vsd_count": vsd,
+            "export_officer": str(r.get("export_officer") or "").strip(),
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["risk_score"] = risk
+        item["compliance_status"] = comp
+        programs.append(item)
+
+    if regime_filter:
+        programs = [p for p in programs if p["regime"] == regime_filter]
+    if status_filter:
+        programs = [p for p in programs if p["compliance_status"] == status_filter]
+
+    findings = [f for p in programs for f in p["findings"]]
+    n = len(programs)
+    compliant_n = sum(1 for p in programs if p["compliance_status"] == "compliant")
+    at_risk_n = sum(1 for p in programs if p["compliance_status"] == "at_risk")
+    non_compliant_n = sum(1 for p in programs if p["compliance_status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "non_compliant"
+    elif at_risk_n:
+        overall = "at_risk"
+    else:
+        overall = "compliant"
+    summary = {
+        "total_programs": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "itar_count": sum(1 for p in programs if p["regime"] == "ITAR"),
+        "ear_count": sum(1 for p in programs if p["regime"] == "EAR"),
+        "dual_count": sum(1 for p in programs if p["regime"] == "DUAL"),
+        "ddtc_issue_count": sum(1 for p in programs if p["ddtc_expired"] or p["ddtc_expiring_soon"]),
+        "license_expiry_issue_count": sum(1 for p in programs if p["license_expired"] or p["license_expiring_soon"]),
+        "tcp_issue_count": sum(1 for p in programs if p["tcp_missing_or_stale"]),
+        "deemed_export_gap_count": sum(1 for p in programs if p["deemed_export_gap"]),
+        "open_vsd_total": sum(p["open_vsd_count"] for p in programs),
+        "overall_readiness_pct": round(sum(100 - p["risk_score"] for p in programs) / n, 1) if n else 100.0,
+        "overall_status": overall,
+        "regulatory_refs": list(GOVCON_EXPORT_REGULATORY_REFS),
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"regime": regime_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "programs": programs,
+        "findings": findings,
+        "regulatory_refs": list(GOVCON_EXPORT_REGULATORY_REFS),
+    }
+
+
+@router.get("/api/v1/kcontracts/export-control-itar-ear-audit")
+def api_kcontracts_export_control_itar_ear_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_export_control_itar_ear_tcp_audit(
+        org_id=org_id, regime=p.get("regime") or "", status=p.get("status") or ""))

@@ -153281,6 +153281,74 @@
         ]
       }
     },
+    "/api/v1/kcontracts/export-control-itar-ear-audit": {
+      "get": {
+        "description": "Audits k_govcon_export_control_programs rows from the caller's organization for expired or soon-expiring DDTC registrations, expired or soon-expiring TAA, MLA, DSP-5 or BIS license authorizations, missing or stale Technology Control Plans, foreign-national deemed-export screening and badge/data enclave gaps, unverified USML or ECCN classifications and open Voluntary Self-Disclosures (22 CFR 120-130 ITAR, 15 CFR 730-774 EAR, 22 CFR 122, 22 CFR 124, 15 CFR 734.13). Optional regime (ITAR, EAR, DUAL) and status (compliant, at_risk, non_compliant) filters.",
+        "operationId": "getKcontractsExportControlItarEarAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Enterprise GovCon Export-Control (ITAR 22 CFR 120-130 / EAR 15 CFR 730-774), TAA/MLA License & Technology Control Plan (TCP) Compliance auditor",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/library/items": {
       "get": {
         "description": "Lists tenant-scoped reusable boilerplate, questionnaire answers, and proposal narratives.",
@@ -184419,6 +184487,128 @@
         ]
       }
     },
+    "/api/v1/network/http-cookie-rfc6265-samesite-sec/audit": {
+      "post": {
+        "operationId": "auditHttpCookieRfc6265SamesiteSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "cookie_tamper_siem": {
+                      "description": "Malformed, oversized, or duplicate-name cookie-tossing probes alerted to SIEM",
+                      "type": "boolean"
+                    },
+                    "device": {
+                      "description": "Audited device hostname",
+                      "type": "string"
+                    },
+                    "findings_count": {
+                      "description": "Number of open findings",
+                      "type": "integer"
+                    },
+                    "host_prefix_pinned": {
+                      "description": "Privileged session cookies use __Host- prefix (Secure, Path=/, no Domain)",
+                      "type": "boolean"
+                    },
+                    "httponly_flag_enforced": {
+                      "description": "All auth/session cookies carry HttpOnly attribute (blocks document.cookie)",
+                      "type": "boolean"
+                    },
+                    "mgmt_ip": {
+                      "description": "RFC 5737 management or target IP",
+                      "type": "string"
+                    },
+                    "passed_controls": {
+                      "description": "Number of passed controls",
+                      "type": "integer"
+                    },
+                    "risk_level": {
+                      "description": "Risk classification (low/medium/high/critical)",
+                      "type": "string"
+                    },
+                    "samesite_lax_or_strict": {
+                      "description": "Session cookies enforce SameSite=Strict or SameSite=Lax (no unguarded None)",
+                      "type": "boolean"
+                    },
+                    "score": {
+                      "description": "Compliance score (0-100)",
+                      "type": "integer"
+                    },
+                    "secure_flag_enforced": {
+                      "description": "All session cookies carry Secure attribute (HTTPS-only transmission)",
+                      "type": "boolean"
+                    },
+                    "total_controls": {
+                      "description": "Total controls evaluated",
+                      "type": "integer"
+                    },
+                    "vendor": {
+                      "description": "Firewall / proxy / router vendor",
+                      "type": "string"
+                    },
+                    "zone": {
+                      "description": "Security zone or peering context",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit edge WAFs and ADCs for RFC 6265bis session cookie flags (Secure, HttpOnly, SameSite=Lax/Strict), __Host- prefix pinning, and cookie-tossing defense",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/http-cors-rfc6454-preflight-sec/audit": {
       "post": {
         "operationId": "auditHttpCorsRfc6454PreflightSec",
@@ -184536,6 +184726,128 @@
           }
         ],
         "summary": "Audit API gateways and edge WAFs for strict RFC 6454 CORS Origin allowlisting, blocking null/reflected origins with credentials, and Vary: Origin hygiene",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/http-csp-level3-nonce-frame-sec/audit": {
+      "post": {
+        "operationId": "auditHttpCspLevel3NonceFrameSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "csp_enforcing_not_report_only": {
+                      "description": "CSP deployed in enforcing mode (not Report-Only only)",
+                      "type": "boolean"
+                    },
+                    "csp_no_unsafe_inline_eval": {
+                      "description": "CSP script-src forbids unsafe-inline and unsafe-eval (uses per-response nonce)",
+                      "type": "boolean"
+                    },
+                    "csp_violation_reporting_siem": {
+                      "description": "CSP report-to / Reporting API violation bursts forwarded to SIEM",
+                      "type": "boolean"
+                    },
+                    "device": {
+                      "description": "Audited device hostname",
+                      "type": "string"
+                    },
+                    "findings_count": {
+                      "description": "Number of open findings",
+                      "type": "integer"
+                    },
+                    "frame_ancestors_restricted": {
+                      "description": "CSP frame-ancestors set to 'none' or explicit trusted origins",
+                      "type": "boolean"
+                    },
+                    "mgmt_ip": {
+                      "description": "RFC 5737 management or target IP",
+                      "type": "string"
+                    },
+                    "object_base_uri_locked": {
+                      "description": "CSP locks object-src 'none' and base-uri 'self'",
+                      "type": "boolean"
+                    },
+                    "passed_controls": {
+                      "description": "Number of passed controls",
+                      "type": "integer"
+                    },
+                    "risk_level": {
+                      "description": "Risk classification (low/medium/high/critical)",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Compliance score (0-100)",
+                      "type": "integer"
+                    },
+                    "total_controls": {
+                      "description": "Total controls evaluated",
+                      "type": "integer"
+                    },
+                    "vendor": {
+                      "description": "Firewall / proxy / router vendor",
+                      "type": "string"
+                    },
+                    "zone": {
+                      "description": "Security zone or peering context",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit edge WAFs and reverse proxies for strict CSP Level 3 script-src nonces, blocking unsafe-inline/unsafe-eval, object-src none, and frame-ancestors clickjacking defense",
         "tags": [
           "Firewall"
         ]
@@ -193309,6 +193621,128 @@
         ]
       }
     },
+    "/api/v1/network/ipv6-ndp-frag-rfc6980-sec/audit": {
+      "post": {
+        "operationId": "auditIpv6NdpFragRfc6980Sec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "device": {
+                      "description": "Audited device hostname",
+                      "type": "string"
+                    },
+                    "findings_count": {
+                      "description": "Number of open findings",
+                      "type": "integer"
+                    },
+                    "fragmented_ndp_dropped": {
+                      "description": "Fragmented IPv6 NDP (NS/NA/RS/RA/Redirect) silently dropped (RFC 6980)",
+                      "type": "boolean"
+                    },
+                    "mgmt_ip": {
+                      "description": "RFC 5737 management or target IP",
+                      "type": "string"
+                    },
+                    "ndp_cache_exhaustion_capped": {
+                      "description": "Per-port IPv6 neighbor-cache binding cap (<= 16 entries)",
+                      "type": "integer"
+                    },
+                    "ndp_frag_evasion_siem": {
+                      "description": "Blocked RFC 6980 fragmented NDP evasion attempts alerted to SIEM",
+                      "type": "boolean"
+                    },
+                    "ndp_hop_limit_255_enforced": {
+                      "description": "IPv6 NDP Hop Limit == 255 strictly verified (RFC 4861)",
+                      "type": "boolean"
+                    },
+                    "ndp_source_guard_enabled": {
+                      "description": "IPv6 ND Inspection / Source Guard binds link-local & GUA to switchport",
+                      "type": "boolean"
+                    },
+                    "passed_controls": {
+                      "description": "Number of passed controls",
+                      "type": "integer"
+                    },
+                    "risk_level": {
+                      "description": "Risk classification (low/medium/high/critical)",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Compliance score (0-100)",
+                      "type": "integer"
+                    },
+                    "total_controls": {
+                      "description": "Total controls evaluated",
+                      "type": "integer"
+                    },
+                    "vendor": {
+                      "description": "Firewall / proxy / router vendor",
+                      "type": "string"
+                    },
+                    "zone": {
+                      "description": "Security zone or peering context",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit L2/L3 switches and IPv6 firewalls for RFC 6980 silent drop of fragmented Neighbor Discovery (NS/NA/RS/RA/Redirect) messages",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/ipv6-nud-rfc7048-rs-flood-sec/audit": {
       "post": {
         "operationId": "auditIpv6NudRfc7048RsFloodSec",
@@ -195641,6 +196075,128 @@
         "summary": "Convert collected Junos logs to CEF, RFC 5424, JSON, or CSV",
         "tags": [
           "Inventory"
+        ]
+      }
+    },
+    "/api/v1/network/jwt-rfc7519-alg-jwks-pin-sec/audit": {
+      "post": {
+        "operationId": "auditJwtRfc7519AlgJwksPinSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "alg_none_and_confusion_blocked": {
+                      "description": "JWT alg=none rejected & asymmetric alg pinned (blocks RS256->HS256 confusion)",
+                      "type": "boolean"
+                    },
+                    "device": {
+                      "description": "Audited device hostname",
+                      "type": "string"
+                    },
+                    "findings_count": {
+                      "description": "Number of open findings",
+                      "type": "integer"
+                    },
+                    "iss_aud_exp_strictly_verified": {
+                      "description": "JWT iss, aud, exp, and nbf claims strictly enforced on every route",
+                      "type": "boolean"
+                    },
+                    "jku_x5u_jwk_headers_rejected": {
+                      "description": "Untrusted inline jwk / external jku / x5u JWT headers rejected (RFC 8725)",
+                      "type": "boolean"
+                    },
+                    "jwt_forgery_probe_siem": {
+                      "description": "Blocked alg=none, jku/x5u, and signature-forgery attempts alerted to SIEM",
+                      "type": "boolean"
+                    },
+                    "kid_sanitized_no_traversal": {
+                      "description": "JWT kid header strictly allowlisted (prevents SQLi/path-traversal key lookup)",
+                      "type": "boolean"
+                    },
+                    "mgmt_ip": {
+                      "description": "RFC 5737 management or target IP",
+                      "type": "string"
+                    },
+                    "passed_controls": {
+                      "description": "Number of passed controls",
+                      "type": "integer"
+                    },
+                    "risk_level": {
+                      "description": "Risk classification (low/medium/high/critical)",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Compliance score (0-100)",
+                      "type": "integer"
+                    },
+                    "total_controls": {
+                      "description": "Total controls evaluated",
+                      "type": "integer"
+                    },
+                    "vendor": {
+                      "description": "Firewall / proxy / router vendor",
+                      "type": "string"
+                    },
+                    "zone": {
+                      "description": "Security zone or peering context",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit API gateways and edge WAFs for RFC 8725 JWT algorithm pinning, rejecting alg=none/HS-vs-RS confusion, blocking untrusted jku/x5u, and strict iss/aud/exp checks",
+        "tags": [
+          "Firewall"
         ]
       }
     },
@@ -199585,6 +200141,128 @@
           }
         ],
         "summary": "Enterprise Smart-Facility Thread / Matter / Zigbee Border-Router & BLE Gateway Firewall Auditor",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/mdns-llmnr-rfc6762-rfc4795-sec/audit": {
+      "post": {
+        "operationId": "auditMdnsLlmnrRfc6762Rfc4795Sec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "device": {
+                      "description": "Audited device hostname",
+                      "type": "string"
+                    },
+                    "findings_count": {
+                      "description": "Number of open findings",
+                      "type": "integer"
+                    },
+                    "llmnr_udp5355_blocked": {
+                      "description": "LLMNR (UDP 5355, RFC 4795) blocked on corporate VLANs and firewalls",
+                      "type": "boolean"
+                    },
+                    "mdns_perimeter_leak_blocked": {
+                      "description": "mDNS (UDP 5353, RFC 6762) blocked from crossing L3/WAN boundaries",
+                      "type": "boolean"
+                    },
+                    "mdns_reflector_allowlisted": {
+                      "description": "Inter-VLAN mDNS gateways/reflectors allowlist only explicit AirPrint/Cast services",
+                      "type": "boolean"
+                    },
+                    "mgmt_ip": {
+                      "description": "RFC 5737 management or target IP",
+                      "type": "string"
+                    },
+                    "multicast_poison_siem": {
+                      "description": "Rogue LLMNR/mDNS/NBNS Responder bursts alerted to SIEM",
+                      "type": "boolean"
+                    },
+                    "nbns_udp137_blocked": {
+                      "description": "Legacy NetBIOS Name Service (UDP 137) blocked alongside LLMNR",
+                      "type": "boolean"
+                    },
+                    "passed_controls": {
+                      "description": "Number of passed controls",
+                      "type": "integer"
+                    },
+                    "risk_level": {
+                      "description": "Risk classification (low/medium/high/critical)",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Compliance score (0-100)",
+                      "type": "integer"
+                    },
+                    "total_controls": {
+                      "description": "Total controls evaluated",
+                      "type": "integer"
+                    },
+                    "vendor": {
+                      "description": "Firewall / proxy / router vendor",
+                      "type": "string"
+                    },
+                    "zone": {
+                      "description": "Security zone or peering context",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit L2/L3 firewalls and access switches for blocking LLMNR (UDP 5355), scoping mDNS (UDP 5353), and preventing NTLMv2 Responder credential capture",
         "tags": [
           "Firewall"
         ]
@@ -208092,6 +208770,250 @@
           }
         ],
         "summary": "Audit NTP, NTS & network time-synchronization security (NIST AU-8 / RFC 8915)",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/oauth-dpop-rfc9449-jkt-replay-sec/audit": {
+      "post": {
+        "operationId": "auditOauthDpopRfc9449JktReplaySec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "device": {
+                      "description": "Audited device hostname",
+                      "type": "string"
+                    },
+                    "dpop_iat_skew_tight": {
+                      "description": "DPoP proof iat clock-skew window capped (<= 60 seconds)",
+                      "type": "integer"
+                    },
+                    "dpop_jkt_cnf_verified": {
+                      "description": "Access token cnf.jkt thumbprint matched against DPoP proof JWK (RFC 9449)",
+                      "type": "boolean"
+                    },
+                    "dpop_nonce_jti_replay_guarded": {
+                      "description": "Server-issued DPoP-Nonce and unique jti replay cache enforced",
+                      "type": "boolean"
+                    },
+                    "dpop_replay_siem": {
+                      "description": "DPoP jkt/ath mismatches & jti replay attempts alerted to SIEM",
+                      "type": "boolean"
+                    },
+                    "findings_count": {
+                      "description": "Number of open findings",
+                      "type": "integer"
+                    },
+                    "htm_htu_ath_validated": {
+                      "description": "DPoP proof htm (method), htu (URI), and ath (token hash) strictly validated",
+                      "type": "boolean"
+                    },
+                    "mgmt_ip": {
+                      "description": "RFC 5737 management or target IP",
+                      "type": "string"
+                    },
+                    "passed_controls": {
+                      "description": "Number of passed controls",
+                      "type": "integer"
+                    },
+                    "risk_level": {
+                      "description": "Risk classification (low/medium/high/critical)",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Compliance score (0-100)",
+                      "type": "integer"
+                    },
+                    "total_controls": {
+                      "description": "Total controls evaluated",
+                      "type": "integer"
+                    },
+                    "vendor": {
+                      "description": "Firewall / proxy / router vendor",
+                      "type": "string"
+                    },
+                    "zone": {
+                      "description": "Security zone or peering context",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit API gateways and WAFs for RFC 9449 DPoP proof signature, htm/htu/ath verification, cnf.jkt binding, and jti/nonce anti-replay enforcement",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/oauth-mtls-rfc8705-cert-bound-sec/audit": {
+      "post": {
+        "operationId": "auditOauthMtlsRfc8705CertBoundSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "client_cert_revocation_checked": {
+                      "description": "Client certificate CRL/OCSP revocation enforced at API gateway",
+                      "type": "boolean"
+                    },
+                    "cnf_x5t_s256_verified": {
+                      "description": "JWT cnf.x5t#S256 thumbprint matched against presented TLS client cert",
+                      "type": "boolean"
+                    },
+                    "device": {
+                      "description": "Audited device hostname",
+                      "type": "string"
+                    },
+                    "findings_count": {
+                      "description": "Number of open findings",
+                      "type": "integer"
+                    },
+                    "mgmt_ip": {
+                      "description": "RFC 5737 management or target IP",
+                      "type": "string"
+                    },
+                    "mtls_binding_mismatch_siem": {
+                      "description": "RFC 8705 thumbprint mismatches & stolen-token replay attempts alerted to SIEM",
+                      "type": "boolean"
+                    },
+                    "mtls_client_cert_required": {
+                      "description": "Mutual-TLS client certificate required on high-value OAuth API routes",
+                      "type": "boolean"
+                    },
+                    "passed_controls": {
+                      "description": "Number of passed controls",
+                      "type": "integer"
+                    },
+                    "proxy_cert_header_stripped": {
+                      "description": "Untrusted client-supplied X-SSL-Client-Cert / X-Client-Cert headers stripped",
+                      "type": "boolean"
+                    },
+                    "risk_level": {
+                      "description": "Risk classification (low/medium/high/critical)",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Compliance score (0-100)",
+                      "type": "integer"
+                    },
+                    "total_controls": {
+                      "description": "Total controls evaluated",
+                      "type": "integer"
+                    },
+                    "vendor": {
+                      "description": "Firewall / proxy / router vendor",
+                      "type": "string"
+                    },
+                    "zone": {
+                      "description": "Security zone or peering context",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit API gateways and edge WAFs for RFC 8705 mTLS client-certificate thumbprint (cnf.x5t#S256) token binding and replay defense",
         "tags": [
           "Firewall"
         ]
@@ -225207,6 +226129,128 @@
           }
         ],
         "summary": "Audit SAN/iSCSI/NVMe-oF/NFSv4 storage networks for non-routable VRFs, strict WWN zoning/LUN masking, transport auth/crypto & air-gapped vault management",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/stun-turn-rfc8489-ssrf-relay-sec/audit": {
+      "post": {
+        "operationId": "auditStunTurnRfc8489SsrfRelaySec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "device": {
+                      "description": "Audited device hostname",
+                      "type": "string"
+                    },
+                    "findings_count": {
+                      "description": "Number of open findings",
+                      "type": "integer"
+                    },
+                    "mgmt_ip": {
+                      "description": "RFC 5737 management or target IP",
+                      "type": "string"
+                    },
+                    "passed_controls": {
+                      "description": "Number of passed controls",
+                      "type": "integer"
+                    },
+                    "risk_level": {
+                      "description": "Risk classification (low/medium/high/critical)",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Compliance score (0-100)",
+                      "type": "integer"
+                    },
+                    "total_controls": {
+                      "description": "Total controls evaluated",
+                      "type": "integer"
+                    },
+                    "turn_long_term_auth_required": {
+                      "description": "RFC 8489/8656 ephemeral HMAC-SHA1/256 REST credentials enforced (no anonymous relay)",
+                      "type": "boolean"
+                    },
+                    "turn_private_cidr_denied": {
+                      "description": "TURN relay denies peer allocations to RFC 1918, loopback & link-local CIDRs",
+                      "type": "boolean"
+                    },
+                    "turn_relay_port_range_bounded": {
+                      "description": "TURN ephemeral UDP relay port range tightly scoped and isolated in DMZ",
+                      "type": "boolean"
+                    },
+                    "turn_ssrf_denied_siem": {
+                      "description": "Blocked TURN CreatePermission internal-IP SSRF probes alerted to SIEM",
+                      "type": "boolean"
+                    },
+                    "turns_tls_5349_enforced": {
+                      "description": "TURN over TLS (TURNS TCP 5349) / DTLS preferred over cleartext UDP 3478",
+                      "type": "boolean"
+                    },
+                    "vendor": {
+                      "description": "Firewall / proxy / router vendor",
+                      "type": "string"
+                    },
+                    "zone": {
+                      "description": "Security zone or peering context",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit DMZ TURN/STUN relays and firewalls for RFC 8656 private-CIDR peer-deny rules, TLS/DTLS auth, and WebRTC SSRF/port-scan prevention",
         "tags": [
           "Firewall"
         ]

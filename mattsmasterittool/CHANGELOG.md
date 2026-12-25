@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 24.7.0-beta.1 (2026-12-25)
+
+### Highlights
+- **GovCon Export-Control (ITAR 22 CFR 120–130 / EAR 15 CFR 730–774), DDTC, TAA/MLA & TCP Auditor (`v2320-govcon-export-control-itar-ear-tcp-audit`):**
+  - Added `k_govcon_export_control_programs` and `GET /api/v1/kcontracts/export-control-itar-ear-audit` auditing DDTC registration, TAA/MLA licenses, deemed-export controls, and Technology Control Plans.
+- **Enterprise Firewall Suites `FWV134A`–`FWV135D` (Milestone 135th Suite):**
+  - `FWV134A`–`FWV134D`: IPv6 NDP Fragmentation (`RFC 6980`), OAuth 2.0 mTLS Cert-Bound Tokens (`RFC 8705`), HTTP CSP Level 3 Nonce/`frame-ancestors`, and OAuth 2.0 DPoP (`RFC 9449`) JKT/Nonce Anti-Replay WAF.
+  - `FWV135A`–`FWV135D`: mDNS (`RFC 6762`) & LLMNR (`RFC 4795`) poisoning/leak, STUN/TURN (`RFC 8489`/`8656`) SSRF relay, HTTP Cookie (`RFC 6265bis`) `Secure`/`HttpOnly`/`SameSite`/`__Host-`, and JWT (`RFC 7519`/`8725`) `alg=none`/JWKS-pinning WAF.
+
 ## 24.6.0-beta.1 (2026-12-25)
 
 ### Highlights
