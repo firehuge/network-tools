@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 11.0.0-beta.1 (2026-12-25) — Ed25519-Signed Milestone Release
+
+### Highlights (255+ Combined Posture Domains & Pillars + Enterprise SOX 404 ITGC/ICFR)
+- **Enterprise SOX 404 ITGC & ICFR Auditor (`v1080-sox-itgc-icfr-audit`):**
+  - Added PCAOB AS 2201 / COSO 2013 IT General Controls, Segregation of Duties (SoD), Quarterly User Access Review (UAR), Change Management & External Audit Readiness auditor (`GET /api/v1/contracts/sox-itgc-icfr-audit` + `?format=md`), backed by `k_sox_itgc_systems` and demo seed data.
+- **Cumulative Milestone Rollup (`10.6.0-beta.1` → `11.0.0-beta.1`):**
+  - **155-Pillar Enterprise Server Posture (`255` Combined Posture Domains & Pillars):** Added Pillars 141–155 (FIM, Host FW, PAM, Patching, OS Hardening, DCIM Rack/Power, Evidence Chain, ITSM SLA, KB Runbooks, Asset Lifecycle EOS, Cloud Inventory Posture, Catalog Fulfillment, Customer Directory/ChargeCode, Exec Board Pack Custody, Milestone Notice Delivery).
+  - **16 New Enterprise Firewall & Network Auditors:** MPLS/L3VPN, CDN Origin-Shield, UC/SIP SBC, 802.1X NAC, WireGuard/Tailscale Mesh VPN ACL, VDI/DaaS Perimeter, Self-Hosted CI/CD Runner Signing, Wi-Fi 6E WIPS Rogue AP, Anycast BGP DDoS Scrubbing, MFT AS2/SFTP DMZ DLP, CCTV/Badge PoE IoT VLAN, SaaS CASB Tenant-Restriction Headers, DCI Dark-Fiber MACsec, HTTP/3 QUIC Bypass, Deception Honeypot VLAN, and LEO/5G WAN Failover.
+  - **Certification Pack v8 & Buyer GTM Refresh:** Updated Executive Scorecard, Competitive Battlecard, Executive Overview, GovCon Capture-to-Delivery, and Testing Matrix.
+
 ## 10.9.0-beta.1 (2026-12-25)
 
 ### Highlights (255 Combined Posture Domains & Pillars — 100 Network + 155 Server)

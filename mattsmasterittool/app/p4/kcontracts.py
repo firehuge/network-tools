@@ -543,6 +543,7 @@ def migrate():
         c.executescript(GSA_PRC_SCHEMA)
         c.executescript(NARA_FOIA_SCHEMA)
         c.executescript(CLOUD_EXIT_SCHEMA)
+        c.executescript(SOX_ITGC_SCHEMA)
         c.execute("CREATE TABLE IF NOT EXISTS fin_customer_contracts(id INTEGER PRIMARY KEY, org_id INTEGER, opp_id INTEGER, name TEXT, kind TEXT, start TEXT, end_date TEXT, value REAL, status TEXT DEFAULT 'Active', notes TEXT, created TEXT)")
         have = {r[1] for r in c.execute("PRAGMA table_info(fin_customer_contracts)").fetchall()}
         for col, decl in K_COLS:
@@ -18309,5 +18310,382 @@ def api_contracts_cloud_exit_portability_audit(request: Request):
             render_cloud_exit_portability_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-cloud-exit-portability-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+
+
+SOX_ITGC_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_sox_itgc_systems (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER,
+    contract_id INTEGER,
+    system_code TEXT NOT NULL,
+    system_name TEXT NOT NULL,
+    system_tier TEXT NOT NULL DEFAULT 'tier1_erp',
+    control_owner TEXT,
+    external_auditor_scope INTEGER NOT NULL DEFAULT 1,
+    last_uar_date TEXT,
+    sod_conflict_count INTEGER NOT NULL DEFAULT 0,
+    unapproved_prod_changes INTEGER NOT NULL DEFAULT 0,
+    terminated_access_breaches INTEGER NOT NULL DEFAULT 0,
+    failed_batch_reconciliations INTEGER NOT NULL DEFAULT 0,
+    open_significant_deficiencies INTEGER NOT NULL DEFAULT 0,
+    material_weakness_flag INTEGER NOT NULL DEFAULT 0,
+    walkthrough_completed INTEGER NOT NULL DEFAULT 1,
+    evidence_population_complete INTEGER NOT NULL DEFAULT 1,
+    last_tested_date TEXT,
+    status TEXT NOT NULL DEFAULT 'pass',
+    remediation_note TEXT,
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+"""
+
+
+SOX_ITGC_TIERS = ("tier1_erp", "tier1_billing", "tier1_treasury", "tier2_subledger", "tier2_payroll")
+
+
+SOX_ITGC_STATUSES = ("pass", "warn", "fail")
+
+
+SOX_ITGC_UAR_MAX_DAYS = 90
+
+
+SOX_ITGC_REF_SOX404 = "Sarbanes-Oxley Act Section 404 Management Assessment of Internal Control over Financial Reporting (ICFR)"
+
+
+SOX_ITGC_REF_PCAOB = "PCAOB AS 2201 Integrated Audit of Internal Control over Financial Reporting"
+
+
+SOX_ITGC_REF_COSO = "COSO 2013 Internal Control - Integrated Framework (Control Activities & Monitoring)"
+
+
+SOX_ITGC_REF_SEC = "SEC Commission Guidance Regarding Management's Report on Internal Control over Financial Reporting (Release 33-8810)"
+
+
+SOX_ITGC_REFERENCES = [
+    {"citation": SOX_ITGC_REF_SOX404, "title": "SOX 404 ICFR management assessment", "relevance": "Management of public companies must assess and report on the effectiveness of internal control over financial reporting, including IT general controls over in-scope financial systems"},
+    {"citation": SOX_ITGC_REF_PCAOB, "title": "PCAOB integrated audit standard", "relevance": "External auditors evaluate IT general controls for access, change management and operations, segregation of duties and the remediation of control deficiencies, significant deficiencies and material weaknesses"},
+    {"citation": SOX_ITGC_REF_COSO, "title": "COSO internal control framework", "relevance": "Control activities such as segregation of duties, access reviews and change approvals, and monitoring activities such as periodic evaluations, support reliable financial reporting"},
+    {"citation": SOX_ITGC_REF_SEC, "title": "SEC management guidance on ICFR", "relevance": "Management evaluates the design and operating effectiveness of controls and discloses material weaknesses in internal control over financial reporting"},
+]
+
+
+SOX_ITGC_REMEDIATION = {
+    "material_weakness_open": ("Escalate the material weakness to the audit committee, document a remediation plan with owners and dates, and retest before the fiscal year-end ICFR assertion", SOX_ITGC_REF_SOX404),
+    "terminated_access_breach": ("Remove access for terminated users immediately, run a termination-to-deprovisioning reconciliation and add automated HR-to-identity deprovisioning", SOX_ITGC_REF_PCAOB),
+    "unapproved_prod_change": ("Investigate each production change lacking approval, enforce change tickets with segregation between developer and deployer, and retest change management controls", SOX_ITGC_REF_PCAOB),
+    "sod_conflict_open": ("Resolve segregation-of-duties conflicts by removing conflicting roles or documenting approved mitigating controls with periodic review", SOX_ITGC_REF_COSO),
+    "failed_batch_reconciliation": ("Investigate and clear failed batch jobs and reconciliations, and add alerting plus sign-off for IT operations completeness checks", SOX_ITGC_REF_COSO),
+    "open_significant_deficiency": ("Assign owners and target dates to open significant deficiencies and track remediation to closure before external auditor fieldwork", SOX_ITGC_REF_SEC),
+    "uar_missing_or_overdue": ("Perform the periodic user access review (UAR) and record the completion date; repeat at least every 90 days for in-scope financial systems", SOX_ITGC_REF_PCAOB),
+    "walkthrough_not_completed": ("Complete and document the control walkthrough with the process owner and retain the walkthrough narrative", SOX_ITGC_REF_PCAOB),
+    "evidence_population_incomplete": ("Assemble the complete audit evidence population (samples, listings and approvals) for the external auditor request list", SOX_ITGC_REF_SEC),
+}
+
+
+SOX_ITGC_ORDER = list(SOX_ITGC_REMEDIATION)
+
+
+def ensure_sox_itgc_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(SOX_ITGC_SCHEMA)
+    except Exception:
+        pass
+
+
+def _sox_itgc_status(score: float, crit: int, high: int) -> str:
+    if crit > 0 or score < 60.0:
+        return "fail"
+    if high > 0 or score < 85.0:
+        return "warn"
+    return "pass"
+
+
+def _sox_itgc_letter(score: float, material_weaknesses: int) -> str:
+    if material_weaknesses > 0 or score < 60.0:
+        return "F"
+    if score < 70.0:
+        return "D"
+    if score < 80.0:
+        return "C"
+    if score < 90.0:
+        return "B"
+    return "A"
+
+
+def _sox_itgc_count(v) -> int:
+    return max(0, _ci_int(v, 0))
+
+
+def _sox_itgc_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def build_sox_itgc_icfr_audit(system_tier: str = "", status: str = "", sod_conflicts_only=None, material_weakness_only=None, contract_id: int = 0) -> dict:
+    """Audit SOX IT general controls and ICFR readiness for in-scope financial systems."""
+    ensure_sox_itgc_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    tier_filter = str(system_tier or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if tier_filter not in SOX_ITGC_TIERS:
+        tier_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in SOX_ITGC_STATUSES:
+        status_filter = ""
+    sod_filter = _vt_bool_filter(sod_conflicts_only) == 1
+    mw_filter = _vt_bool_filter(material_weakness_only) == 1
+    cid_filter = max(0, _ci_int(contract_id, 0))
+
+    rows = _safe_rows(
+        "SELECT id, org_id, contract_id, system_code, system_name, system_tier, control_owner, external_auditor_scope, "
+        "last_uar_date, sod_conflict_count, unapproved_prod_changes, terminated_access_breaches, failed_batch_reconciliations, "
+        "open_significant_deficiencies, material_weakness_flag, walkthrough_completed, evidence_population_complete, "
+        "last_tested_date, status, remediation_note, updated_at FROM k_sox_itgc_systems ORDER BY system_code, id"
+    )
+    if cid_filter > 0:
+        rows = [r for r in rows if _ci_int(r.get("contract_id"), 0) == cid_filter]
+    if tier_filter:
+        rows = [r for r in rows if str(r.get("system_tier") or "").strip().lower() == tier_filter]
+
+    findings: list[dict] = []
+    systems: list[dict] = []
+
+    for r in rows:
+        sid = int(r["id"])
+        raw_cid = r.get("contract_id")
+        cid = _ci_int(raw_cid, 0) if raw_cid is not None else 0
+        code = str(r.get("system_code") or "").strip()
+        name = str(r.get("system_name") or "").strip()
+        tier = str(r.get("system_tier") or "").strip().lower()
+        mw = 1 if _bcp_flag(r.get("material_weakness_flag"), 0) else 0
+        walk = 1 if _bcp_flag(r.get("walkthrough_completed"), 1) else 0
+        evid = 1 if _bcp_flag(r.get("evidence_population_complete"), 1) else 0
+        scope = 1 if _bcp_flag(r.get("external_auditor_scope"), 1) else 0
+        sod = _sox_itgc_count(r.get("sod_conflict_count"))
+        unapproved = _sox_itgc_count(r.get("unapproved_prod_changes"))
+        terminated = _sox_itgc_count(r.get("terminated_access_breaches"))
+        batches = _sox_itgc_count(r.get("failed_batch_reconciliations"))
+        deficiencies = _sox_itgc_count(r.get("open_significant_deficiencies"))
+        uar_raw = str(r.get("last_uar_date") or "").strip()
+        uar_date = _vt_date(uar_raw)
+        days_since_uar = max(0, (today - uar_date).days) if uar_date is not None else None
+        uar_overdue = days_since_uar is None or days_since_uar > SOX_ITGC_UAR_MAX_DAYS
+        label = f"{code} {name}".strip()
+        row_findings: list[dict] = []
+
+        def add(severity, fcode, detail):
+            f = {
+                "severity": severity, "code": fcode, "system_id": sid, "system_code": code, "system_name": name,
+                "system_tier": tier, "contract_id": cid or None, "detail": detail,
+                "clause": SOX_ITGC_REMEDIATION[fcode][1],
+            }
+            findings.append(f)
+            row_findings.append(f)
+
+        if mw:
+            add("CRITICAL", "material_weakness_open", f"{label}: material weakness in internal control over financial reporting is open")
+        if terminated > 0:
+            add("CRITICAL", "terminated_access_breach", f"{label}: {terminated} terminated user access breach(es); access retained after termination")
+        if unapproved > 0:
+            add("CRITICAL", "unapproved_prod_change", f"{label}: {unapproved} production change(s) deployed without documented approval")
+
+        if sod > 0:
+            add("HIGH", "sod_conflict_open", f"{label}: {sod} open segregation-of-duties conflict(s)")
+        if batches > 0:
+            add("HIGH", "failed_batch_reconciliation", f"{label}: {batches} failed batch job or reconciliation(s)")
+        if deficiencies > 0:
+            add("HIGH", "open_significant_deficiency", f"{label}: {deficiencies} open significant deficiency(ies)")
+        if uar_overdue:
+            age = f"{days_since_uar} days old" if days_since_uar is not None else "missing or invalid"
+            add("HIGH", "uar_missing_or_overdue", f"{label}: last user access review is {age}; missing or older than 90 days")
+
+        if not walk:
+            add("MEDIUM", "walkthrough_not_completed", f"{label}: control walkthrough not completed")
+        if not evid:
+            add("MEDIUM", "evidence_population_incomplete", f"{label}: audit evidence population incomplete")
+
+        crit = sum(1 for f in row_findings if f["severity"] == "CRITICAL")
+        high = sum(1 for f in row_findings if f["severity"] == "HIGH")
+        med = sum(1 for f in row_findings if f["severity"] == "MEDIUM")
+        score = round(max(0.0, 100.0 - 25.0 * crit - 12.0 * high - 5.0 * med), 1)
+        computed = _sox_itgc_status(score, crit, high)
+
+        systems.append({
+            "system_id": sid, "org_id": r.get("org_id"), "contract_id": cid or None,
+            "system_code": code, "system_name": name, "system_tier": tier,
+            "control_owner": str(r.get("control_owner") or "").strip(),
+            "external_auditor_scope": scope,
+            "last_uar_date": uar_raw or None, "days_since_uar": days_since_uar, "uar_overdue": bool(uar_overdue),
+            "sod_conflict_count": sod, "unapproved_prod_changes": unapproved,
+            "terminated_access_breaches": terminated, "failed_batch_reconciliations": batches,
+            "open_significant_deficiencies": deficiencies, "material_weakness_flag": mw,
+            "walkthrough_completed": walk, "evidence_population_complete": evid,
+            "last_tested_date": str(r.get("last_tested_date") or "").strip() or None,
+            "recorded_status": str(r.get("status") or "").strip().lower() or None,
+            "remediation_note": str(r.get("remediation_note") or ""),
+            "updated_at": str(r.get("updated_at") or "") or None,
+            "critical_findings": crit, "high_findings": high, "medium_findings": med,
+            "control_score": score, "status": computed,
+            "has_findings": bool(row_findings), "finding_codes": [f["code"] for f in row_findings],
+        })
+
+    if status_filter:
+        systems = [x for x in systems if x["status"] == status_filter]
+    if sod_filter:
+        systems = [x for x in systems if x["sod_conflict_count"] > 0]
+    if mw_filter:
+        systems = [x for x in systems if x["material_weakness_flag"] == 1]
+    keep = {x["system_id"] for x in systems}
+    findings = [f for f in findings if f["system_id"] in keep]
+    for f in findings:
+        f["status"] = next(x["status"] for x in systems if x["system_id"] == f["system_id"])
+
+    order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2}
+    findings.sort(key=lambda f: (order.get(f["severity"], 9), f["system_code"], f["system_id"]))
+    crit = sum(1 for f in findings if f["severity"] == "CRITICAL")
+    high = sum(1 for f in findings if f["severity"] == "HIGH")
+    med = sum(1 for f in findings if f["severity"] == "MEDIUM")
+    n = len(systems)
+    overall_score = round(sum(x["control_score"] for x in systems) / n, 1) if n else 100.0
+    mw_count = sum(1 for x in systems if x["material_weakness_flag"] == 1)
+    overall_grade = _sox_itgc_letter(overall_score, mw_count)
+    ready = n > 0 and crit == 0 and high == 0 and med == 0 and mw_count == 0
+
+    remediation = []
+    for fcode in SOX_ITGC_ORDER:
+        hits = [f for f in findings if f["code"] == fcode]
+        if hits:
+            action, clause = SOX_ITGC_REMEDIATION[fcode]
+            remediation.append({
+                "priority": 0, "code": fcode, "severity": hits[0]["severity"], "affected_findings": len(hits),
+                "systems": sorted({h["system_code"] or h["system_name"] for h in hits}),
+                "action": action, "clause": clause,
+            })
+    remediation.sort(key=lambda x: order.get(x["severity"], 9))
+    for i, x in enumerate(remediation, 1):
+        x["priority"] = i
+
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "system_tier": tier_filter or None,
+            "status": status_filter or None,
+            "sod_conflicts_only": sod_filter,
+            "material_weakness_only": mw_filter,
+            "contract_id": cid_filter or None,
+        },
+        "summary": {
+            "total_systems": n,
+            "pass_count": sum(1 for x in systems if x["status"] == "pass"),
+            "warn_count": sum(1 for x in systems if x["status"] == "warn"),
+            "fail_count": sum(1 for x in systems if x["status"] == "fail"),
+            "material_weakness_count": mw_count,
+            "total_sod_conflicts": sum(x["sod_conflict_count"] for x in systems),
+            "total_unapproved_changes": sum(x["unapproved_prod_changes"] for x in systems),
+            "total_terminated_breaches": sum(x["terminated_access_breaches"] for x in systems),
+            "total_failed_batch_recons": sum(x["failed_batch_reconciliations"] for x in systems),
+            "overdue_uar_count": sum(1 for x in systems if x["uar_overdue"]),
+            "overall_score": overall_score,
+            "overall_grade": overall_grade,
+            "icfr_audit_ready": bool(ready),
+            "critical_findings": crit,
+            "high_findings": high,
+            "medium_findings": med,
+        },
+        "systems": systems,
+        "findings": findings,
+        "prioritized_remediation": remediation,
+        "calculation_notes": [
+            "counts are clamped to zero when negative; flags are read as 1 or 0",
+            "days_since_uar = local date.today() - last_uar_date, or null when the date is missing or invalid; future dates are clamped to 0",
+            "uar_overdue is true when last_uar_date is missing or invalid, or more than 90 days before local date.today()",
+            "status is computed from findings: fail if any critical or control_score < 60, warn if any high or control_score < 85, else pass; the status filter uses the computed status",
+            "sod_conflicts_only keeps systems with sod_conflict_count above 0; material_weakness_only keeps systems with material_weakness_flag = 1",
+            "control_score = max(0, 100 - 25 * critical - 12 * high - 5 * medium); overall_score is the average control_score of the filtered systems (100 when none)",
+            "overall_grade: F if any material weakness or overall_score < 60, D if < 70, C if < 80, B if < 90, else A",
+            "icfr_audit_ready is true only when at least one system is in scope and there are no critical, high or medium findings and no material weakness",
+        ],
+        "standards_references": [dict(x) for x in SOX_ITGC_REFERENCES],
+    }
+
+
+def render_sox_itgc_icfr_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    lines = [
+        "# Executive SOX IT General Controls (ITGC) & Internal Control over Financial Reporting (ICFR) Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Systems in scope: {s['total_systems']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Overall score: {s['overall_score']} / 100, overall grade: {s['overall_grade']}",
+        f"- ICFR audit ready: {'yes' if s['icfr_audit_ready'] else 'no'}",
+        f"- Material weaknesses: {s['material_weakness_count']}",
+        f"- Segregation-of-duties conflicts: {s['total_sod_conflicts']}",
+        f"- Unapproved production changes: {s['total_unapproved_changes']}",
+        f"- Terminated access breaches: {s['total_terminated_breaches']}",
+        f"- Failed batch reconciliations: {s['total_failed_batch_recons']}",
+        f"- Overdue user access reviews: {s['overdue_uar_count']}",
+        f"- Findings: critical {s['critical_findings']}, high {s['high_findings']}, medium {s['medium_findings']}",
+        "",
+        "## Systems",
+        "",
+    ]
+    if rep["systems"]:
+        lines.append("| System | Name | Tier | Status | Score | SoD | Unapproved changes | Terminated breaches | Failed batches | UAR overdue | Material weakness |")
+        lines.append("|---|---|---|---|---|---|---|---|---|---|---|")
+        for x in rep["systems"]:
+            lines.append(
+                f"| {_sox_itgc_md(x['system_code'])} | {_sox_itgc_md(x['system_name'])} | {x['system_tier']} | {x['status']} | {x['control_score']} | "
+                f"{x['sod_conflict_count']} | {x['unapproved_prod_changes']} | {x['terminated_access_breaches']} | {x['failed_batch_reconciliations']} | "
+                f"{'yes' if x['uar_overdue'] else 'no'} | {'yes' if x['material_weakness_flag'] else 'no'} |"
+            )
+    else:
+        lines.append("No systems match the selected filters.")
+    lines.extend(["", "## Findings", ""])
+    if rep["findings"]:
+        lines.append("| Severity | Code | System | Tier | Detail | Reference |")
+        lines.append("|---|---|---|---|---|---|")
+        for f in rep["findings"]:
+            lines.append(f"| {f['severity']} | {f['code']} | {_sox_itgc_md(f['system_code'])} | {f['system_tier']} | {_sox_itgc_md(f['detail'])} | {f['clause']} |")
+    else:
+        lines.append("No findings. Systems meet the audited material weakness, terminated access, change approval, segregation-of-duties, batch reconciliation, deficiency, access review, walkthrough and evidence checks.")
+    lines.extend(["", "## Prioritized Remediation", ""])
+    if rep["prioritized_remediation"]:
+        for x in rep["prioritized_remediation"]:
+            lines.append(f"- [ ] {x['priority']}. **[{x['severity']}] {x['code']}** ({x['affected_findings']} finding(s), {x['clause']}): {x['action']}")
+    else:
+        lines.append("No remediation required.")
+    lines.extend(["", "## Standards References", ""])
+    for x in rep["standards_references"]:
+        lines.append(f"- **{x['citation']}** \u2014 {x['title']}: {x['relevance']}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/sox-itgc-icfr-audit")
+def api_contracts_sox_itgc_icfr_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    raw_cid = p.get("contract_id")
+    try:
+        cid = int(raw_cid) if raw_cid not in (None, "") else 0
+    except (TypeError, ValueError):
+        cid = 0
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_sox_itgc_icfr_audit(
+        system_tier=p.get("system_tier") or "", status=p.get("status") or "",
+        sod_conflicts_only=p.get("sod_conflicts_only"), material_weakness_only=p.get("material_weakness_only"), contract_id=cid,
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_sox_itgc_icfr_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-sox-itgc-icfr-audit.md"'},
         )
     return JSONResponse(rep)

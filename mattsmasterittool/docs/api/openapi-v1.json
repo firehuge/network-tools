@@ -41104,6 +41104,74 @@
         ]
       }
     },
+    "/api/v1/contracts/sox-itgc-icfr-audit": {
+      "get": {
+        "description": "Audits k_sox_itgc_systems against Sarbanes-Oxley Act Section 404 ICFR management assessment, PCAOB AS 2201 integrated audit, COSO 2013 internal control framework and SEC ICFR guidance; flags an open material weakness, terminated user access breaches, production changes deployed without approval, open segregation-of-duties conflicts, failed batch jobs or reconciliations, open significant deficiencies, a missing or overdue (>90 days) user access review, an incomplete control walkthrough and an incomplete audit evidence population; returns per-system days since user access review, control score and computed pass/warn/fail status, summary KPIs, overall score, overall letter grade A-F, ICFR audit readiness and prioritized remediation (?system_tier=tier1_erp|tier1_billing|tier1_treasury|tier2_subledger|tier2_payroll&status=pass|warn|fail&sod_conflicts_only=1|true|0|false&material_weakness_only=1|true|0|false&contract_id=&format=md).",
+        "operationId": "getSoxItgcIcfrAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Enterprise & GovCon SOX Section 404 IT General Controls (ITGC) & Internal Control over Financial Reporting (ICFR) auditor (JSON or Markdown)",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/subcontractor-audit": {
       "get": {
         "description": "Audits active subcontractors in k_subs for valid 12-char SAM.gov UEI, mandatory FAR 52.204-21/25 & DFARS 252.204-7012/7021 flowdowns, and SBA FAR 52.219-9 small-business subcontracting goals (?contract_id=&format=markdown).",

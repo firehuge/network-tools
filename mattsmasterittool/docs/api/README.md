@@ -374,6 +374,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/contracts/section508-vpat-accessibility-audit` | `compliance:read` | Enterprise & Federal Section 508 (36 CFR Part 1194), WCAG 2.2 AA & VPAT 2.5 / Accessibility Conformance Report (ACR) procurement auditor (JSON or Markdown) |
 | `GET /api/v1/contracts/small-business-plan-audit` | `compliance:read` | FAR Part 19 / SBA small business subcontracting plan (ISR/SSR) & socioeconomic goal compliance auditor (JSON or Markdown) |
 | `GET /api/v1/contracts/sovereign-cloud-il5-boundary-audit` | `compliance:read` | Enterprise & GovCon sovereign cloud data-residency, FedRAMP High / DoD IL4-IL6 boundary, BYOK/FIPS HSM & ITAR geo-fencing auditor (JSON or Markdown) |
+| `GET /api/v1/contracts/sox-itgc-icfr-audit` | `compliance:read` | Enterprise & GovCon SOX Section 404 IT General Controls (ITGC) & Internal Control over Financial Reporting (ICFR) auditor (JSON or Markdown) |
 | `GET /api/v1/contracts/subcontractor-audit` | `proposals:read` | DCMA CPSR subcontractor cyber flowdown & FAR 52.219-9 small-business goal audit (JSON or Markdown) |
 | `GET /api/v1/contracts/supply-origin-889-audit` | `compliance:read` | Buy American Act (FAR 52.225-1), Trade Agreements Act (FAR 52.225-5), NDAA Section 889 (FAR 52.204-25) & specialty metals supply-chain origin auditor (JSON or Markdown) |
 | `GET /api/v1/contracts/teaming-oci-audit` | `proposals:read` | Teaming agreement, FAR 52.219-14 50% workshare limit, SAM.gov exclusion, and FAR 9.5 OCI audit (JSON or Markdown) |
