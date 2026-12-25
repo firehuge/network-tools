@@ -3624,7 +3624,193 @@ def v18_sovereign_cloud_resilience_cscrm_rollups():
     return out
 
 
-def build_enterprise_certification_pack(org_label=None):
+V19_MILESTONE = "21.5.0-beta.1"
+V19_POSTURE_LANDMARK = "770+ Combined Posture Domains & Pillars (670+ Server + 100 Network)"
+V19_ROLLUP_KEYS = (
+    "genai_shadow_llm_dlp", "dora_ict_resilience", "fedramp_conmon_poam_3pao", "pci_dss_v4_cde",
+    "hipaa_hitech_ephi", "iso27001_2022_isms", "soc2_type2_tsc",
+)
+V19_COMPLIANCE_CROSSWALK = (
+    "NIST-AI-600-1", "EU-DORA-2022-2554", "NYDFS-500", "FEDRAMP-REV5-CONMON",
+    "PCI-DSS-4.0.1", "HIPAA-45CFR164", "ISO-27001-2022", "AICPA-SOC2-TYPE2",
+)
+# One fixed SELECT per register (table names are never built at runtime). Reads go through db.q, so the
+# tenant scope hook limits every row to the caller's organization.
+V19_SQL = {
+    "genai_shadow_llm_dlp": (
+        "SELECT org_id, zero_data_retention_enforced, dlp_egress_redaction_enabled FROM k_genai_llm_deployments"
+    ),
+    "dora_ict_resilience": (
+        "SELECT org_id, tlpt_tiber_completed, tlpt_open_critical_findings, ctpp_exit_strategy_tested "
+        "FROM k_dora_ict_resilience_services"
+    ),
+    "fedramp_conmon_poam_3pao": (
+        "SELECT org_id, overdue_high_poams, overdue_moderate_poams, overdue_low_poams FROM k_fedramp_conmon_packages "
+        "WHERE TRIM(COALESCE(boundary_tier, '')) != ''"
+    ),
+    "pci_dss_v4_cde": (
+        "SELECT org_id, asv_quarterly_scan_passed, asv_open_fail_findings, script_integrity_643_enforced "
+        "FROM k_pci_v4_cde_enclaves"
+    ),
+    "hipaa_hitech_ephi": (
+        "SELECT org_id, baa_executed_current, audit_logs_immutable_6yr FROM k_hipaa_ephi_systems"
+    ),
+    "iso27001_2022_isms": (
+        "SELECT org_id, soa_signed_current, open_major_nonconformities FROM k_iso27001_isms_scopes"
+    ),
+    "soc2_type2_tsc": (
+        "SELECT org_id, opinion_type, cuec_mapped_verified FROM k_soc2_type2_reports"
+    ),
+}
+V19_TABLES = {
+    "genai_shadow_llm_dlp": "k_genai_llm_deployments",
+    "dora_ict_resilience": "k_dora_ict_resilience_services",
+    "fedramp_conmon_poam_3pao": "k_fedramp_conmon_packages",
+    "pci_dss_v4_cde": "k_pci_v4_cde_enclaves",
+    "hipaa_hitech_ephi": "k_hipaa_ephi_systems",
+    "iso27001_2022_isms": "k_iso27001_isms_scopes",
+    "soc2_type2_tsc": "k_soc2_type2_reports",
+}
+V19_ENDPOINTS = {
+    "genai_shadow_llm_dlp": "GET /api/v1/contracts/genai-shadow-llm-dlp-guardrail-audit",
+    "dora_ict_resilience": "GET /api/v1/contracts/dora-tlpt-ict-resilience-audit",
+    "fedramp_conmon_poam_3pao": "GET /api/v1/contracts/fedramp-conmon-poam-3pao-audit",
+    "pci_dss_v4_cde": "GET /api/v1/contracts/pci-dss-v4-cde-asv-tokenization-audit",
+    "hipaa_hitech_ephi": "GET /api/v1/contracts/hipaa-hitech-ephi-baa-breach-audit",
+    "iso27001_2022_isms": "GET /api/v1/contracts/iso27001-2022-isms-soa-capa-audit",
+    "soc2_type2_tsc": "GET /api/v1/contracts/soc2-type2-tsc-bridge-cuec-audit",
+}
+V19_HEADINGS = {
+    "genai_shadow_llm_dlp": "Generative AI Shadow LLM, DLP & Guardrail Governance (NIST AI 600-1)",
+    "dora_ict_resilience": "DORA ICT Resilience, TLPT / TIBER-EU & Third-Party Exit Strategy (EU DORA 2022/2554 / NYDFS 500)",
+    "fedramp_conmon_poam_3pao": "FedRAMP High / DoD IL5 / CMMC L2 ConMon, POA&M SLA Aging & Annual 3PAO",
+    "pci_dss_v4_cde": "PCI DSS v4.0.1 CDE, ASV Scanning & Tokenization",
+    "hipaa_hitech_ephi": "HIPAA / HITECH ePHI, BAA & 60-Day Breach Notification",
+    "iso27001_2022_isms": "ISO/IEC 27001:2022 ISMS, Statement of Applicability & CAPA",
+    "soc2_type2_tsc": "SOC 2 Type II TSC, Bridge Letter & Subservice CUEC / CSOC",
+}
+V19_SEED_CODES = {
+    "genai_shadow_llm_dlp": "LLM-01..LLM-06",
+    "dora_ict_resilience": "DOR-01..DOR-06",
+    "fedramp_conmon_poam_3pao": "CON-01..CON-06",
+    "pci_dss_v4_cde": "PCI-01..PCI-06",
+    "hipaa_hitech_ephi": "HIP-01..HIP-06",
+    "iso27001_2022_isms": "ISO-01..ISO-06",
+    "soc2_type2_tsc": "SOC-01..SOC-06",
+}
+V19_TOTAL_FIELDS = {
+    "genai_shadow_llm_dlp": "total_deployments",
+    "dora_ict_resilience": "total_services",
+    "fedramp_conmon_poam_3pao": "total_packages",
+    "pci_dss_v4_cde": "total_enclaves",
+    "hipaa_hitech_ephi": "total_systems",
+    "iso27001_2022_isms": "total_scopes",
+    "soc2_type2_tsc": "total_reports",
+}
+
+
+def _v19_gaps(key, rows):
+    """Gap tallies for one regulated-industry register."""
+    off = lambda r, c: _flag(r.get(c), 0) == 0
+    pos = lambda r, c: _f(r.get(c)) > 0
+    if key == "genai_shadow_llm_dlp":
+        return {
+            "zdr_missing_count": sum(1 for r in rows if off(r, "zero_data_retention_enforced")),
+            "dlp_missing_count": sum(1 for r in rows if off(r, "dlp_egress_redaction_enabled")),
+        }
+    if key == "dora_ict_resilience":
+        return {
+            "tlpt_overdue_or_missing_count": sum(
+                1 for r in rows if off(r, "tlpt_tiber_completed") or pos(r, "tlpt_open_critical_findings")),
+            "exit_plan_missing_count": sum(1 for r in rows if off(r, "ctpp_exit_strategy_tested")),
+        }
+    if key == "fedramp_conmon_poam_3pao":
+        return {
+            "overdue_poam_packages": sum(
+                1 for r in rows if pos(r, "overdue_high_poams") or pos(r, "overdue_moderate_poams")
+                or pos(r, "overdue_low_poams")),
+        }
+    if key == "pci_dss_v4_cde":
+        return {
+            "asv_unverified_count": sum(
+                1 for r in rows if off(r, "asv_quarterly_scan_passed") or pos(r, "asv_open_fail_findings")),
+            "script_integrity_missing_count": sum(1 for r in rows if off(r, "script_integrity_643_enforced")),
+        }
+    if key == "hipaa_hitech_ephi":
+        return {
+            "baa_missing_count": sum(1 for r in rows if off(r, "baa_executed_current")),
+            "log_retention_gap_count": sum(1 for r in rows if off(r, "audit_logs_immutable_6yr")),
+        }
+    if key == "iso27001_2022_isms":
+        return {
+            "soa_unsigned_count": sum(1 for r in rows if off(r, "soa_signed_current")),
+            "major_nc_scopes": sum(1 for r in rows if pos(r, "open_major_nonconformities")),
+        }
+    return {
+        "non_unqualified_count": sum(
+            1 for r in rows if str(r.get("opinion_type") or "").strip().lower() != "unqualified"),
+        "cuec_unverified_count": sum(1 for r in rows if off(r, "cuec_mapped_verified")),
+    }
+
+
+def v19_regulated_compliance_assurance_rollups(org_id=None):
+    """Live 19.8.0-20.5.0 regulated-industry assurance rollups for the caller's organization: generative AI shadow LLM / DLP guardrails, DORA ICT resilience and TLPT, FedRAMP ConMon / POA&M / 3PAO, PCI DSS v4.0.1 CDE, HIPAA / HITECH ePHI, ISO/IEC 27001:2022 ISMS and SOC 2 Type II TSC. Each query is a fixed SELECT; a register that is not provisioned yet counts as zero and is never created here."""
+    org_filter = None if org_id is None or org_id == "" else str(org_id).strip()
+    out = {}
+    for key in V19_ROLLUP_KEYS:
+        present = _table_present(V19_TABLES[key])
+        rows = _rows(V19_SQL[key]) if present else []
+        if org_filter is not None:
+            rows = [r for r in rows if str(r.get("org_id")).strip() == org_filter]
+        gaps = _v19_gaps(key, rows)
+        entry = {
+            "heading": V19_HEADINGS[key],
+            "domain": V19_HEADINGS[key],
+            "endpoint": V19_ENDPOINTS[key],
+            "table": V19_TABLES[key],
+            "demo_seed_codes": V19_SEED_CODES[key],
+            "table_present": present,
+            V19_TOTAL_FIELDS[key]: len(rows),
+            "total": len(rows),
+            "record_count": len(rows),
+        }
+        entry.update(gaps)
+        entry["gaps"] = sum(gaps.values())
+        out[key] = entry
+    total = sum(out[k]["total"] for k in V19_ROLLUP_KEYS)
+    net = _network_posture_domains()
+    srv = _server_posture_pillars()
+    out.update({
+        "v19_milestone": V19_MILESTONE,
+        "cert_pack_version": "v19",
+        "auditor_count": len(V19_ROLLUP_KEYS),
+        "auditors_present": sum(1 for k in V19_ROLLUP_KEYS if out[k]["table_present"]),
+        "domains_with_data": sum(1 for k in V19_ROLLUP_KEYS if out[k]["total"] > 0),
+        "total_tracked_records": total,
+        "total_v19_tracked_records": total,
+        "gaps_total": sum(out[k]["gaps"] for k in V19_ROLLUP_KEYS),
+        "compliance_crosswalk": list(V19_COMPLIANCE_CROSSWALK),
+        "v19_auditor_endpoints": [V19_ENDPOINTS[k] for k in V19_ROLLUP_KEYS],
+        "network_posture_domains": net,
+        "server_posture_pillars": srv,
+        "combined_posture_domains_and_pillars": net + srv,
+        "posture_scale_label": f"{net + srv} Combined Posture Domains & Pillars ({srv} Server + {net} Network)",
+        "milestone_posture_target": V19_POSTURE_LANDMARK,
+    })
+    out["v19_summary"] = {
+        "milestone": V19_MILESTONE,
+        "cert_pack_version": "v19",
+        "auditor_count": len(V19_ROLLUP_KEYS),
+        "auditors_present": out["auditors_present"],
+        "total_tracked_records": total,
+        "gaps_total": out["gaps_total"],
+        "compliance_crosswalk": list(V19_COMPLIANCE_CROSSWALK),
+        "combined_posture_landmark": V19_POSTURE_LANDMARK,
+    }
+    return out
+
+
+def build_enterprise_certification_pack(org_label=None, org_id=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
     label = " ".join(str(org_label or "").split())[:120] or DEFAULT_ORG_LABEL
@@ -3655,6 +3841,7 @@ def build_enterprise_certification_pack(org_label=None):
     v16 = v16_modern_cloud_zt_ot_api_rollups()
     v17 = v17_workforce_endpoint_nhi_rollups()
     v18 = v18_sovereign_cloud_resilience_cscrm_rollups()
+    v19 = v19_regulated_compliance_assurance_rollups(org_id)
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -3709,6 +3896,7 @@ def build_enterprise_certification_pack(org_label=None):
         "v16_milestone": V16_MILESTONE,
         "v17_milestone": V17_MILESTONE,
         "v18_milestone": V18_MILESTONE,
+        "v19_milestone": V19_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -3751,6 +3939,8 @@ def build_enterprise_certification_pack(org_label=None):
         "total_v17_tracked_records": v17["total_v17_tracked_records"],
         "v18_sovereign_cloud_resilience_cscrm_rollups": v18,
         "total_v18_tracked_records": v18["total_v18_tracked_records"],
+        "v19_regulated_compliance_assurance_rollups": v19,
+        "total_v19_tracked_records": v19["total_tracked_records"],
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",
@@ -3830,6 +4020,7 @@ def render_certification_pack_markdown(rep):
         f"**Certification Pack v16 Milestone:** {rep.get('v16_milestone', V16_MILESTONE)} (Ed25519-Signed Milestone 18.5.0-beta.1, 540+ Combined Posture Domains & Pillars: 440+ Server + 100 Network)",
         f"**Certification Pack v17 Milestone:** {rep.get('v17_milestone', V17_MILESTONE)} (Ed25519-Signed Milestone 19.0.0-beta.1, 600+ Combined Posture Domains & Pillars: 520+ Server + 100 Network)",
         f"**Certification Pack v18 Milestone:** {rep.get('v18_milestone', V18_MILESTONE)} (Ed25519-Signed Milestone 20.5.0-beta.1, 700+ Combined Posture Domains & Pillars: 600+ Server + 100 Network)",
+        f"**Certification Pack v19 Milestone:** {rep.get('v19_milestone', V19_MILESTONE)} (Ed25519-Signed Landmark Milestone 21.5.0-beta.1, 770+ Combined Posture Domains & Pillars: 670+ Server + 100 Network)",
         "",
         f"Pillars: {s['pillars_total']} | Certified ready: {s['certified_ready']} | Remediation required: {s['remediation_required']} | "
         f"Critical blockers: {s['critical_blocker']} | Evidence records: {s['evidence_total']}",
@@ -4374,6 +4565,31 @@ def render_certification_pack_markdown(rep):
                   f"| Total pass / warn / fail (v18) | {v18.get('total_pass', 0)} / {v18.get('total_warn', 0)} / {v18.get('total_fail', 0)} |",
                   f"| Overall v18 status | **{v18.get('overall_status', 'pass')}** |",
                   f"| Combined posture landmark (v18) | {v18.get('milestone_posture_target', V18_POSTURE_LANDMARK)} |"]
+    v19 = rep.get("v19_regulated_compliance_assurance_rollups") or {}
+    if v19:
+        lines += ["", f"## Enterprise Certification Pack v19 ({rep.get('v19_milestone', V19_MILESTONE)} — Regulated Compliance Assurance Rollup)", "",
+                  f"Target milestone: **{v19.get('milestone_posture_target', V19_POSTURE_LANDMARK)}**. "
+                  f"Live posture scale: **{v19.get('posture_scale_label', '')}**.", "",
+                  "| Auditor | Register | Records | Gap counts |", "|---|---|---|---|"]
+        for key in V19_ROLLUP_KEYS:
+            e = v19.get(key) or {}
+            note = "live" if e.get("table_present") else "not yet provisioned"
+            gap_txt = ", ".join(f"{g} {e.get(g, 0)}" for g in e if g.endswith("_count") or g == "overdue_poam_packages" or g == "major_nc_scopes")
+            lines.append(f"| {_md(e.get('heading', key))} | {BT}{e.get('table', '')}{BT} ({note}) | {e.get('total', 0)} | {_md(gap_txt)} |")
+        lines += [""]
+        for key in V19_ROLLUP_KEYS:
+            e = v19.get(key) or {}
+            lines += [f"### {e.get('heading', key)}", "",
+                      f"- Endpoint: {BT}{e.get('endpoint', '')}{BT}; demo seed codes {e.get('demo_seed_codes', '')}",
+                      f"- Records ({V19_TOTAL_FIELDS[key]}): {e.get('total', 0)}", ""]
+        lines += ["| v19 Aggregate | Value |", "|---|---|",
+                  f"| Auditor count (v19) | {v19.get('auditor_count', 0)} |",
+                  f"| Auditors present (v19) | {v19.get('auditors_present', 0)} of {v19.get('auditor_count', 0)} |",
+                  f"| Total v19 tracked records | {v19.get('total_tracked_records', 0)} |",
+                  f"| Total v19 assurance gaps | {v19.get('gaps_total', 0)} |",
+                  f"| Combined posture landmark (v19) | {v19.get('milestone_posture_target', V19_POSTURE_LANDMARK)} |",
+                  "",
+                  "**v19 compliance crosswalk:** " + ", ".join(v19.get("compliance_crosswalk") or [])]
     lines += ["", "## Attestation Manifest", "", "| Evidence Endpoint | Domain | Frameworks |", "|---|---|---|"]
     for a in rep["attestation_manifest"]:
         lines.append(f"| {BT}{a['endpoint']}{BT} | {_md(a['domain'])} | {_md(', '.join(a['frameworks']))} |")
@@ -4404,10 +4620,11 @@ def render_certification_pack_markdown(rep):
 
 @router.get("/api/v1/exec/enterprise-certification-pack")
 def api_exec_enterprise_certification_pack(request: Request):
-    apiq.authenticate(request, "compliance:read")
+    tok = apiq.authenticate(request, "compliance:read")
     p = request.query_params
     fmt = str(p.get("format") or "json").strip().lower()
-    rep = build_enterprise_certification_pack(org_label=p.get("org_label"))
+    caller_org = tok.get("org_id") if isinstance(tok, dict) else None
+    rep = build_enterprise_certification_pack(org_label=p.get("org_label"), org_id=caller_org)
     if fmt in ("md", "markdown"):
         return Response(
             render_certification_pack_markdown(rep),

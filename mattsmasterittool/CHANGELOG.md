@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 21.6.0-beta.1 (2026-12-25) — 820 Combined Posture (720 Server + 100 Network), Cert Pack v19 + Buyer GTM Refresh & FWV106A–D
+
+### Highlights
+- **720-Pillar Server Posture Milestone -> 820 Combined Posture (`v2140-server-posture-720p-milestone`):**
+  - Added 20 new server posture audit pillars (`701`–`720`), bringing MMIT to **820 combined posture domains & pillars (720 server + 100 network)** with full OpenAPI v1 coverage.
+- **Enterprise Certification Pack v19 & Buyer GTM / Testing Matrix Refresh (`v2070-cert-pack-v19-regulated-compliance-gtm-refresh`):**
+  - Added `v19_milestone = "21.5.0-beta.1"` and `v19_regulated_compliance_assurance_rollups` across all 7 live regulated-industry auditors (`v1980`–`v2050`, org-scoped, JSON + Markdown) to `GET /api/v1/exec/enterprise-certification-pack`, and refreshed `docs/GOVCON-CAPTURE-TO-DELIVERY.md`, `docs/EXECUTIVE-OVERVIEW.md`, `docs/COMPETITIVE-BATTLECARD.md`, and `docs/TESTING-MATRIX.md`.
+- **Enterprise Firewall Suite `FWV106A`–`FWV106D` (`v2160-fw-directedbcast-tcpao-macmove-grekeep-suite`):**
+  - Added IP Directed-Broadcast (RFC 2644) Smurf/Fraggle & WoL Isolation Guard (`FWV106A`), BGP TCP-AO (RFC 5925/5926) HMAC-SHA-256 Keychain Rotation & Legacy TCP-MD5 Sunset Guard (`FWV106B`), L2 MAC-Move / Flap-Detection & Errdisable Recovery Guard (`FWV106C`), and GRE Key (RFC 2890), Keepalive Spoof-Protection & Tunnel-Endpoint Isolation Guard (`FWV106D`).
+
 ## 21.5.0-beta.1 (2026-12-25) — Ed25519-Signed Landmark Milestone: 800 Combined Posture (700 Server + 100 Network), Full Regulated Compliance Suite & FWV105A–D
 
 ### Highlights
