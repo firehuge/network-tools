@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 23.5.0-beta.1 (2026-12-25)
+
+### Highlights (Ed25519-Signed Landmark Release)
+- **Enterprise Server Posture 1,075P / 1,175 Combined (`v2340-server-posture-1075p-deep-iac-secrets-dr`):**
+  - Added 25 deep IaC, secrets-hygiene, and DR operational posture pillars (`1051`–`1075`), advancing MMIT to **1,175 combined posture domains & pillars (`1,075 Server + 100 Network`)**.
+- **Enterprise Firewall Suite `FWV124A`–`FWV124D` (`v2340-fw-h2continuation-ikev2cookie-bgpagg-dnskeytrap-suite`):**
+  - Added HTTP/2 `CONTINUATION` Flood (`CVE-2024-27316` / `RFC 9113`) Guard (`FWV124A`), IPsec IKEv2 `COOKIE` Challenge (`RFC 7296`) Guard (`FWV124B`), BGP `ATOMIC_AGGREGATE` / `AGGREGATOR` (`RFC 4271` / `RFC 9774`) Guard (`FWV124C`), and DNS `KEYTRAP` (`CVE-2023-50868` / `RFC 4035`) `RRSIG`/`DNSKEY` Limits Guard (`FWV124D`).
+- **Cumulative Signed Milestone (`23.1.0-beta.1`–`23.5.0-beta.1`):**
+  - Bundles **1,175 Combined Posture (`1,075 Server + 100 Network`)**, **Certification Pack v22** (`v22_kev_pqc_finops_cscrm_rollups`) + refreshed Buyer GTM & Testing Matrix docs, CISA KEV / BOD 22-01, PQC CNSA 2.0 / FIPS 203-205, Cloud FinOps FOCUS v1.1, DFARS 252.204-7012 / NDAA 889 / FASC / NIST 800-161 C-SCRM, and Firewall `FWV121A`–`FWV124D`.
+
 ## 23.4.0-beta.1 (2026-12-25)
 
 ### Highlights

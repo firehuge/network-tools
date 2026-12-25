@@ -3470,6 +3470,31 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("server_ops_change_unapproved_actual_start", "Live Server Unauthorized Change Execution (Started Without Approval) Audit", "Change & Release Integrity", "/api/v1/compliance/server-ops-change-unapproved-actual-start-audit", lambda: audit_server_ops_change_unapproved_actual_start()),
         ("server_ops_vendor_cui_no_csl_check", "Live Server CUI-Handling Vendor CSL Screening-Timestamp Audit", "Supply Chain & GovCon Risk", "/api/v1/compliance/server-ops-vendor-cui-no-csl-check-audit", lambda: audit_server_ops_vendor_cui_no_csl_check()),
         ("server_ops_1050p_1150_combined_conmon_export_rollup", "1,050-Server / 1,150-Combined ConMon-SLA & Export-Secret Meta-Audit", "Executive Posture Rollup", "/api/v1/compliance/server-ops-1050p-1150-combined-conmon-export-rollup-audit", lambda: audit_server_ops_1050p_1150_combined_conmon_export_rollup()),
+        ("server_ops_cfg_target_tls_unverified", "Live Server Config-Backup Target TLS-Verification Guard Audit", "Configuration & Drift Control", "/api/v1/compliance/server-ops-cfg-target-tls-unverified-audit", lambda: audit_server_ops_cfg_target_tls_unverified()),
+        ("server_ops_cfg_target_legacy_sha1_kex", "Live Server Config-Backup Target Legacy SSH SHA-1 KEX Audit", "Cryptography & PKI", "/api/v1/compliance/server-ops-cfg-target-legacy-sha1-kex-audit", lambda: audit_server_ops_cfg_target_legacy_sha1_kex()),
+        ("server_ops_cfg_target_pull_failed", "Live Server Config-Backup Target Failing Pull-Status Audit", "Configuration & Drift Control", "/api/v1/compliance/server-ops-cfg-target-pull-failed-audit", lambda: audit_server_ops_cfg_target_pull_failed()),
+        ("server_ops_cfg_target_interval_over_24h", "Live Server Config-Backup Target Pull Interval (>24h) Guard Audit", "Configuration & Drift Control", "/api/v1/compliance/server-ops-cfg-target-interval-over-24h-audit", lambda: audit_server_ops_cfg_target_interval_over_24h()),
+        ("server_ops_cfg_target_no_drift_protect", "Live Server Config-Backup Target Closed-Drift Protection Audit", "Configuration & Drift Control", "/api/v1/compliance/server-ops-cfg-target-no-drift-protect-audit", lambda: audit_server_ops_cfg_target_no_drift_protect()),
+        ("server_ops_cfg_target_no_cred", "Live Server Config-Backup Target Vault Credential-Link Audit", "API & Secret Security", "/api/v1/compliance/server-ops-cfg-target-no-cred-audit", lambda: audit_server_ops_cfg_target_no_cred()),
+        ("server_ops_cfg_dest_tls_unverified", "Live Server S3/Object Config-Destination TLS-Verification Audit", "Backup & DR Resilience", "/api/v1/compliance/server-ops-cfg-dest-tls-unverified-audit", lambda: audit_server_ops_cfg_dest_tls_unverified()),
+        ("server_ops_cfg_dest_test_failed", "Live Server S3/Object Config-Destination Failing Probe Audit", "Backup & DR Resilience", "/api/v1/compliance/server-ops-cfg-dest-test-failed-audit", lambda: audit_server_ops_cfg_dest_test_failed()),
+        ("server_ops_cfg_dest_missing_creds", "Live Server S3/Object Config-Destination Encrypted Key Completeness Audit", "API & Secret Security", "/api/v1/compliance/server-ops-cfg-dest-missing-creds-audit", lambda: audit_server_ops_cfg_dest_missing_creds()),
+        ("server_ops_baseline_check_unacked_drift", "Live Server Golden Baseline-Check Unacknowledged Drift Audit", "Configuration & Drift Control", "/api/v1/compliance/server-ops-baseline-check-unacked-drift-audit", lambda: audit_server_ops_baseline_check_unacked_drift()),
+        ("server_ops_baseline_check_missing_sha", "Live Server Golden Baseline-Check Observed SHA-256 Digest Audit", "Configuration & Drift Control", "/api/v1/compliance/server-ops-baseline-check-missing-sha-audit", lambda: audit_server_ops_baseline_check_missing_sha()),
+        ("server_ops_cfg_change_check_undecided", "Live Server Config Change-Check Undecided/Unlinked Variance Audit", "Change & Release Integrity", "/api/v1/compliance/server-ops-cfg-change-check-undecided-audit", lambda: audit_server_ops_cfg_change_check_undecided()),
+        ("server_ops_cfg_change_check_missing_sha", "Live Server Config Change-Check Version SHA Traceability Audit", "Change & Release Integrity", "/api/v1/compliance/server-ops-cfg-change-check-missing-sha-audit", lambda: audit_server_ops_cfg_change_check_missing_sha()),
+        ("server_ops_cfg_version_baseline_unattributed", "Live Server Marked Config-Baseline Version Attribution & SHA Audit", "Configuration & Drift Control", "/api/v1/compliance/server-ops-cfg-version-baseline-unattributed-audit", lambda: audit_server_ops_cfg_version_baseline_unattributed()),
+        ("server_ops_policy_ack_missing_esign", "Live Server Compliance Policy Acknowledgement E-Signature Audit", "Policy & Governance", "/api/v1/compliance/server-ops-policy-ack-missing-esign-audit", lambda: audit_server_ops_policy_ack_missing_esign()),
+        ("server_ops_watch_services_empty", "Live Server Asset Service-Watchlist Non-Empty Monitoring Audit", "Capacity & Availability", "/api/v1/compliance/server-ops-watch-services-empty-audit", lambda: audit_server_ops_watch_services_empty()),
+        ("server_ops_catfulfill_missing_cred", "Live Server Automated Catalog-Fulfillment Server Credential Audit", "API & Secret Security", "/api/v1/compliance/server-ops-catfulfill-missing-cred-audit", lambda: audit_server_ops_catfulfill_missing_cred()),
+        ("server_ops_asset_uptime_zero_active", "Live Server Active Critical Asset Zero-Uptime / Reboot-Loop Audit", "Capacity & Availability", "/api/v1/compliance/server-ops-asset-uptime-zero-active-audit", lambda: audit_server_ops_asset_uptime_zero_active()),
+        ("server_ops_agent_no_key_hash", "Live Server Active Agent Cryptographic Key-Hash Integrity Audit", "Endpoint & Agent Integrity", "/api/v1/compliance/server-ops-agent-no-key-hash-audit", lambda: audit_server_ops_agent_no_key_hash()),
+        ("server_ops_cert_missing_chain_or_pem", "Live Server Active TLS Certificate Full-Chain PEM Completeness Audit", "Cryptography & PKI", "/api/v1/compliance/server-ops-cert-missing-chain-or-pem-audit", lambda: audit_server_ops_cert_missing_chain_or_pem()),
+        ("server_ops_ticket_major_no_resolved_or_due", "Live Server Active Major Incident SLA Due-Date & Impact Audit", "Incident & Crisis Operations", "/api/v1/compliance/server-ops-ticket-major-no-resolved-or-due-audit", lambda: audit_server_ops_ticket_major_no_resolved_or_due()),
+        ("server_ops_change_high_risk_no_maint_win", "Live Server High/Critical Risk Change Maintenance-Window Link Audit", "Change & Release Integrity", "/api/v1/compliance/server-ops-change-high-risk-no-maint-win-audit", lambda: audit_server_ops_change_high_risk_no_maint_win()),
+        ("server_ops_user_no_pw_changed_ts", "Live Server Active Local User Password-Rotation Timestamp Audit", "Identity & Access", "/api/v1/compliance/server-ops-user-no-pw-changed-ts-audit", lambda: audit_server_ops_user_no_pw_changed_ts()),
+        ("server_ops_vendor_no_portal_or_contact", "Live Server Approved Vendor Support Contact & Portal Completeness Audit", "Supply Chain & GovCon Risk", "/api/v1/compliance/server-ops-vendor-no-portal-or-contact-audit", lambda: audit_server_ops_vendor_no_portal_or_contact()),
+        ("server_ops_1075p_1175_combined_iac_secrets_rollup", "1,075-Server / 1,175-Combined IaC Baseline, Target-TLS & E-Sign Meta-Audit", "Executive Posture Rollup", "/api/v1/compliance/server-ops-1075p-1175-combined-iac-secrets-rollup-audit", lambda: audit_server_ops_1075p_1175_combined_iac_secrets_rollup()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -35712,4 +35737,507 @@ async def api_server_ops_1050p_1150_combined_conmon_export_rollup_audit(request:
     data = audit_server_ops_1050p_1150_combined_conmon_export_rollup()
     if format == "md":
         return PlainTextResponse(_render_core_ops_md("1,050-Server / 1,150-Combined ConMon-SLA & Export-Secret Meta-Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+# ── 1,075-Pillar Server / 1,175-Combined IaC Baseline, Target-TLS & DR Wave (Pillars 1051-1075) ──
+
+def audit_server_ops_cfg_target_tls_unverified() -> dict:
+    """Pillar 1051: Live Server Config-Backup Target TLS-Verification Guard Audit."""
+    rows = _q580("SELECT asset_id AS id, COALESCE(host, vendor) AS rid FROM cfg_targets WHERE COALESCE(enabled,1) = 1 AND COALESCE(verify_tls,1) = 0")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_CFG_TARGET_NO_TLS", "resource": f"server_ops_cfg_target_tls_unverified:{rid}",
+                         "detail": f"Live Server Config-Backup Target TLS-Verification Guard Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_cfg_target_tls_unverified", "iac_secrets_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-cfg-target-tls-unverified-audit")
+async def api_server_ops_cfg_target_tls_unverified_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_cfg_target_tls_unverified()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Config-Backup Target TLS-Verification Guard Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_cfg_target_legacy_sha1_kex() -> dict:
+    """Pillar 1052: Live Server Config-Backup Target Legacy SSH SHA-1 KEX Audit."""
+    rows = _q580("SELECT asset_id AS id, COALESCE(host, vendor) AS rid FROM cfg_targets WHERE COALESCE(enabled,1) = 1 AND COALESCE(legacy_sha1_kex,0) = 1")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_CFG_TARGET_SHA1_KEX", "resource": f"server_ops_cfg_target_legacy_sha1_kex:{rid}",
+                         "detail": f"Live Server Config-Backup Target Legacy SSH SHA-1 KEX Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_cfg_target_legacy_sha1_kex", "iac_secrets_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-cfg-target-legacy-sha1-kex-audit")
+async def api_server_ops_cfg_target_legacy_sha1_kex_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_cfg_target_legacy_sha1_kex()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Config-Backup Target Legacy SSH SHA-1 KEX Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_cfg_target_pull_failed() -> dict:
+    """Pillar 1053: Live Server Config-Backup Target Failing Pull-Status Audit."""
+    rows = _q580("SELECT asset_id AS id, COALESCE(host, vendor) AS rid FROM cfg_targets WHERE COALESCE(enabled,1) = 1 AND LOWER(COALESCE(last_status,'')) IN ('failed','error','timeout')")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_CFG_TARGET_PULL_FAIL", "resource": f"server_ops_cfg_target_pull_failed:{rid}",
+                         "detail": f"Live Server Config-Backup Target Failing Pull-Status Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_cfg_target_pull_failed", "iac_secrets_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-cfg-target-pull-failed-audit")
+async def api_server_ops_cfg_target_pull_failed_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_cfg_target_pull_failed()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Config-Backup Target Failing Pull-Status Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_cfg_target_interval_over_24h() -> dict:
+    """Pillar 1054: Live Server Config-Backup Target Pull Interval (>24h) Guard Audit."""
+    rows = _q580("SELECT asset_id AS id, COALESCE(host, vendor) AS rid FROM cfg_targets WHERE COALESCE(enabled,1) = 1 AND (COALESCE(interval_hours,0) <= 0 OR COALESCE(interval_hours,0) > 24)")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_CFG_TARGET_STALE_INTERVAL", "resource": f"server_ops_cfg_target_interval_over_24h:{rid}",
+                         "detail": f"Live Server Config-Backup Target Pull Interval (>24h) Guard Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_cfg_target_interval_over_24h", "iac_secrets_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-cfg-target-interval-over-24h-audit")
+async def api_server_ops_cfg_target_interval_over_24h_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_cfg_target_interval_over_24h()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Config-Backup Target Pull Interval (>24h) Guard Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_cfg_target_no_drift_protect() -> dict:
+    """Pillar 1055: Live Server Config-Backup Target Closed-Drift Protection Audit."""
+    rows = _q580("SELECT asset_id AS id, COALESCE(host, vendor) AS rid FROM cfg_targets WHERE COALESCE(enabled,1) = 1 AND COALESCE(protect_closed_drift,0) = 0")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_CFG_TARGET_NO_DRIFT_PROT", "resource": f"server_ops_cfg_target_no_drift_protect:{rid}",
+                         "detail": f"Live Server Config-Backup Target Closed-Drift Protection Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_cfg_target_no_drift_protect", "iac_secrets_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-cfg-target-no-drift-protect-audit")
+async def api_server_ops_cfg_target_no_drift_protect_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_cfg_target_no_drift_protect()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Config-Backup Target Closed-Drift Protection Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_cfg_target_no_cred() -> dict:
+    """Pillar 1056: Live Server Config-Backup Target Vault Credential-Link Audit."""
+    rows = _q580("SELECT asset_id AS id, COALESCE(host, vendor) AS rid FROM cfg_targets WHERE COALESCE(enabled,1) = 1 AND cred_id IS NULL")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_CFG_TARGET_NO_CRED", "resource": f"server_ops_cfg_target_no_cred:{rid}",
+                         "detail": f"Live Server Config-Backup Target Vault Credential-Link Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_cfg_target_no_cred", "iac_secrets_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-cfg-target-no-cred-audit")
+async def api_server_ops_cfg_target_no_cred_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_cfg_target_no_cred()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Config-Backup Target Vault Credential-Link Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_cfg_dest_tls_unverified() -> dict:
+    """Pillar 1057: Live Server S3/Object Config-Destination TLS-Verification Audit."""
+    rows = _q580("SELECT id, label AS rid FROM cfg_destinations WHERE COALESCE(enabled,1) = 1 AND COALESCE(tls_verify,1) = 0")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_CFG_DEST_NO_TLS", "resource": f"server_ops_cfg_dest_tls_unverified:{rid}",
+                         "detail": f"Live Server S3/Object Config-Destination TLS-Verification Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_cfg_dest_tls_unverified", "iac_secrets_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-cfg-dest-tls-unverified-audit")
+async def api_server_ops_cfg_dest_tls_unverified_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_cfg_dest_tls_unverified()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server S3/Object Config-Destination TLS-Verification Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_cfg_dest_test_failed() -> dict:
+    """Pillar 1058: Live Server S3/Object Config-Destination Failing Probe Audit."""
+    rows = _q580("SELECT id, label AS rid FROM cfg_destinations WHERE COALESCE(enabled,1) = 1 AND COALESCE(last_test,'') != '' AND COALESCE(last_test_ok,1) = 0")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_CFG_DEST_TEST_FAIL", "resource": f"server_ops_cfg_dest_test_failed:{rid}",
+                         "detail": f"Live Server S3/Object Config-Destination Failing Probe Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_cfg_dest_test_failed", "iac_secrets_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-cfg-dest-test-failed-audit")
+async def api_server_ops_cfg_dest_test_failed_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_cfg_dest_test_failed()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server S3/Object Config-Destination Failing Probe Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_cfg_dest_missing_creds() -> dict:
+    """Pillar 1059: Live Server S3/Object Config-Destination Encrypted Key Completeness Audit."""
+    rows = _q580("SELECT id, label AS rid FROM cfg_destinations WHERE COALESCE(enabled,1) = 1 AND (COALESCE(access_key_enc,'') = '' OR COALESCE(secret_key_enc,'') = '')")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_CFG_DEST_NO_KEYS", "resource": f"server_ops_cfg_dest_missing_creds:{rid}",
+                         "detail": f"Live Server S3/Object Config-Destination Encrypted Key Completeness Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_cfg_dest_missing_creds", "iac_secrets_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-cfg-dest-missing-creds-audit")
+async def api_server_ops_cfg_dest_missing_creds_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_cfg_dest_missing_creds()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server S3/Object Config-Destination Encrypted Key Completeness Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_baseline_check_unacked_drift() -> dict:
+    """Pillar 1060: Live Server Golden Baseline-Check Unacknowledged Drift Audit."""
+    rows = _q580("SELECT id, COALESCE(source_ref, CAST(baseline_id AS TEXT)) AS rid FROM config_baseline_checks WHERE LOWER(COALESCE(drift_status,'')) IN ('drifted','failed','mismatch') AND (COALESCE(ack_by,'') = '' OR COALESCE(ack_reason,'') = '')")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_BASELINE_DRIFT_UNACKED", "resource": f"server_ops_baseline_check_unacked_drift:{rid}",
+                         "detail": f"Live Server Golden Baseline-Check Unacknowledged Drift Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_baseline_check_unacked_drift", "iac_secrets_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-baseline-check-unacked-drift-audit")
+async def api_server_ops_baseline_check_unacked_drift_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_baseline_check_unacked_drift()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Golden Baseline-Check Unacknowledged Drift Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_baseline_check_missing_sha() -> dict:
+    """Pillar 1061: Live Server Golden Baseline-Check Observed SHA-256 Digest Audit."""
+    rows = _q580("SELECT id, COALESCE(source_ref, CAST(baseline_id AS TEXT)) AS rid FROM config_baseline_checks WHERE COALESCE(observed_sha256,'') = ''")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_BASELINE_CHECK_NO_SHA", "resource": f"server_ops_baseline_check_missing_sha:{rid}",
+                         "detail": f"Live Server Golden Baseline-Check Observed SHA-256 Digest Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_baseline_check_missing_sha", "iac_secrets_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-baseline-check-missing-sha-audit")
+async def api_server_ops_baseline_check_missing_sha_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_baseline_check_missing_sha()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Golden Baseline-Check Observed SHA-256 Digest Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_cfg_change_check_undecided() -> dict:
+    """Pillar 1062: Live Server Config Change-Check Undecided/Unlinked Variance Audit."""
+    rows = _q580("SELECT id, COALESCE(note, CAST(asset_id AS TEXT)) AS rid FROM cfg_change_checks WHERE change_id IS NULL AND COALESCE(decided_by,'') = ''")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_CFG_CHG_CHECK_UNDECIDED", "resource": f"server_ops_cfg_change_check_undecided:{rid}",
+                         "detail": f"Live Server Config Change-Check Undecided/Unlinked Variance Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_cfg_change_check_undecided", "iac_secrets_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-cfg-change-check-undecided-audit")
+async def api_server_ops_cfg_change_check_undecided_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_cfg_change_check_undecided()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Config Change-Check Undecided/Unlinked Variance Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_cfg_change_check_missing_sha() -> dict:
+    """Pillar 1063: Live Server Config Change-Check Version SHA Traceability Audit."""
+    rows = _q580("SELECT id, CAST(asset_id AS TEXT) AS rid FROM cfg_change_checks WHERE COALESCE(version_sha,'') = '' OR COALESCE(prev_sha,'') = ''")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_CFG_CHG_CHECK_NO_SHA", "resource": f"server_ops_cfg_change_check_missing_sha:{rid}",
+                         "detail": f"Live Server Config Change-Check Version SHA Traceability Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_cfg_change_check_missing_sha", "iac_secrets_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-cfg-change-check-missing-sha-audit")
+async def api_server_ops_cfg_change_check_missing_sha_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_cfg_change_check_missing_sha()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Config Change-Check Version SHA Traceability Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_cfg_version_baseline_unattributed() -> dict:
+    """Pillar 1064: Live Server Marked Config-Baseline Version Attribution & SHA Audit."""
+    rows = _q580("SELECT id, CAST(asset_id AS TEXT) AS rid FROM cfg_versions WHERE COALESCE(baseline,0) = 1 AND (COALESCE(baseline_by,'') = '' OR COALESCE(sha,'') = '')")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_CFG_VER_BASELINE_UNATTR", "resource": f"server_ops_cfg_version_baseline_unattributed:{rid}",
+                         "detail": f"Live Server Marked Config-Baseline Version Attribution & SHA Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_cfg_version_baseline_unattributed", "iac_secrets_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-cfg-version-baseline-unattributed-audit")
+async def api_server_ops_cfg_version_baseline_unattributed_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_cfg_version_baseline_unattributed()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Marked Config-Baseline Version Attribution & SHA Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_policy_ack_missing_esign() -> dict:
+    """Pillar 1065: Live Server Compliance Policy Acknowledgement E-Signature Audit."""
+    rows = _q580("SELECT id, username AS rid FROM cmp_policy_acks WHERE COALESCE(esign_id,'') = ''")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_POLICY_ACK_NO_ESIGN", "resource": f"server_ops_policy_ack_missing_esign:{rid}",
+                         "detail": f"Live Server Compliance Policy Acknowledgement E-Signature Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_policy_ack_missing_esign", "iac_secrets_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-policy-ack-missing-esign-audit")
+async def api_server_ops_policy_ack_missing_esign_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_policy_ack_missing_esign()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Compliance Policy Acknowledgement E-Signature Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_watch_services_empty() -> dict:
+    """Pillar 1066: Live Server Asset Service-Watchlist Non-Empty Monitoring Audit."""
+    rows = _q580("SELECT asset_id AS id, CAST(asset_id AS TEXT) AS rid FROM asset_watch_services WHERE COALESCE(names,'') IN ('','[]')")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_WATCH_SVC_EMPTY", "resource": f"server_ops_watch_services_empty:{rid}",
+                         "detail": f"Live Server Asset Service-Watchlist Non-Empty Monitoring Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_watch_services_empty", "iac_secrets_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-watch-services-empty-audit")
+async def api_server_ops_watch_services_empty_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_watch_services_empty()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Asset Service-Watchlist Non-Empty Monitoring Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_catfulfill_missing_cred() -> dict:
+    """Pillar 1067: Live Server Automated Catalog-Fulfillment Server Credential Audit."""
+    rows = _q580("SELECT asset_id AS id, CAST(asset_id AS TEXT) AS rid FROM catfulfill_server_creds WHERE cred_id IS NULL")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_CATFULFILL_NO_CRED", "resource": f"server_ops_catfulfill_missing_cred:{rid}",
+                         "detail": f"Live Server Automated Catalog-Fulfillment Server Credential Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_catfulfill_missing_cred", "iac_secrets_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-catfulfill-missing-cred-audit")
+async def api_server_ops_catfulfill_missing_cred_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_catfulfill_missing_cred()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Automated Catalog-Fulfillment Server Credential Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_asset_uptime_zero_active() -> dict:
+    """Pillar 1068: Live Server Active Critical Asset Zero-Uptime / Reboot-Loop Audit."""
+    rows = _q580("SELECT id, name AS rid FROM assets WHERE LOWER(COALESCE(status,'active')) = 'active' AND LOWER(COALESCE(criticality,'')) IN ('critical','tier1') AND COALESCE(uptime,1) = 0")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_ASSET_ZERO_UPTIME", "resource": f"server_ops_asset_uptime_zero_active:{rid}",
+                         "detail": f"Live Server Active Critical Asset Zero-Uptime / Reboot-Loop Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_asset_uptime_zero_active", "iac_secrets_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-asset-uptime-zero-active-audit")
+async def api_server_ops_asset_uptime_zero_active_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_asset_uptime_zero_active()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Active Critical Asset Zero-Uptime / Reboot-Loop Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_agent_no_key_hash() -> dict:
+    """Pillar 1069: Live Server Active Agent Cryptographic Key-Hash Integrity Audit."""
+    rows = _q580("SELECT id, hostname AS rid FROM agents WHERE COALESCE(revoked,0) = 0 AND COALESCE(key_hash,'') = ''")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_AGENT_NO_KEY_HASH", "resource": f"server_ops_agent_no_key_hash:{rid}",
+                         "detail": f"Live Server Active Agent Cryptographic Key-Hash Integrity Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_agent_no_key_hash", "iac_secrets_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-agent-no-key-hash-audit")
+async def api_server_ops_agent_no_key_hash_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_agent_no_key_hash()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Active Agent Cryptographic Key-Hash Integrity Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_cert_missing_chain_or_pem() -> dict:
+    """Pillar 1070: Live Server Active TLS Certificate Full-Chain PEM Completeness Audit."""
+    rows = _q580("SELECT id, name AS rid FROM certs WHERE LOWER(COALESCE(status,'active')) = 'active' AND COALESCE(pem,'') = '' AND COALESCE(chain,'') = ''")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_CERT_NO_CHAIN_PEM", "resource": f"server_ops_cert_missing_chain_or_pem:{rid}",
+                         "detail": f"Live Server Active TLS Certificate Full-Chain PEM Completeness Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_cert_missing_chain_or_pem", "iac_secrets_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-cert-missing-chain-or-pem-audit")
+async def api_server_ops_cert_missing_chain_or_pem_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_cert_missing_chain_or_pem()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Active TLS Certificate Full-Chain PEM Completeness Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_ticket_major_no_resolved_or_due() -> dict:
+    """Pillar 1071: Live Server Active Major Incident SLA Due-Date & Impact Audit."""
+    rows = _q580("SELECT id, COALESCE(ticket_key, title) AS rid FROM tickets WHERE COALESCE(major,0) = 1 AND LOWER(COALESCE(status,'open')) NOT IN ('closed','resolved') AND (COALESCE(impact,'') = '' OR COALESCE(urgency,'') = '')")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_MAJOR_TKT_NO_IMPACT", "resource": f"server_ops_ticket_major_no_resolved_or_due:{rid}",
+                         "detail": f"Live Server Active Major Incident SLA Due-Date & Impact Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_ticket_major_no_resolved_or_due", "iac_secrets_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-ticket-major-no-resolved-or-due-audit")
+async def api_server_ops_ticket_major_no_resolved_or_due_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_ticket_major_no_resolved_or_due()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Active Major Incident SLA Due-Date & Impact Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_change_high_risk_no_maint_win() -> dict:
+    """Pillar 1072: Live Server High/Critical Risk Change Maintenance-Window Link Audit."""
+    rows = _q580("SELECT id, COALESCE(change_key, title) AS rid FROM changes WHERE LOWER(COALESCE(risk,'')) IN ('high','critical') AND LOWER(COALESCE(change_type,'')) != 'emergency' AND maint_window_id IS NULL")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_CHANGE_HIGH_NO_MAINT_WIN", "resource": f"server_ops_change_high_risk_no_maint_win:{rid}",
+                         "detail": f"Live Server High/Critical Risk Change Maintenance-Window Link Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_change_high_risk_no_maint_win", "iac_secrets_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-change-high-risk-no-maint-win-audit")
+async def api_server_ops_change_high_risk_no_maint_win_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_change_high_risk_no_maint_win()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server High/Critical Risk Change Maintenance-Window Link Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_user_no_pw_changed_ts() -> dict:
+    """Pillar 1073: Live Server Active Local User Password-Rotation Timestamp Audit."""
+    rows = _q580("SELECT id, username AS rid FROM users WHERE COALESCE(active,1) = 1 AND LOWER(COALESCE(source,'local')) = 'local' AND COALESCE(pw_changed_ts,'') = ''")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_USER_NO_PW_CHANGED_TS", "resource": f"server_ops_user_no_pw_changed_ts:{rid}",
+                         "detail": f"Live Server Active Local User Password-Rotation Timestamp Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_user_no_pw_changed_ts", "iac_secrets_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-user-no-pw-changed-ts-audit")
+async def api_server_ops_user_no_pw_changed_ts_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_user_no_pw_changed_ts()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Active Local User Password-Rotation Timestamp Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_vendor_no_portal_or_contact() -> dict:
+    """Pillar 1074: Live Server Approved Vendor Support Contact & Portal Completeness Audit."""
+    rows = _q580("SELECT id, name AS rid FROM vendors WHERE COALESCE(approved,0) = 1 AND COALESCE(email,'') = '' AND COALESCE(phone,'') = '' AND COALESCE(portal_url,'') = ''")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_VENDOR_NO_CONTACT", "resource": f"server_ops_vendor_no_portal_or_contact:{rid}",
+                         "detail": f"Live Server Approved Vendor Support Contact & Portal Completeness Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_vendor_no_portal_or_contact", "iac_secrets_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-vendor-no-portal-or-contact-audit")
+async def api_server_ops_vendor_no_portal_or_contact_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_vendor_no_portal_or_contact()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Live Server Approved Vendor Support Contact & Portal Completeness Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_ops_1075p_1175_combined_iac_secrets_rollup() -> dict:
+    """Pillar 1075: 1,075-Server / 1,175-Combined IaC Baseline, Target-TLS & E-Sign Meta-Audit."""
+    rows = _q580("SELECT asset_id AS id, COALESCE(host, vendor) AS rid FROM cfg_targets WHERE COALESCE(enabled,1) = 1 AND (COALESCE(verify_tls,1) = 0 OR COALESCE(legacy_sha1_kex,0) = 1) UNION ALL SELECT id, COALESCE(source_ref, CAST(baseline_id AS TEXT)) AS rid FROM config_baseline_checks WHERE LOWER(COALESCE(drift_status,'')) IN ('drifted','failed') AND COALESCE(ack_by,'') = ''")
+    findings = []
+    for r in rows:
+        rid = r.get("rid") or r.get("id")
+        findings.append({"severity": "high", "code": "OPS_1075P_IAC_SECRETS_META", "resource": f"server_ops_1075p_1175_combined_iac_secrets_rollup:{rid}",
+                         "detail": f"1,075-Server / 1,175-Combined IaC Baseline, Target-TLS & E-Sign Meta-Audit flagged live operational record {rid}."})
+    return _mk_p747("server_ops_1075p_1175_combined_iac_secrets_rollup", "iac_secrets_records_flagged", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ops-1075p-1175-combined-iac-secrets-rollup-audit")
+async def api_server_ops_1075p_1175_combined_iac_secrets_rollup_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ops_1075p_1175_combined_iac_secrets_rollup()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("1,075-Server / 1,175-Combined IaC Baseline, Target-TLS & E-Sign Meta-Audit", data), media_type="text/markdown")
     return JSONResponse(data)
