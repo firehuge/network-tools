@@ -1304,3 +1304,81 @@ def api_integrations_health(
     payload["summary"] = summary
     hdrs = {k: v for k, v in resp.headers.items() if k.lower() not in ("content-length", "content-type")}
     return JSONResponse(payload, headers=hdrs)
+
+
+# ── Pillar 99: Enterprise Integrations Hub Health & Connectivity Auditor ──────
+
+def audit_integrations_hub_health(*, top_n: int = 25) -> dict:
+    """Audit integrations_hub_checks for failing enabled connectors, degraded health states, and stale >7d connectivity checks."""
+    from datetime import datetime, timezone, timedelta
+    now_dt = datetime.now(timezone.utc)
+    stale_cut = (now_dt - timedelta(days=7)).isoformat()
+    try:
+        checks = [dict(r) for r in q("SELECT id, org_id, connector_key, connector_name, health_state, enabled, ok, http_status, message, tested_at FROM integrations_hub_checks ORDER BY id DESC LIMIT 500")]
+    except Exception:
+        checks = []
+    enabled_chk = [c for c in checks if int(c.get("enabled") or 0) == 1]
+    failed_chk = [c for c in enabled_chk if int(c.get("ok") or 0) == 0 or (c.get("health_state") or "").lower() in ("error", "failed", "down")]
+    degraded_chk = [c for c in enabled_chk if (c.get("health_state") or "").lower() in ("degraded", "warning") and c not in failed_chk]
+    stale_chk = [c for c in enabled_chk if not (c.get("tested_at") or "").strip() or (c.get("tested_at") or "") < stale_cut]
+    findings = []
+    for c in failed_chk[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "integration_hub_check_failed",
+            "connector_key": c.get("connector_key"),
+            "detail": f"Integration '{c.get('connector_name') or c.get('connector_key')}' failed health check (state={c.get('health_state')}, http={c.get('http_status')}): {c.get('message')}.",
+        })
+    for c in degraded_chk[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "integration_hub_degraded",
+            "connector_key": c.get("connector_key"),
+            "detail": f"Integration '{c.get('connector_name') or c.get('connector_key')}' is degraded ({c.get('message')}).",
+        })
+    for c in stale_chk[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "stale_integration_hub_check",
+            "connector_key": c.get("connector_key"),
+            "detail": f"Enabled integration '{c.get('connector_name') or c.get('connector_key')}' has not been tested in >7 days (tested_at={c.get('tested_at') or 'never'}).",
+        })
+    score = 100
+    score -= min(50, len(failed_chk) * 20)
+    score -= min(25, len(degraded_chk) * 10)
+    score -= min(25, len(stale_chk) * 10)
+    score = max(0, score)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.compliance.integrations_hub_health.v1",
+        "generated_at": now_dt.isoformat(),
+        "score": score,
+        "grade": grade,
+        "summary": {
+            "total_checks": len(checks),
+            "enabled_checks": len(enabled_chk),
+            "failed_checks": len(failed_chk),
+            "degraded_checks": len(degraded_chk),
+            "stale_checks": len(stale_chk),
+        },
+        "findings": findings[:top_n],
+        "findings_count": len(findings),
+    }
+
+
+@router.get("/api/v1/compliance/integrations-hub-health-audit")
+def api_integrations_hub_health_audit(request: Request, top_n: int = 25, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_integrations_hub_health(top_n=max(1, min(int(top_n), 200)))
+    if (format or "").lower() == "md":
+        sm = data["summary"]
+        lines = [
+            f"# Enterprise Integrations Hub Health & Connectivity ({data['grade']} / {data['score']})",
+            f"- Enabled Checks: {sm['enabled_checks']} | Failed: {sm['failed_checks']} | Degraded: {sm['degraded_checks']} | Stale (>7d): {sm['stale_checks']}",
+        ]
+        for f in data["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return JSONResponse(data)

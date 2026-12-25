@@ -277,3 +277,89 @@ async def r_verify(request: Request, file: UploadFile = File(...), u=Depends(use
     if "json" in (request.headers.get("accept") or ""):
         from fastapi.responses import JSONResponse; return JSONResponse(res)
     return render(request, "evidence_pkg_verify.html", u, r=res)
+
+
+# ── Pillar 98: Signed Compliance Evidence Package & Chain-of-Custody Auditor ──
+
+def audit_evidence_package_custody(*, top_n: int = 25) -> dict:
+    """Audit evidence_packages for missing archive SHA-256, missing manifest SHA-256, empty packages, and stale >90d packages."""
+    from datetime import datetime, timezone, timedelta
+    now_dt = datetime.now(timezone.utc)
+    stale_cut = (now_dt - timedelta(days=90)).isoformat()
+    try:
+        pkgs = [dict(r) for r in q("SELECT id, org_id, system_id, requester, ts, fname, sha256, manifest_sha256, size, files FROM evidence_packages ORDER BY id DESC LIMIT 500")]
+    except Exception:
+        pkgs = []
+    missing_sha = [x for x in pkgs if not (x.get("sha256") or "").strip()]
+    missing_msha = [x for x in pkgs if not (x.get("manifest_sha256") or "").strip()]
+    empty_pkgs = [x for x in pkgs if int(x.get("files") or 0) <= 0 or int(x.get("size") or 0) <= 0]
+    latest_ts = (pkgs[0].get("ts") or "") if pkgs else ""
+    stale_pkg = bool(pkgs and latest_ts and latest_ts < stale_cut)
+    findings = []
+    for x in missing_sha[:top_n]:
+        findings.append({
+            "severity": "critical",
+            "category": "evidence_package_missing_sha256",
+            "package_id": x.get("id"),
+            "detail": f"Evidence package #{x.get('id')} ({x.get('fname') or 'pkg'}) is missing an archive SHA-256 digest.",
+        })
+    for x in missing_msha[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "evidence_package_missing_manifest_sha256",
+            "package_id": x.get("id"),
+            "detail": f"Evidence package #{x.get('id')} ({x.get('fname') or 'pkg'}) is missing a manifest SHA-256 digest.",
+        })
+    for x in empty_pkgs[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "empty_evidence_package",
+            "package_id": x.get("id"),
+            "detail": f"Evidence package #{x.get('id')} has zero files or zero bytes.",
+        })
+    if stale_pkg:
+        findings.append({
+            "severity": "medium",
+            "category": "stale_evidence_package",
+            "detail": f"Latest compliance evidence package ({latest_ts}) is older than 90 days.",
+        })
+    score = 100
+    score -= min(40, len(missing_sha) * 20)
+    score -= min(30, len(missing_msha) * 15)
+    score -= min(15, len(empty_pkgs) * 10)
+    score -= 15 if stale_pkg else 0
+    score = max(0, score)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.compliance.evidence_package_custody.v1",
+        "generated_at": now_dt.isoformat(),
+        "score": score,
+        "grade": grade,
+        "summary": {
+            "total_packages": len(pkgs),
+            "missing_sha256": len(missing_sha),
+            "missing_manifest_sha256": len(missing_msha),
+            "empty_packages": len(empty_pkgs),
+            "stale_packages": stale_pkg,
+        },
+        "findings": findings[:top_n],
+        "findings_count": len(findings),
+    }
+
+
+@router.get("/api/v1/compliance/evidence-package-custody-audit")
+def api_evidence_package_custody_audit(request: Request, top_n: int = 25, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_evidence_package_custody(top_n=max(1, min(int(top_n), 200)))
+    if (format or "").lower() == "md":
+        sm = data["summary"]
+        lines = [
+            f"# Signed Compliance Evidence Package & Chain-of-Custody ({data['grade']} / {data['score']})",
+            f"- Packages: {sm['total_packages']} | Missing SHA-256: {sm['missing_sha256']} | Missing Manifest SHA: {sm['missing_manifest_sha256']} | Empty: {sm['empty_packages']} | Stale (>90d): {sm['stale_packages']}",
+        ]
+        for f in data["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return JSONResponse(data)

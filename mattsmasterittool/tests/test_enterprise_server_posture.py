@@ -117,6 +117,11 @@ def test_enterprise_server_posture_aggregates_all_12_pillars_and_markdown(monkey
         "container_workload_security",
         "dcim_pdu_telemetry",
         "enterprise_connector_health",
+        "aws_posture_hygiene",
+        "multicloud_posture_hygiene",
+        "evidence_package_custody",
+        "integrations_hub_health",
+        "monitoring_suppression_hygiene",
         } == keys
 
         md = grc._enterprise_server_posture_markdown(rep)

@@ -2414,7 +2414,7 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
     from . import snmptraps as _snmp
     from . import chgctl as _chgctl
     from . import cisrollup as _cisr, backups as _bkp, cfgchanges as _cc, certmon as _cm, svcmon as _sm, syslogd as _sl
-    from . import cisrollup as _cisr, backups as _bkp, cfgchanges as _cc, certmon as _cm, svcmon as _sm, syslogd as _sl, auto_evidence as _aev, cfgcopy as _ccopy, cisattest as _cat, segmentation_matrix as _segm, topo as _topo, auditlog as _auditlog, certauto as _certauto, container_agent as _container_agent, dcimx as _dcimx, enterprise_connectors as _entconn
+    from . import cisrollup as _cisr, backups as _bkp, cfgchanges as _cc, certmon as _cm, svcmon as _sm, syslogd as _sl, auto_evidence as _aev, cfgcopy as _ccopy, cisattest as _cat, segmentation_matrix as _segm, topo as _topo, auditlog as _auditlog, certauto as _certauto, container_agent as _container_agent, dcimx as _dcimx, enterprise_connectors as _entconn, awsposture as _awsp, cloudposture as _cloudp, evidencepkg as _evpkg, integrations_hub as _inthub, monv2 as _monv2
 
     limit_n = max(5, min(int(top_n or 15), 50))
     now_dt = datetime.now(timezone.utc)
@@ -2515,6 +2515,11 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("container_workload_security", "Container Runtime Workload & Finding Security", "NIST SP 800-190 / CIS Docker & K8s", "/api/v1/compliance/container-workload-security-audit", lambda: _container_agent.audit_container_workload_security()),
         ("dcim_pdu_telemetry", "Data Center PDU Telemetry & Power Capacity Hygiene", "NIST SP 800-53 PE-9 / PE-14 / ASHRAE", "/api/v1/compliance/dcim-pdu-telemetry-audit", lambda: _dcimx.audit_dcim_pdu_telemetry()),
         ("enterprise_connector_health", "Enterprise EDR, Ansible & Cloud Connector Health", "NIST SP 800-53 SI-4 / CM-8 / CISA CDM", "/api/v1/compliance/enterprise-connector-health-audit", lambda: _entconn.audit_enterprise_connector_health()),
+        ("aws_posture_hygiene", "AWS Cloud Security Posture & Account Compliance", "CIS AWS Foundations / NIST CM-6", "/api/v1/compliance/aws-posture-hygiene-audit", lambda: _awsp.audit_aws_posture_hygiene()),
+        ("multicloud_posture_hygiene", "Multi-Cloud CSPM Posture & Finding Remediation", "CIS Cloud / NIST SP 800-53 CA-7", "/api/v1/compliance/multicloud-posture-hygiene-audit", lambda: _cloudp.audit_multicloud_posture_hygiene()),
+        ("evidence_package_custody", "Signed Compliance Evidence Package & Chain-of-Custody", "NIST SP 800-53 AU-9 / FedRAMP ConMon", "/api/v1/compliance/evidence-package-custody-audit", lambda: _evpkg.audit_evidence_package_custody()),
+        ("integrations_hub_health", "Enterprise Integrations Hub Health & Connectivity", "NIST SP 800-53 CA-3 / SI-4", "/api/v1/compliance/integrations-hub-health-audit", lambda: _inthub.audit_integrations_hub_health()),
+        ("monitoring_suppression_hygiene", "Server Monitoring Thresholds, Maintenance & Suppression Hygiene", "NIST SP 800-53 SI-4 / AU-5 / ITIL", "/api/v1/compliance/monitoring-suppression-hygiene-audit", lambda: _monv2.audit_monitoring_suppression_hygiene()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}

@@ -796,3 +796,96 @@ def parent_choices(aid):
     return [r for r in rows if not a or r["org_id"] == a["org_id"]]
 
 JINJA = {"iface_table": iface_table, "saved_views_for": _views_ctx, "parent_choices": parent_choices}
+
+
+# ── Pillar 100: Server Monitoring Thresholds, Maintenance & Suppression Hygiene
+
+def audit_monitoring_suppression_hygiene(*, top_n: int = 25) -> dict:
+    """Audit mon_thresholds, maint_windows, and alert_suppressions for disabled thresholds, unreasoned/long maintenance windows, and unlinked suppressions."""
+    from datetime import datetime, timezone
+    now_dt = datetime.now(timezone.utc)
+    try:
+        thresh = [dict(r) for r in q("SELECT id, metric, warn, crit, enabled FROM mon_thresholds ORDER BY id DESC LIMIT 500")]
+    except Exception:
+        thresh = []
+    try:
+        windows = [dict(r) for r in q("SELECT id, name, start, end, enabled, reason FROM maint_windows ORDER BY id DESC LIMIT 500")]
+    except Exception:
+        windows = []
+    try:
+        supps = [dict(r) for r in q("SELECT id, kind, severity, reason, window_id FROM alert_suppressions ORDER BY id DESC LIMIT 500")]
+    except Exception:
+        supps = []
+    disabled_thresh = [t for t in thresh if int(t.get("enabled") or 0) == 0]
+    invalid_thresh = [t for t in thresh if t.get("warn") is not None and t.get("crit") is not None and float(t["warn"]) >= float(t["crit"])]
+    unreasoned_win = [w for w in windows if int(w.get("enabled") or 0) == 1 and not (w.get("reason") or "").strip()]
+    unlinked_supps = [x for x in supps if x.get("window_id") is None and not (x.get("reason") or "").strip()]
+    findings = []
+    for t in invalid_thresh[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "inverted_monitoring_threshold",
+            "threshold_id": t.get("id"),
+            "detail": f"Monitoring threshold #{t.get('id')} ({t.get('metric')}) has warn ({t.get('warn')}) >= crit ({t.get('crit')}).",
+        })
+    for w in unreasoned_win[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "unreasoned_maintenance_window",
+            "window_id": w.get("id"),
+            "detail": f"Enabled maintenance window #{w.get('id')} ('{w.get('name') or 'window'}') has no justification reason.",
+        })
+    for x in unlinked_supps[:top_n]:
+        findings.append({
+            "severity": "medium",
+            "category": "unjustified_alert_suppression",
+            "suppression_id": x.get("id"),
+            "detail": f"Alert suppression #{x.get('id')} ({x.get('kind')}/{x.get('severity')}) has no linked maintenance window or reason.",
+        })
+    for t in disabled_thresh[:top_n]:
+        findings.append({
+            "severity": "low",
+            "category": "disabled_monitoring_threshold",
+            "threshold_id": t.get("id"),
+            "detail": f"Monitoring threshold #{t.get('id')} ({t.get('metric')}) is disabled.",
+        })
+    score = 100
+    score -= min(35, len(invalid_thresh) * 15)
+    score -= min(25, len(unreasoned_win) * 10)
+    score -= min(25, len(unlinked_supps) * 10)
+    score -= min(15, len(disabled_thresh) * 5)
+    score = max(0, score)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.compliance.monitoring_suppression_hygiene.v1",
+        "generated_at": now_dt.isoformat(),
+        "score": score,
+        "grade": grade,
+        "summary": {
+            "total_thresholds": len(thresh),
+            "disabled_thresholds": len(disabled_thresh),
+            "invalid_thresholds": len(invalid_thresh),
+            "unreasoned_maint_windows": len(unreasoned_win),
+            "unjustified_suppressions": len(unlinked_supps),
+        },
+        "findings": findings[:top_n],
+        "findings_count": len(findings),
+    }
+
+
+@router.get("/api/v1/compliance/monitoring-suppression-hygiene-audit")
+def api_monitoring_suppression_hygiene_audit(request: Request, top_n: int = 25, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_monitoring_suppression_hygiene(top_n=max(1, min(int(top_n), 200)))
+    if (format or "").lower() == "md":
+        sm = data["summary"]
+        lines = [
+            f"# Server Monitoring Thresholds, Maintenance & Suppression Hygiene ({data['grade']} / {data['score']})",
+            f"- Thresholds: {sm['total_thresholds']} (disabled {sm['disabled_thresholds']}, inverted {sm['invalid_thresholds']}) | Unreasoned Maint Windows: {sm['unreasoned_maint_windows']} | Unjustified Suppressions: {sm['unjustified_suppressions']}",
+        ]
+        for f in data["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return JSONResponse(data)

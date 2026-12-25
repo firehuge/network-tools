@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 9.2.0-beta.1 (2026-12-25)
+- **Database Wire TLS, Kafka mTLS, CI/CD Ephemeral Runner Egress & Print/MFP VLAN Isolation Suite (`v910-fw-db-kafka-cicd-mfp-suite`):** Added 4 enterprise network/workload isolation auditors (`fw_database_wire_tls_private_subnet_auditor`, `fw_kafka_event_bus_mtls_network_isolation_auditor`, `fw_cicd_runner_ephemeral_egress_firewall_auditor`, `fw_enterprise_print_mfp_iot_vlan_isolation_auditor`).
+
 ## 9.1.0-beta.1 (2026-12-25)
 - **Section 508 / WCAG 2.2 AA & VPAT 2.5 Accessibility Procurement Auditor (`v880-section508-vpat-accessibility-audit`):** Added `GET /api/v1/contracts/section508-vpat-accessibility-audit` (+ `?format=md`), `k_section508_vpat_products`, and seeded demo data.
 - **Multi-Cloud Parity, Tier-0 AD Perimeter, Immutable Backup Cyber-Vault & CNSA 2.0 Quantum-Safe Suite (`v900-fw-milestone-900-mega-suite`):** Added 4 enterprise network/security auditors (`fw_multi_cloud_firewall_policy_parity_auditor`, `fw_active_directory_ldaps_kerberos_perimeter_auditor`, `fw_backup_immutable_airgap_network_vault_auditor`, `fw_quantum_safe_bgp_macsec_ipsec_roadmap_auditor`).

@@ -1092,3 +1092,83 @@ def api_gcp_posture_runs(request: Request):
 def api_gcp_posture_findings(request: Request):
     tok = ten.api_auth(request, "compliance:read")
     return _api_findings("gcp", request, tok)
+
+
+# ── Pillar 97: Multi-Cloud CSPM Posture & Finding Remediation Auditor ─────────
+
+def audit_multicloud_posture_hygiene(*, top_n: int = 25) -> dict:
+    """Audit cloud_posture_runs and cloud_posture_findings across AWS/Azure/GCP for failed runs, critical/high findings, and stale >14d scans."""
+    from datetime import datetime, timezone, timedelta
+    from ..db import q
+    now_dt = datetime.now(timezone.utc)
+    stale_cut = (now_dt - timedelta(days=14)).isoformat()
+    try:
+        runs = [dict(r) for r in q("SELECT id, provider, scope_id, status, critical_failed, high_failed, error, finished_at FROM cloud_posture_runs ORDER BY id DESC LIMIT 500")]
+    except Exception:
+        runs = []
+    try:
+        findings_rows = [dict(r) for r in q("SELECT id, provider, service, check_id, title, resource_id, status, severity FROM cloud_posture_findings WHERE lower(status)='fail' AND lower(severity) IN ('critical','high') ORDER BY id DESC LIMIT 500")]
+    except Exception:
+        findings_rows = []
+    failed_runs = [r for r in runs if (r.get("status") or "").lower() in ("failed", "error") or bool((r.get("error") or "").strip())]
+    latest_ts = (runs[0].get("finished_at") or "") if runs else ""
+    stale_scan = bool(runs and latest_ts and latest_ts < stale_cut)
+    findings = []
+    for f in findings_rows[:top_n]:
+        findings.append({
+            "severity": (f.get("severity") or "high").lower(),
+            "category": "multicloud_posture_high_critical_finding",
+            "check_id": f.get("check_id"),
+            "detail": f"{(f.get('provider') or 'cloud').upper()} {f.get('service')} check {f.get('check_id')} failed on {f.get('resource_id')}: {f.get('title')}.",
+        })
+    for r in failed_runs[:top_n]:
+        findings.append({
+            "severity": "high",
+            "category": "multicloud_posture_run_error",
+            "run_id": r.get("id"),
+            "detail": f"Multi-cloud posture run #{r.get('id')} ({r.get('provider')}) failed: {r.get('error') or r.get('status')}.",
+        })
+    if stale_scan:
+        findings.append({
+            "severity": "medium",
+            "category": "stale_multicloud_posture_scan",
+            "detail": f"Latest multi-cloud CSPM scan ({latest_ts}) is older than 14 days.",
+        })
+    score = 100
+    score -= min(45, len(findings_rows) * 10)
+    score -= min(35, len(failed_runs) * 15)
+    score -= 20 if stale_scan else 0
+    score = max(0, score)
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+    return {
+        "schema": "mmit.compliance.multicloud_posture_hygiene.v1",
+        "generated_at": now_dt.isoformat(),
+        "score": score,
+        "grade": grade,
+        "summary": {
+            "total_runs": len(runs),
+            "failed_runs": len(failed_runs),
+            "open_high_critical_findings": len(findings_rows),
+            "stale_scan": stale_scan,
+        },
+        "findings": findings[:top_n],
+        "findings_count": len(findings),
+    }
+
+
+@router.get("/api/v1/compliance/multicloud-posture-hygiene-audit")
+def api_multicloud_posture_hygiene_audit(request: Request, top_n: int = 25, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_multicloud_posture_hygiene(top_n=max(1, min(int(top_n), 200)))
+    if (format or "").lower() == "md":
+        sm = data["summary"]
+        lines = [
+            f"# Multi-Cloud CSPM Posture & Finding Remediation ({data['grade']} / {data['score']})",
+            f"- Runs: {sm['total_runs']} (failed {sm['failed_runs']}) | Open High/Crit Findings: {sm['open_high_critical_findings']} | Stale (>14d): {sm['stale_scan']}",
+        ]
+        for f in data["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] {f['detail']}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/markdown")
+    return JSONResponse(data)

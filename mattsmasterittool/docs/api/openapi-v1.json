@@ -13860,6 +13860,92 @@
         ]
       }
     },
+    "/api/v1/compliance/aws-posture-hygiene-audit": {
+      "get": {
+        "operationId": "getAwsPostureHygieneAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "top_n",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "AWS cloud security posture & account compliance auditor (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/backup-job-health-audit": {
       "get": {
         "operationId": "getBackupJobHealthAudit",
@@ -20699,6 +20785,92 @@
         ]
       }
     },
+    "/api/v1/compliance/evidence-package-custody-audit": {
+      "get": {
+        "operationId": "getEvidencePackageCustodyAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "top_n",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Signed compliance evidence package & chain-of-custody auditor (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/evidence-vault-custody-audit": {
       "get": {
         "operationId": "auditEvidenceVaultCustody",
@@ -21987,6 +22159,92 @@
         ]
       }
     },
+    "/api/v1/compliance/integrations-hub-health-audit": {
+      "get": {
+        "operationId": "getIntegrationsHubHealthAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "top_n",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Enterprise integrations hub health & connectivity auditor (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/ir-runbook-readiness-audit": {
       "get": {
         "operationId": "auditIrRunbookReadiness",
@@ -22838,6 +23096,178 @@
           }
         ],
         "summary": "Audit Watched Critical Services, Alert Routing, Maintenance Windows & Backup RPO Resilience (NIST SI-4/AU-6/CA-7/CP-9, SOC 2 CC7.2/A1.2, ISO 27001)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/monitoring-suppression-hygiene-audit": {
+      "get": {
+        "operationId": "getMonitoringSuppressionHygieneAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "top_n",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Server monitoring thresholds, maintenance & suppression hygiene auditor (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/multicloud-posture-hygiene-audit": {
+      "get": {
+        "operationId": "getMulticloudPostureHygieneAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "top_n",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Multi-cloud CSPM posture & finding remediation auditor (JSON or Markdown)",
         "tags": [
           "Compliance"
         ]
@@ -58825,6 +59255,113 @@
         ]
       }
     },
+    "/api/v1/network/cicd-runner-egress-firewall/audit": {
+      "post": {
+        "description": "Evaluates CI/CD runner supply-chain egress posture against SLSA Level 3 and NIST SSDF SP 800-218.",
+        "operationId": "auditCicdRunnerEgressFirewall",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "ci_platform": {
+                      "description": "CI/CD platform (GitHub Actions, GitLab, Jenkins)",
+                      "type": "string"
+                    },
+                    "egress_fqdn_allowlist": {
+                      "description": "Default-deny egress with explicit package-registry FQDN allowlist",
+                      "type": "boolean"
+                    },
+                    "ephemeral_isolated_vpc": {
+                      "description": "Runners are ephemeral single-job VMs in isolated VPC",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified CI/CD runner network findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "per_job_egress_logged": {
+                      "description": "DNS and TLS SNI egress logged per CI job to SIEM",
+                      "type": "boolean"
+                    },
+                    "pr_prod_lateral_blocked": {
+                      "description": "Untrusted PR runners blocked from prod networks and secrets vaults",
+                      "type": "boolean"
+                    },
+                    "private_signing_hsm": {
+                      "description": "Artifact-signing HSM/KMS reachable only via PrivateLink",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "runner_pool": {
+                      "description": "CI/CD build runner pool name",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit CI/CD build runners for ephemeral VPC isolation, FQDN egress allowlists, PR lateral block & PrivateLink HSM",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/ciso-scorecard/audit": {
       "post": {
         "description": "Runs NIST SP 800-207 segmentation, FIPS 140-3 IPsec, CISA BOD 23-02 NAT exposure, TCAM object hygiene, NIST SP 800-34 HA/DR readiness, and OMB M-21-31 SIEM logging in one executive rollup.",
@@ -60023,6 +60560,113 @@
           }
         ],
         "summary": "Audit Cross-Domain Solution (CDS), Unidirectional Data Diode & Air-Gap transfer configs against NSA RTB & NIST SC-7",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/db-wire-tls-private-subnet/audit": {
+      "post": {
+        "description": "Evaluates database network perimeter hardening against PCI-DSS 4.0 Req 1.3/4.2 and NIST SC-7/SC-8.",
+        "operationId": "auditDbWireTlsPrivateSubnet",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "app_tier_sg_only": {
+                      "description": "Ingress restricted to explicit app-tier SG/VLAN (no user LAN)",
+                      "type": "boolean"
+                    },
+                    "conn_audit_to_siem": {
+                      "description": "Database firewall connection and auth logs streamed to SIEM",
+                      "type": "boolean"
+                    },
+                    "db_cluster": {
+                      "description": "Database cluster or tier name",
+                      "type": "string"
+                    },
+                    "dba_jit_bastion_only": {
+                      "description": "DBA administrative access strictly via JIT PAM bastion",
+                      "type": "boolean"
+                    },
+                    "engine": {
+                      "description": "Database engine (Postgres, Oracle, SQL Server, RDS)",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "Identified database network perimeter findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "private_subnet_only": {
+                      "description": "Deployed in private subnet with zero public IP exposure",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "wire_tls_enforced": {
+                      "description": "TLS 1.2+/mTLS strictly enforced on database wire protocol",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit database perimeters for private-subnet isolation, wire TLS 1.2+/mTLS, app-tier SG & JIT PAM bastion",
         "tags": [
           "Firewall"
         ]
@@ -67521,6 +68165,113 @@
         ]
       }
     },
+    "/api/v1/network/kafka-event-bus-mtls-isolation/audit": {
+      "post": {
+        "description": "Evaluates event-streaming broker network isolation against NIST SC-8 and SOC 2 CC6.6.",
+        "operationId": "auditKafkaEventBusMtlsIsolation",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "broker_cluster": {
+                      "description": "Event-streaming broker cluster name",
+                      "type": "string"
+                    },
+                    "controller_ports_isolated": {
+                      "description": "KRaft/ZooKeeper controller ports isolated from client VLANs",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified event-bus network findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "mtls_sasl_enforced": {
+                      "description": "Broker enforces mTLS or SASL/SCRAM-SHA-512 over TLS",
+                      "type": "boolean"
+                    },
+                    "plaintext_listener_disabled": {
+                      "description": "Cleartext PLAINTEXT broker listener disabled",
+                      "type": "boolean"
+                    },
+                    "platform": {
+                      "description": "Streaming platform (MSK, Confluent, RabbitMQ, Event Hubs)",
+                      "type": "string"
+                    },
+                    "privatelink_federation_only": {
+                      "description": "Cross-VPC/partner streaming uses PrivateLink (no public IP)",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "topic_acl_least_priv": {
+                      "description": "Default-deny topic ACLs and audit logging enabled",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Kafka/event-bus clusters for disabled PLAINTEXT, mTLS/SASL-SHA512, controller isolation & PrivateLink",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/l2-nac/audit": {
       "post": {
         "description": "Audits 802.1X/RADIUS NAC, DHCP Snooping, Dynamic ARP Inspection, STP BPDU/Root Guard, native VLAN 1 isolation, and port-security/storm-control across 5 switch/firewall vendors.",
@@ -72256,6 +73007,113 @@
           }
         ],
         "summary": "Audit post-quantum hybrid TLS 1.3 (ML-KEM) & IPsec IKEv2 (RFC 8784/9370) perimeter readiness against CNSA 2.0",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/print-mfp-vlan-isolation/audit": {
+      "post": {
+        "description": "Evaluates enterprise print and MFP VLAN isolation against CISA Print Hardening and NIST SC-7.",
+        "operationId": "auditPrintMfpVlanIsolation",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "findings": {
+                      "description": "Identified print/MFP network findings",
+                      "type": "string"
+                    },
+                    "floor_jack_8021x_locked": {
+                      "description": "MFP floor jacks enforce 802.1X/MACsec port authentication",
+                      "type": "boolean"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "ipps_tls_only": {
+                      "description": "Encrypted IPPS enforced (cleartext RAW/9100 & LPD/515 blocked)",
+                      "type": "boolean"
+                    },
+                    "isolated_no_internet_vlan": {
+                      "description": "Dedicated Print VLAN with zero internet or lateral routing",
+                      "type": "boolean"
+                    },
+                    "mfp_count": {
+                      "description": "Number of networked MFPs/printers in zone",
+                      "type": "integer"
+                    },
+                    "print_zone": {
+                      "description": "Office or campus print/MFP VLAN name",
+                      "type": "string"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "scan_smbv1_ldap_clear_off": {
+                      "description": "Cleartext LDAP/389 & SMBv1 scan-to-folder disabled",
+                      "type": "boolean"
+                    },
+                    "spooler_rpc_restricted": {
+                      "description": "Print-spooler RPC restricted to dedicated print server only",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit enterprise print/MFP VLANs for zero internet, IPPS TLS, no LDAP/SMBv1 scan-to-folder & 802.1X jacks",
         "tags": [
           "Firewall"
         ]
