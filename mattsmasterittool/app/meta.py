@@ -4,7 +4,7 @@ import os, time, uuid
 from pathlib import Path
 
 APP_NAME = "Matt's Master IT Tool (MMIT)"
-APP_VERSION = "21.6.0-beta.1"
+APP_VERSION = "21.7.0-beta.1"
 RELEASE_CHANNEL = "Public Beta"
 LATEST_URL = "https://github.com/firehuge/network-tools/tree/main/mattsmasterittool"
 SCHEMA_VERSION = "2026.11.10-release"

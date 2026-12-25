@@ -3140,6 +3140,33 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("server_stv_snapshots", "Server STIG Evidence Snapshot Provenance Audit", "Governance & Risk", "/api/v1/compliance/server-stv-snapshots-audit", lambda: audit_server_stv_snapshots()),
         ("server_team_members", "Server Team Membership Role & Timestamp Audit", "Identity & Access", "/api/v1/compliance/server-team-members-audit", lambda: audit_server_team_members()),
         ("server_teaming", "Server GovCon Teaming Agreement & Exclusion Audit", "GovCon & Federal", "/api/v1/compliance/server-teaming-audit", lambda: audit_server_teaming()),
+        ("server_teams", "Server Operational Team Leadership & Active Status Audit", "Identity & Access", "/api/v1/compliance/server-teams-audit", lambda: audit_server_teams()),
+        ("server_threat_intel_providers", "Server Threat Intelligence Provider Key & Freshness Audit", "Threat & Detection", "/api/v1/compliance/server-threat-intel-providers-audit", lambda: audit_server_threat_intel_providers()),
+        ("server_ticket_attachments", "Server Ticket Attachment Size & Attribution Audit", "Infrastructure & Operations", "/api/v1/compliance/server-ticket-attachments-audit", lambda: audit_server_ticket_attachments()),
+        ("server_ticket_changes", "Server Ticket-to-Change Linkage Integrity Audit", "Infrastructure & Operations", "/api/v1/compliance/server-ticket-changes-audit", lambda: audit_server_ticket_changes()),
+        ("server_ticket_findings", "Server Ticket-to-Finding Remediation Linkage Audit", "Vulnerability & Patch", "/api/v1/compliance/server-ticket-findings-audit", lambda: audit_server_ticket_findings()),
+        ("server_topo_links", "Server Network Topology Link Discovery Audit", "Infrastructure & Operations", "/api/v1/compliance/server-topo-links-audit", lambda: audit_server_topo_links()),
+        ("server_topo_raw", "Server Topology Raw Collector Error Audit", "Infrastructure & Operations", "/api/v1/compliance/server-topo-raw-audit", lambda: audit_server_topo_raw()),
+        ("server_topo_src", "Server Multi-Source Topology Ingestion Audit", "Infrastructure & Operations", "/api/v1/compliance/server-topo-src-audit", lambda: audit_server_topo_src()),
+        ("server_ts_entries", "Server DCAA Timekeeping Entry Validity Audit", "GovCon & Federal", "/api/v1/compliance/server-ts-entries-audit", lambda: audit_server_ts_entries()),
+        ("server_ts_events", "Server DCAA Timekeeping Audit Trail Event Audit", "GovCon & Federal", "/api/v1/compliance/server-ts-events-audit", lambda: audit_server_ts_events()),
+        ("server_ts_sheets", "Server DCAA Timesheet Certification & Approval Audit", "GovCon & Federal", "/api/v1/compliance/server-ts-sheets-audit", lambda: audit_server_ts_sheets()),
+        ("server_ui_prefs", "Server User Interface Preference Hygiene Audit", "Governance & Risk", "/api/v1/compliance/server-ui-prefs-audit", lambda: audit_server_ui_prefs()),
+        ("server_vendor_case_diag", "Server Vendor Support Diagnostic Bundle Hash Audit", "Supply Chain & SBOM", "/api/v1/compliance/server-vendor-case-diag-audit", lambda: audit_server_vendor_case_diag()),
+        ("server_vendor_reviews", "Server Vendor Performance Review & SLA Audit", "Supply Chain & SBOM", "/api/v1/compliance/server-vendor-reviews-audit", lambda: audit_server_vendor_reviews()),
+        ("server_vrisk", "Server Vendor Risk Assessment & Cert Expiry Audit", "Supply Chain & SBOM", "/api/v1/compliance/server-vrisk-audit", lambda: audit_server_vrisk()),
+        ("server_vrisk_alerted", "Server Vendor Risk Alert Ledger Audit", "Supply Chain & SBOM", "/api/v1/compliance/server-vrisk-alerted-audit", lambda: audit_server_vrisk_alerted()),
+        ("server_vrisk_org", "Server Multi-Tenant Vendor Risk Assessment Audit", "Supply Chain & SBOM", "/api/v1/compliance/server-vrisk-org-audit", lambda: audit_server_vrisk_org()),
+        ("server_vs_creds", "Server Vulnerability Scanner Credential Encryption Audit", "Vulnerability & Patch", "/api/v1/compliance/server-vs-creds-audit", lambda: audit_server_vs_creds()),
+        ("server_vs_epss", "Server Vulnerability EPSS Exploit Probability Audit", "Vulnerability & Patch", "/api/v1/compliance/server-vs-epss-audit", lambda: audit_server_vs_epss()),
+        ("server_vs_feed", "Server Vulnerability Advisory Feed Completeness Audit", "Vulnerability & Patch", "/api/v1/compliance/server-vs-feed-audit", lambda: audit_server_vs_feed()),
+        ("server_vs_osvcache", "Server OSV Vulnerability Cache Freshness Audit", "Vulnerability & Patch", "/api/v1/compliance/server-vs-osvcache-audit", lambda: audit_server_vs_osvcache()),
+        ("server_vs_pkgs", "Server Vulnerability Scanner Package Inventory Audit", "Vulnerability & Patch", "/api/v1/compliance/server-vs-pkgs-audit", lambda: audit_server_vs_pkgs()),
+        ("server_vs_rules", "Server Vulnerability Detection Rule Integrity Audit", "Vulnerability & Patch", "/api/v1/compliance/server-vs-rules-audit", lambda: audit_server_vs_rules()),
+        ("server_war_room_events", "Server Incident War Room Timeline Attribution Audit", "Infrastructure & Operations", "/api/v1/compliance/server-war-room-events-audit", lambda: audit_server_war_room_events()),
+        ("server_webauthn_challenges", "Server WebAuthn Challenge Expiry Integrity Audit", "Identity & Access", "/api/v1/compliance/server-webauthn-challenges-audit", lambda: audit_server_webauthn_challenges()),
+        ("server_webauthn_creds", "Server WebAuthn FIDO2 Credential & Clone Audit", "Identity & Access", "/api/v1/compliance/server-webauthn-creds-audit", lambda: audit_server_webauthn_creds()),
+        ("server_webauthn_handles", "Server WebAuthn User Handle Integrity Audit", "Identity & Access", "/api/v1/compliance/server-webauthn-handles-audit", lambda: audit_server_webauthn_handles()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -28481,3 +28508,568 @@ async def api_server_teaming_audit(request: Request, format: str = "json"):
     if format == "md":
         return PlainTextResponse(_render_core_ops_md("Server GovCon Teaming Agreement & Exclusion Audit", data), media_type="text/markdown")
     return JSONResponse(data)
+
+def _mk_p747(pillar: str, total_key: str, total: int, findings: list) -> dict:
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": pillar,
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {total_key: total, "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+def audit_server_teams() -> dict:
+    """Pillar 721: Audit teams for active teams missing a lead_person_id or blank name."""
+    rows = _q580("SELECT id, name, lead_person_id, active FROM teams")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        if not (r.get("name") or "").strip():
+            findings.append({"severity": "high", "code": "TEAM_BLANK_NAME", "resource": f"team:{rid}", "detail": f"Team {rid} has blank name."})
+        if r.get("active") and not r.get("lead_person_id"):
+            findings.append({"severity": "medium", "code": "TEAM_NO_LEAD", "resource": f"team:{rid}", "detail": f"Active team {rid} has no lead_person_id."})
+    return _mk_p747("server_teams", "total_teams", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-teams-audit")
+async def api_server_teams_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_teams()
+    return PlainTextResponse(_render_core_ops_md("Server Operational Team Leadership & Active Status Audit", data), media_type="text/markdown") if format == "md" else JSONResponse(data)
+
+
+def audit_server_threat_intel_providers() -> dict:
+    """Pillar 722: Audit threat_intel_providers for enabled providers missing encrypted API key or invalid max_age_days."""
+    rows = _q580("SELECT id, provider, enabled, api_key_enc, max_age_days FROM threat_intel_providers")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        if r.get("enabled") and not (r.get("api_key_enc") or "").strip():
+            findings.append({"severity": "high", "code": "TI_PROVIDER_NO_KEY", "resource": f"ti_prov:{rid}", "detail": f"Enabled threat intel provider {rid} ({r.get('provider')}) has no api_key_enc."})
+        if (r.get("max_age_days") or 0) <= 0 or (r.get("max_age_days") or 0) > 365:
+            findings.append({"severity": "medium", "code": "TI_PROVIDER_BAD_MAX_AGE", "resource": f"ti_prov:{rid}", "detail": f"Threat intel provider {rid} has out-of-range max_age_days={r.get('max_age_days')}."})
+    return _mk_p747("server_threat_intel_providers", "total_providers", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-threat-intel-providers-audit")
+async def api_server_threat_intel_providers_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_threat_intel_providers()
+    return PlainTextResponse(_render_core_ops_md("Server Threat Intelligence Provider Key & Freshness Audit", data), media_type="text/markdown") if format == "md" else JSONResponse(data)
+
+
+def audit_server_ticket_attachments() -> dict:
+    """Pillar 723: Audit ticket_attachments for oversized/negative size or missing uploader."""
+    rows = _q580("SELECT id, fname, size, who FROM ticket_attachments")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        sz = r.get("size") or 0
+        if sz <= 0 or sz > 52428800:
+            findings.append({"severity": "high", "code": "TICKET_ATTACH_BAD_SIZE", "resource": f"tkt_att:{rid}", "detail": f"Ticket attachment {rid} has invalid size {sz}."})
+        if not (r.get("who") or "").strip():
+            findings.append({"severity": "medium", "code": "TICKET_ATTACH_NO_ACTOR", "resource": f"tkt_att:{rid}", "detail": f"Ticket attachment {rid} is missing uploader (who)."})
+    return _mk_p747("server_ticket_attachments", "total_attachments", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ticket-attachments-audit")
+async def api_server_ticket_attachments_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ticket_attachments()
+    return PlainTextResponse(_render_core_ops_md("Server Ticket Attachment Size & Attribution Audit", data), media_type="text/markdown") if format == "md" else JSONResponse(data)
+
+
+def audit_server_ticket_changes() -> dict:
+    """Pillar 724: Audit ticket_changes for non-positive ticket_id or change_id."""
+    rows = _q580("SELECT ticket_id, change_id FROM ticket_changes")
+    findings = []
+    for r in rows:
+        k = f"{r.get('ticket_id')}:{r.get('change_id')}"
+        if (r.get("ticket_id") or 0) <= 0 or (r.get("change_id") or 0) <= 0:
+            findings.append({"severity": "high", "code": "TICKET_CHANGE_INVALID_LINK", "resource": f"tkt_chg:{k}", "detail": f"Ticket-change link '{k}' has non-positive ID."})
+    return _mk_p747("server_ticket_changes", "total_links", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ticket-changes-audit")
+async def api_server_ticket_changes_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ticket_changes()
+    return PlainTextResponse(_render_core_ops_md("Server Ticket-to-Change Linkage Integrity Audit", data), media_type="text/markdown") if format == "md" else JSONResponse(data)
+
+
+def audit_server_ticket_findings() -> dict:
+    """Pillar 725: Audit ticket_findings for invalid IDs or missing actor/timestamp."""
+    rows = _q580("SELECT ticket_id, finding_id, who, ts FROM ticket_findings")
+    findings = []
+    for r in rows:
+        k = f"{r.get('ticket_id')}:{r.get('finding_id')}"
+        if (r.get("ticket_id") or 0) <= 0 or (r.get("finding_id") or 0) <= 0:
+            findings.append({"severity": "high", "code": "TICKET_FINDING_INVALID_ID", "resource": f"tkt_find:{k}", "detail": f"Ticket-finding link '{k}' has non-positive ID."})
+        if not (r.get("who") or "").strip() or not (r.get("ts") or "").strip():
+            findings.append({"severity": "medium", "code": "TICKET_FINDING_NO_ATTRIBUTION", "resource": f"tkt_find:{k}", "detail": f"Ticket-finding link '{k}' is missing who or ts."})
+    return _mk_p747("server_ticket_findings", "total_links", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ticket-findings-audit")
+async def api_server_ticket_findings_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ticket_findings()
+    return PlainTextResponse(_render_core_ops_md("Server Ticket-to-Finding Remediation Linkage Audit", data), media_type="text/markdown") if format == "md" else JSONResponse(data)
+
+
+def audit_server_topo_links() -> dict:
+    """Pillar 726: Audit topo_links for self-links or missing protocol/seen metadata."""
+    rows = _q580("SELECT id, a_asset, b_asset, proto, seen FROM topo_links")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        if r.get("a_asset") and r.get("a_asset") == r.get("b_asset"):
+            findings.append({"severity": "high", "code": "TOPO_LINK_SELF_LOOP", "resource": f"topo_link:{rid}", "detail": f"Topology link {rid} loops asset {r.get('a_asset')} to itself."})
+        if not (r.get("proto") or "").strip() or not (r.get("seen") or "").strip():
+            findings.append({"severity": "medium", "code": "TOPO_LINK_INCOMPLETE", "resource": f"topo_link:{rid}", "detail": f"Topology link {rid} is missing proto or seen timestamp."})
+    return _mk_p747("server_topo_links", "total_links", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-topo-links-audit")
+async def api_server_topo_links_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_topo_links()
+    return PlainTextResponse(_render_core_ops_md("Server Network Topology Link Discovery Audit", data), media_type="text/markdown") if format == "md" else JSONResponse(data)
+
+
+def audit_server_topo_raw() -> dict:
+    """Pillar 727: Audit topo_raw for collector errors or missing timestamp."""
+    rows = _q580("SELECT asset_id, ts, source, error FROM topo_raw")
+    findings = []
+    for r in rows:
+        aid = r.get("asset_id")
+        if (r.get("error") or "").strip():
+            findings.append({"severity": "high", "code": "TOPO_RAW_ERROR", "resource": f"topo_raw:{aid}", "detail": f"Topology raw collector for asset {aid} recorded an error."})
+        if not (r.get("ts") or "").strip():
+            findings.append({"severity": "medium", "code": "TOPO_RAW_NO_TS", "resource": f"topo_raw:{aid}", "detail": f"Topology raw record for asset {aid} has no timestamp."})
+    return _mk_p747("server_topo_raw", "total_records", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-topo-raw-audit")
+async def api_server_topo_raw_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_topo_raw()
+    return PlainTextResponse(_render_core_ops_md("Server Topology Raw Collector Error Audit", data), media_type="text/markdown") if format == "md" else JSONResponse(data)
+
+
+def audit_server_topo_src() -> dict:
+    """Pillar 728: Audit topo_src for ingestion errors or missing timestamps."""
+    rows = _q580("SELECT asset_id, source, ts, error FROM topo_src")
+    findings = []
+    for r in rows:
+        k = f"{r.get('asset_id')}:{r.get('source')}"
+        if (r.get("error") or "").strip():
+            findings.append({"severity": "high", "code": "TOPO_SRC_ERROR", "resource": f"topo_src:{k}", "detail": f"Topology source '{k}' recorded an ingestion error."})
+        if not (r.get("ts") or "").strip():
+            findings.append({"severity": "medium", "code": "TOPO_SRC_NO_TS", "resource": f"topo_src:{k}", "detail": f"Topology source '{k}' has no timestamp."})
+    return _mk_p747("server_topo_src", "total_sources", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-topo-src-audit")
+async def api_server_topo_src_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_topo_src()
+    return PlainTextResponse(_render_core_ops_md("Server Multi-Source Topology Ingestion Audit", data), media_type="text/markdown") if format == "md" else JSONResponse(data)
+
+
+def audit_server_ts_entries() -> dict:
+    """Pillar 729: Audit ts_entries for out-of-bounds daily hours (>24) or unreasoned reversals."""
+    rows = _q580("SELECT id, username, hours, reverses_id, reason FROM ts_entries")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        hrs = r.get("hours") or 0
+        if abs(hrs) > 24:
+            findings.append({"severity": "high", "code": "TS_ENTRY_EXCESSIVE_HOURS", "resource": f"ts_entry:{rid}", "detail": f"Time entry {rid} has |hours|={abs(hrs)} (>24)."})
+        if r.get("reverses_id") and not (r.get("reason") or "").strip():
+            findings.append({"severity": "high", "code": "TS_ENTRY_REVERSAL_NO_REASON", "resource": f"ts_entry:{rid}", "detail": f"Reversing time entry {rid} is missing DCAA audit reason."})
+    return _mk_p747("server_ts_entries", "total_entries", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ts-entries-audit")
+async def api_server_ts_entries_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ts_entries()
+    return PlainTextResponse(_render_core_ops_md("Server DCAA Timekeeping Entry Validity Audit", data), media_type="text/markdown") if format == "md" else JSONResponse(data)
+
+
+def audit_server_ts_events() -> dict:
+    """Pillar 730: Audit ts_events for missing actor or blank event kind."""
+    rows = _q580("SELECT id, kind, who, ts FROM ts_events")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        if not (r.get("kind") or "").strip() or not (r.get("who") or "").strip():
+            findings.append({"severity": "high", "code": "TS_EVENT_INCOMPLETE", "resource": f"ts_evt:{rid}", "detail": f"Timekeeping audit event {rid} is missing kind or actor (who)."})
+    return _mk_p747("server_ts_events", "total_events", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ts-events-audit")
+async def api_server_ts_events_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ts_events()
+    return PlainTextResponse(_render_core_ops_md("Server DCAA Timekeeping Audit Trail Event Audit", data), media_type="text/markdown") if format == "md" else JSONResponse(data)
+
+
+def audit_server_ts_sheets() -> dict:
+    """Pillar 731: Audit ts_sheets for approved sheets missing approver or e-sign certification."""
+    rows = _q580("SELECT id, username, status, certified_esign_id, approved_esign_id, approver FROM ts_sheets")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        st = (r.get("status") or "").strip().lower()
+        if st == "approved" and (not (r.get("approver") or "").strip() or not r.get("approved_esign_id")):
+            findings.append({"severity": "high", "code": "TS_SHEET_UNVERIFIED_APPROVAL", "resource": f"ts_sheet:{rid}", "detail": f"Approved timesheet {rid} is missing approver or approved_esign_id."})
+        if st in ("submitted", "approved") and not r.get("certified_esign_id"):
+            findings.append({"severity": "medium", "code": "TS_SHEET_UNCERTIFIED", "resource": f"ts_sheet:{rid}", "detail": f"Timesheet {rid} ({st}) is missing employee certified_esign_id."})
+    return _mk_p747("server_ts_sheets", "total_sheets", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ts-sheets-audit")
+async def api_server_ts_sheets_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ts_sheets()
+    return PlainTextResponse(_render_core_ops_md("Server DCAA Timesheet Certification & Approval Audit", data), media_type="text/markdown") if format == "md" else JSONResponse(data)
+
+
+def audit_server_ui_prefs() -> dict:
+    """Pillar 732: Audit ui_prefs for blank preference keys or missing updated timestamp."""
+    rows = _q580("SELECT username, k, updated FROM ui_prefs")
+    findings = []
+    for r in rows:
+        key = f"{r.get('username')}:{r.get('k')}"
+        if not (r.get("k") or "").strip():
+            findings.append({"severity": "high", "code": "UI_PREF_BLANK_KEY", "resource": f"ui_pref:{key}", "detail": f"UI preference '{key}' has a blank key."})
+        if not (r.get("updated") or "").strip():
+            findings.append({"severity": "medium", "code": "UI_PREF_NO_UPDATED", "resource": f"ui_pref:{key}", "detail": f"UI preference '{key}' is missing updated timestamp."})
+    return _mk_p747("server_ui_prefs", "total_prefs", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-ui-prefs-audit")
+async def api_server_ui_prefs_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ui_prefs()
+    return PlainTextResponse(_render_core_ops_md("Server User Interface Preference Hygiene Audit", data), media_type="text/markdown") if format == "md" else JSONResponse(data)
+
+
+def audit_server_vendor_case_diag() -> dict:
+    """Pillar 733: Audit vendor_case_diag for missing sha256 digest or creator attribution."""
+    rows = _q580("SELECT id, filename, sha256, created_by FROM vendor_case_diag")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        if not (r.get("sha256") or "").strip():
+            findings.append({"severity": "high", "code": "VENDOR_DIAG_NO_SHA256", "resource": f"vdiag:{rid}", "detail": f"Vendor diagnostic bundle {rid} is missing sha256."})
+        if not (r.get("created_by") or "").strip():
+            findings.append({"severity": "medium", "code": "VENDOR_DIAG_NO_CREATOR", "resource": f"vdiag:{rid}", "detail": f"Vendor diagnostic bundle {rid} is missing created_by."})
+    return _mk_p747("server_vendor_case_diag", "total_bundles", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-vendor-case-diag-audit")
+async def api_server_vendor_case_diag_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_vendor_case_diag()
+    return PlainTextResponse(_render_core_ops_md("Server Vendor Support Diagnostic Bundle Hash Audit", data), media_type="text/markdown") if format == "md" else JSONResponse(data)
+
+
+def audit_server_vendor_reviews() -> dict:
+    """Pillar 734: Audit vendor_reviews for missed SLA or low rating (<=2) or missing reviewer."""
+    rows = _q580("SELECT id, vendor_id, rating, sla_met, reviewer FROM vendor_reviews")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        if (r.get("sla_met") or "").strip().lower() in ("no", "false", "0") or (r.get("rating") is not None and r.get("rating") <= 2):
+            findings.append({"severity": "high", "code": "VENDOR_REVIEW_SLA_OR_LOW_RATING", "resource": f"vrev:{rid}", "detail": f"Vendor review {rid} flagged missed SLA or low rating ({r.get('rating')})."})
+        if not (r.get("reviewer") or "").strip():
+            findings.append({"severity": "medium", "code": "VENDOR_REVIEW_NO_REVIEWER", "resource": f"vrev:{rid}", "detail": f"Vendor review {rid} is missing reviewer."})
+    return _mk_p747("server_vendor_reviews", "total_reviews", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-vendor-reviews-audit")
+async def api_server_vendor_reviews_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_vendor_reviews()
+    return PlainTextResponse(_render_core_ops_md("Server Vendor Performance Review & SLA Audit", data), media_type="text/markdown") if format == "md" else JSONResponse(data)
+
+
+def audit_server_vrisk() -> dict:
+    """Pillar 735: Audit vrisk for high-criticality vendors missing last_assessed or next_due."""
+    rows = _q580("SELECT vendor_id, criticality, last_assessed, next_due FROM vrisk")
+    findings = []
+    for r in rows:
+        vid = r.get("vendor_id")
+        if (r.get("criticality") or 0) >= 3 and (not (r.get("last_assessed") or "").strip() or not (r.get("next_due") or "").strip()):
+            findings.append({"severity": "high", "code": "VRISK_CRITICAL_UNASSESSED", "resource": f"vrisk:{vid}", "detail": f"High-criticality vendor {vid} is missing last_assessed or next_due."})
+    return _mk_p747("server_vrisk", "total_vendors", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-vrisk-audit")
+async def api_server_vrisk_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_vrisk()
+    return PlainTextResponse(_render_core_ops_md("Server Vendor Risk Assessment & Cert Expiry Audit", data), media_type="text/markdown") if format == "md" else JSONResponse(data)
+
+
+def audit_server_vrisk_alerted() -> dict:
+    """Pillar 736: Audit vrisk_alerted for blank keys or missing timestamps."""
+    rows = _q580("SELECT k, ts FROM vrisk_alerted")
+    findings = []
+    for r in rows:
+        k = (r.get("k") or "").strip()
+        if not k:
+            findings.append({"severity": "high", "code": "VRISK_ALERT_BLANK_KEY", "resource": "vrisk_alert:blank", "detail": "Vendor risk alert ledger has a blank key."})
+        if not (r.get("ts") or "").strip():
+            findings.append({"severity": "medium", "code": "VRISK_ALERT_NO_TS", "resource": f"vrisk_alert:{k or 'blank'}", "detail": f"Vendor risk alert '{k}' is missing ts."})
+    return _mk_p747("server_vrisk_alerted", "total_alerts", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-vrisk-alerted-audit")
+async def api_server_vrisk_alerted_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_vrisk_alerted()
+    return PlainTextResponse(_render_core_ops_md("Server Vendor Risk Alert Ledger Audit", data), media_type="text/markdown") if format == "md" else JSONResponse(data)
+
+
+def audit_server_vrisk_org() -> dict:
+    """Pillar 737: Audit vrisk_org for high-criticality org vendor profiles missing assessment dates."""
+    rows = _q580("SELECT org_id, vendor_id, criticality, last_assessed, next_due FROM vrisk_org")
+    findings = []
+    for r in rows:
+        k = f"{r.get('org_id')}:{r.get('vendor_id')}"
+        if (r.get("criticality") or 0) >= 3 and (not (r.get("last_assessed") or "").strip() or not (r.get("next_due") or "").strip()):
+            findings.append({"severity": "high", "code": "VRISK_ORG_CRITICAL_UNASSESSED", "resource": f"vrisk_org:{k}", "detail": f"High-criticality tenant vendor '{k}' is missing last_assessed or next_due."})
+    return _mk_p747("server_vrisk_org", "total_org_vendors", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-vrisk-org-audit")
+async def api_server_vrisk_org_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_vrisk_org()
+    return PlainTextResponse(_render_core_ops_md("Server Multi-Tenant Vendor Risk Assessment Audit", data), media_type="text/markdown") if format == "md" else JSONResponse(data)
+
+
+def audit_server_vs_creds() -> dict:
+    """Pillar 738: Audit vs_creds for missing encrypted secret or invalid port."""
+    rows = _q580("SELECT id, name, secret_enc, port FROM vs_creds")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        if not (r.get("secret_enc") or "").strip():
+            findings.append({"severity": "high", "code": "VS_CRED_NO_SECRET", "resource": f"vs_cred:{rid}", "detail": f"Vulnerability scanner credential {rid} has blank secret_enc."})
+        p = r.get("port")
+        if p is not None and (p <= 0 or p > 65535):
+            findings.append({"severity": "medium", "code": "VS_CRED_BAD_PORT", "resource": f"vs_cred:{rid}", "detail": f"Vulnerability scanner credential {rid} has invalid port {p}."})
+    return _mk_p747("server_vs_creds", "total_creds", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-vs-creds-audit")
+async def api_server_vs_creds_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_vs_creds()
+    return PlainTextResponse(_render_core_ops_md("Server Vulnerability Scanner Credential Encryption Audit", data), media_type="text/markdown") if format == "md" else JSONResponse(data)
+
+
+def audit_server_vs_epss() -> dict:
+    """Pillar 739: Audit vs_epss for out-of-range EPSS probabilities (<0 or >1) or missing timestamp."""
+    rows = _q580("SELECT cve, epss, ts FROM vs_epss")
+    findings = []
+    for r in rows:
+        cve = r.get("cve") or "blank"
+        ep = r.get("epss")
+        if ep is None or ep < 0 or ep > 1:
+            findings.append({"severity": "high", "code": "VS_EPSS_OUT_OF_RANGE", "resource": f"epss:{cve}", "detail": f"EPSS record '{cve}' has out-of-range score {ep}."})
+        if not r.get("ts") or r.get("ts") <= 0:
+            findings.append({"severity": "medium", "code": "VS_EPSS_NO_TS", "resource": f"epss:{cve}", "detail": f"EPSS record '{cve}' has invalid timestamp."})
+    return _mk_p747("server_vs_epss", "total_scores", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-vs-epss-audit")
+async def api_server_vs_epss_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_vs_epss()
+    return PlainTextResponse(_render_core_ops_md("Server Vulnerability EPSS Exploit Probability Audit", data), media_type="text/markdown") if format == "md" else JSONResponse(data)
+
+
+def audit_server_vs_feed() -> dict:
+    """Pillar 740: Audit vs_feed for blank vuln_id, ecosystem, or package name."""
+    rows = _q580("SELECT vuln_id, ecosystem, name FROM vs_feed")
+    findings = []
+    for r in rows:
+        vid = (r.get("vuln_id") or "").strip()
+        if not vid or not (r.get("ecosystem") or "").strip() or not (r.get("name") or "").strip():
+            findings.append({"severity": "high", "code": "VS_FEED_INCOMPLETE", "resource": f"vs_feed:{vid or 'blank'}", "detail": f"Vulnerability feed entry '{vid}' is missing vuln_id, ecosystem, or name."})
+    return _mk_p747("server_vs_feed", "total_advisories", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-vs-feed-audit")
+async def api_server_vs_feed_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_vs_feed()
+    return PlainTextResponse(_render_core_ops_md("Server Vulnerability Advisory Feed Completeness Audit", data), media_type="text/markdown") if format == "md" else JSONResponse(data)
+
+
+def audit_server_vs_osvcache() -> dict:
+    """Pillar 741: Audit vs_osvcache for invalid timestamp or blank package identifiers."""
+    rows = _q580("SELECT ecosystem, name, version, ts FROM vs_osvcache")
+    findings = []
+    for r in rows:
+        k = f"{r.get('ecosystem')}:{r.get('name')}@{r.get('version')}"
+        if not (r.get("name") or "").strip() or not r.get("ts") or r.get("ts") <= 0:
+            findings.append({"severity": "high", "code": "VS_OSVCACHE_INVALID", "resource": f"osv:{k}", "detail": f"OSV cache entry '{k}' has blank name or non-positive ts."})
+    return _mk_p747("server_vs_osvcache", "total_cached", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-vs-osvcache-audit")
+async def api_server_vs_osvcache_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_vs_osvcache()
+    return PlainTextResponse(_render_core_ops_md("Server OSV Vulnerability Cache Freshness Audit", data), media_type="text/markdown") if format == "md" else JSONResponse(data)
+
+
+def audit_server_vs_pkgs() -> dict:
+    """Pillar 742: Audit vs_pkgs for blank package name, version, or ecosystem."""
+    rows = _q580("SELECT target_id, name, version, ecosystem FROM vs_pkgs")
+    findings = []
+    for r in rows:
+        k = f"{r.get('target_id')}:{r.get('name')}"
+        if not (r.get("name") or "").strip() or not (r.get("version") or "").strip() or not (r.get("ecosystem") or "").strip():
+            findings.append({"severity": "high", "code": "VS_PKG_INCOMPLETE", "resource": f"vs_pkg:{k}", "detail": f"Scanned package '{k}' is missing name, version, or ecosystem."})
+    return _mk_p747("server_vs_pkgs", "total_packages", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-vs-pkgs-audit")
+async def api_server_vs_pkgs_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_vs_pkgs()
+    return PlainTextResponse(_render_core_ops_md("Server Vulnerability Scanner Package Inventory Audit", data), media_type="text/markdown") if format == "md" else JSONResponse(data)
+
+
+def audit_server_vs_rules() -> dict:
+    """Pillar 743: Audit vs_rules for blank regex/CVE or out-of-range CVSS score."""
+    rows = _q580("SELECT id, product_re, cve, cvss FROM vs_rules")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        if not (r.get("product_re") or "").strip() or not (r.get("cve") or "").strip():
+            findings.append({"severity": "high", "code": "VS_RULE_INCOMPLETE", "resource": f"vs_rule:{rid}", "detail": f"Vulnerability rule {rid} is missing product_re or cve."})
+        cv = r.get("cvss")
+        if cv is not None and (cv < 0 or cv > 10):
+            findings.append({"severity": "medium", "code": "VS_RULE_BAD_CVSS", "resource": f"vs_rule:{rid}", "detail": f"Vulnerability rule {rid} has out-of-range CVSS {cv}."})
+    return _mk_p747("server_vs_rules", "total_rules", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-vs-rules-audit")
+async def api_server_vs_rules_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_vs_rules()
+    return PlainTextResponse(_render_core_ops_md("Server Vulnerability Detection Rule Integrity Audit", data), media_type="text/markdown") if format == "md" else JSONResponse(data)
+
+
+def audit_server_war_room_events() -> dict:
+    """Pillar 744: Audit war_room_events for blank body or missing author."""
+    rows = _q580("SELECT id, ticket_id, author, body FROM war_room_events")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        if not (r.get("body") or "").strip():
+            findings.append({"severity": "high", "code": "WAR_ROOM_BLANK_BODY", "resource": f"war_evt:{rid}", "detail": f"War room event {rid} has a blank body."})
+        if not (r.get("author") or "").strip():
+            findings.append({"severity": "medium", "code": "WAR_ROOM_NO_AUTHOR", "resource": f"war_evt:{rid}", "detail": f"War room event {rid} is missing author attribution."})
+    return _mk_p747("server_war_room_events", "total_events", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-war-room-events-audit")
+async def api_server_war_room_events_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_war_room_events()
+    return PlainTextResponse(_render_core_ops_md("Server Incident War Room Timeline Attribution Audit", data), media_type="text/markdown") if format == "md" else JSONResponse(data)
+
+
+def audit_server_webauthn_challenges() -> dict:
+    """Pillar 745: Audit webauthn_challenges for blank challenge/purpose or non-positive expires_at."""
+    rows = _q580("SELECT challenge, purpose, expires_at FROM webauthn_challenges")
+    findings = []
+    for r in rows:
+        ch = (r.get("challenge") or "")[:12] or "blank"
+        if not (r.get("challenge") or "").strip() or not (r.get("purpose") or "").strip() or (r.get("expires_at") or 0) <= 0:
+            findings.append({"severity": "high", "code": "WEBAUTHN_CHALLENGE_INVALID", "resource": f"wa_ch:{ch}", "detail": f"WebAuthn challenge '{ch}' has blank fields or non-positive expires_at."})
+    return _mk_p747("server_webauthn_challenges", "total_challenges", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-webauthn-challenges-audit")
+async def api_server_webauthn_challenges_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_webauthn_challenges()
+    return PlainTextResponse(_render_core_ops_md("Server WebAuthn Challenge Expiry Integrity Audit", data), media_type="text/markdown") if format == "md" else JSONResponse(data)
+
+
+def audit_server_webauthn_creds() -> dict:
+    """Pillar 746: Audit webauthn_creds for blocked credentials, negative sign_count, or blank public_key."""
+    rows = _q580("SELECT id, user_id, public_key, sign_count, blocked FROM webauthn_creds")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        if not (r.get("public_key") or "").strip() or (r.get("sign_count") or 0) < 0:
+            findings.append({"severity": "high", "code": "WEBAUTHN_CRED_INVALID", "resource": f"wa_cred:{rid}", "detail": f"WebAuthn credential {rid} has blank public_key or negative sign_count."})
+        if r.get("blocked"):
+            findings.append({"severity": "medium", "code": "WEBAUTHN_CRED_BLOCKED", "resource": f"wa_cred:{rid}", "detail": f"WebAuthn credential {rid} is flagged blocked."})
+    return _mk_p747("server_webauthn_creds", "total_creds", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-webauthn-creds-audit")
+async def api_server_webauthn_creds_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_webauthn_creds()
+    return PlainTextResponse(_render_core_ops_md("Server WebAuthn FIDO2 Credential & Clone Audit", data), media_type="text/markdown") if format == "md" else JSONResponse(data)
+
+
+def audit_server_webauthn_handles() -> dict:
+    """Pillar 747: Audit webauthn_handles for blank user handles."""
+    rows = _q580("SELECT user_id, handle FROM webauthn_handles")
+    findings = []
+    for r in rows:
+        uid = r.get("user_id")
+        if not (r.get("handle") or "").strip():
+            findings.append({"severity": "high", "code": "WEBAUTHN_HANDLE_BLANK", "resource": f"wa_handle:{uid}", "detail": f"WebAuthn handle for user {uid} is blank."})
+    return _mk_p747("server_webauthn_handles", "total_handles", len(rows), findings)
+
+
+@router.get("/api/v1/compliance/server-webauthn-handles-audit")
+async def api_server_webauthn_handles_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_webauthn_handles()
+    return PlainTextResponse(_render_core_ops_md("Server WebAuthn User Handle Integrity Audit", data), media_type="text/markdown") if format == "md" else JSONResponse(data)

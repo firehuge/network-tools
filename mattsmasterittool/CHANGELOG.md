@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 21.7.0-beta.1 (2026-12-25) — 100% Server Schema Coverage (747 Server + 100 Network = 847 Combined Posture), SOX 404 ITGC / PCAOB AS 2201 & FWV107A–D
+
+### Highlights
+- **100% Server Schema Coverage Landmark -> 847 Combined Posture (`v2160-server-posture-747p-full-schema`):**
+  - Added the final 27 server posture audit pillars (`721`–`747`), achieving **100% server schema coverage** and **847 combined posture domains & pillars (747 server + 100 network)** with full OpenAPI v1 coverage.
+- **SOX 404 ITGC / PCAOB AS 2201 Change-Management, UAR & SoD Auditor (`v2080-sox404-itgc-pcaob-sod-uar-audit`):**
+  - Added `k_sox_itgc_financial_apps` + `GET /api/v1/contracts/sox404-itgc-pcaob-sod-uar-audit` (`compliance:read`, JSON + Markdown, 7 filters) with demo-seeded `SOX-01`..`SOX-06`.
+- **Enterprise Firewall Suite `FWV107A`–`FWV107D` (`v2170-fw-ikev2frag-bgpnexthop-ospflsa-embryonic-suite`):**
+  - Added IKEv2 NAT-T (RFC 3948) / IKE Fragmentation (RFC 7383) & DPD Guard (`FWV107A`), BGP Next-Hop-Self / Third-Party Next-Hop Validation Guard (`FWV107B`), OSPF ABR Type-3/Type-5 LSA Filter & Max-LSA (RFC 1765) Guard (`FWV107C`), and TCP Embryonic / Half-Open Caps & Slowloris Idle-Timeout Guard (`FWV107D`).
+
 ## 21.6.0-beta.1 (2026-12-25) — 820 Combined Posture (720 Server + 100 Network), Cert Pack v19 + Buyer GTM Refresh & FWV106A–D
 
 ### Highlights

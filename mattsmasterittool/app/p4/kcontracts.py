@@ -647,6 +647,7 @@ def migrate():
         ensure_fedramp_conmon_poam_packages_table()
         c.executescript(PCI_V4_CDE_ENCLAVES_SCHEMA)
         ensure_hipaa_ephi_systems_table()
+        ensure_sox_itgc_financial_apps_table()
         ensure_cmmc_cui_enclaves_table()
         ensure_soc2_type2_reports_table()
         ensure_iso27001_isms_scopes_table()
@@ -44008,5 +44009,355 @@ def api_contracts_cmmc2_nist800171r3_sprs_cui_audit(request: Request):
             render_cmmc2_nist800171r3_sprs_cui_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-cmmc2-nist800171r3-sprs-cui-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+
+# ---------------- v20.80 enterprise SOX 404 ITGC / PCAOB AS 2201 change-management, quarterly user access review (UAR), privileged access and segregation-of-duties (SoD) auditor ----------------
+SOX_ITGC_FINANCIAL_APPS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_sox_itgc_financial_apps (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    app_code TEXT NOT NULL,
+    app_name TEXT NOT NULL,
+    app_tier TEXT NOT NULL,
+    deployment_model TEXT NOT NULL,
+    sod_enforced INTEGER NOT NULL DEFAULT 0,
+    change_approval_ticket_enforced INTEGER NOT NULL DEFAULT 0,
+    terminated_user_24h_revoked INTEGER NOT NULL DEFAULT 0,
+    privileged_session_logged INTEGER NOT NULL DEFAULT 0,
+    open_material_weaknesses INTEGER NOT NULL DEFAULT 0,
+    open_significant_deficiencies INTEGER NOT NULL DEFAULT 0,
+    unapproved_prod_changes INTEGER NOT NULL DEFAULT 0,
+    itgc_key_controls_effective_pct REAL NOT NULL DEFAULT 0.0,
+    last_quarterly_uar_date TEXT,
+    owner_team TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(org_id, app_code)
+);
+"""
+
+
+SOX_ITGC_APP_TIERS = ("erp_general_ledger", "billing_revenue", "payroll_hris", "treasury_banking", "financial_consolidation")
+
+
+SOX_ITGC_DEPLOYMENT_MODELS = ("saas_managed", "cloud_iaas", "on_prem_datacenter", "hybrid_erp")
+
+
+SOX_ITGC_VERDICTS = ("fail", "warn", "pass")
+
+
+SOX_ITGC_EFFECTIVE_FLOOR = 90.0
+
+
+SOX_ITGC_EFFECTIVE_FULL = 98.0
+
+
+SOX_ITGC_UAR_DUE_SOON_DAYS = 80
+
+
+SOX_ITGC_UAR_OVERDUE_DAYS = 95
+
+
+SOX_ITGC_CROSSWALK = [
+    "SOX-SEC-404-ITGC",
+    "PCAOB-AS-2201",
+    "COSO-2013-ICIF",
+    "COBIT-2019-BAI06-CHG",
+    "COBIT-2019-DSS05-IAM",
+    "SEC-ITEM-308-ICFR",
+]
+
+
+def ensure_sox_itgc_financial_apps_table() -> None:
+    """Create k_sox_itgc_financial_apps if missing."""
+    try:
+        with conn() as c:
+            c.executescript(SOX_ITGC_FINANCIAL_APPS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _sox_itgc_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def _sox_itgc_only_filter(v) -> bool:
+    return str(v if v is not None else "").strip().lower() in ("1", "true", "yes")
+
+
+def _sox_itgc_float(v, default: float = 0.0) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def build_sox404_itgc_pcaob_sod_uar_audit(app_tier: str = "", deployment_model: str = "", status: str = "",
+                                         sod_enforced_only=None, material_weakness_only=None,
+                                         unapproved_changes_only=None, org_id=None) -> dict:
+    """Audit SOX Section 404 ITGC and PCAOB AS 2201 financial applications for segregation of duties, change-approval ticketing, 24-hour leaver access revocation, privileged session logging, open material weaknesses and significant deficiencies, unapproved production changes, ITGC key control effectiveness and quarterly user access review freshness."""
+    ensure_sox_itgc_financial_apps_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    tier_filter = str(app_tier or "").strip().lower()
+    if tier_filter not in SOX_ITGC_APP_TIERS:
+        tier_filter = ""
+    deploy_filter = str(deployment_model or "").strip().lower()
+    if deploy_filter not in SOX_ITGC_DEPLOYMENT_MODELS:
+        deploy_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in SOX_ITGC_VERDICTS:
+        status_filter = ""
+    sod_filter = _sox_itgc_only_filter(sod_enforced_only)
+    mw_filter = _sox_itgc_only_filter(material_weakness_only)
+    unapproved_filter = _sox_itgc_only_filter(unapproved_changes_only)
+    org_filter = None if org_id is None or org_id == "" else str(org_id).strip()
+
+    rows = _safe_rows(
+        "SELECT id, org_id, app_code, app_name, app_tier, deployment_model, sod_enforced, "
+        "change_approval_ticket_enforced, terminated_user_24h_revoked, privileged_session_logged, "
+        "open_material_weaknesses, open_significant_deficiencies, unapproved_prod_changes, "
+        "itgc_key_controls_effective_pct, last_quarterly_uar_date, owner_team, notes "
+        "FROM k_sox_itgc_financial_apps ORDER BY app_code, id"
+    )
+
+    apps: list[dict] = []
+    for r in rows:
+        if org_filter is not None and str(r.get("org_id")).strip() != org_filter:
+            continue
+        code = str(r.get("app_code") or "").strip()
+        name = str(r.get("app_name") or "").strip()
+        label = f"{code} {name}".strip()
+        tier = str(r.get("app_tier") or "").strip().lower()
+        deploy = str(r.get("deployment_model") or "").strip().lower()
+        sod = 1 if _bcp_flag(r.get("sod_enforced"), 0) else 0
+        chg = 1 if _bcp_flag(r.get("change_approval_ticket_enforced"), 0) else 0
+        leaver = 1 if _bcp_flag(r.get("terminated_user_24h_revoked"), 0) else 0
+        priv = 1 if _bcp_flag(r.get("privileged_session_logged"), 0) else 0
+        mw = max(0, _ci_int(r.get("open_material_weaknesses"), 0))
+        sd = max(0, _ci_int(r.get("open_significant_deficiencies"), 0))
+        unapproved = max(0, _ci_int(r.get("unapproved_prod_changes"), 0))
+        pct = _sox_itgc_float(r.get("itgc_key_controls_effective_pct"), 0.0)
+
+        uar_raw = str(r.get("last_quarterly_uar_date") or "").strip()
+        uar_d = _vt_date(uar_raw)
+        uar_age = (today - uar_d).days if uar_d is not None else None
+
+        fail_gaps: list[str] = []
+        warn_gaps: list[str] = []
+        details: dict[str, str] = {}
+        if not sod:
+            fail_gaps.append("sod_bypass_detected")
+            details["sod_bypass_detected"] = f"{label}: segregation of duties is not enforced, so a developer can promote to production or a requester can approve their own request"
+        if not chg:
+            fail_gaps.append("change_approval_gate_missing")
+            details["change_approval_gate_missing"] = f"{label}: production changes are not gated by an approved change ticket"
+        if not leaver:
+            fail_gaps.append("leaver_24h_revocation_failed")
+            details["leaver_24h_revocation_failed"] = f"{label}: access for terminated users is not revoked within 24 hours"
+        if not priv:
+            fail_gaps.append("privileged_session_audit_missing")
+            details["privileged_session_audit_missing"] = f"{label}: privileged sessions are not logged"
+        if mw > 0:
+            fail_gaps.append("material_weakness_open")
+            details["material_weakness_open"] = f"{label}: {mw} material weakness(es) remain open"
+        if unapproved > 0:
+            fail_gaps.append("unapproved_prod_change_detected")
+            details["unapproved_prod_change_detected"] = f"{label}: {unapproved} unapproved production change(s) detected"
+        if pct < SOX_ITGC_EFFECTIVE_FLOOR:
+            fail_gaps.append("itgc_effectiveness_critical")
+            details["itgc_effectiveness_critical"] = f"{label}: ITGC key control effectiveness {pct}% is below 90%"
+        elif pct < SOX_ITGC_EFFECTIVE_FULL:
+            warn_gaps.append("itgc_effectiveness_partial")
+            details["itgc_effectiveness_partial"] = f"{label}: ITGC key control effectiveness {pct}% is at least 90% but below 98%"
+        if uar_age is None:
+            fail_gaps.append("quarterly_uar_overdue")
+            details["quarterly_uar_overdue"] = f"{label}: no quarterly user access review date is recorded"
+        elif uar_age > SOX_ITGC_UAR_OVERDUE_DAYS:
+            fail_gaps.append("quarterly_uar_overdue")
+            details["quarterly_uar_overdue"] = f"{label}: last quarterly user access review was {uar_age} day(s) ago, more than 95 days"
+        elif uar_age > SOX_ITGC_UAR_DUE_SOON_DAYS:
+            warn_gaps.append("quarterly_uar_due_soon")
+            details["quarterly_uar_due_soon"] = f"{label}: last quarterly user access review was {uar_age} day(s) ago, more than 80 days"
+        if sd > 0:
+            warn_gaps.append("significant_deficiency_open")
+            details["significant_deficiency_open"] = f"{label}: {sd} significant deficiency(ies) remain open"
+
+        if fail_gaps:
+            verdict = "fail"
+        elif warn_gaps:
+            verdict = "warn"
+        else:
+            verdict = "pass"
+        gaps = fail_gaps + warn_gaps
+        findings = [{"severity": "critical", "code": g, "detail": details[g]} for g in fail_gaps]
+        findings += [{"severity": "medium", "code": g, "detail": details[g]} for g in warn_gaps]
+
+        apps.append({
+            "app_id": int(r["id"]), "org_id": r.get("org_id"),
+            "app_code": code, "app_name": name,
+            "app_tier": tier,
+            "deployment_model": deploy,
+            "sod_enforced": sod,
+            "change_approval_ticket_enforced": chg,
+            "terminated_user_24h_revoked": leaver,
+            "privileged_session_logged": priv,
+            "open_material_weaknesses": mw,
+            "open_significant_deficiencies": sd,
+            "unapproved_prod_changes": unapproved,
+            "itgc_key_controls_effective_pct": pct,
+            "last_quarterly_uar_date": uar_raw or None,
+            "uar_age_days": uar_age,
+            "owner_team": str(r.get("owner_team") or ""),
+            "status": verdict,
+            "verdict": verdict,
+            "gaps": gaps,
+            "fail_gaps": fail_gaps,
+            "warn_gaps": warn_gaps,
+            "findings": findings,
+            "notes": str(r.get("notes") or ""),
+        })
+
+    if tier_filter:
+        apps = [x for x in apps if x["app_tier"] == tier_filter]
+    if deploy_filter:
+        apps = [x for x in apps if x["deployment_model"] == deploy_filter]
+    if status_filter:
+        apps = [x for x in apps if x["status"] == status_filter]
+    if sod_filter:
+        apps = [x for x in apps if x["sod_enforced"] == 1]
+    if mw_filter:
+        apps = [x for x in apps if x["open_material_weaknesses"] > 0]
+    if unapproved_filter:
+        apps = [x for x in apps if x["unapproved_prod_changes"] > 0]
+
+    n = len(apps)
+    pass_n = sum(1 for x in apps if x["status"] == "pass")
+    warn_n = sum(1 for x in apps if x["status"] == "warn")
+    fail_n = sum(1 for x in apps if x["status"] == "fail")
+    if fail_n:
+        overall = "fail"
+    elif warn_n:
+        overall = "warn"
+    else:
+        overall = "pass"
+    summary = {
+        "total_apps": n,
+        "pass_count": pass_n,
+        "warn_count": warn_n,
+        "fail_count": fail_n,
+        "sod_bypass_count": sum(1 for x in apps if x["sod_enforced"] != 1),
+        "change_gate_missing_count": sum(1 for x in apps if x["change_approval_ticket_enforced"] != 1),
+        "leaver_revocation_gap_count": sum(1 for x in apps if x["terminated_user_24h_revoked"] != 1),
+        "priv_logging_gap_count": sum(1 for x in apps if x["privileged_session_logged"] != 1),
+        "apps_with_material_weakness": sum(1 for x in apps if x["open_material_weaknesses"] > 0),
+        "total_material_weaknesses": sum(x["open_material_weaknesses"] for x in apps),
+        "total_significant_deficiencies": sum(x["open_significant_deficiencies"] for x in apps),
+        "total_unapproved_prod_changes": sum(x["unapproved_prod_changes"] for x in apps),
+        "avg_itgc_effective_pct": round(sum(x["itgc_key_controls_effective_pct"] for x in apps) / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "compliance_crosswalk": list(SOX_ITGC_CROSSWALK),
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "app_tier": tier_filter or None,
+            "deployment_model": deploy_filter or None,
+            "status": status_filter or None,
+            "sod_enforced_only": True if sod_filter else None,
+            "material_weakness_only": True if mw_filter else None,
+            "unapproved_changes_only": True if unapproved_filter else None,
+        },
+        "summary": summary,
+        "apps": apps,
+        "crosswalk": list(SOX_ITGC_CROSSWALK),
+        "crosswalk_ids": list(SOX_ITGC_CROSSWALK),
+        "compliance_crosswalk": list(SOX_ITGC_CROSSWALK),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "status is fail when segregation of duties is not enforced, production changes are not gated by an approved change ticket, terminated user access is not revoked within 24 hours, privileged sessions are not logged, a material weakness is open, an unapproved production change is detected, ITGC key control effectiveness is below 90%, or the quarterly user access review date is missing or more than 95 days old",
+            "status is warn when not fail and a significant deficiency is open, ITGC key control effectiveness is at least 90% and below 98%, or the quarterly user access review is more than 80 and at most 95 days old; otherwise pass",
+            "warn gap flags are still recorded on an application whose status is fail",
+            "averages are the unweighted mean across the applications returned",
+            "overall_status is fail when any application fails, warn when none fail and any application warns, otherwise pass",
+            "crosswalk identifiers only; no licensed standard text is stored",
+        ],
+    }
+
+
+def render_sox404_itgc_pcaob_sod_uar_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _sox_itgc_md
+    dv = lambda v: v if v is not None and v != "" else "-"
+    lines = [
+        "# Enterprise SOX 404 ITGC / PCAOB AS 2201 Change-Management, Quarterly User Access Review (UAR), Privileged Access & Segregation-of-Duties (SoD) Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Applications audited: {s['total_apps']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Overall status: {s['overall_status']}",
+        f"- Applications without segregation of duties enforced: {s['sod_bypass_count']}",
+        f"- Applications without a change-approval ticket gate: {s['change_gate_missing_count']}",
+        f"- Applications without 24-hour leaver access revocation: {s['leaver_revocation_gap_count']}",
+        f"- Applications without privileged session logging: {s['priv_logging_gap_count']}",
+        f"- Applications with open material weaknesses: {s['apps_with_material_weakness']}",
+        f"- Total open material weaknesses: {s['total_material_weaknesses']}",
+        f"- Total open significant deficiencies: {s['total_significant_deficiencies']}",
+        f"- Total unapproved production changes: {s['total_unapproved_prod_changes']}",
+        f"- Average ITGC key control effectiveness: {s['avg_itgc_effective_pct']}%",
+        "",
+        "## Applications",
+        "",
+        "| Application | Name | Tier | Deployment model | SoD | Change gate | Leaver 24h | Priv logged | Material weaknesses | Significant deficiencies | Unapproved prod changes | ITGC effective % | Last quarterly UAR | UAR age (days) | Status | Gaps |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+    for x in rep["apps"]:
+        lines.append(
+            f"| {md(x['app_code'])} | {md(x['app_name'])} | {md(x['app_tier'])} | {md(x['deployment_model'])} | "
+            f"{x['sod_enforced']} | {x['change_approval_ticket_enforced']} | {x['terminated_user_24h_revoked']} | "
+            f"{x['privileged_session_logged']} | {x['open_material_weaknesses']} | {x['open_significant_deficiencies']} | "
+            f"{x['unapproved_prod_changes']} | {x['itgc_key_controls_effective_pct']} | "
+            f"{dv(x['last_quarterly_uar_date'])} | {dv(x['uar_age_days'])} | {x['status']} | {md(', '.join(x['gaps'])) or '-'} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["apps"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['app_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings. Applications meet the audited segregation of duties, change-approval, 24-hour leaver revocation, privileged session logging, material weakness, significant deficiency, unapproved production change, ITGC effectiveness and quarterly user access review checks.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/sox404-itgc-pcaob-sod-uar-audit")
+def api_contracts_sox404_itgc_pcaob_sod_uar_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    fmt = str(p.get("format") or "json").strip().lower()
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    rep = build_sox404_itgc_pcaob_sod_uar_audit(
+        app_tier=p.get("app_tier") or "", deployment_model=p.get("deployment_model") or "",
+        status=p.get("status") or "", sod_enforced_only=p.get("sod_enforced_only"),
+        material_weakness_only=p.get("material_weakness_only"),
+        unapproved_changes_only=p.get("unapproved_changes_only"),
+        org_id=org_id,
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_sox404_itgc_pcaob_sod_uar_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-sox404-itgc-pcaob-sod-uar-audit.md"'},
         )
     return JSONResponse(rep)
