@@ -604,6 +604,8 @@ def migrate():
 
         c.executescript(PRIVACY_DSAR_BREACH_SCHEMA)
 
+        c.executescript(VDP_PENTEST_PROGRAMS_SCHEMA)
+
 
 # ---------------- access ----------------
 def _gate(u):
@@ -33479,5 +33481,302 @@ def api_contracts_privacy_dsar_gdpr_cpra_breach_audit(request: Request):
             render_privacy_dsar_gdpr_cpra_breach_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-privacy-dsar-gdpr-cpra-breach-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+
+
+# ---------------- v16.70 coordinated vulnerability disclosure (VDP / CVD), bug bounty & annual pentest remediation SLA ----------------
+
+VDP_PENTEST_PROGRAMS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_vdp_pentest_programs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER,
+    program_code TEXT NOT NULL,
+    program_name TEXT NOT NULL,
+    program_type TEXT NOT NULL DEFAULT 'enterprise_vdp',
+    security_txt_rfc9116_valid INTEGER NOT NULL DEFAULT 0,
+    safe_harbor_published INTEGER NOT NULL DEFAULT 0,
+    intake_ack_sla_days INTEGER NOT NULL DEFAULT 0,
+    overdue_crit_high_vulns INTEGER NOT NULL DEFAULT 0,
+    last_external_pentest_date TEXT,
+    retest_verified INTEGER NOT NULL DEFAULT 0,
+    kev_escalation_ready INTEGER NOT NULL DEFAULT 0,
+    program_owner TEXT,
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (org_id, program_code)
+);
+"""
+
+
+VDP_PENTEST_PROGRAM_TYPES = ("federal_bod2001", "public_bug_bounty", "private_bounty", "enterprise_vdp", "regulated_pci_pentest")
+
+
+VDP_PENTEST_STATUSES = ("pass", "warn", "fail")
+
+
+VDP_PENTEST_INTAKE_TARGET_DAYS = 3
+VDP_PENTEST_INTAKE_CRITICAL_DAYS = 7
+VDP_PENTEST_EXTERNAL_MAX_DAYS = 365
+
+
+VDP_PENTEST_CROSSWALK_IDS = [
+    "CISA-BOD-20-01-VDP",
+    "RFC-9116-security-txt",
+    "ISO-IEC-29147-CVD",
+    "ISO-IEC-30111-VulnHandling",
+    "NIST-SP-800-53-RA-5",
+    "PCI-DSS-v4-Req-11-4",
+]
+
+
+def ensure_vdp_pentest_programs_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(VDP_PENTEST_PROGRAMS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _vdp_pentest_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def build_vdp_cvd_pentest_sla_audit(program_type: str = "", status: str = "", security_txt_rfc9116_valid=None,
+                                    safe_harbor_published=None, has_overdue_vulns=None, q: str = "") -> dict:
+    """Audit coordinated vulnerability disclosure (VDP / CVD), bug bounty and annual penetration test programs for RFC 9116 security.txt validity, ISO 29147 good-faith researcher safe harbor, researcher intake acknowledgment SLA, overdue critical / high external pentest or VDP vulnerabilities, annual accredited third-party penetration testing, independent retest verification and CISA KEV / zero-day escalation readiness."""
+    ensure_vdp_pentest_programs_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    type_filter = str(program_type or "").strip().lower().replace("-", "_")
+    if type_filter not in VDP_PENTEST_PROGRAM_TYPES:
+        type_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in VDP_PENTEST_STATUSES:
+        status_filter = ""
+    sectxt_filter = _vt_bool_filter(security_txt_rfc9116_valid)
+    harbor_filter = _vt_bool_filter(safe_harbor_published)
+    overdue_filter = _vt_bool_filter(has_overdue_vulns)
+    q_filter = str(q or "").strip().lower()
+
+    rows = _safe_rows(
+        "SELECT id, org_id, program_code, program_name, program_type, security_txt_rfc9116_valid, "
+        "safe_harbor_published, intake_ack_sla_days, overdue_crit_high_vulns, last_external_pentest_date, "
+        "retest_verified, kev_escalation_ready, program_owner, notes, created_at "
+        "FROM k_vdp_pentest_programs ORDER BY program_code, id"
+    )
+
+    programs: list[dict] = []
+    for r in rows:
+        code = str(r.get("program_code") or "").strip()
+        name = str(r.get("program_name") or "").strip()
+        ptype = str(r.get("program_type") or "").strip().lower()
+        label = f"{code} {name}".strip()
+        found: list[dict] = []
+
+        def add(severity, fcode, crosswalk, penalty, detail):
+            found.append({"severity": severity, "code": fcode, "crosswalk_id": crosswalk, "penalty": penalty, "detail": detail})
+
+        overdue_n = max(0, _ci_int(r.get("overdue_crit_high_vulns"), 0))
+        intake = max(0, _ci_int(r.get("intake_ack_sla_days"), 0))
+        sectxt = 1 if _bcp_flag(r.get("security_txt_rfc9116_valid"), 0) else 0
+        harbor = 1 if _bcp_flag(r.get("safe_harbor_published"), 0) else 0
+        retest = 1 if _bcp_flag(r.get("retest_verified"), 0) else 0
+        kev = 1 if _bcp_flag(r.get("kev_escalation_ready"), 0) else 0
+
+        if overdue_n > 0:
+            add("critical", "vdp_overdue_crit_high_vulns", "NIST-SP-800-53-RA-5", 35,
+                f"{label}: critical or high external pentest / VDP vulnerabilities overdue past remediation SLA ({overdue_n} vulnerability(ies))")
+        if intake > VDP_PENTEST_INTAKE_CRITICAL_DAYS:
+            add("critical", "vdp_intake_ack_sla_over_7d", "CISA-BOD-20-01-VDP", 25,
+                f"{label}: VDP intake acknowledgment SLA exceeds 7 business days ({intake} business day(s))")
+        elif intake >= VDP_PENTEST_INTAKE_TARGET_DAYS + 1:
+            add("high", "vdp_intake_ack_sla_over_3d", "ISO-IEC-30111-VulnHandling", 15,
+                f"{label}: VDP intake acknowledgment exceeds 3-business-day BOD 20-01 / ISO 30111 target ({intake} business day(s))")
+        if sectxt == 0:
+            add("high", "vdp_security_txt_rfc9116_invalid", "RFC-9116-security-txt", 20,
+                f"{label}: RFC 9116 /.well-known/security.txt missing or expired")
+        if harbor == 0:
+            add("high", "vdp_safe_harbor_unpublished", "ISO-IEC-29147-CVD", 20,
+                f"{label}: ISO 29147 good-faith researcher safe-harbor policy unpublished")
+
+        pentest_raw = str(r.get("last_external_pentest_date") or "").strip()
+        pentest_d = _vt_date(pentest_raw)
+        days_pentest = (today - pentest_d).days if pentest_d is not None else None
+        pentest_overdue = days_pentest is None or days_pentest > VDP_PENTEST_EXTERNAL_MAX_DAYS
+        if days_pentest is None:
+            add("high", "vdp_external_pentest_overdue_365d", "PCI-DSS-v4-Req-11-4", 20,
+                f"{label}: annual accredited third-party penetration test overdue > 365 days (pentest date missing)")
+        elif days_pentest > VDP_PENTEST_EXTERNAL_MAX_DAYS:
+            add("high", "vdp_external_pentest_overdue_365d", "PCI-DSS-v4-Req-11-4", 20,
+                f"{label}: annual accredited third-party penetration test overdue > 365 days (last pentest {days_pentest} days ago)")
+
+        if retest == 0:
+            add("high", "vdp_retest_verification_missing", "NIST-SP-800-53-RA-5", 15,
+                f"{label}: independent retest verification missing for closed critical/high findings")
+        if kev == 0:
+            add("medium", "vdp_kev_escalation_untested", "CISA-BOD-20-01-VDP", 10,
+                f"{label}: CISA KEV / zero-day fast-track escalation playbook untested")
+
+        score = max(0, 100 - sum(f["penalty"] for f in found))
+        crit = sum(1 for f in found if f["severity"] == "critical")
+        high = sum(1 for f in found if f["severity"] == "high")
+        med = sum(1 for f in found if f["severity"] == "medium")
+        if crit > 0 or score < 60:
+            computed = "fail"
+        elif (60 <= score < 85) or high > 0 or med > 0:
+            computed = "warn"
+        else:
+            computed = "pass"
+
+        programs.append({
+            "program_id": int(r["id"]), "org_id": r.get("org_id"),
+            "program_code": code, "program_name": name,
+            "program_type": ptype,
+            "security_txt_rfc9116_valid": sectxt,
+            "safe_harbor_published": harbor,
+            "intake_ack_sla_days": intake,
+            "intake_sla_breach": bool(intake > VDP_PENTEST_INTAKE_TARGET_DAYS),
+            "overdue_crit_high_vulns": overdue_n,
+            "has_overdue_vulns": bool(overdue_n > 0),
+            "last_external_pentest_date": pentest_raw or None,
+            "days_since_external_pentest": days_pentest,
+            "pentest_overdue": bool(pentest_overdue),
+            "retest_verified": retest,
+            "kev_escalation_ready": kev,
+            "program_owner": str(r.get("program_owner") or "").strip(),
+            "notes": str(r.get("notes") or ""),
+            "created_at": str(r.get("created_at") or "") or None,
+            "critical_findings": crit, "high_findings": high, "medium_findings": med,
+            "score": score, "status": computed,
+            "findings": found,
+        })
+
+    if type_filter:
+        programs = [x for x in programs if x["program_type"] == type_filter]
+    if status_filter:
+        programs = [x for x in programs if x["status"] == status_filter]
+    if sectxt_filter is not None:
+        programs = [x for x in programs if x["security_txt_rfc9116_valid"] == sectxt_filter]
+    if harbor_filter is not None:
+        programs = [x for x in programs if x["safe_harbor_published"] == harbor_filter]
+    if overdue_filter is not None:
+        programs = [x for x in programs if int(x["has_overdue_vulns"]) == overdue_filter]
+    if q_filter:
+        programs = [x for x in programs if any(
+            q_filter in str(x.get(k) or "").lower()
+            for k in ("program_code", "program_name", "program_owner"))]
+
+    n = len(programs)
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "program_type": type_filter or None,
+            "status": status_filter or None,
+            "security_txt_rfc9116_valid": None if sectxt_filter is None else bool(sectxt_filter),
+            "safe_harbor_published": None if harbor_filter is None else bool(harbor_filter),
+            "has_overdue_vulns": None if overdue_filter is None else bool(overdue_filter),
+            "q": q_filter or None,
+        },
+        "summary": {
+            "total_programs": n,
+            "pass_count": sum(1 for x in programs if x["status"] == "pass"),
+            "warn_count": sum(1 for x in programs if x["status"] == "warn"),
+            "fail_count": sum(1 for x in programs if x["status"] == "fail"),
+            "overdue_vuln_programs_count": sum(1 for x in programs if x["has_overdue_vulns"]),
+            "total_overdue_crit_high_vulns": sum(x["overdue_crit_high_vulns"] for x in programs),
+            "security_txt_gap_count": sum(1 for x in programs if x["security_txt_rfc9116_valid"] == 0),
+            "safe_harbor_gap_count": sum(1 for x in programs if x["safe_harbor_published"] == 0),
+            "intake_sla_breach_count": sum(1 for x in programs if x["intake_sla_breach"]),
+            "pentest_overdue_count": sum(1 for x in programs if x["pentest_overdue"]),
+            "retest_gap_count": sum(1 for x in programs if x["retest_verified"] == 0),
+            "kev_gap_count": sum(1 for x in programs if x["kev_escalation_ready"] == 0),
+            "avg_vdp_score": round(sum(x["score"] for x in programs) / n, 1) if n else 100.0,
+        },
+        "programs": programs,
+        "crosswalk_ids": list(VDP_PENTEST_CROSSWALK_IDS),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "days_since_external_pentest is the number of days since the last accredited third-party penetration test, or null when the date is missing",
+            "score starts at 100 and subtracts the penalty of each finding, floored at 0",
+            "status is fail when any critical finding exists or score is below 60, warn when score is 60 to 84 or any high or medium finding exists, else pass",
+            "overdue critical or high external pentest / VDP vulnerabilities and a VDP intake acknowledgment SLA above 7 business days are critical",
+            "a VDP intake acknowledgment of 4 to 7 business days, a missing or expired RFC 9116 security.txt, an unpublished ISO 29147 safe-harbor policy, an annual accredited third-party penetration test missing or more than 365 days old and missing independent retest verification are high",
+            "an untested CISA KEV / zero-day fast-track escalation playbook is medium",
+            "crosswalk identifiers only; no licensed standard text is stored",
+        ],
+    }
+
+
+def render_vdp_cvd_pentest_sla_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _vdp_pentest_md
+    lines = [
+        "# Coordinated Vulnerability Disclosure (VDP / CVD), Bug Bounty & Annual Pentest Remediation SLA Audit (CISA BOD 20-01 / RFC 9116 / ISO 29147 / ISO 30111 / NIST SP 800-53 RA-5 / PCI-DSS Req 11.4)",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Programs audited: {s['total_programs']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Average VDP score: {s['avg_vdp_score']} / 100",
+        f"- Programs with overdue critical/high external pentest or VDP vulnerabilities: {s['overdue_vuln_programs_count']} ({s['total_overdue_crit_high_vulns']} vulnerabilities)",
+        f"- Programs with RFC 9116 security.txt missing or expired: {s['security_txt_gap_count']}",
+        f"- Programs with ISO 29147 safe-harbor policy unpublished: {s['safe_harbor_gap_count']}",
+        f"- Programs with VDP intake acknowledgment above 3 business days: {s['intake_sla_breach_count']}",
+        f"- Programs with annual accredited third-party penetration test overdue > 365 days: {s['pentest_overdue_count']}",
+        f"- Programs missing independent retest verification: {s['retest_gap_count']}",
+        f"- Programs with untested CISA KEV / zero-day escalation playbook: {s['kev_gap_count']}",
+        "",
+        "## Programs",
+        "",
+        "| Program | Name | Type | Score | Status | security.txt valid | Safe harbor | Intake ack days | Overdue crit/high vulns | Days since external pentest | Retest verified | KEV escalation ready | Program owner |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+
+    def dv(v):
+        return md(v) if v is not None else "-"
+
+    for x in rep["programs"]:
+        lines.append(
+            f"| {md(x['program_code'])} | {md(x['program_name'])} | {md(x['program_type'])} | {x['score']} | {x['status']} | "
+            f"{x['security_txt_rfc9116_valid']} | {x['safe_harbor_published']} | {x['intake_ack_sla_days']} | "
+            f"{x['overdue_crit_high_vulns']} | {dv(x['days_since_external_pentest'])} | "
+            f"{x['retest_verified']} | {x['kev_escalation_ready']} | {md(x['program_owner'])} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["programs"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['program_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings. Programs meet the audited security.txt, safe-harbor, intake acknowledgment, remediation SLA, annual pentest, retest verification and KEV escalation checks.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/vdp-cvd-pentest-sla-audit")
+def api_contracts_vdp_cvd_pentest_sla_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_vdp_cvd_pentest_sla_audit(
+        program_type=p.get("program_type") or "", status=p.get("status") or "",
+        security_txt_rfc9116_valid=p.get("security_txt_rfc9116_valid"),
+        safe_harbor_published=p.get("safe_harbor_published"),
+        has_overdue_vulns=p.get("has_overdue_vulns"), q=p.get("q") or "",
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_vdp_cvd_pentest_sla_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-vdp-cvd-pentest-sla-audit.md"'},
         )
     return JSONResponse(rep)

@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 17.2.0-beta.1 (2026-12-25) — VDP/CVD/Pentest SLA & TLS 1.3 Inspection / SASE-SSE / Protective DNS / Multi-Cloud Transit Auditors
+
+### Highlights
+- **Coordinated Vulnerability Disclosure (VDP / CVD / CISA BOD 20-01 / RFC 9116), Bug Bounty & Annual Pentest Remediation SLA Auditor (`v1670-vdp-cvd-pentest-sla-audit`):**
+  - Added enterprise & GovCon VDP/CVD/pentest SLA compliance auditing with 6 seeded demo programs (`VDP-01`–`VDP-06`).
+- **4 Cloud-Edge, TLS & Multi-Cloud Transit Security Auditors (`v1710-fw-tls-sase-pdns-multicloud-suite`, `FWV71A`–`FWV71D`):**
+  - **Enterprise TLS 1.3 Inspection / HSM Keyless-SSL / JA4+ Fingerprinting** auditor.
+  - **SASE / SSE Unified Edge (ZTNA / SWG / Inline CASB / DLP / RBI)** auditor.
+  - **Protective DNS (PDNS) / RPZ / DGA / Tunneling Guard** auditor.
+  - **Multi-Cloud Transit Inspection (AWS GWLB / Azure vWAN / GCP Cloud NGFW)** auditor.
+
 ## 17.1.0-beta.1 (2026-12-25) — Privacy DSAR/GDPR/CPRA/HIPAA Breach SLA & eBPF CNI / Service Mesh / WAAP / OOB BMC Isolation Auditors
 
 ### Highlights
