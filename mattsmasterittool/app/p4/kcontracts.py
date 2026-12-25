@@ -647,6 +647,8 @@ def migrate():
         ensure_fedramp_conmon_poam_packages_table()
         c.executescript(PCI_V4_CDE_ENCLAVES_SCHEMA)
         ensure_hipaa_ephi_systems_table()
+        ensure_govcon_cpars_evaluations_table()
+        ensure_govcon_subcontracting_plans_table()
         ensure_ai_rmf_eu_ai_act_systems_table()
         ensure_ma_cyber_due_diligence_deals_table()
         ensure_govcon_dcaa_indirect_rate_pools_table()
@@ -48457,3 +48459,514 @@ def api_contracts_ai_rmf_eu_ai_act_model_governance_audit(request: Request):
     tok = apiq.authenticate(request, "compliance:read")
     org_id = tok.get("org_id") if isinstance(tok, dict) else None
     return JSONResponse(build_ai_rmf_eu_ai_act_model_governance_audit(org_id=org_id))
+
+
+
+# ---------------- v22.70 enterprise GovCon small-business subcontracting plan (FAR 52.219-9 / eSRS ISR & SSR), socioeconomic goal attainment and flow-down compliance auditor ----------------
+GOVCON_SUBCONTRACTING_PLANS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_subcontracting_plans (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    plan_code TEXT NOT NULL,
+    contract_number TEXT NOT NULL,
+    program_name TEXT NOT NULL,
+    agency_name TEXT NOT NULL,
+    total_subcontract_dollars_usd REAL NOT NULL DEFAULT 0.0,
+    sb_goal_pct REAL NOT NULL DEFAULT 0.0,
+    sb_actual_pct REAL NOT NULL DEFAULT 0.0,
+    sdb_goal_pct REAL NOT NULL DEFAULT 0.0,
+    sdb_actual_pct REAL NOT NULL DEFAULT 0.0,
+    wosb_goal_pct REAL NOT NULL DEFAULT 0.0,
+    wosb_actual_pct REAL NOT NULL DEFAULT 0.0,
+    hubzone_goal_pct REAL NOT NULL DEFAULT 0.0,
+    hubzone_actual_pct REAL NOT NULL DEFAULT 0.0,
+    sdvosb_goal_pct REAL NOT NULL DEFAULT 0.0,
+    sdvosb_actual_pct REAL NOT NULL DEFAULT 0.0,
+    esrs_isr_due_date TEXT NOT NULL DEFAULT '',
+    esrs_isr_submitted INTEGER NOT NULL DEFAULT 0,
+    esrs_ssr_accepted INTEGER NOT NULL DEFAULT 0,
+    good_faith_effort_documented INTEGER NOT NULL DEFAULT 1,
+    flowdown_clauses_verified INTEGER NOT NULL DEFAULT 1,
+    mentor_protege_active INTEGER NOT NULL DEFAULT 0,
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT DEFAULT (datetime('now'))
+);
+"""
+
+
+GOVCON_SUB_SB_SEVERE_SHORTFALL_PCT = 5.0
+
+
+GOVCON_SUB_ISR_DUE_SOON_DAYS = 30
+
+
+GOVCON_SUB_SOCIOECONOMIC_KEYS = ("sdb", "wosb", "hubzone", "sdvosb")
+
+
+GOVCON_SUB_SEVERITY_ORDER = {"critical": 0, "high": 1, "medium": 2}
+
+
+GOVCON_SUB_FRAMEWORKS = [
+    "FAR 52.219-9 Small Business Subcontracting Plan",
+    "FAR 52.219-16 Liquidated Damages — Subcontracting Plan",
+    "eSRS Semi-Annual ISR & Annual SSR Reporting",
+    "DoD/SBA Mentor-Protege & Mandatory FAR/DFARS Flow-Downs",
+]
+
+
+def ensure_govcon_subcontracting_plans_table() -> None:
+    """Create k_govcon_subcontracting_plans if missing."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_SUBCONTRACTING_PLANS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _govcon_sub_org_int(org_id):
+    if org_id is None or str(org_id).strip() == "":
+        return None
+    try:
+        return int(str(org_id).strip())
+    except (TypeError, ValueError):
+        return -1
+
+
+def _govcon_sub_flag(v, default: int = 0) -> int:
+    return 1 if _ci_int(v, default) == 1 else 0
+
+
+def _govcon_sub_float(v, default: float = 0.0) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def _govcon_sub_iso_date(v):
+    """Parse a strict YYYY-MM-DD date string; return None when empty or invalid."""
+    s = str(v or "").strip()
+    if len(s) != 10 or s[4] != "-" or s[7] != "-":
+        return None
+    try:
+        d = dt.date.fromisoformat(s)
+    except ValueError:
+        return None
+    return d if d.isoformat() == s else None
+
+
+def build_govcon_far52219_subcontracting_esrs_goals_audit(org_id=None) -> dict:
+    """Audit GovCon prime-contract small-business subcontracting plans for FAR 52.219-9 eSRS semi-annual ISR filing deadlines, annual SSR acceptance, FAR 52.219-16 liquidated damages exposure, small-business and socioeconomic (SDB, WOSB, HUBZone, SDVOSB) goal attainment and mandatory FAR/DFARS flow-down clause verification."""
+    ensure_govcon_subcontracting_plans_table()
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _govcon_sub_org_int(org_id)
+    if org_filter is None:
+        rows = []
+    else:
+        rows = _safe_rows(
+            "SELECT id, org_id, plan_code, contract_number, program_name, agency_name, total_subcontract_dollars_usd, "
+            "sb_goal_pct, sb_actual_pct, sdb_goal_pct, sdb_actual_pct, wosb_goal_pct, wosb_actual_pct, "
+            "hubzone_goal_pct, hubzone_actual_pct, sdvosb_goal_pct, sdvosb_actual_pct, esrs_isr_due_date, "
+            "esrs_isr_submitted, esrs_ssr_accepted, good_faith_effort_documented, flowdown_clauses_verified, "
+            "mentor_protege_active, notes, created_at "
+            "FROM k_govcon_subcontracting_plans WHERE org_id = ? ORDER BY plan_code, id",
+            (org_filter,),
+        )
+
+    plans: list[dict] = []
+    findings: list[dict] = []
+    for r in rows:
+        code = str(r.get("plan_code") or "").strip()
+        program = str(r.get("program_name") or "").strip()
+        label = f"{code} {program}".strip()
+        dollars = _govcon_sub_float(r.get("total_subcontract_dollars_usd"), 0.0)
+        pcts = {}
+        for k in ("sb",) + GOVCON_SUB_SOCIOECONOMIC_KEYS:
+            pcts[k + "_goal_pct"] = _govcon_sub_float(r.get(k + "_goal_pct"), 0.0)
+            pcts[k + "_actual_pct"] = _govcon_sub_float(r.get(k + "_actual_pct"), 0.0)
+        sb_goal = pcts["sb_goal_pct"]
+        sb_actual = pcts["sb_actual_pct"]
+        sb_gap = sb_goal - sb_actual
+        sb_shortfall = round(max(0.0, sb_gap), 2)
+        missed = sum(
+            1 for k in GOVCON_SUB_SOCIOECONOMIC_KEYS
+            if pcts[k + "_goal_pct"] > 0 and pcts[k + "_actual_pct"] < pcts[k + "_goal_pct"]
+        )
+        due_raw = str(r.get("esrs_isr_due_date") or "").strip()
+        due_d = _govcon_sub_iso_date(due_raw)
+        isr_submitted = _govcon_sub_flag(r.get("esrs_isr_submitted"), 0)
+        ssr_accepted = _govcon_sub_flag(r.get("esrs_ssr_accepted"), 0)
+        good_faith = _govcon_sub_flag(r.get("good_faith_effort_documented"), 1)
+        flowdown = _govcon_sub_flag(r.get("flowdown_clauses_verified"), 1)
+        mentor = _govcon_sub_flag(r.get("mentor_protege_active"), 0)
+
+        found: list[dict] = []
+
+        def add(rule_code, severity, message, remediation):
+            found.append({"code": rule_code, "severity": severity, "plan_code": code, "program_name": program,
+                          "message": message, "remediation": remediation})
+
+        if isr_submitted == 0 and due_d is not None and due_d.isoformat() < today_s:
+            add("ESRS_ISR_FILING_OVERDUE", "critical",
+                f"{label}: FAR 52.219-9 semi-annual eSRS Individual Subcontracting Report (ISR) was due {due_raw} and is not submitted",
+                "Submit the overdue semi-annual Individual Subcontracting Report in eSRS immediately and notify the contracting officer.")
+        if sb_actual < sb_goal and good_faith == 0:
+            add("LIQUIDATED_DAMAGES_EXPOSURE", "critical",
+                f"{label}: Small Business subcontracting goal of {sb_goal:.2f}% missed (actual {sb_actual:.2f}%) without documented good-faith effort, exposing the contractor to FAR 52.219-16 liquidated damages",
+                "Document good-faith efforts to meet the Small Business subcontracting goal, prepare the explanation for the contracting officer and put a corrective action plan in place.")
+        if flowdown == 0:
+            add("MANDATORY_FLOWDOWN_CLAUSES_MISSING", "critical",
+                f"{label}: mandatory FAR/DFARS subcontracting and cyber flow-down clauses are unverified on active subcontracts",
+                "Review each active subcontract, insert the mandatory FAR/DFARS subcontracting and cybersecurity flow-down clauses and record verification.")
+        if sb_gap >= GOVCON_SUB_SB_SEVERE_SHORTFALL_PCT:
+            add("SMALL_BUSINESS_GOAL_SHORTFALL_SEVERE", "high",
+                f"{label}: Small Business actual attainment {sb_actual:.2f}% trails the plan goal {sb_goal:.2f}% by {sb_shortfall:.2f} percentage points (5 or more)",
+                "Increase awards to small-business subcontractors and update the subcontracting plan corrective actions before the next eSRS reporting period.")
+        if ssr_accepted == 0:
+            add("ESRS_SSR_UNACCEPTED", "high",
+                f"{label}: eSRS Summary Subcontracting Report (SSR) is rejected or pending agency acceptance",
+                "Resolve the agency rejection or pending review of the Summary Subcontracting Report in eSRS and obtain acceptance.")
+        if missed >= 2:
+            add("SOCIOECONOMIC_MULTI_GOAL_MISS", "high",
+                f"{label}: {missed} socioeconomic sub-goals among SDB, WOSB, HUBZone and SDVOSB are below plan targets",
+                "Target outreach and awards to the missed socioeconomic categories and document the efforts in the subcontracting plan file.")
+        if isr_submitted == 0 and due_d is not None and 0 <= (due_d - today).days <= GOVCON_SUB_ISR_DUE_SOON_DAYS:
+            add("ESRS_ISR_DUE_SOON", "medium",
+                f"{label}: eSRS Individual Subcontracting Report (ISR) is due {due_raw}, within 30 days, and is not yet submitted",
+                "Compile subcontract award data and submit the semi-annual Individual Subcontracting Report in eSRS before the due date.")
+        if missed == 1:
+            add("SOCIOECONOMIC_SINGLE_GOAL_MISS", "medium",
+                f"{label}: one socioeconomic sub-goal among SDB, WOSB, HUBZone and SDVOSB is trailing its plan target",
+                "Increase outreach to the trailing socioeconomic category and track progress against the plan target.")
+        if 0.0 < sb_gap < GOVCON_SUB_SB_SEVERE_SHORTFALL_PCT:
+            add("SMALL_BUSINESS_GOAL_SHORTFALL_MINOR", "medium",
+                f"{label}: Small Business actual attainment {sb_actual:.2f}% trails the plan goal {sb_goal:.2f}% by {sb_shortfall:.2f} percentage points (under 5)",
+                "Close the minor Small Business subcontracting gap with additional small-business awards before the reporting period ends.")
+
+        findings.extend(found)
+        plan = {
+            "id": int(r["id"]),
+            "org_id": _govcon_sub_org_int(r.get("org_id")),
+            "plan_code": code,
+            "contract_number": str(r.get("contract_number") or ""),
+            "program_name": program,
+            "agency_name": str(r.get("agency_name") or ""),
+            "total_subcontract_dollars_usd": dollars,
+        }
+        plan.update(pcts)
+        plan.update({
+            "esrs_isr_due_date": due_raw,
+            "esrs_isr_submitted": isr_submitted,
+            "esrs_ssr_accepted": ssr_accepted,
+            "good_faith_effort_documented": good_faith,
+            "flowdown_clauses_verified": flowdown,
+            "mentor_protege_active": mentor,
+            "notes": str(r.get("notes") or ""),
+            "created_at": r.get("created_at"),
+            "sb_shortfall_pct": sb_shortfall,
+            "socioeconomic_goals_missed": missed,
+            "finding_count": len(found),
+            "status": "at_risk" if found else "compliant",
+        })
+        plans.append(plan)
+
+    findings.sort(key=lambda f: (GOVCON_SUB_SEVERITY_ORDER.get(f["severity"], 9), f["plan_code"], f["code"]))
+    crit_n = sum(1 for f in findings if f["severity"] == "critical")
+    high_n = sum(1 for f in findings if f["severity"] == "high")
+    med_n = sum(1 for f in findings if f["severity"] == "medium")
+    n = len(plans)
+    compliant = sum(1 for p in plans if p["finding_count"] == 0)
+    summary = {
+        "total_plans": n,
+        "compliant_plans": compliant,
+        "at_risk_plans": n - compliant,
+        "total_subcontract_dollars_usd": round(sum(p["total_subcontract_dollars_usd"] for p in plans), 2),
+        "at_risk_subcontract_dollars_usd": round(
+            sum(p["total_subcontract_dollars_usd"] for p in plans if p["finding_count"] > 0), 2),
+        "overdue_isr_filings": sum(1 for f in findings if f["code"] == "ESRS_ISR_FILING_OVERDUE"),
+        "liquidated_damages_risk_plans": sum(1 for f in findings if f["code"] == "LIQUIDATED_DAMAGES_EXPOSURE"),
+        "missing_flowdown_plans": sum(1 for p in plans if p["flowdown_clauses_verified"] == 0),
+        "mentor_protege_plans": sum(1 for p in plans if p["mentor_protege_active"] == 1),
+        "avg_sb_actual_pct": round(sum(p["sb_actual_pct"] for p in plans) / n, 2) if n else 0.0,
+        "critical_findings": crit_n,
+        "high_findings": high_n,
+        "medium_findings": med_n,
+        "total_findings": len(findings),
+        "subcontracting_readiness_score": max(0, 100 - 18 * crit_n - 10 * high_n - 5 * med_n),
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "summary": summary,
+        "plans": plans,
+        "findings": findings,
+        "frameworks": list(GOVCON_SUB_FRAMEWORKS),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-far52219-subcontracting-esrs-goals-audit")
+def api_contracts_govcon_far52219_subcontracting_esrs_goals_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    return JSONResponse(build_govcon_far52219_subcontracting_esrs_goals_audit(org_id=org_id))
+
+
+
+# ---------------- v22.80 enterprise GovCon CPARS contractor performance assessment, FAPIIS responsibility, past-performance rating and cure / show-cause notice risk auditor ----------------
+GOVCON_CPARS_EVALUATIONS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_cpars_evaluations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    eval_code TEXT NOT NULL,
+    contract_number TEXT NOT NULL,
+    program_name TEXT NOT NULL,
+    agency_name TEXT NOT NULL,
+    contract_value_usd REAL NOT NULL DEFAULT 0.0,
+    eval_status TEXT NOT NULL,
+    quality_rating TEXT NOT NULL,
+    schedule_rating TEXT NOT NULL,
+    cost_control_rating TEXT NOT NULL,
+    management_rating TEXT NOT NULL,
+    regulatory_rating TEXT NOT NULL,
+    would_recommend_again INTEGER NOT NULL DEFAULT 1,
+    contractor_response_due_date TEXT NOT NULL DEFAULT '',
+    contractor_response_submitted INTEGER NOT NULL DEFAULT 0,
+    cure_notice_active INTEGER NOT NULL DEFAULT 0,
+    show_cause_notice_active INTEGER NOT NULL DEFAULT 0,
+    fapiis_adverse_entry INTEGER NOT NULL DEFAULT 0,
+    remediation_plan_approved INTEGER NOT NULL DEFAULT 1,
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT DEFAULT (datetime('now'))
+);
+"""
+
+
+GOVCON_CPARS_EVAL_STATUSES = ("draft_contractor_review", "finalized", "disputed", "pending_agency")
+
+
+GOVCON_CPARS_RATINGS = ("exceptional", "very_good", "satisfactory", "marginal", "unsatisfactory")
+
+
+GOVCON_CPARS_RESPONSE_DUE_SOON_DAYS = 7
+
+
+GOVCON_CPARS_SEVERITY_ORDER = {"critical": 0, "high": 1, "medium": 2}
+
+
+GOVCON_CPARS_FRAMEWORKS = [
+    "FAR Subpart 42.15 Contractor Performance Information (CPARS)",
+    "FAR 42.1503 14-Day Contractor Rebuttal & Reviewing Official Escalation",
+    "FAR 9.104 / FAPIIS Responsibility & Integrity Reporting",
+    "FAR Subpart 49.4 Cure Notice & Show-Cause Termination Prevention",
+]
+
+
+def ensure_govcon_cpars_evaluations_table() -> None:
+    """Create k_govcon_cpars_evaluations if missing."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_CPARS_EVALUATIONS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _cpars_org_int(org_id):
+    if org_id is None or str(org_id).strip() == "":
+        return None
+    try:
+        return int(str(org_id).strip())
+    except (TypeError, ValueError):
+        return -1
+
+
+def _cpars_flag(v, default: int = 0) -> int:
+    return 1 if _ci_int(v, default) == 1 else 0
+
+
+def _cpars_float(v, default: float = 0.0) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def _cpars_iso_date(v):
+    """Parse a strict YYYY-MM-DD date string; return None when empty or invalid."""
+    s = str(v or "").strip()
+    if len(s) != 10 or s[4] != "-" or s[7] != "-":
+        return None
+    try:
+        d = dt.date.fromisoformat(s)
+    except ValueError:
+        return None
+    return d if d.isoformat() == s else None
+
+
+def build_govcon_cpars_fapiis_past_performance_cure_audit(org_id=None) -> dict:
+    """Audit GovCon CPARS evaluations for active FAR 49.402-3 show-cause notices, adverse FAPIIS responsibility entries, Unsatisfactory and Marginal factor ratings, active FAR 49.607 cure notices, missed or soon-closing FAR 42.1503 14-day contractor comment windows, Would Not Recommend decisions, unapproved remediation plans and pending rating disputes."""
+    ensure_govcon_cpars_evaluations_table()
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _cpars_org_int(org_id)
+    if org_filter is None:
+        rows = []
+    else:
+        rows = _safe_rows(
+            "SELECT id, org_id, eval_code, contract_number, program_name, agency_name, contract_value_usd, "
+            "eval_status, quality_rating, schedule_rating, cost_control_rating, management_rating, "
+            "regulatory_rating, would_recommend_again, contractor_response_due_date, contractor_response_submitted, "
+            "cure_notice_active, show_cause_notice_active, fapiis_adverse_entry, remediation_plan_approved, "
+            "notes, created_at "
+            "FROM k_govcon_cpars_evaluations WHERE org_id = ? ORDER BY eval_code, id",
+            (org_filter,),
+        )
+
+    evaluations: list[dict] = []
+    findings: list[dict] = []
+    for r in rows:
+        code = str(r.get("eval_code") or "").strip()
+        program = str(r.get("program_name") or "").strip()
+        label = f"{code} {program}".strip()
+        status = str(r.get("eval_status") or "").strip().lower()
+        ratings = [
+            str(r.get("quality_rating") or "").strip().lower(),
+            str(r.get("schedule_rating") or "").strip().lower(),
+            str(r.get("cost_control_rating") or "").strip().lower(),
+            str(r.get("management_rating") or "").strip().lower(),
+            str(r.get("regulatory_rating") or "").strip().lower(),
+        ]
+        value = _cpars_float(r.get("contract_value_usd"))
+        recommend = _cpars_flag(r.get("would_recommend_again"), 1)
+        due_raw = str(r.get("contractor_response_due_date") or "").strip()
+        due_d = _cpars_iso_date(due_raw)
+        submitted = _cpars_flag(r.get("contractor_response_submitted"), 0)
+        cure = _cpars_flag(r.get("cure_notice_active"), 0)
+        show_cause = _cpars_flag(r.get("show_cause_notice_active"), 0)
+        fapiis = _cpars_flag(r.get("fapiis_adverse_entry"), 0)
+        remediation_ok = _cpars_flag(r.get("remediation_plan_approved"), 1)
+        unsatisfactory_count = sum(1 for x in ratings if x == "unsatisfactory")
+        marginal_count = sum(1 for x in ratings if x == "marginal")
+        draft_open = status == "draft_contractor_review" and submitted == 0
+
+        found: list[dict] = []
+
+        def add(rule_code, severity, message, remediation):
+            found.append({"code": rule_code, "severity": severity, "eval_code": code, "program_name": program,
+                          "message": message, "remediation": remediation})
+
+        if show_cause == 1:
+            add("SHOW_CAUSE_TERMINATION_RISK", "critical",
+                f"{label}: active FAR 49.402-3 Show-Cause Notice; imminent Termination for Default and debarment risk",
+                "Respond to the Show-Cause Notice before the stated deadline with excusable-delay evidence and a corrective action plan, and engage contracts counsel.")
+        if fapiis == 1:
+            add("FAPIIS_ADVERSE_RESPONSIBILITY_ENTRY", "critical",
+                f"{label}: adverse FAPIIS / SAM.gov responsibility entry is recorded, impacting future bid eligibility",
+                "Submit contractor comments on the FAPIIS entry, document corrective actions and request removal or update once remediation is complete.")
+        if unsatisfactory_count > 0:
+            add("CPARS_UNSATISFACTORY_RATING", "critical",
+                f"{label}: {unsatisfactory_count} Unsatisfactory CPARS factor rating(s) recorded",
+                "Prepare a factual contractor rebuttal, implement corrective actions for each Unsatisfactory factor and request rating revision by the Assessing Official.")
+        if cure == 1:
+            add("CURE_NOTICE_ACTIVE", "high",
+                f"{label}: active FAR 49.607 Cure Notice requiring corrective action within 10 days",
+                "Cure the cited deficiency within the 10-day period and submit written evidence of corrective action to the contracting officer.")
+        if draft_open and due_d is not None and due_d.isoformat() < today_s:
+            add("CPARS_14DAY_RESPONSE_OVERDUE", "high",
+                f"{label}: draft CPARS contractor comment window closed {due_raw} without a submitted response; the FAR 42.1503 14-day deadline is missed",
+                "Submit the contractor comments as soon as possible and request that the Assessing or Reviewing Official consider the late response.")
+        if recommend == 0:
+            add("WOULD_NOT_RECOMMEND_AGAIN", "high",
+                f"{label}: Assessing Official answered Would Not Recommend for future awards",
+                "Address the underlying performance issues, submit a rebuttal or corrective action narrative and request reconsideration of the recommendation.")
+        if (cure == 1 or show_cause == 1 or unsatisfactory_count > 0 or marginal_count > 0) and remediation_ok == 0:
+            add("REMEDIATION_PLAN_UNAPPROVED", "high",
+                f"{label}: adverse CPARS rating or notice lacks an executive-approved remediation plan",
+                "Prepare a remediation plan with owners and milestones and obtain executive approval.")
+        if marginal_count > 0:
+            add("CPARS_MARGINAL_RATING", "medium",
+                f"{label}: {marginal_count} Marginal CPARS factor rating(s) threatening past-performance competitiveness",
+                "Implement performance improvements for each Marginal factor and document progress in the contractor comments.")
+        if draft_open and due_d is not None and 0 <= (due_d - today).days <= GOVCON_CPARS_RESPONSE_DUE_SOON_DAYS:
+            add("CPARS_RESPONSE_DUE_SOON", "medium",
+                f"{label}: draft CPARS contractor comment window closes {due_raw}, within 7 days, and no response is submitted",
+                "Finalize and submit the contractor comments before the FAR 42.1503 14-day comment window closes.")
+        if status == "disputed":
+            add("CPARS_DISPUTE_PENDING", "medium",
+                f"{label}: formal CPARS rating dispute is escalated to the Reviewing Official",
+                "Track the Reviewing Official decision, supply supporting performance evidence and record the outcome.")
+
+        findings.extend(found)
+        evaluations.append({
+            "id": int(r["id"]),
+            "org_id": _cpars_org_int(r.get("org_id")),
+            "eval_code": code,
+            "contract_number": str(r.get("contract_number") or ""),
+            "program_name": program,
+            "agency_name": str(r.get("agency_name") or ""),
+            "contract_value_usd": value,
+            "eval_status": status,
+            "quality_rating": ratings[0],
+            "schedule_rating": ratings[1],
+            "cost_control_rating": ratings[2],
+            "management_rating": ratings[3],
+            "regulatory_rating": ratings[4],
+            "would_recommend_again": recommend,
+            "contractor_response_due_date": due_raw,
+            "contractor_response_submitted": submitted,
+            "cure_notice_active": cure,
+            "show_cause_notice_active": show_cause,
+            "fapiis_adverse_entry": fapiis,
+            "remediation_plan_approved": remediation_ok,
+            "notes": str(r.get("notes") or ""),
+            "created_at": r.get("created_at"),
+            "unsatisfactory_count": unsatisfactory_count,
+            "marginal_count": marginal_count,
+            "finding_count": len(found),
+            "status": "at_risk" if found else "clean",
+        })
+
+    findings.sort(key=lambda f: (GOVCON_CPARS_SEVERITY_ORDER.get(f["severity"], 9), f["eval_code"], f["code"]))
+    crit_n = sum(1 for f in findings if f["severity"] == "critical")
+    high_n = sum(1 for f in findings if f["severity"] == "high")
+    med_n = sum(1 for f in findings if f["severity"] == "medium")
+    clean = sum(1 for e in evaluations if e["finding_count"] == 0)
+    n = len(evaluations)
+    summary = {
+        "total_evaluations": n,
+        "clean_evaluations": clean,
+        "at_risk_evaluations": n - clean,
+        "total_contract_value_usd": round(sum(e["contract_value_usd"] for e in evaluations), 2),
+        "at_risk_contract_value_usd": round(
+            sum(e["contract_value_usd"] for e in evaluations if e["finding_count"] > 0), 2),
+        "show_cause_notices": sum(1 for e in evaluations if e["show_cause_notice_active"] == 1),
+        "active_cure_notices": sum(1 for e in evaluations if e["cure_notice_active"] == 1),
+        "fapiis_adverse_entries": sum(1 for e in evaluations if e["fapiis_adverse_entry"] == 1),
+        "unsatisfactory_evaluations": sum(1 for e in evaluations if e["unsatisfactory_count"] > 0),
+        "marginal_evaluations": sum(1 for e in evaluations if e["marginal_count"] > 0),
+        "would_not_recommend_count": sum(1 for e in evaluations if e["would_recommend_again"] == 0),
+        "critical_findings": crit_n,
+        "high_findings": high_n,
+        "medium_findings": med_n,
+        "total_findings": len(findings),
+        "past_performance_health_score": max(0, 100 - 18 * crit_n - 10 * high_n - 5 * med_n),
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "summary": summary,
+        "evaluations": evaluations,
+        "findings": findings,
+        "frameworks": list(GOVCON_CPARS_FRAMEWORKS),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-cpars-fapiis-past-performance-cure-audit")
+def api_contracts_govcon_cpars_fapiis_past_performance_cure_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    return JSONResponse(build_govcon_cpars_fapiis_past_performance_cure_audit(org_id=org_id))

@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 24.2.0-beta.1 (2026-12-25)
+
+### Highlights
+- **Enterprise Server Posture 1,225P (`v2400-server-posture-1225p-deep-servicedesk-contracts-finops`):**
+  - Added 25 Service-Desk, Contracts & FinOps posture pillars (`1201`–`1225`), reaching **1,325 combined posture domains & pillars (`1,225 Server + 100 Network`)**.
+- **GovCon Small-Business Subcontracting Plan & eSRS Goals Auditor (`v2270-govcon-far52219-subcontracting-esrs-goals-audit`):**
+  - Added FAR 52.219-9 / FAR 52.219-16 / eSRS ISR & SSR socioeconomic goal attainment and flow-down auditor (`k_govcon_subcontracting_plans`, `GET /api/v1/contracts/govcon-far52219-subcontracting-esrs-goals-audit`).
+- **GovCon CPARS / FAPIIS Past Performance & Cure-Notice Auditor (`v2280-govcon-cpars-fapiis-past-performance-cure-audit`):**
+  - Added CPARS / FAPIIS past-performance rating, cure-notice, and show-cause response auditor (`GET /api/v1/contracts/govcon-cpars-fapiis-past-performance-cure-audit`).
+- **Milestone 130th Enterprise Firewall Suite `FWV130A`–`FWV130D` (`v2400-fw-pimsm-sctp9260-expect100-dscp4594-suite`):**
+  - Added PIM-SM RP-Spoof / Register-Storm Guard (`RFC 7761`), SCTP Multi-Homing & INIT-Flood Guard (`RFC 9260`), HTTP `Expect: 100-continue` Smuggling / Slow-POST Guard (`RFC 9110`), and DiffServ DSCP / CS6 QoS Queue-Starvation Guard (`RFC 4594`).
+
 ## 24.1.0-beta.1 (2026-12-25)
 
 ### Highlights
