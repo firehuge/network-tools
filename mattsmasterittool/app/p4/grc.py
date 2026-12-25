@@ -2605,6 +2605,11 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("cmdb_eol_resource_saturation", "CMDB Asset EOL Lifecycle & Server Resource Saturation", "NIST CM-8 / SA-22 / CIS Control 1", "/api/v1/compliance/cmdb-eol-resource-saturation-audit", lambda: audit_cmdb_eol_resource_saturation()),
         ("multicloud_account_finops", "Multi-Cloud Account Sync, Orphan Resource & FinOps Hygiene", "FinOps FOCUS / CIS Cloud Foundations / NIST CM-8", "/api/v1/compliance/multicloud-account-finops-audit", lambda: audit_multicloud_account_finops()),
         ("core_platform_auth_ticket", "Core Platform User Auth, Ticket SLA & Audit Trail Hygiene", "NIST IA-5 / AU-3 / ITIL Incident SLA", "/api/v1/compliance/core-platform-auth-ticket-audit", lambda: audit_core_platform_auth_ticket()),
+        ("cab_change_approval_playbook", "CAB Change Approval, Backout Plan & Ansible Playbook Hygiene", "NIST CM-3 / ITIL Change Enablement", "/api/v1/compliance/cab-change-approval-playbook-audit", lambda: audit_cab_change_approval_playbook()),
+        ("core_compliance_findings_remediation", "Core Compliance Control Pass-Rate, Findings & Hook Coverage", "NIST CA-7 / RA-5 / CIS Benchmarks", "/api/v1/compliance/core-compliance-findings-remediation-audit", lambda: audit_core_compliance_findings_remediation()),
+        ("it_contract_vendor_budget_renewal", "IT Contract Renewal, Vendor Directory & FY Budget Hygiene", "ITIL Financial & Supplier Management / NIST SA-9", "/api/v1/compliance/it-contract-vendor-budget-renewal-audit", lambda: audit_it_contract_vendor_budget_renewal()),
+        ("it_project_task_raci_delivery", "IT Project Delivery, WBS Task Overdue & RACI Accountability", "PMBOK / ITIL Portfolio & Project Governance", "/api/v1/compliance/it-project-task-raci-delivery-audit", lambda: audit_it_project_task_raci_delivery()),
+        ("alert_delivery_service_catalog_config", "Operational Alert Delivery, Service Catalog & Settings Hygiene", "NIST IR-4 / SI-4 / ITIL Service Catalog", "/api/v1/compliance/alert-delivery-service-catalog-config-audit", lambda: audit_alert_delivery_service_catalog_config()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -5244,3 +5249,453 @@ def api_core_platform_auth_ticket_audit(request: Request, format: str = "json"):
     if format.lower() in ("md", "markdown"):
         return PlainTextResponse(_render_core_platform_auth_ticket_md(res), media_type="text/markdown")
     return JSONResponse(res)
+
+
+def audit_cab_change_approval_playbook() -> dict:
+    """Audit core changes, CAB approvals, backout plans, and Ansible playbook jobs."""
+    from ..db import q as _q
+    findings = []
+    changes = _q("SELECT id, title, change_type, risk, status, backout, ticket_id FROM changes")
+    approvals = _q("SELECT id, change_id, decision FROM change_approvals")
+    jobs = _q("SELECT id, change_id, playbook, status, finished FROM ansible_jobs")
+
+    pending_by_chg = {}
+    for a in approvals:
+        if (a["decision"] or "").strip().lower() in ("pending", "rejected", ""):
+            pending_by_chg[a["change_id"]] = pending_by_chg.get(a["change_id"], 0) + 1
+
+    missing_backout = 0
+    unapproved_active = 0
+    for c in changes:
+        risk = (c["risk"] or "").strip().lower()
+        ctype = (c["change_type"] or "").strip().lower()
+        status = (c["status"] or "").strip().lower()
+        if risk in ("high", "critical") or ctype == "emergency":
+            if not (c["backout"] or "").strip():
+                missing_backout += 1
+                findings.append({
+                    "severity": "high",
+                    "code": "CHANGE_MISSING_BACKOUT_PLAN",
+                    "resource": f"change:{c['id']}",
+                    "detail": f"High-risk/emergency change '{c['title']}' has no documented backout plan.",
+                })
+        if status in ("approved", "implemented", "completed", "in progress") and pending_by_chg.get(c["id"], 0) > 0:
+            unapproved_active += 1
+            findings.append({
+                "severity": "high",
+                "code": "CHANGE_PENDING_CAB_APPROVAL",
+                "resource": f"change:{c['id']}",
+                "detail": f"Change '{c['title']}' is '{c['status']}' with {pending_by_chg[c['id']]} pending/rejected CAB step(s).",
+            })
+
+    failed_jobs = 0
+    for j in jobs:
+        st = (j["status"] or "").strip().lower()
+        if st in ("failed", "error", "aborted"):
+            failed_jobs += 1
+            findings.append({
+                "severity": "medium",
+                "code": "ANSIBLE_PLAYBOOK_JOB_FAILED",
+                "resource": f"ansible_job:{j['id']}",
+                "detail": f"Ansible playbook '{j['playbook']}' finished in status '{j['status']}'.",
+            })
+
+    ded = sum(18 if f["severity"] == "high" else 10 for f in findings)
+    score = max(0, 100 - ded)
+    return {
+        "pillar": "cab_change_approval_playbook",
+        "score": score,
+        "status": "pass" if score >= 80 else ("warn" if score >= 60 else "fail"),
+        "summary": {
+            "changes_total": len(changes),
+            "approvals_total": len(approvals),
+            "ansible_jobs_total": len(jobs),
+            "missing_backout": missing_backout,
+            "unapproved_active": unapproved_active,
+            "failed_jobs": failed_jobs,
+            "findings_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+def audit_core_compliance_findings_remediation() -> dict:
+    """Audit core compliance pass rates, scanner findings remediation, and control automation hooks."""
+    from ..db import q as _q
+    findings = []
+    controls = _q("SELECT id, framework, control_id, title, severity, ansible_hook FROM controls")
+    comp = _q("SELECT asset_id, control_pk, status FROM compliance")
+    vuln_findings = _q("SELECT id, asset_id, title, severity, status, solution FROM findings")
+
+    ctrl_map = {c["id"]: c for c in controls}
+    failed_high_ctrl = 0
+    for row in comp:
+        if (row["status"] or "").strip().lower() in ("fail", "failed", "non-compliant"):
+            ctrl = ctrl_map.get(row["control_pk"])
+            sev = ((ctrl["severity"] if ctrl else "") or "").strip().lower()
+            if sev in ("critical", "high"):
+                failed_high_ctrl += 1
+                findings.append({
+                    "severity": "high",
+                    "code": "COMPLIANCE_CRITICAL_CONTROL_FAIL",
+                    "resource": f"asset:{row['asset_id']}:ctrl:{row['control_pk']}",
+                    "detail": f"Asset {row['asset_id']} failed {sev} control '{ctrl['control_id'] if ctrl else row['control_pk']}'.",
+                })
+
+    open_no_solution = 0
+    for vf in vuln_findings:
+        st = (vf["status"] or "").strip().lower()
+        sev = (vf["severity"] or "").strip().lower()
+        if st in ("open", "active", "new", "") and sev in ("critical", "high"):
+            if not (vf["solution"] or "").strip():
+                open_no_solution += 1
+                findings.append({
+                    "severity": "high",
+                    "code": "FINDING_MISSING_REMEDIATION_SOLUTION",
+                    "resource": f"finding:{vf['id']}",
+                    "detail": f"Open {sev} finding '{vf['title']}' has no documented remediation solution.",
+                })
+
+    controls_without_hook = sum(1 for c in controls if not (c["ansible_hook"] or "").strip())
+    if controls and controls_without_hook == len(controls):
+        findings.append({
+            "severity": "low",
+            "code": "CONTROLS_NO_AUTOMATION_HOOKS",
+            "resource": "controls:catalog",
+            "detail": f"All {len(controls)} compliance control(s) lack automated Ansible check hooks.",
+        })
+
+    ded = sum(18 if f["severity"] == "high" else (10 if f["severity"] == "medium" else 5) for f in findings)
+    score = max(0, 100 - ded)
+    return {
+        "pillar": "core_compliance_findings_remediation",
+        "score": score,
+        "status": "pass" if score >= 80 else ("warn" if score >= 60 else "fail"),
+        "summary": {
+            "controls_total": len(controls),
+            "assessments_total": len(comp),
+            "scanner_findings_total": len(vuln_findings),
+            "failed_high_ctrl": failed_high_ctrl,
+            "open_no_solution": open_no_solution,
+            "controls_without_hook": controls_without_hook,
+            "findings_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+def audit_it_contract_vendor_budget_renewal() -> dict:
+    """Audit core IT contracts renewal dates/owners, vendor contacts, and FY budget coverage."""
+    from ..db import q as _q
+    from datetime import date, timedelta
+    findings = []
+    contracts = _q("SELECT id, name, vendor, category, cost, renewal_date, owner FROM contracts")
+    vendors = _q("SELECT id, name, portal_url, phone, email FROM vendors")
+    budgets = _q("SELECT fy, category, amount FROM budgets")
+
+    today = date.today()
+    horizon = today + timedelta(days=60)
+    expiring_or_expired = 0
+    unowned_contracts = 0
+    spend_by_cat = {}
+    for c in contracts:
+        cat = (c["category"] or "").strip().lower()
+        if cat:
+            spend_by_cat[cat] = spend_by_cat.get(cat, 0.0) + float(c["cost"] or 0.0)
+        if not (c["owner"] or "").strip():
+            unowned_contracts += 1
+            findings.append({
+                "severity": "medium",
+                "code": "IT_CONTRACT_MISSING_OWNER",
+                "resource": f"contract:{c['id']}",
+                "detail": f"IT contract '{c['name']}' has no assigned owner.",
+            })
+        rd = (c["renewal_date"] or "").strip()[:10]
+        if rd:
+            try:
+                d = date.fromisoformat(rd)
+                if d <= horizon:
+                    expiring_or_expired += 1
+                    findings.append({
+                        "severity": "high" if d < today else "medium",
+                        "code": "IT_CONTRACT_RENEWAL_DUE",
+                        "resource": f"contract:{c['id']}",
+                        "detail": f"IT contract '{c['name']}' renewal date is {rd}.",
+                    })
+            except ValueError:
+                pass
+
+    incomplete_vendors = 0
+    for v in vendors:
+        if not ((v["email"] or "").strip() or (v["phone"] or "").strip() or (v["portal_url"] or "").strip()):
+            incomplete_vendors += 1
+            findings.append({
+                "severity": "low",
+                "code": "VENDOR_MISSING_CONTACT_CHANNEL",
+                "resource": f"vendor:{v['id']}",
+                "detail": f"Vendor '{v['name']}' has no email, phone, or support portal URL.",
+            })
+
+    over_budget = 0
+    for b in budgets:
+        amt = float(b["amount"] or 0.0)
+        cat = (b["category"] or "").strip().lower()
+        if amt <= 0:
+            over_budget += 1
+            findings.append({
+                "severity": "medium",
+                "code": "BUDGET_NON_POSITIVE_ALLOCATION",
+                "resource": f"budget:{b['fy']}:{b['category']}",
+                "detail": f"FY{b['fy']} budget category '{b['category']}' has non-positive allocation ({amt}).",
+            })
+        elif cat in spend_by_cat and spend_by_cat[cat] > amt:
+            over_budget += 1
+            findings.append({
+                "severity": "high",
+                "code": "BUDGET_CATEGORY_EXCEEDED",
+                "resource": f"budget:{b['fy']}:{b['category']}",
+                "detail": f"Contract spend ({spend_by_cat[cat]:.2f}) exceeds FY{b['fy']} '{b['category']}' budget ({amt:.2f}).",
+            })
+
+    ded = sum(18 if f["severity"] == "high" else (10 if f["severity"] == "medium" else 5) for f in findings)
+    score = max(0, 100 - ded)
+    return {
+        "pillar": "it_contract_vendor_budget_renewal",
+        "score": score,
+        "status": "pass" if score >= 80 else ("warn" if score >= 60 else "fail"),
+        "summary": {
+            "contracts_total": len(contracts),
+            "vendors_total": len(vendors),
+            "budgets_total": len(budgets),
+            "expiring_or_expired": expiring_or_expired,
+            "unowned_contracts": unowned_contracts,
+            "incomplete_vendors": incomplete_vendors,
+            "over_budget": over_budget,
+            "findings_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+def audit_it_project_task_raci_delivery() -> dict:
+    """Audit core IT projects, overdue WBS tasks, and RACI Accountable coverage."""
+    from ..db import q as _q
+    from datetime import date
+    findings = []
+    projects = _q("SELECT id, name, owner, finish, status FROM projects")
+    tasks = _q("SELECT id, project_id, name, owner, finish, pct FROM tasks")
+    raci = _q("SELECT project_id, task_id, grp, val FROM raci")
+
+    today = date.today()
+    accountable_projects = {r["project_id"] for r in raci if "a" in (r["val"] or "").lower()}
+
+    overdue_projects = 0
+    missing_raci_a = 0
+    for pr in projects:
+        st = (pr["status"] or "").strip().lower()
+        if st in ("closed", "completed", "done", "cancelled", "canceled"):
+            continue
+        if not (pr["owner"] or "").strip():
+            findings.append({
+                "severity": "medium",
+                "code": "PROJECT_MISSING_OWNER",
+                "resource": f"project:{pr['id']}",
+                "detail": f"Active IT project '{pr['name']}' has no assigned owner.",
+            })
+        fin = (pr["finish"] or "").strip()[:10]
+        if fin:
+            try:
+                if date.fromisoformat(fin) < today:
+                    overdue_projects += 1
+                    findings.append({
+                        "severity": "high",
+                        "code": "PROJECT_PAST_FINISH_DATE",
+                        "resource": f"project:{pr['id']}",
+                        "detail": f"Active IT project '{pr['name']}' passed target finish date {fin}.",
+                    })
+            except ValueError:
+                pass
+        if pr["id"] not in accountable_projects:
+            missing_raci_a += 1
+            findings.append({
+                "severity": "medium",
+                "code": "PROJECT_MISSING_RACI_ACCOUNTABLE",
+                "resource": f"project:{pr['id']}",
+                "detail": f"Active IT project '{pr['name']}' has no Accountable (A) RACI assignment.",
+            })
+
+    overdue_tasks = 0
+    for tk in tasks:
+        pct = int(tk["pct"] or 0)
+        fin = (tk["finish"] or "").strip()[:10]
+        if pct < 100 and fin:
+            try:
+                if date.fromisoformat(fin) < today:
+                    overdue_tasks += 1
+                    findings.append({
+                        "severity": "medium",
+                        "code": "TASK_OVERDUE_INCOMPLETE",
+                        "resource": f"task:{tk['id']}",
+                        "detail": f"Task '{tk['name']}' is {pct}% complete past finish date {fin}.",
+                    })
+            except ValueError:
+                pass
+
+    ded = sum(18 if f["severity"] == "high" else 10 for f in findings)
+    score = max(0, 100 - ded)
+    return {
+        "pillar": "it_project_task_raci_delivery",
+        "score": score,
+        "status": "pass" if score >= 80 else ("warn" if score >= 60 else "fail"),
+        "summary": {
+            "projects_total": len(projects),
+            "tasks_total": len(tasks),
+            "raci_rows_total": len(raci),
+            "overdue_projects": overdue_projects,
+            "missing_raci_a": missing_raci_a,
+            "overdue_tasks": overdue_tasks,
+            "findings_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+def audit_alert_delivery_service_catalog_config() -> dict:
+    """Audit operational alert delivery, service catalog governance, and core platform settings."""
+    from ..db import q as _q
+    findings = []
+    alerts = _q("SELECT id, kind, severity, message, delivered FROM alerts")
+    catalog = _q("SELECT id, name, group_name, priority, needs_change FROM catalog")
+    settings = _q("SELECT k, v FROM settings")
+
+    undelivered_alerts = 0
+    for al in alerts:
+        sev = (al["severity"] or "").strip().lower()
+        deliv = (al["delivered"] or "").strip().lower()
+        if sev in ("critical", "high", "error") and deliv in ("", "0", "false", "no", "failed", "pending"):
+            undelivered_alerts += 1
+            findings.append({
+                "severity": "high",
+                "code": "ALERT_UNDELIVERED_CRITICAL",
+                "resource": f"alert:{al['id']}",
+                "detail": f"{sev.title()} alert ({al['kind']}) has delivery state '{al['delivered'] or 'none'}'.",
+            })
+
+    catalog_gaps = 0
+    for item in catalog:
+        if not (item["group_name"] or "").strip():
+            catalog_gaps += 1
+            findings.append({
+                "severity": "medium",
+                "code": "CATALOG_ITEM_MISSING_ROUTING_GROUP",
+                "resource": f"catalog:{item['id']}",
+                "detail": f"Service catalog item '{item['name']}' has no fulfillment routing group.",
+            })
+        prio = (item["priority"] or "").strip().lower()
+        if prio in ("critical", "high", "p1") and not int(item["needs_change"] or 0):
+            catalog_gaps += 1
+            findings.append({
+                "severity": "medium",
+                "code": "CATALOG_HIGH_PRIO_NO_CHANGE_GATE",
+                "resource": f"catalog:{item['id']}",
+                "detail": f"High-priority catalog item '{item['name']}' does not require change control.",
+            })
+
+    empty_settings = sum(1 for st in settings if not (st["v"] or "").strip())
+    if empty_settings:
+        findings.append({
+            "severity": "low",
+            "code": "PLATFORM_EMPTY_SETTINGS_KEYS",
+            "resource": "settings:core",
+            "detail": f"{empty_settings} core platform setting key(s) have blank values.",
+        })
+
+    ded = sum(18 if f["severity"] == "high" else (10 if f["severity"] == "medium" else 5) for f in findings)
+    score = max(0, 100 - ded)
+    return {
+        "pillar": "alert_delivery_service_catalog_config",
+        "score": score,
+        "status": "pass" if score >= 80 else ("warn" if score >= 60 else "fail"),
+        "summary": {
+            "alerts_total": len(alerts),
+            "catalog_total": len(catalog),
+            "settings_total": len(settings),
+            "undelivered_alerts": undelivered_alerts,
+            "catalog_gaps": catalog_gaps,
+            "empty_settings": empty_settings,
+            "findings_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+def _render_core_ops_md(title: str, data: dict) -> str:
+    lines = [
+        f"# {title}",
+        "",
+        f"- **Score:** {data['score']}/100 ({data['status'].upper()})",
+        f"- **Findings:** {data['summary']['findings_count']}",
+        "",
+        "## Findings",
+    ]
+    if not data["findings"]:
+        lines.append("- None (all checks passed).")
+    else:
+        for f in data["findings"]:
+            lines.append(f"- [{f['severity'].upper()}] `{f['code']}` ({f['resource']}): {f['detail']}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/compliance/cab-change-approval-playbook-audit")
+def api_cab_change_approval_playbook_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_cab_change_approval_playbook()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("CAB Change Approval & Playbook Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+@router.get("/api/v1/compliance/core-compliance-findings-remediation-audit")
+def api_core_compliance_findings_remediation_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_core_compliance_findings_remediation()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Core Compliance & Findings Remediation Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+@router.get("/api/v1/compliance/it-contract-vendor-budget-renewal-audit")
+def api_it_contract_vendor_budget_renewal_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_it_contract_vendor_budget_renewal()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("IT Contract, Vendor & Budget Renewal Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+@router.get("/api/v1/compliance/it-project-task-raci-delivery-audit")
+def api_it_project_task_raci_delivery_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_it_project_task_raci_delivery()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("IT Project, WBS Task & RACI Delivery Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+@router.get("/api/v1/compliance/alert-delivery-service-catalog-config-audit")
+def api_alert_delivery_service_catalog_config_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_alert_delivery_service_catalog_config()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Alert Delivery, Service Catalog & Settings Audit", data), media_type="text/markdown")
+    return JSONResponse(data)

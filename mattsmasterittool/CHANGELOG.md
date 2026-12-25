@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 12.5.0-beta.1 (2026-12-25) — Ed25519-Signed Milestone (290 Combined Posture Domains & Pillars + FastAPI Lifespan Scale Fix + DDoS/RA-VPN/VoIP-SBC/802.1X NAC Suite)
+
+### Highlights
+- **190-Pillar Enterprise Server Posture Milestone — 290 Combined Posture Domains & Pillars (100 Network + 190 Server, `v1220-server-posture-190p-milestone`):**
+  - Added Server Pillars 186–190: CAB Change & Runbook Playbooks, Core Compliance & Findings SLA, IT Contract / Vendor / Budget Governance, IT Project / Task / RACI Delivery, and Alerts / Catalog / Settings Posture.
+- **Platform Scale Fix (`app/p4/__init__.py`):**
+  - Eliminated FastAPI's O(N) `merged_lifespan` recursion depth on stateless `p4` routers so MMIT scales past 470+ modules cleanly without hitting `RecursionError`.
+- **Enterprise Network & Firewall DDoS / RA-VPN / VoIP-SBC / 802.1X NAC Suite (`v1240-fw-ddos-vpn-voip-nac-suite`):**
+  - DDoS Volumetric Scrubbing, BGP RTBH & FlowSpec Mitigation Auditor.
+  - Remote-Access VPN MFA, Device-HIP Posture & Split-Tunnel Auditor.
+  - VoIP / SIP Trunking SBC, SIPS-TLS/SRTP & Toll-Fraud Shield Auditor.
+  - Campus 802.1X NAC, Closed-Mode Enforcement & Rogue-Port Quarantine Auditor.
+- **Signed Milestone Rollup (since `mmit-v12.0.0-beta.1`):**
+  - Includes 185- & 190-Pillar Server Posture milestones (290 combined domains & pillars), CJIS v5.9.5 / IRS Pub 1075 / StateRAMP Auditor, GLBA Safeguards Rule & NYDFS 23 NYCRR Part 500 Financial Services Auditor, Enterprise Certification Pack v9 & Buyer GTM Refresh, and 12 new Enterprise Firewall/Network Auditors across IPS/SD-WAN/Syslog-TLS/EVPN, HA/OOB/DoH-DoT/Guest Wi-Fi, and DDoS/RA-VPN/VoIP-SBC/802.1X NAC.
+
 ## 12.4.0-beta.1 (2026-12-25) — Enterprise Certification Pack v9 & Buyer GTM Refresh
 
 ### Highlights

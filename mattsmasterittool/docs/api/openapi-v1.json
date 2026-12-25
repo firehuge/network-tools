@@ -11394,6 +11394,83 @@
         ]
       }
     },
+    "/api/v1/compliance/alert-delivery-service-catalog-config-audit": {
+      "get": {
+        "operationId": "getAlertDeliveryServiceCatalogConfigAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Operational alert delivery, service catalog governance & platform settings audit (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/api-token-webhook-audit": {
       "get": {
         "operationId": "auditApiTokenWebhook",
@@ -15026,6 +15103,83 @@
           }
         ],
         "summary": "Audit CISA BOD 26-04 SSVC Vulnerability Remediation SLA Compliance & Repeated Due-Date Pushback Governance (RA-5/SI-2)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/cab-change-approval-playbook-audit": {
+      "get": {
+        "operationId": "getCabChangeApprovalPlaybookAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "CAB change approval, backout plan & Ansible remediation playbook audit (JSON or Markdown)",
         "tags": [
           "Compliance"
         ]
@@ -19418,6 +19572,83 @@
           }
         ],
         "summary": "Control classification & inheritance governance hygiene auditor (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/core-compliance-findings-remediation-audit": {
+      "get": {
+        "operationId": "getCoreComplianceFindingsRemediationAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Core asset compliance assessments, scanner findings & Ansible check-hook audit (JSON or Markdown)",
         "tags": [
           "Compliance"
         ]
@@ -25504,6 +25735,160 @@
           }
         ],
         "summary": "ISO/IEC 20000-1 & ITIL v4 service management readiness auditor (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/it-contract-vendor-budget-renewal-audit": {
+      "get": {
+        "operationId": "getItContractVendorBudgetRenewalAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "IT contract renewal, vendor directory & FY budget allocation audit (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/it-project-task-raci-delivery-audit": {
+      "get": {
+        "operationId": "getItProjectTaskRaciDeliveryAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "IT project delivery, WBS task schedule & RACI accountability audit (JSON or Markdown)",
         "tags": [
           "Compliance"
         ]
@@ -67555,6 +67940,113 @@
         ]
       }
     },
+    "/api/v1/network/campus-8021x-nac-closed-mode/audit": {
+      "post": {
+        "description": "Evaluates campus 802.1X Network Access Control and port-quarantine enforcement against NIST SP 800-53 AC-18/IA-3 and SP 800-207.",
+        "operationId": "auditCampus8021xNacClosedMode",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "auto_coa_quarantine_edr": {
+                      "description": "Automated RADIUS CoA shifts compromised/rogue endpoints to Quarantine VLAN",
+                      "type": "boolean"
+                    },
+                    "campus_nac_site": {
+                      "description": "Enterprise campus building or NAC policy domain",
+                      "type": "string"
+                    },
+                    "dot1x_eaptls_closed_mode": {
+                      "description": "Wired & wireless ports enforce 802.1X EAP-TLS in Closed Mode (not Monitor-Only)",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified campus 802.1X NAC & port-quarantine findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "mab_profiled_with_dacl_sgt": {
+                      "description": "IoT/printer MAB endpoints profiled and restricted by dynamic dACL/SGT",
+                      "type": "boolean"
+                    },
+                    "nac_platform": {
+                      "description": "NAC Platform (Cisco ISE, Aruba ClearPass, Forescout, PacketFence)",
+                      "type": "string"
+                    },
+                    "nac_rogue_alerts_siem": {
+                      "description": "802.1X auth failures, MAC-spoof anomalies and CoA quarantines sent to SIEM",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "unused_ports_shut_blackhole": {
+                      "description": "Unused wall-jack switchports administratively shut down in blackhole VLAN",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit campus NAC switches for 802.1X EAP-TLS Closed Mode, profiled MAB dACL/SGT scoping, automated EDR CoA quarantine & shut unused ports",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/campus-l2-dai-dhcp-snooping-bpdu-guard/audit": {
       "post": {
         "description": "Evaluates campus Layer-2 switch hardening controls against DISA STIG L2 Switch, CIS Network Benchmarks and NIST SC-7.",
@@ -71304,6 +71796,113 @@
           }
         ],
         "summary": "Audit perimeter DDoS SYN-cookie, UDP amplification rate-limiting, BGP FlowSpec & scrubbing capacity",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/ddos-scrubbing-rtbh-flowspec/audit": {
+      "post": {
+        "description": "Evaluates volumetric DDoS mitigation and BGP diversion readiness against NIST SP 800-53 SC-5 and CISA DDoS Guidance.",
+        "operationId": "auditDdosScrubbingRtbhFlowspec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "auto_bgp_scrubbing_under_2m": {
+                      "description": "Always-on or automated BGP scrubbing diversion engages under 2 minutes",
+                      "type": "boolean"
+                    },
+                    "bgp_rtbh_flowspec_configured": {
+                      "description": "Upstream ISP BGP RTBH & FlowSpec mitigation communities pre-staged",
+                      "type": "boolean"
+                    },
+                    "ddos_platform": {
+                      "description": "DDoS Mitigation Stack (Magic Transit, Prolexic, Arbor TMS, Radware)",
+                      "type": "string"
+                    },
+                    "diversion_drill_tested_90d": {
+                      "description": "Live DDoS BGP diversion / scrubbing failover drill tested within 90 days",
+                      "type": "boolean"
+                    },
+                    "edge_asn_zone": {
+                      "description": "Enterprise internet edge ASN or public prefix cohort",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "Identified DDoS scrubbing, BGP RTBH & FlowSpec findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "syn_cookie_udp_amp_edge_guard": {
+                      "description": "Edge firewalls enforce SYN cookies, UDP-amp rate limits & origin-IP hiding",
+                      "type": "boolean"
+                    },
+                    "volumetric_alerts_siem": {
+                      "description": "Packet-flood anomalies and BGP diversion state changes streamed to SIEM",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit enterprise internet edges for automated BGP DDoS scrubbing (<2m), ISP RTBH/FlowSpec communities & SYN/UDP-amp edge guards",
         "tags": [
           "Firewall"
         ]
@@ -89752,6 +90351,113 @@
         ]
       }
     },
+    "/api/v1/network/ravpn-mfa-hip-split-tunnel/audit": {
+      "post": {
+        "description": "Evaluates enterprise remote-access VPN hardening against NIST SP 800-46 Rev 2 and CISA Remote Access VPN Guidance.",
+        "operationId": "auditRavpnMfaHipSplitTunnel",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "findings": {
+                      "description": "Identified remote-access VPN MFA, HIP & split-tunnel findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "hip_edr_disk_enc_enforced": {
+                      "description": "HIP device posture gate blocks endpoints lacking healthy EDR or BitLocker/FileVault",
+                      "type": "boolean"
+                    },
+                    "phish_resistant_mfa_and_cert": {
+                      "description": "Enforces phishing-resistant SAML/FIDO2 MFA plus managed device certificate",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "session_timeout_and_patched": {
+                      "description": "Idle/max session timeouts enforced and gateway patched against known CVEs",
+                      "type": "boolean"
+                    },
+                    "split_tunnel_strict_or_full": {
+                      "description": "Full-tunnel or strictly allowlisted SaaS-only split-tunnel enforced",
+                      "type": "boolean"
+                    },
+                    "vpn_gateway": {
+                      "description": "Enterprise remote-access VPN gateway or portal name",
+                      "type": "string"
+                    },
+                    "vpn_geo_anomaly_siem": {
+                      "description": "Impossible-travel, password-spray and rogue-country VPN logins alert SIEM",
+                      "type": "boolean"
+                    },
+                    "vpn_platform": {
+                      "description": "VPN Platform (GlobalProtect, Cisco Secure Client, FortiClient, WireGuard)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit remote-access VPN concentrators for phishing-resistant MFA+device cert, HIP EDR/disk posture gates & strict split-tunnel rules",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/regulated-enclave-cde-cui-seg/audit": {
       "post": {
         "description": "Evaluates regulated network enclave segmentation against PCI-DSS v4.0.1 Req 1.3/11.4.5, NIST SP 800-171 and HIPAA.",
@@ -96573,6 +97279,113 @@
           }
         ],
         "summary": "Assess multi-vendor firewall migration readiness, translation complexity & cutover effort",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/voip-sbc-sips-srtp-toll-fraud/audit": {
+      "post": {
+        "description": "Evaluates VoIP/SIP perimeter SBC security and toll-fraud defenses against NIST SP 800-58 and DISA UC/VoIP STIG.",
+        "operationId": "auditVoipSbcSipsSrtpTollFraud",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "findings": {
+                      "description": "Identified VoIP SBC, SIPS/SRTP & toll-fraud findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "sbc_cluster": {
+                      "description": "Enterprise Session Border Controller (SBC) or SIP trunk cluster",
+                      "type": "string"
+                    },
+                    "sbc_vendor": {
+                      "description": "SBC Platform (Oracle Acme Packet, Ribbon, AudioCodes, Cisco CUBE)",
+                      "type": "string"
+                    },
+                    "sip_flood_fraud_siem": {
+                      "description": "SIP registration floods, unauthorized INVITEs & toll-fraud triggers sent to SIEM",
+                      "type": "boolean"
+                    },
+                    "sips_tls_and_srtp_enforced": {
+                      "description": "SIP signaling uses TLS (SIPS) and RTP voice media encrypted with SRTP",
+                      "type": "boolean"
+                    },
+                    "toll_fraud_caps_active": {
+                      "description": "International dialing blocks, CPS limits and call-spend toll-fraud caps enforced",
+                      "type": "boolean"
+                    },
+                    "voice_vlan_firewall_isolated": {
+                      "description": "Voice VLAN isolated by firewall from user/guest LANs to prevent eavesdropping",
+                      "type": "boolean"
+                    },
+                    "zero_open_udp5060_internet": {
+                      "description": "No open UDP/5060 SIP ports exposed to untrusted internet (carrier IP/mTLS pinned)",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit VoIP Session Border Controllers for SIPS-TLS/SRTP encryption, zero open internet UDP/5060, Voice VLAN isolation & toll-fraud caps",
         "tags": [
           "Firewall"
         ]

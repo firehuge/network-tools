@@ -54,7 +54,7 @@ def test_185p_milestone_auditors_and_rollup(tmp_path, monkeypatch):
     assert r185["finding_count"] >= 4 and r185["score"] < 100
 
     rollup = grc.audit_enterprise_server_posture()
-    assert len(rollup["pillars"]) == 185
+    assert len(rollup["pillars"]) >= 185
     keys = {p["key"] for p in rollup["pillars"]}
     for k in (
         "server_tls_cert_inventory",
