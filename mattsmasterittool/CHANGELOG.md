@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 16.2.0-beta.1 (2026-12-25) — FHRP First-Hop Gateway Hijack, K8s Gateway API v1.x, Transportation OT & RoCEv2 PFC Congestion Guard Auditors
+
+### Highlights
+- **4 Enterprise Network & Vertical-Security Auditors (`v1620-fw-fhrp-gwapi-transport-pfc-suite`, `FWV64A`–`FWV64D`):**
+  - **FHRP (VRRP v3 / HSRP v2 / GLBP)** first-hop gateway hijack & authentication auditor.
+  - **Kubernetes Gateway API v1.x** ReferenceGrant & Envoy HTTPRoute cross-namespace isolation auditor.
+  - **Transportation OT Perimeter** (Aviation / Rail PTC / Maritime ECDIS) segmentation auditor.
+  - **Lossless RDMA / RoCEv2 PFC Watchdog & ECN/DCQCN Congestion Guard** auditor.
+
 ## 16.1.0-beta.1 (2026-12-25) — 420 Combined Posture Domains & Pillars (320 Server + 100 Network), M&A Cyber Due-Diligence & LISP / RSVP-TE / DWDM / SMPTE ST 2110 Auditors
 
 ### Highlights

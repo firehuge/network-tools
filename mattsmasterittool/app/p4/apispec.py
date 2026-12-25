@@ -82,6 +82,10 @@ from . import fw_enterprise_lisp_sd_access_rfc9300_map_server_control_plane_audi
 from . import fw_enterprise_rsvp_te_mpls_rfc2747_tunnel_auth_frr_resilience_auditor as FWV63B
 from . import fw_enterprise_dwdm_400gzr_coherent_optical_otdr_fiber_tap_auditor as FWV63C
 from . import fw_enterprise_broadcast_smpte_st2110_media_ip_ptp_multicast_fw_auditor as FWV63D
+from . import fw_enterprise_fhrp_vrrpv3_hsrpv2_glbp_first_hop_hijack_auditor as FWV64A
+from . import fw_enterprise_k8s_gateway_api_referencegrant_envoy_httproute_auditor as FWV64B
+from . import fw_enterprise_transportation_aviation_rail_maritime_ot_perimeter_auditor as FWV64C
+from . import fw_enterprise_rdma_rocev2_lossless_pfc_ecn_dcqcn_congestion_guard_auditor as FWV64D
 from . import fw_enterprise_smartnic_dpu_hardware_offload_firewall_isolation_auditor as FWV60A
 from . import fw_enterprise_sdp_single_packet_authorization_spa_dark_cloud_auditor as FWV60B
 from . import fw_enterprise_network_hardware_rot_sudi_tpm2_secure_boot_firmware_auditor as FWV60C
@@ -1183,6 +1187,10 @@ PUBLIC = {
     ("POST", "/api/v1/network/rsvp-te-mpls-rfc2747-frr-sec/audit"): _I("auditRsvpTeMplsRfc2747FrrSec", "Audit RSVP-TE / MPLS-TE (RFC 2747) hop-by-hop HMAC authentication, CE-edge IP protocol 46 drop ACLs, RFC 4090 sub-50ms FRR bypass & preemption guards", "compliance:read", "Firewall", FWV63B.COLS_RSVP_TE_MPLS, desc="Evaluates MPLS-TE/RSVP backbone security against IETF RFC 2747 and RFC 4090."),
     ("POST", "/api/v1/network/dwdm-400gzr-otdr-fibertap-sec/audit"): _I("auditDwdm400gzrOtdrFibertapSec", "Audit DWDM / 400G-ZR+ coherent optical spans for FIPS 140-3 Layer-1 AES-256-GCM encryption, OTDR fiber-tap loss detection, ephemeral key rotation & OOB OSC", "compliance:read", "Firewall", FWV63C.COLS_DWDM_OPTICAL, desc="Evaluates optical Layer-1 DCI security against FIPS 140-3 and NIST SP 800-53 SC-8."),
     ("POST", "/api/v1/network/broadcast-smpte-st2110-media-fw-sec/audit"): _I("auditBroadcastSmpteSt2110MediaFwSec", "Audit Broadcast Media SMPTE ST 2110 video-over-IP fabrics for ST 2022-7 Red/Blue isolation, PIM-SSM source allowlists, ST 2059 PTP lock & NMOS BCP-003 TLS/OAuth", "compliance:read", "Firewall", FWV63D.COLS_SMPTE_2110, desc="Evaluates live broadcast IP fabric security against SMPTE ST 2110, AMWA NMOS BCP-003, and EBU Tech 3395."),
+    ("POST", "/api/v1/network/fhrp-vrrpv3-hsrpv2-glbp-hijack-sec/audit"): _I("auditFhrpVrrpv3Hsrpv2GlbpHijackSec", "Audit FHRP (VRRP v3 / HSRP v2 / GLBP) first-hop gateway hijack defenses: crypto auth, access-port PACL multicast drops, preemption hold-down & BFD failover", "compliance:read", "Firewall", FWV64A.COLS_FHRP_GATEWAY, desc="Evaluates FHRP default-gateway security against IETF RFC 9568 and CIS L2/L3 Benchmarks."),
+    ("POST", "/api/v1/network/k8s-gateway-api-referencegrant-sec/audit"): _I("auditK8sGatewayApiReferencegrantSec", "Audit Kubernetes Gateway API v1.x (Envoy/Cilium/Istio) ReferenceGrant scoping, allowedRoutes namespace selectors, BackendTLSPolicy mTLS & hostname collision guards", "compliance:read", "Firewall", FWV64B.COLS_K8S_GATEWAY_API, desc="Evaluates Kubernetes Gateway API v1.x security posture against NSA/CISA Kubernetes Hardening."),
+    ("POST", "/api/v1/network/transport-aviation-rail-maritime-ot-sec/audit"): _I("auditTransportAviationRailMaritimeOtSec", "Audit Transportation OT perimeters (Aviation ARINC 664, Rail PTC/CBTC, Maritime ECDIS/NMEA) for passenger Wi-Fi air-gapping, hardware data diodes & GNSS anti-spoofing", "compliance:read", "Firewall", FWV64C.COLS_TRANSPORT_OT, desc="Evaluates transportation OT network isolation against TSA Security Directives, IMO MSC-FAL, and IEC 62443."),
+    ("POST", "/api/v1/network/rdma-rocev2-pfc-ecn-dcqcn-guard-sec/audit"): _I("auditRdmaRocev2PfcEcnDcqcnGuardSec", "Audit lossless RDMA / RoCEv2 fabrics for PFC Watchdog pause-storm deadlock defense, ECN/DCQCN marking thresholds, ingress DSCP trust-boundary ACLs & tenant VRF isolation", "compliance:read", "Firewall", FWV64D.COLS_ROCEV2_PFC, desc="Evaluates lossless RoCEv2 congestion-attack defenses against IEEE 802.1Qbb and IETF RFC 3168."),
     ("POST", "/api/v1/network/enterprise-posture/audit"): _I("auditEnterpriseNetworkPosture", "Unified 100-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Security Posture Index", "compliance:read", "Firewall", FWEP.COLS_ENTERPRISE_NET_POSTURE, desc="Aggregates up to 100 multi-vendor network and firewall security auditors into a single boardroom posture index."),
     ("POST", "/api/v1/network/enterprise-posture/audit"): _I("auditEnterpriseNetworkPosture", "Unified 70-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Security Posture Index", "compliance:read", "Firewall", FWEP.COLS_ENTERPRISE_NET_POSTURE, desc="Aggregates up to 70 multi-vendor network and firewall security auditors into a single boardroom posture index."),
     ("POST", "/api/v1/network/enterprise-posture/audit"): _I("auditEnterpriseNetworkPosture", "Unified 68-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Security Posture Index", "compliance:read", "Firewall", FWEP.COLS_ENTERPRISE_NET_POSTURE, desc="Aggregates up to 68 multi-vendor network and firewall security auditors into a single boardroom posture index."),
@@ -2374,6 +2382,10 @@ _EXTRA_TREES = {
     ("POST", "/api/v1/network/rsvp-te-mpls-rfc2747-frr-sec/audit"): {c[0]: True for c in FWV63B.COLS_RSVP_TE_MPLS},
     ("POST", "/api/v1/network/dwdm-400gzr-otdr-fibertap-sec/audit"): {c[0]: True for c in FWV63C.COLS_DWDM_OPTICAL},
     ("POST", "/api/v1/network/broadcast-smpte-st2110-media-fw-sec/audit"): {c[0]: True for c in FWV63D.COLS_SMPTE_2110},
+    ("POST", "/api/v1/network/fhrp-vrrpv3-hsrpv2-glbp-hijack-sec/audit"): {c[0]: True for c in FWV64A.COLS_FHRP_GATEWAY},
+    ("POST", "/api/v1/network/k8s-gateway-api-referencegrant-sec/audit"): {c[0]: True for c in FWV64B.COLS_K8S_GATEWAY_API},
+    ("POST", "/api/v1/network/transport-aviation-rail-maritime-ot-sec/audit"): {c[0]: True for c in FWV64C.COLS_TRANSPORT_OT},
+    ("POST", "/api/v1/network/rdma-rocev2-pfc-ecn-dcqcn-guard-sec/audit"): {c[0]: True for c in FWV64D.COLS_ROCEV2_PFC},
     ("POST", "/api/v1/network/enterprise-posture/audit"): {c[0]: True for c in FWEP.COLS_ENTERPRISE_NET_POSTURE},
     ("POST", "/api/v1/network/ssl-vpn-edge/audit"): {c[0]: True for c in FWSSLVPN.COLS_SSL_VPN_EDGE},
     ("POST", "/api/v1/network/post-quantum-tls-vpn/audit"): {c[0]: True for c in FWPQC.COLS_POST_QUANTUM_TLS_VPN},
