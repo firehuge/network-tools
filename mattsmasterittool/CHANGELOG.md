@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 25.1.0-beta.1 (2026-12-25)
+
+### Highlights (HISTORIC 1,400 Server / 1,500 Combined Posture Landmark)
+- **HISTORIC 1,400 Server + 100 Network = 1,500 Combined Posture Landmark (`v2470-server-posture-1400p-1500-combined-landmark`):**
+  - Added Server Posture pillars `1376`–`1400` covering Endpoint EDR/MDM fleets, Kubernetes NSA/CISA clusters, NHI Secret-Vault rotation, SaaS SSPM, OMB M-21-31 SIEM/SOC SLAs, FedRAMP ConMon, ITGC CAB SoD, BCP/COOP RTO/RPO, DIBNet 72h cyber incident reporting, TPRM 4th-party risk, SAM entitlements, FIM silent agents, high-risk script-job approvals, API/MCP inbound token least-privilege, and the `1,400P`/`1,500C` Landmark meta-audit.
+
 ## 25.0.0-beta.1 (2026-12-25)
 
 ### Highlights (Ed25519-Signed Landmark Release — 1,475 Combined Posture & 902 Modules)
