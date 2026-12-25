@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 25.2.0-beta.1 (2026-12-25)
+
+### Highlights
+- **Enterprise Firewall Suite `FWV139A`–`FWV139D` (`v2490-fw-chargen19-rsync873-crlf113-nosql943-suite`):**
+  - Added Legacy Chargen/Echo/Discard/QOTD (`UDP 7–19`) Amplification FW, Unauthenticated `rsync` (`TCP 873`) Storage FW, HTTP CRLF Response Splitting (`CWE-113`) WAF, and NoSQL Operator Injection (`CWE-943`) API WAF guards.
+
 ## 25.1.0-beta.1 (2026-12-25)
 
 ### Highlights (HISTORIC 1,400 Server / 1,500 Combined Posture Landmark)
