@@ -2920,6 +2920,26 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("server_bd_requirement_history", "BD Requirement Change Audit Trail", "Capture & Proposal Governance", "/api/v1/compliance/server-bd-requirement-history-audit", lambda: audit_server_bd_requirement_history()),
         ("server_bd_requirements", "BD Compliance Requirements Matrix Audit", "Capture & Proposal Governance", "/api/v1/compliance/server-bd-requirements-audit", lambda: audit_server_bd_requirements()),
         ("server_bd_review_comments", "BD Color-Team Review Comments Audit", "Capture & Proposal Governance", "/api/v1/compliance/server-bd-review-comments-audit", lambda: audit_server_bd_review_comments()),
+        ("server_bd_review_reviewers", "BD Color-Team Reviewer Roster Audit", "Capture & Proposal Governance", "/api/v1/compliance/server-bd-review-reviewers-audit", lambda: audit_server_bd_review_reviewers()),
+        ("server_bd_reviews", "BD Color-Team Reviews Governance Audit", "Capture & Proposal Governance", "/api/v1/compliance/server-bd-reviews-audit", lambda: audit_server_bd_reviews()),
+        ("server_bd_saved_searches", "BD Saved Opportunity Searches Audit", "Capture & Proposal Governance", "/api/v1/compliance/server-bd-saved-searches-audit", lambda: audit_server_bd_saved_searches()),
+        ("server_bd_scores", "BD Opportunity Scoring Integrity Audit", "Capture & Proposal Governance", "/api/v1/compliance/server-bd-scores-audit", lambda: audit_server_bd_scores()),
+        ("server_bd_submission", "BD Proposal Submission Receipts Audit", "Capture & Proposal Governance", "/api/v1/compliance/server-bd-submission-audit", lambda: audit_server_bd_submission()),
+        ("server_bd_vehicles", "BD Contract Vehicles Governance Audit", "Capture & Proposal Governance", "/api/v1/compliance/server-bd-vehicles-audit", lambda: audit_server_bd_vehicles()),
+        ("server_bd_win_loss", "BD Win-Loss Debrief Governance Audit", "Capture & Proposal Governance", "/api/v1/compliance/server-bd-win-loss-audit", lambda: audit_server_bd_win_loss()),
+        ("server_capture_plans", "Compliance Evidence Capture Plans Audit", "Compliance & GRC Governance", "/api/v1/compliance/server-capture-plans-audit", lambda: audit_server_capture_plans()),
+        ("server_cci_map", "CCI-to-Control Crosswalk Integrity Audit", "Compliance & GRC Governance", "/api/v1/compliance/server-cci-map-audit", lambda: audit_server_cci_map()),
+        ("server_cfg_export_state", "Configuration Export State Integrity Audit", "Configuration & Backup Integrity", "/api/v1/compliance/server-cfg-export-state-audit", lambda: audit_server_cfg_export_state()),
+        ("server_cfg_versions", "Configuration Version Baseline Audit", "Configuration & Backup Integrity", "/api/v1/compliance/server-cfg-versions-audit", lambda: audit_server_cfg_versions()),
+        ("server_change_findings", "Change-to-Finding Link Integrity Audit", "Change & CAB Governance", "/api/v1/compliance/server-change-findings-audit", lambda: audit_server_change_findings()),
+        ("server_change_freeze", "Change Freeze Window Governance Audit", "Change & CAB Governance", "/api/v1/compliance/server-change-freeze-audit", lambda: audit_server_change_freeze()),
+        ("server_change_incidents", "Change-to-Incident Correlation Audit", "Change & CAB Governance", "/api/v1/compliance/server-change-incidents-audit", lambda: audit_server_change_incidents()),
+        ("server_change_items", "Change Scope Item Integrity Audit", "Change & CAB Governance", "/api/v1/compliance/server-change-items-audit", lambda: audit_server_change_items()),
+        ("server_change_notes", "Change Work Notes Attribution Audit", "Change & CAB Governance", "/api/v1/compliance/server-change-notes-audit", lambda: audit_server_change_notes()),
+        ("server_checklist", "Control Checklist Evidence Completeness Audit", "Compliance & GRC Governance", "/api/v1/compliance/server-checklist-audit", lambda: audit_server_checklist()),
+        ("server_checklist_history", "Control Checklist History Audit Trail", "Compliance & GRC Governance", "/api/v1/compliance/server-checklist-history-audit", lambda: audit_server_checklist_history()),
+        ("server_cis_controls_catalog", "CIS Controls Catalog Integrity Audit", "Compliance & GRC Governance", "/api/v1/compliance/server-cis-controls-catalog-audit", lambda: audit_server_cis_controls_catalog()),
+        ("server_cis_ctrl_map", "CIS Control Crosswalk Integrity Audit", "Compliance & GRC Governance", "/api/v1/compliance/server-cis-ctrl-map-audit", lambda: audit_server_cis_ctrl_map()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -20907,4 +20927,776 @@ async def api_server_bd_review_comments_audit(request: Request, format: str = "j
     data = audit_server_bd_review_comments()
     if format == "md":
         return PlainTextResponse(_render_core_ops_md("Server BD Color-Team Review Comments Audit", data), media_type="text/markdown")
+    return data
+
+
+# ---------------------------------------------------------------------------
+# Pillars 501-510 (510-Pillar Server / 610 Combined Posture Milestone)
+# ---------------------------------------------------------------------------
+
+def audit_server_bd_review_reviewers() -> dict:
+    from ..db import q as _q
+    rows = _q("SELECT review_id, opp_id, username FROM bd_review_reviewers")
+    findings = []
+    bad_rev = 0
+    bad_opp = 0
+    blank_user = 0
+    for r in rows:
+        res = f"bd_rev_reviewer:{r['review_id']}:{r['username']}"
+        if r["review_id"] is None or r["review_id"] <= 0:
+            bad_rev += 1
+            findings.append({"code": "BD_REV_REVIEWER_INVALID_REVIEW", "severity": "high", "resource": res, "detail": f"Invalid review_id ({r['review_id']})."})
+        if r["opp_id"] is None or r["opp_id"] <= 0:
+            bad_opp += 1
+            findings.append({"code": "BD_REV_REVIEWER_INVALID_OPP", "severity": "high", "resource": res, "detail": f"Invalid opp_id ({r['opp_id']})."})
+        if not (r["username"] or "").strip():
+            blank_user += 1
+            findings.append({"code": "BD_REV_REVIEWER_BLANK_USER", "severity": "medium", "resource": res, "detail": "Reviewer roster entry has a blank username."})
+    score = max(0, 100 - bad_rev * 20 - bad_opp * 20 - blank_user * 15)
+    status = "pass" if not findings else ("fail" if score < 60 else "warn")
+    return {
+        "pillar": "server_bd_review_reviewers",
+        "score": score,
+        "status": status,
+        "summary": {"total_assignments": len(rows), "invalid_review_id": bad_rev, "invalid_opp_id": bad_opp, "blank_username": blank_user, "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-bd-review-reviewers-audit")
+async def api_server_bd_review_reviewers_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_bd_review_reviewers()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server BD Color-Team Reviewer Roster Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_bd_reviews() -> dict:
+    from ..db import q as _q
+    rows = _q("SELECT id, opp_id, color, scheduled, chair, status, signed_by FROM bd_reviews")
+    findings = []
+    no_chair = 0
+    no_signer = 0
+    unscheduled = 0
+    for r in rows:
+        res = f"bd_review:{r['id']}"
+        st = (r["status"] or "").strip().lower()
+        if not (r["chair"] or "").strip():
+            no_chair += 1
+            findings.append({"code": "BD_REVIEW_NO_CHAIR", "severity": "medium", "resource": res, "detail": f"{r['color']} review is missing an assigned chair."})
+        if st in ("completed", "complete", "signed", "closed") and not (r["signed_by"] or "").strip():
+            no_signer += 1
+            findings.append({"code": "BD_REVIEW_COMPLETED_NO_SIGNER", "severity": "high", "resource": res, "detail": f"Completed {r['color']} review is missing signed_by attribution."})
+        if st == "scheduled" and not (r["scheduled"] or "").strip():
+            unscheduled += 1
+            findings.append({"code": "BD_REVIEW_MISSING_SCHEDULE", "severity": "medium", "resource": res, "detail": f"Scheduled {r['color']} review is missing a scheduled timestamp."})
+    score = max(0, 100 - no_signer * 20 - no_chair * 10 - unscheduled * 10)
+    status = "pass" if not findings else ("fail" if score < 60 else "warn")
+    return {
+        "pillar": "server_bd_reviews",
+        "score": score,
+        "status": status,
+        "summary": {"total_reviews": len(rows), "missing_chair": no_chair, "completed_without_signer": no_signer, "missing_schedule": unscheduled, "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-bd-reviews-audit")
+async def api_server_bd_reviews_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_bd_reviews()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server BD Color-Team Reviews Governance Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_bd_saved_searches() -> dict:
+    from ..db import q as _q
+    rows = _q("SELECT id, name, owner, enabled, priority, last_status FROM bd_saved_searches")
+    findings = []
+    failed = 0
+    no_owner = 0
+    bad_prio = 0
+    for r in rows:
+        res = f"bd_saved_search:{r['id']}"
+        if (r["enabled"] or 0) == 1:
+            st = (r["last_status"] or "").strip().lower()
+            if st in ("error", "failed"):
+                failed += 1
+                findings.append({"code": "BD_SAVED_SEARCH_FAILED", "severity": "high", "resource": res, "detail": f"Enabled saved search '{r['name']}' last_status is '{r['last_status']}'."})
+            if not (r["owner"] or "").strip():
+                no_owner += 1
+                findings.append({"code": "BD_SAVED_SEARCH_NO_OWNER", "severity": "medium", "resource": res, "detail": f"Enabled saved search '{r['name']}' has no owner."})
+            if r["priority"] is None or r["priority"] < 1:
+                bad_prio += 1
+                findings.append({"code": "BD_SAVED_SEARCH_INVALID_PRIORITY", "severity": "low", "resource": res, "detail": f"Saved search priority ({r['priority']}) must be >= 1."})
+    score = max(0, 100 - failed * 20 - no_owner * 10 - bad_prio * 10)
+    status = "pass" if not findings else ("fail" if score < 60 else "warn")
+    return {
+        "pillar": "server_bd_saved_searches",
+        "score": score,
+        "status": status,
+        "summary": {"total_searches": len(rows), "failed_enabled": failed, "missing_owner": no_owner, "invalid_priority": bad_prio, "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-bd-saved-searches-audit")
+async def api_server_bd_saved_searches_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_bd_saved_searches()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server BD Saved Opportunity Searches Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_bd_scores() -> dict:
+    from ..db import q as _q
+    rows = _q("SELECT opp_id, criterion_id, score, who FROM bd_scores")
+    findings = []
+    bad_score = 0
+    no_scorer = 0
+    for r in rows:
+        res = f"bd_score:{r['opp_id']}:{r['criterion_id']}"
+        if r["score"] is None or r["score"] < 0 or r["score"] > 100:
+            bad_score += 1
+            findings.append({"code": "BD_SCORE_OUT_OF_RANGE", "severity": "high", "resource": res, "detail": f"Score ({r['score']}) is outside valid 0-100 range."})
+        if not (r["who"] or "").strip():
+            no_scorer += 1
+            findings.append({"code": "BD_SCORE_NO_SCORER", "severity": "medium", "resource": res, "detail": "Opportunity score is missing scorer attribution."})
+    score = max(0, 100 - bad_score * 20 - no_scorer * 10)
+    status = "pass" if not findings else ("fail" if score < 60 else "warn")
+    return {
+        "pillar": "server_bd_scores",
+        "score": score,
+        "status": status,
+        "summary": {"total_scores": len(rows), "invalid_scores": bad_score, "missing_scorer": no_scorer, "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-bd-scores-audit")
+async def api_server_bd_scores_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_bd_scores()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server BD Opportunity Scoring Integrity Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_bd_submission() -> dict:
+    from ..db import q as _q
+    rows = _q("SELECT opp_id, method, receipt_ref, receipt_sha256, submitted_by FROM bd_submission")
+    findings = []
+    no_ref = 0
+    no_sha = 0
+    no_sub = 0
+    for r in rows:
+        res = f"bd_submission:{r['opp_id']}"
+        if not (r["receipt_ref"] or "").strip():
+            no_ref += 1
+            findings.append({"code": "BD_SUBMISSION_NO_RECEIPT_REF", "severity": "high", "resource": res, "detail": "Proposal submission record is missing receipt_ref."})
+        if not (r["receipt_sha256"] or "").strip():
+            no_sha += 1
+            findings.append({"code": "BD_SUBMISSION_NO_RECEIPT_SHA256", "severity": "high", "resource": res, "detail": "Proposal submission record is missing receipt_sha256 integrity digest."})
+        if not (r["submitted_by"] or "").strip():
+            no_sub += 1
+            findings.append({"code": "BD_SUBMISSION_NO_SUBMITTER", "severity": "medium", "resource": res, "detail": "Proposal submission record is missing submitted_by attribution."})
+    score = max(0, 100 - no_ref * 20 - no_sha * 20 - no_sub * 10)
+    status = "pass" if not findings else ("fail" if score < 60 else "warn")
+    return {
+        "pillar": "server_bd_submission",
+        "score": score,
+        "status": status,
+        "summary": {"total_submissions": len(rows), "missing_receipt_ref": no_ref, "missing_receipt_sha256": no_sha, "missing_submitter": no_sub, "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-bd-submission-audit")
+async def api_server_bd_submission_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_bd_submission()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server BD Proposal Submission Receipts Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_bd_vehicles() -> dict:
+    from ..db import q as _q
+    rows = _q("SELECT id, name, contract_no, ceiling, ordering_end FROM bd_vehicles")
+    findings = []
+    no_cno = 0
+    bad_ceil = 0
+    no_end = 0
+    for r in rows:
+        res = f"bd_vehicle:{r['id']}"
+        if not (r["contract_no"] or "").strip():
+            no_cno += 1
+            findings.append({"code": "BD_VEHICLE_NO_CONTRACT_NO", "severity": "high", "resource": res, "detail": f"Contract vehicle '{r['name']}' is missing contract_no."})
+        if r["ceiling"] is not None and r["ceiling"] <= 0:
+            bad_ceil += 1
+            findings.append({"code": "BD_VEHICLE_NONPOSITIVE_CEILING", "severity": "medium", "resource": res, "detail": f"Contract vehicle ceiling ({r['ceiling']}) must be positive."})
+        if not (r["ordering_end"] or "").strip():
+            no_end += 1
+            findings.append({"code": "BD_VEHICLE_NO_ORDERING_END", "severity": "medium", "resource": res, "detail": f"Contract vehicle '{r['name']}' is missing ordering_end date."})
+    score = max(0, 100 - no_cno * 20 - bad_ceil * 15 - no_end * 10)
+    status = "pass" if not findings else ("fail" if score < 60 else "warn")
+    return {
+        "pillar": "server_bd_vehicles",
+        "score": score,
+        "status": status,
+        "summary": {"total_vehicles": len(rows), "missing_contract_no": no_cno, "invalid_ceiling": bad_ceil, "missing_ordering_end": no_end, "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-bd-vehicles-audit")
+async def api_server_bd_vehicles_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_bd_vehicles()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server BD Contract Vehicles Governance Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_bd_win_loss() -> dict:
+    from ..db import q as _q
+    rows = _q("SELECT id, title, our_price, winning_price, bp_cost, lessons_learned, created_by FROM bd_win_loss")
+    findings = []
+    neg_amt = 0
+    no_lessons = 0
+    no_author = 0
+    for r in rows:
+        res = f"bd_win_loss:{r['id']}"
+        if any((r[k] is not None and r[k] < 0) for k in ("our_price", "winning_price", "bp_cost")):
+            neg_amt += 1
+            findings.append({"code": "BD_WIN_LOSS_NEGATIVE_AMOUNT", "severity": "high", "resource": res, "detail": "Win-loss debrief contains negative financial amount."})
+        if not (r["lessons_learned"] or "").strip():
+            no_lessons += 1
+            findings.append({"code": "BD_WIN_LOSS_NO_LESSONS", "severity": "medium", "resource": res, "detail": "Win-loss debrief is missing lessons_learned documentation."})
+        if not (r["created_by"] or "").strip():
+            no_author += 1
+            findings.append({"code": "BD_WIN_LOSS_NO_AUTHOR", "severity": "medium", "resource": res, "detail": "Win-loss debrief is missing created_by attribution."})
+    score = max(0, 100 - neg_amt * 20 - no_lessons * 10 - no_author * 10)
+    status = "pass" if not findings else ("fail" if score < 60 else "warn")
+    return {
+        "pillar": "server_bd_win_loss",
+        "score": score,
+        "status": status,
+        "summary": {"total_debriefs": len(rows), "negative_amounts": neg_amt, "missing_lessons": no_lessons, "missing_author": no_author, "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-bd-win-loss-audit")
+async def api_server_bd_win_loss_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_bd_win_loss()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server BD Win-Loss Debrief Governance Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_capture_plans() -> dict:
+    from ..db import q as _q
+    rows = _q("SELECT id, framework_key, ctrl_id, instructions, who_role, renew_days FROM capture_plans")
+    findings = []
+    no_role = 0
+    bad_renew = 0
+    no_instr = 0
+    for r in rows:
+        res = f"capture_plan:{r['id']}"
+        if not (r["who_role"] or "").strip():
+            no_role += 1
+            findings.append({"code": "CAPTURE_PLAN_NO_OWNER_ROLE", "severity": "medium", "resource": res, "detail": f"Evidence capture plan for {r['framework_key']}/{r['ctrl_id']} has no who_role."})
+        if r["renew_days"] is None or r["renew_days"] <= 0:
+            bad_renew += 1
+            findings.append({"code": "CAPTURE_PLAN_INVALID_RENEW_DAYS", "severity": "high", "resource": res, "detail": f"Evidence capture plan renew_days ({r['renew_days']}) must be positive."})
+        if not (r["instructions"] or "").strip():
+            no_instr += 1
+            findings.append({"code": "CAPTURE_PLAN_NO_INSTRUCTIONS", "severity": "medium", "resource": res, "detail": "Evidence capture plan is missing collection instructions."})
+    score = max(0, 100 - bad_renew * 20 - no_role * 10 - no_instr * 10)
+    status = "pass" if not findings else ("fail" if score < 60 else "warn")
+    return {
+        "pillar": "server_capture_plans",
+        "score": score,
+        "status": status,
+        "summary": {"total_plans": len(rows), "missing_owner_role": no_role, "invalid_renew_days": bad_renew, "missing_instructions": no_instr, "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-capture-plans-audit")
+async def api_server_capture_plans_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_capture_plans()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Compliance Evidence Capture Plans Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_cci_map() -> dict:
+    from ..db import q as _q
+    rows = _q("SELECT cci, nist, definition FROM cci_map")
+    findings = []
+    no_ctrl = 0
+    no_def = 0
+    for r in rows:
+        res = f"cci:{r['cci']}"
+        if not (r["nist"] or "").strip():
+            no_ctrl += 1
+            findings.append({"code": "CCI_MAP_NO_CONTROL", "severity": "high", "resource": res, "detail": f"CCI entry '{r['cci']}' is missing a mapped control identifier."})
+        if not (r["definition"] or "").strip():
+            no_def += 1
+            findings.append({"code": "CCI_MAP_NO_DEFINITION", "severity": "medium", "resource": res, "detail": f"CCI entry '{r['cci']}' is missing a definition."})
+    score = max(0, 100 - no_ctrl * 20 - no_def * 10)
+    status = "pass" if not findings else ("fail" if score < 60 else "warn")
+    return {
+        "pillar": "server_cci_map",
+        "score": score,
+        "status": status,
+        "summary": {"total_entries": len(rows), "missing_control_mapping": no_ctrl, "missing_definition": no_def, "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-cci-map-audit")
+async def api_server_cci_map_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_cci_map()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server CCI-to-Control Crosswalk Integrity Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_cfg_export_state() -> dict:
+    from ..db import q as _q
+    rows = _q("SELECT dest_id, path, sha, version_id FROM cfg_export_state")
+    findings = []
+    no_sha = 0
+    no_path = 0
+    bad_ver = 0
+    for r in rows:
+        res = f"cfg_export:{r['dest_id']}:{r['path']}"
+        if not (r["sha"] or "").strip():
+            no_sha += 1
+            findings.append({"code": "CFG_EXPORT_NO_SHA", "severity": "high", "resource": res, "detail": "Configuration export state row is missing SHA digest."})
+        if not (r["path"] or "").strip():
+            no_path += 1
+            findings.append({"code": "CFG_EXPORT_NO_PATH", "severity": "medium", "resource": res, "detail": "Configuration export state row is missing target path."})
+        if r["version_id"] is None or r["version_id"] <= 0:
+            bad_ver += 1
+            findings.append({"code": "CFG_EXPORT_INVALID_VERSION", "severity": "high", "resource": res, "detail": f"Configuration export state has invalid version_id ({r['version_id']})."})
+    score = max(0, 100 - no_sha * 20 - bad_ver * 20 - no_path * 10)
+    status = "pass" if not findings else ("fail" if score < 60 else "warn")
+    return {
+        "pillar": "server_cfg_export_state",
+        "score": score,
+        "status": status,
+        "summary": {"total_exports": len(rows), "missing_sha": no_sha, "missing_path": no_path, "invalid_version_id": bad_ver, "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-cfg-export-state-audit")
+async def api_server_cfg_export_state_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_cfg_export_state()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Configuration Export State Integrity Audit", data), media_type="text/markdown")
+    return data
+
+
+# ---------------------------------------------------------------------------
+# Pillars 511-520 (520-Pillar Server / 620 Combined Posture Milestone)
+# ---------------------------------------------------------------------------
+
+def audit_server_cfg_versions() -> dict:
+    from ..db import q as _q
+    rows = _q("SELECT id, asset_id, sha, size, baseline, baseline_by FROM cfg_versions")
+    findings = []
+    no_sha = 0
+    no_base_by = 0
+    neg_size = 0
+    for r in rows:
+        res = f"cfg_version:{r['id']}"
+        if not (r["sha"] or "").strip():
+            no_sha += 1
+            findings.append({"code": "CFG_VER_NO_SHA", "severity": "high", "resource": res, "detail": "Configuration snapshot is missing SHA integrity hash."})
+        if (r["baseline"] or 0) == 1 and not (r["baseline_by"] or "").strip():
+            no_base_by += 1
+            findings.append({"code": "CFG_VER_BASELINE_NO_ACTOR", "severity": "medium", "resource": res, "detail": "Approved configuration baseline is missing baseline_by attribution."})
+        if r["size"] is not None and r["size"] < 0:
+            neg_size += 1
+            findings.append({"code": "CFG_VER_NEGATIVE_SIZE", "severity": "medium", "resource": res, "detail": f"Configuration snapshot has negative size ({r['size']})."})
+    score = max(0, 100 - no_sha * 20 - no_base_by * 15 - neg_size * 10)
+    status = "pass" if not findings else ("fail" if score < 60 else "warn")
+    return {
+        "pillar": "server_cfg_versions",
+        "score": score,
+        "status": status,
+        "summary": {"total_versions": len(rows), "missing_sha": no_sha, "unattributed_baselines": no_base_by, "negative_size": neg_size, "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-cfg-versions-audit")
+async def api_server_cfg_versions_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_cfg_versions()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Configuration Version Baseline Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_change_findings() -> dict:
+    from ..db import q as _q
+    rows = _q("SELECT change_id, finding_id, who FROM change_findings")
+    findings = []
+    bad_ref = 0
+    no_actor = 0
+    for r in rows:
+        res = f"chg_finding:{r['change_id']}:{r['finding_id']}"
+        if (r["change_id"] is None or r["change_id"] <= 0) or (r["finding_id"] is None or r["finding_id"] <= 0):
+            bad_ref += 1
+            findings.append({"code": "CHG_FINDING_INVALID_REF", "severity": "high", "resource": res, "detail": "Change-to-finding link has invalid change_id or finding_id."})
+        if not (r["who"] or "").strip():
+            no_actor += 1
+            findings.append({"code": "CHG_FINDING_NO_ACTOR", "severity": "medium", "resource": res, "detail": "Change-to-finding link is missing actor attribution."})
+    score = max(0, 100 - bad_ref * 20 - no_actor * 10)
+    status = "pass" if not findings else ("fail" if score < 60 else "warn")
+    return {
+        "pillar": "server_change_findings",
+        "score": score,
+        "status": status,
+        "summary": {"total_links": len(rows), "invalid_refs": bad_ref, "missing_actor": no_actor, "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-change-findings-audit")
+async def api_server_change_findings_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_change_findings()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Change-to-Finding Link Integrity Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_change_freeze() -> dict:
+    from ..db import q as _q
+    rows = _q("SELECT id, name, start, end, who FROM change_freeze")
+    findings = []
+    unnamed = 0
+    inverted = 0
+    no_approver = 0
+    for r in rows:
+        res = f"change_freeze:{r['id']}"
+        if not (r["name"] or "").strip():
+            unnamed += 1
+            findings.append({"code": "CHG_FREEZE_UNNAMED", "severity": "medium", "resource": res, "detail": "Change freeze window is missing a name."})
+        if (r["start"] or "").strip() and (r["end"] or "").strip() and r["start"] > r["end"]:
+            inverted += 1
+            findings.append({"code": "CHG_FREEZE_INVERTED_WINDOW", "severity": "high", "resource": res, "detail": f"Freeze start ({r['start']}) is after end ({r['end']})."})
+        if not (r["who"] or "").strip():
+            no_approver += 1
+            findings.append({"code": "CHG_FREEZE_NO_APPROVER", "severity": "medium", "resource": res, "detail": "Change freeze window is missing who attribution."})
+    score = max(0, 100 - inverted * 25 - unnamed * 10 - no_approver * 10)
+    status = "pass" if not findings else ("fail" if score < 60 else "warn")
+    return {
+        "pillar": "server_change_freeze",
+        "score": score,
+        "status": status,
+        "summary": {"total_windows": len(rows), "unnamed": unnamed, "inverted_windows": inverted, "missing_approver": no_approver, "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-change-freeze-audit")
+async def api_server_change_freeze_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_change_freeze()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Change Freeze Window Governance Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_change_incidents() -> dict:
+    from ..db import q as _q
+    rows = _q("SELECT change_id, ticket_id, who FROM change_incidents")
+    findings = []
+    bad_ref = 0
+    no_actor = 0
+    for r in rows:
+        res = f"chg_incident:{r['change_id']}:{r['ticket_id']}"
+        if (r["change_id"] is None or r["change_id"] <= 0) or (r["ticket_id"] is None or r["ticket_id"] <= 0):
+            bad_ref += 1
+            findings.append({"code": "CHG_INCIDENT_INVALID_REF", "severity": "high", "resource": res, "detail": "Change-to-incident link has invalid change_id or ticket_id."})
+        if not (r["who"] or "").strip():
+            no_actor += 1
+            findings.append({"code": "CHG_INCIDENT_NO_ACTOR", "severity": "medium", "resource": res, "detail": "Change-to-incident link is missing actor attribution."})
+    score = max(0, 100 - bad_ref * 20 - no_actor * 10)
+    status = "pass" if not findings else ("fail" if score < 60 else "warn")
+    return {
+        "pillar": "server_change_incidents",
+        "score": score,
+        "status": status,
+        "summary": {"total_links": len(rows), "invalid_refs": bad_ref, "missing_actor": no_actor, "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-change-incidents-audit")
+async def api_server_change_incidents_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_change_incidents()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Change-to-Incident Correlation Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_change_items() -> dict:
+    from ..db import q as _q
+    rows = _q("SELECT change_id, kind, ref_id, label FROM change_items")
+    findings = []
+    blank_kind = 0
+    bad_ref = 0
+    for r in rows:
+        res = f"chg_item:{r['change_id']}:{r['kind']}:{r['ref_id']}"
+        if not (r["kind"] or "").strip():
+            blank_kind += 1
+            findings.append({"code": "CHG_ITEM_BLANK_KIND", "severity": "medium", "resource": res, "detail": "Change scope item has a blank kind."})
+        if (r["change_id"] is None or r["change_id"] <= 0) or (r["ref_id"] is None or r["ref_id"] <= 0):
+            bad_ref += 1
+            findings.append({"code": "CHG_ITEM_INVALID_REF", "severity": "high", "resource": res, "detail": "Change scope item has invalid change_id or ref_id."})
+    score = max(0, 100 - bad_ref * 20 - blank_kind * 15)
+    status = "pass" if not findings else ("fail" if score < 60 else "warn")
+    return {
+        "pillar": "server_change_items",
+        "score": score,
+        "status": status,
+        "summary": {"total_items": len(rows), "blank_kind": blank_kind, "invalid_refs": bad_ref, "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-change-items-audit")
+async def api_server_change_items_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_change_items()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Change Scope Item Integrity Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_change_notes() -> dict:
+    from ..db import q as _q
+    rows = _q("SELECT id, change_id, author, note FROM change_notes")
+    findings = []
+    no_author = 0
+    empty_note = 0
+    bad_chg = 0
+    for r in rows:
+        res = f"chg_note:{r['id']}"
+        if not (r["author"] or "").strip():
+            no_author += 1
+            findings.append({"code": "CHG_NOTE_NO_AUTHOR", "severity": "medium", "resource": res, "detail": "Change work note is missing author attribution."})
+        if not (r["note"] or "").strip():
+            empty_note += 1
+            findings.append({"code": "CHG_NOTE_EMPTY_BODY", "severity": "medium", "resource": res, "detail": "Change work note has empty body text."})
+        if r["change_id"] is None or r["change_id"] <= 0:
+            bad_chg += 1
+            findings.append({"code": "CHG_NOTE_INVALID_CHANGE", "severity": "high", "resource": res, "detail": f"Change work note references invalid change_id ({r['change_id']})."})
+    score = max(0, 100 - bad_chg * 20 - no_author * 10 - empty_note * 10)
+    status = "pass" if not findings else ("fail" if score < 60 else "warn")
+    return {
+        "pillar": "server_change_notes",
+        "score": score,
+        "status": status,
+        "summary": {"total_notes": len(rows), "missing_author": no_author, "empty_notes": empty_note, "invalid_change_id": bad_chg, "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-change-notes-audit")
+async def api_server_change_notes_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_change_notes()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Change Work Notes Attribution Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_checklist() -> dict:
+    from ..db import q as _q
+    rows = _q("SELECT asset_id, control_pk, status, evidence, finding_details, who FROM checklist")
+    findings = []
+    open_no_det = 0
+    pass_no_ev = 0
+    no_reviewer = 0
+    for r in rows:
+        res = f"checklist:{r['asset_id']}:{r['control_pk']}"
+        st = (r["status"] or "").strip().lower()
+        if st == "open" and not (r["finding_details"] or "").strip():
+            open_no_det += 1
+            findings.append({"code": "CHECKLIST_OPEN_NO_DETAILS", "severity": "high", "resource": res, "detail": "Open checklist finding is missing finding_details."})
+        if st == "not a finding" and not (r["evidence"] or "").strip():
+            pass_no_ev += 1
+            findings.append({"code": "CHECKLIST_PASS_NO_EVIDENCE", "severity": "medium", "resource": res, "detail": "Checklist item marked Not a Finding is missing supporting evidence."})
+        if st != "not reviewed" and not (r["who"] or "").strip():
+            no_reviewer += 1
+            findings.append({"code": "CHECKLIST_REVIEWED_NO_ACTOR", "severity": "medium", "resource": res, "detail": f"Reviewed checklist item ('{r['status']}') is missing reviewer attribution."})
+    score = max(0, 100 - open_no_det * 20 - pass_no_ev * 15 - no_reviewer * 10)
+    status = "pass" if not findings else ("fail" if score < 60 else "warn")
+    return {
+        "pillar": "server_checklist",
+        "score": score,
+        "status": status,
+        "summary": {"total_items": len(rows), "open_without_details": open_no_det, "pass_without_evidence": pass_no_ev, "missing_reviewer": no_reviewer, "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-checklist-audit")
+async def api_server_checklist_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_checklist()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Control Checklist Evidence Completeness Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_checklist_history() -> dict:
+    from ..db import q as _q
+    rows = _q("SELECT id, asset_id, control_pk, who, ts FROM checklist_history")
+    findings = []
+    no_actor = 0
+    no_ts = 0
+    bad_asset = 0
+    for r in rows:
+        res = f"checklist_hist:{r['id']}"
+        if not (r["who"] or "").strip():
+            no_actor += 1
+            findings.append({"code": "CHECKLIST_HIST_NO_ACTOR", "severity": "high", "resource": res, "detail": "Checklist history entry is missing actor attribution."})
+        if not (r["ts"] or "").strip():
+            no_ts += 1
+            findings.append({"code": "CHECKLIST_HIST_NO_TIMESTAMP", "severity": "medium", "resource": res, "detail": "Checklist history entry is missing timestamp."})
+        if r["asset_id"] is None or r["asset_id"] <= 0:
+            bad_asset += 1
+            findings.append({"code": "CHECKLIST_HIST_INVALID_ASSET", "severity": "high", "resource": res, "detail": f"Checklist history entry has invalid asset_id ({r['asset_id']})."})
+    score = max(0, 100 - no_actor * 20 - bad_asset * 20 - no_ts * 10)
+    status = "pass" if not findings else ("fail" if score < 60 else "warn")
+    return {
+        "pillar": "server_checklist_history",
+        "score": score,
+        "status": status,
+        "summary": {"total_entries": len(rows), "missing_actor": no_actor, "missing_timestamp": no_ts, "invalid_asset_id": bad_asset, "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-checklist-history-audit")
+async def api_server_checklist_history_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_checklist_history()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Control Checklist History Audit Trail", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_cis_controls_catalog() -> dict:
+    from ..db import q as _q
+    rows = _q("SELECT safeguard, control_no, ig1, ig2, ig3, title FROM cis_controls_catalog")
+    findings = []
+    no_title = 0
+    bad_ctrl = 0
+    no_ig = 0
+    for r in rows:
+        res = f"cis_safeguard:{r['safeguard']}"
+        if not (r["title"] or "").strip():
+            no_title += 1
+            findings.append({"code": "CIS_CAT_NO_TITLE", "severity": "medium", "resource": res, "detail": "CIS safeguard catalog entry is missing a title."})
+        if r["control_no"] is None or r["control_no"] <= 0:
+            bad_ctrl += 1
+            findings.append({"code": "CIS_CAT_INVALID_CONTROL_NO", "severity": "high", "resource": res, "detail": f"CIS safeguard has invalid control_no ({r['control_no']})."})
+        if not ((r["ig1"] or 0) or (r["ig2"] or 0) or (r["ig3"] or 0)):
+            no_ig += 1
+            findings.append({"code": "CIS_CAT_NO_IG_ASSIGNMENT", "severity": "medium", "resource": res, "detail": "CIS safeguard is not assigned to any implementation group (IG1-IG3)."})
+    score = max(0, 100 - bad_ctrl * 20 - no_title * 10 - no_ig * 10)
+    status = "pass" if not findings else ("fail" if score < 60 else "warn")
+    return {
+        "pillar": "server_cis_controls_catalog",
+        "score": score,
+        "status": status,
+        "summary": {"total_safeguards": len(rows), "missing_title": no_title, "invalid_control_no": bad_ctrl, "no_ig_assigned": no_ig, "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-cis-controls-catalog-audit")
+async def api_server_cis_controls_catalog_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_cis_controls_catalog()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server CIS Controls Catalog Integrity Audit", data), media_type="text/markdown")
+    return data
+
+
+def audit_server_cis_ctrl_map() -> dict:
+    from ..db import q as _q
+    rows = _q("SELECT framework_id, control_pk, safeguard, source FROM cis_ctrl_map")
+    findings = []
+    blank_sg = 0
+    blank_src = 0
+    bad_fw = 0
+    for r in rows:
+        res = f"cis_map:{r['framework_id']}:{r['control_pk']}:{r['safeguard']}"
+        if not (r["safeguard"] or "").strip():
+            blank_sg += 1
+            findings.append({"code": "CIS_MAP_BLANK_SAFEGUARD", "severity": "high", "resource": res, "detail": "CIS control crosswalk entry has a blank safeguard."})
+        if not (r["source"] or "").strip():
+            blank_src += 1
+            findings.append({"code": "CIS_MAP_BLANK_SOURCE", "severity": "medium", "resource": res, "detail": "CIS control crosswalk entry has a blank source."})
+        if r["framework_id"] is None or r["framework_id"] <= 0:
+            bad_fw += 1
+            findings.append({"code": "CIS_MAP_INVALID_FRAMEWORK", "severity": "high", "resource": res, "detail": f"CIS crosswalk has invalid framework_id ({r['framework_id']})."})
+    score = max(0, 100 - blank_sg * 20 - bad_fw * 20 - blank_src * 10)
+    status = "pass" if not findings else ("fail" if score < 60 else "warn")
+    return {
+        "pillar": "server_cis_ctrl_map",
+        "score": score,
+        "status": status,
+        "summary": {"total_mappings": len(rows), "blank_safeguard": blank_sg, "blank_source": blank_src, "invalid_framework_id": bad_fw, "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-cis-ctrl-map-audit")
+async def api_server_cis_ctrl_map_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_cis_ctrl_map()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server CIS Control Crosswalk Integrity Audit", data), media_type="text/markdown")
     return data

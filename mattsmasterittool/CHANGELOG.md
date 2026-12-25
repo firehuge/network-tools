@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 19.3.0-beta.1 (2026-12-25) — 620 Combined Posture (520 Server + 100 Network), NHI Secrets Vault Auditor & NPTv6/BIDIR-PIM/SPB/IP-in-IP Suite
+
+### Highlights
+- **Enterprise Server Posture 510-Pillar & 520-Pillar Milestones (`v1910-server-posture-510p-milestone` + `v1920-server-posture-520p-milestone`):**
+  - Added Server Posture Pillars 501–520, advancing MMIT to **620 Combined Posture Domains & Pillars (520 Server + 100 Network)**.
+- **Enterprise Non-Human Identity (NHI) Secrets Vault Management & Secret-Scanning Auditor (`v1900-nhi-secrets-vault-scanning-audit`):**
+  - Added `GET /api/v1/contracts/nhi-secrets-vault-scanning-audit` and `k_nhi_secret_vault_domains` with demo seeding.
+- **NPTv6, BIDIR-PIM, SPB/TRILL & IP-in-IP/6in4 Suite (`v1930-fw-nptv6-pimbidir-spb-ipip-suite`, `FWV86A`–`FWV86D`):**
+  - Added four enterprise network/firewall auditors covering NPTv6 (RFC 6296), BIDIR-PIM (RFC 5015), SPB/TRILL fabric IS-IS, and IP-in-IP/6in4 tunnel blocking.
+
 ## 19.2.0-beta.1 (2026-12-25) — 600 Combined Posture Landmark (500 Server + 100 Network) & Enterprise Endpoint EDR/MDM/FDE/CIS Auditor
 
 ### Highlights

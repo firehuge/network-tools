@@ -635,6 +635,8 @@ def migrate():
 
         c.executescript(ENDPOINT_EDR_MDM_FLEETS_SCHEMA)
 
+        c.executescript(NHI_SECRET_VAULT_DOMAINS_SCHEMA)
+
 
 # ---------------- access ----------------
 def _gate(u):
@@ -38533,5 +38535,414 @@ def api_contracts_endpoint_edr_mdm_fde_cis_audit(request: Request):
             render_endpoint_edr_mdm_fde_cis_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-endpoint-edr-mdm-fde-cis-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+# ---------------- v19.00 enterprise non-human identity (NHI) secrets vault management, dynamic short-TTL credentials, secret hygiene and ownership, git pre-commit secret scanning and vault audit streaming ----------------
+
+NHI_SECRET_VAULT_DOMAINS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_nhi_secret_vault_domains (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    domain_code TEXT NOT NULL,
+    domain_name TEXT NOT NULL,
+    environment_tier TEXT NOT NULL DEFAULT 'production',
+    status TEXT NOT NULL DEFAULT 'active',
+    total_nhi_identities INTEGER NOT NULL DEFAULT 0,
+    vault_managed_pct REAL NOT NULL DEFAULT 0.0,
+    dynamic_short_ttl_pct REAL NOT NULL DEFAULT 0.0,
+    static_secrets_over_90d INTEGER NOT NULL DEFAULT 0,
+    orphan_unowned_nhi_count INTEGER NOT NULL DEFAULT 0,
+    overprivileged_wildcard_nhi_count INTEGER NOT NULL DEFAULT 0,
+    git_precommit_secret_scan_enabled INTEGER NOT NULL DEFAULT 0,
+    open_leaked_secret_alerts INTEGER NOT NULL DEFAULT 0,
+    vault_audit_siem_stream_enabled INTEGER NOT NULL DEFAULT 0,
+    auto_rotation_enabled INTEGER NOT NULL DEFAULT 0,
+    last_attestation_date TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    UNIQUE (org_id, domain_code)
+);
+"""
+
+
+NHI_VAULT_ENV_TIERS = ("production", "cui_govcloud", "cicd_pipeline", "staging_dev")
+
+
+NHI_VAULT_STATUSES = ("active", "remediating", "decommissioning")
+
+
+NHI_VAULT_ROTATION_REQUIRED_TIERS = ("production", "cui_govcloud")
+
+
+NHI_VAULT_ATTEST_WARN_DAYS = 90
+
+
+NHI_VAULT_ATTEST_FAIL_DAYS = 180
+
+
+NHI_VAULT_CROSSWALK = [
+    {"framework": "NIST SP 800-53", "ids": ["IA-2", "IA-5", "SC-12", "AU-2", "AC-6"]},
+    {"framework": "NIST SP 800-171 / CMMC L2", "ids": ["IA.L2-3.5.10", "AC.L2-3.1.5"]},
+    {"framework": "OWASP NHI Top 10", "ids": ["NHI1", "NHI2", "NHI3", "NHI4", "NHI5", "NHI6", "NHI7", "NHI8", "NHI9", "NHI10"]},
+    {"framework": "SOC 2", "ids": ["CC6.1", "CC6.2", "CC6.6"]},
+    {"framework": "ISO 27001", "ids": ["A.5.17", "A.8.24"]},
+    {"framework": "CIS Controls v8", "ids": ["Control 5", "Control 6", "Control 16"]},
+]
+
+
+NHI_VAULT_CROSSWALK_IDS = [
+    "NIST-SP-800-53-IA-2",
+    "NIST-SP-800-53-IA-5",
+    "NIST-SP-800-53-SC-12",
+    "NIST-SP-800-53-AU-2",
+    "NIST-SP-800-53-AC-6",
+    "NIST-SP-800-171-IA.L2-3.5.10",
+    "CMMC-L2-IA.L2-3.5.10",
+    "NIST-SP-800-171-AC.L2-3.1.5",
+    "CMMC-L2-AC.L2-3.1.5",
+    "OWASP-NHI-Top-10-NHI1",
+    "OWASP-NHI-Top-10-NHI2",
+    "OWASP-NHI-Top-10-NHI3",
+    "OWASP-NHI-Top-10-NHI4",
+    "OWASP-NHI-Top-10-NHI5",
+    "OWASP-NHI-Top-10-NHI6",
+    "OWASP-NHI-Top-10-NHI7",
+    "OWASP-NHI-Top-10-NHI8",
+    "OWASP-NHI-Top-10-NHI9",
+    "OWASP-NHI-Top-10-NHI10",
+    "SOC2-CC6.1",
+    "SOC2-CC6.2",
+    "SOC2-CC6.6",
+    "ISO-27001-A.5.17",
+    "ISO-27001-A.8.24",
+    "CIS-Controls-v8-Control-5",
+    "CIS-Controls-v8-Control-6",
+    "CIS-Controls-v8-Control-16",
+]
+
+
+def ensure_nhi_secret_vault_domains_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(NHI_SECRET_VAULT_DOMAINS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _nhi_vault_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def _nhi_vault_float(v, default: float = 0.0) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def build_nhi_secrets_vault_scanning_audit(environment_tier: str = "", status: str = "", vault_ttl_gap=None,
+                                           hygiene_ownership_gap=None, leak_scan_gap=None, audit_rotation_gap=None) -> dict:
+    """Audit non-human identity (NHI) secret vault domains for vault-managed secrets, dynamic short-TTL credentials, static secrets older than 90 days, orphan or unowned NHIs, overprivileged wildcard NHIs, git pre-commit secret scanning, open leaked secret alerts, vault audit log streaming to the SIEM, automatic rotation and the 90-day attestation cadence."""
+    ensure_nhi_secret_vault_domains_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    tier_filter = str(environment_tier or "").strip().lower()
+    if tier_filter not in NHI_VAULT_ENV_TIERS:
+        tier_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in NHI_VAULT_STATUSES:
+        status_filter = ""
+    vault_filter = _vt_bool_filter(vault_ttl_gap)
+    hygiene_filter = _vt_bool_filter(hygiene_ownership_gap)
+    leak_filter = _vt_bool_filter(leak_scan_gap)
+    audit_filter = _vt_bool_filter(audit_rotation_gap)
+
+    rows = _safe_rows(
+        "SELECT id, org_id, domain_code, domain_name, environment_tier, status, total_nhi_identities, "
+        "vault_managed_pct, dynamic_short_ttl_pct, static_secrets_over_90d, orphan_unowned_nhi_count, "
+        "overprivileged_wildcard_nhi_count, git_precommit_secret_scan_enabled, open_leaked_secret_alerts, "
+        "vault_audit_siem_stream_enabled, auto_rotation_enabled, last_attestation_date, notes "
+        "FROM k_nhi_secret_vault_domains ORDER BY domain_code, id"
+    )
+
+    domains: list[dict] = []
+    for r in rows:
+        code = str(r.get("domain_code") or "").strip()
+        name = str(r.get("domain_name") or "").strip()
+        label = f"{code} {name}".strip()
+        tier = str(r.get("environment_tier") or "").strip().lower() or "production"
+        dstatus = str(r.get("status") or "active").strip().lower() or "active"
+        total_nhi = max(0, _ci_int(r.get("total_nhi_identities"), 0))
+        vault_pct = _nhi_vault_float(r.get("vault_managed_pct"), 0.0)
+        dyn_pct = _nhi_vault_float(r.get("dynamic_short_ttl_pct"), 0.0)
+        static_old = max(0, _ci_int(r.get("static_secrets_over_90d"), 0))
+        orphan = max(0, _ci_int(r.get("orphan_unowned_nhi_count"), 0))
+        wildcard = max(0, _ci_int(r.get("overprivileged_wildcard_nhi_count"), 0))
+        precommit = 1 if _bcp_flag(r.get("git_precommit_secret_scan_enabled"), 0) else 0
+        leaked = max(0, _ci_int(r.get("open_leaked_secret_alerts"), 0))
+        siem = 1 if _bcp_flag(r.get("vault_audit_siem_stream_enabled"), 0) else 0
+        rotation = 1 if _bcp_flag(r.get("auto_rotation_enabled"), 0) else 0
+
+        att_raw = str(r.get("last_attestation_date") or "").strip()
+        att_d = _vt_date(att_raw)
+        att_age = (today - att_d).days if att_d is not None else None
+        attest_overdue_90 = att_age is None or att_age > NHI_VAULT_ATTEST_WARN_DAYS
+        attest_overdue_180 = att_age is None or att_age > NHI_VAULT_ATTEST_FAIL_DAYS
+        rotation_required = tier in NHI_VAULT_ROTATION_REQUIRED_TIERS
+        rotation_missing = rotation_required and rotation == 0
+
+        vault_gap = vault_pct < 95.0 or dyn_pct < 80.0
+        hygiene_gap = static_old > 0 or orphan > 0 or wildcard > 0
+        leak_gap = precommit == 0 or leaked > 0
+        audit_gap = siem == 0 or rotation_missing or attest_overdue_90
+
+        found: list[dict] = []
+
+        def add(severity, fcode, crosswalk, detail):
+            found.append({"severity": severity, "code": fcode, "crosswalk_id": crosswalk, "detail": detail})
+
+        if vault_pct < 85.0:
+            add("critical", "nhi_vault_managed_below_85_pct", "NIST-SP-800-53-SC-12",
+                f"{label}: {vault_pct}% of NHI secrets are vault-managed, below 85%")
+        elif vault_pct < 95.0:
+            add("medium", "nhi_vault_managed_below_95_pct", "NIST-SP-800-53-SC-12",
+                f"{label}: {vault_pct}% of NHI secrets are vault-managed, below 95%")
+        if dyn_pct < 60.0:
+            add("critical", "nhi_dynamic_short_ttl_below_60_pct", "NIST-SP-800-53-IA-5",
+                f"{label}: {dyn_pct}% of NHI credentials are dynamic short-TTL, below 60%")
+        elif dyn_pct < 80.0:
+            add("medium", "nhi_dynamic_short_ttl_below_80_pct", "NIST-SP-800-53-IA-5",
+                f"{label}: {dyn_pct}% of NHI credentials are dynamic short-TTL, below 80%")
+        if static_old > 5:
+            add("critical", "nhi_static_secrets_over_90d_above_5", "NIST-SP-800-53-IA-5",
+                f"{label}: {static_old} static secret(s) older than 90 days exceed the limit of 5")
+        elif static_old > 0:
+            add("medium", "nhi_static_secrets_over_90d_present", "NIST-SP-800-53-IA-5",
+                f"{label}: {static_old} static secret(s) older than 90 days")
+        if orphan > 3:
+            add("critical", "nhi_orphan_unowned_above_3", "NIST-SP-800-53-IA-2",
+                f"{label}: {orphan} orphan or unowned NHI identit(ies) exceed the limit of 3")
+        elif orphan > 0:
+            add("medium", "nhi_orphan_unowned_present", "NIST-SP-800-53-IA-2",
+                f"{label}: {orphan} orphan or unowned NHI identit(ies) without an accountable owner")
+        if wildcard > 2:
+            add("critical", "nhi_overprivileged_wildcard_above_2", "NIST-SP-800-53-AC-6",
+                f"{label}: {wildcard} overprivileged wildcard NHI identit(ies) exceed the limit of 2")
+        elif wildcard > 0:
+            add("medium", "nhi_overprivileged_wildcard_present", "NIST-SP-800-53-AC-6",
+                f"{label}: {wildcard} overprivileged wildcard NHI identit(ies)")
+        if precommit == 0:
+            add("critical", "nhi_git_precommit_secret_scan_disabled", "CIS-Controls-v8-Control-16",
+                f"{label}: git pre-commit secret scanning is not enabled")
+        if leaked > 0:
+            add("critical", "nhi_open_leaked_secret_alerts", "CIS-Controls-v8-Control-16",
+                f"{label}: {leaked} open leaked secret alert(s)")
+        if siem == 0:
+            add("critical", "nhi_vault_audit_not_streamed_to_siem", "NIST-SP-800-53-AU-2",
+                f"{label}: vault audit logs are not streamed to the SIEM")
+        if rotation_missing:
+            add("critical", "nhi_auto_rotation_disabled_production_cui", "SOC2-CC6.1",
+                f"{label}: automatic secret rotation is not enabled for {tier} environment")
+        if attest_overdue_180:
+            if att_age is None:
+                add("critical", "nhi_attestation_missing_or_over_180d", "ISO-27001-A.5.17",
+                    f"{label}: NHI secrets attestation missing (attestations required at least every 90 days)")
+            else:
+                add("critical", "nhi_attestation_missing_or_over_180d", "ISO-27001-A.5.17",
+                    f"{label}: NHI secrets attestation {att_age} day(s) old, more than 180 days")
+        elif attest_overdue_90:
+            add("medium", "nhi_attestation_overdue_90d", "ISO-27001-A.5.17",
+                f"{label}: NHI secrets attestation {att_age} day(s) old, more than 90 days")
+
+        fail_hit = (vault_pct < 85.0 or dyn_pct < 60.0 or static_old > 5 or orphan > 3 or wildcard > 2
+                    or precommit == 0 or leaked > 0 or siem == 0 or rotation_missing or attest_overdue_180)
+        if fail_hit:
+            verdict = "fail"
+        elif vault_gap or hygiene_gap or leak_gap or audit_gap:
+            verdict = "warn"
+        else:
+            verdict = "pass"
+
+        domains.append({
+            "domain_id": int(r["id"]), "org_id": r.get("org_id"),
+            "domain_code": code, "domain_name": name,
+            "environment_tier": tier,
+            "status": dstatus,
+            "total_nhi_identities": total_nhi,
+            "vault_managed_pct": vault_pct,
+            "dynamic_short_ttl_pct": dyn_pct,
+            "vault_ttl_gap": bool(vault_gap),
+            "static_secrets_over_90d": static_old,
+            "orphan_unowned_nhi_count": orphan,
+            "overprivileged_wildcard_nhi_count": wildcard,
+            "hygiene_ownership_gap": bool(hygiene_gap),
+            "git_precommit_secret_scan_enabled": precommit,
+            "open_leaked_secret_alerts": leaked,
+            "leak_scan_gap": bool(leak_gap),
+            "vault_audit_siem_stream_enabled": siem,
+            "auto_rotation_enabled": rotation,
+            "auto_rotation_required": bool(rotation_required),
+            "last_attestation_date": att_raw or None,
+            "attestation_age_days": att_age,
+            "attestation_overdue": bool(attest_overdue_90),
+            "audit_rotation_gap": bool(audit_gap),
+            "verdict": verdict,
+            "notes": str(r.get("notes") or ""),
+            "findings": found,
+        })
+
+    if tier_filter:
+        domains = [x for x in domains if x["environment_tier"] == tier_filter]
+    if status_filter:
+        domains = [x for x in domains if x["status"] == status_filter]
+    if vault_filter is not None:
+        domains = [x for x in domains if int(x["vault_ttl_gap"]) == vault_filter]
+    if hygiene_filter is not None:
+        domains = [x for x in domains if int(x["hygiene_ownership_gap"]) == hygiene_filter]
+    if leak_filter is not None:
+        domains = [x for x in domains if int(x["leak_scan_gap"]) == leak_filter]
+    if audit_filter is not None:
+        domains = [x for x in domains if int(x["audit_rotation_gap"]) == audit_filter]
+
+    n = len(domains)
+    pass_n = sum(1 for x in domains if x["verdict"] == "pass")
+    warn_n = sum(1 for x in domains if x["verdict"] == "warn")
+    fail_n = sum(1 for x in domains if x["verdict"] == "fail")
+    total_nhi_all = sum(x["total_nhi_identities"] for x in domains)
+    if total_nhi_all > 0:
+        w_vault = round(sum(x["vault_managed_pct"] * x["total_nhi_identities"] for x in domains) / total_nhi_all, 1)
+        w_dyn = round(sum(x["dynamic_short_ttl_pct"] * x["total_nhi_identities"] for x in domains) / total_nhi_all, 1)
+    elif n:
+        w_vault = round(sum(x["vault_managed_pct"] for x in domains) / n, 1)
+        w_dyn = round(sum(x["dynamic_short_ttl_pct"] for x in domains) / n, 1)
+    else:
+        w_vault = 0.0
+        w_dyn = 0.0
+    if fail_n:
+        overall = "fail"
+    elif warn_n:
+        overall = "warn"
+    else:
+        overall = "pass"
+    summary = {
+        "total_domains": n,
+        "total_nhi_identities": total_nhi_all,
+        "pass_count": pass_n,
+        "warn_count": warn_n,
+        "fail_count": fail_n,
+        "vault_ttl_gap_count": sum(1 for x in domains if x["vault_ttl_gap"]),
+        "hygiene_ownership_gap_count": sum(1 for x in domains if x["hygiene_ownership_gap"]),
+        "leak_scan_gap_count": sum(1 for x in domains if x["leak_scan_gap"]),
+        "audit_rotation_gap_count": sum(1 for x in domains if x["audit_rotation_gap"]),
+        "total_static_secrets_over_90d": sum(x["static_secrets_over_90d"] for x in domains),
+        "total_orphan_nhi": sum(x["orphan_unowned_nhi_count"] for x in domains),
+        "total_open_leaked_secret_alerts": sum(x["open_leaked_secret_alerts"] for x in domains),
+        "weighted_vault_managed_pct": w_vault,
+        "weighted_dynamic_ttl_pct": w_dyn,
+        "overall_readiness_status": overall,
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "environment_tier": tier_filter or None,
+            "status": status_filter or None,
+            "vault_ttl_gap": None if vault_filter is None else bool(vault_filter),
+            "hygiene_ownership_gap": None if hygiene_filter is None else bool(hygiene_filter),
+            "leak_scan_gap": None if leak_filter is None else bool(leak_filter),
+            "audit_rotation_gap": None if audit_filter is None else bool(audit_filter),
+        },
+        "summary": summary,
+        "domains": domains,
+        "crosswalk": [dict(framework=c["framework"], ids=list(c["ids"])) for c in NHI_VAULT_CROSSWALK],
+        "crosswalk_ids": list(NHI_VAULT_CROSSWALK_IDS),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "vault_ttl_gap when vault-managed secrets are below 95% or dynamic short-TTL credentials are below 80%",
+            "hygiene_ownership_gap when any static secret is older than 90 days, any orphan or unowned NHI exists, or any overprivileged wildcard NHI exists",
+            "leak_scan_gap when git pre-commit secret scanning is disabled or any leaked secret alert is open",
+            "audit_rotation_gap when vault audit logs are not streamed to the SIEM, automatic rotation is disabled in production or CUI GovCloud, or the last attestation is missing or more than 90 days old",
+            "verdict is fail when vault-managed secrets are below 85%, dynamic short-TTL credentials are below 60%, static secrets older than 90 days exceed 5, orphan NHIs exceed 3, overprivileged wildcard NHIs exceed 2, git pre-commit secret scanning is disabled, any leaked secret alert is open, vault audit logs are not streamed to the SIEM, automatic rotation is disabled in production or CUI GovCloud, or the last attestation is missing or more than 180 days old",
+            "verdict is warn when not fail and any gap flag is true; otherwise pass",
+            "weighted percentages are weighted by total NHI identities (simple average when all matched domains report zero identities)",
+            "crosswalk identifiers only; no licensed standard text is stored",
+        ],
+    }
+
+
+def render_nhi_secrets_vault_scanning_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _nhi_vault_md
+    dv = lambda v: v if v not in (None, "") else "-"
+    lines = [
+        "# Enterprise Non-Human Identity (NHI) Secrets Vault, Dynamic Short-TTL Credentials, Secret Hygiene & Git Secret Scanning Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- NHI secret vault domains audited: {s['total_domains']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Overall readiness status: {s['overall_readiness_status']}",
+        f"- Total NHI identities: {s['total_nhi_identities']}",
+        f"- Domains with vault-managed or dynamic short-TTL gap: {s['vault_ttl_gap_count']}",
+        f"- Domains with secret hygiene or ownership gap: {s['hygiene_ownership_gap_count']}",
+        f"- Domains with git secret scanning or leaked secret gap: {s['leak_scan_gap_count']}",
+        f"- Domains with vault audit, rotation or attestation gap: {s['audit_rotation_gap_count']}",
+        f"- Static secrets older than 90 days: {s['total_static_secrets_over_90d']}",
+        f"- Orphan or unowned NHI identities: {s['total_orphan_nhi']}",
+        f"- Open leaked secret alerts: {s['total_open_leaked_secret_alerts']}",
+        f"- Weighted vault-managed secrets: {s['weighted_vault_managed_pct']}%",
+        f"- Weighted dynamic short-TTL credentials: {s['weighted_dynamic_ttl_pct']}%",
+        "",
+        "## NHI Secret Vault Domains",
+        "",
+        "| Domain | Name | Tier | Status | NHIs | Vault % | Dynamic TTL % | Static >90d | Orphan | Wildcard | Pre-commit scan | Open leaked | Audit to SIEM | Auto rotation | Last attestation | Attestation age (days) | Verdict |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+    for x in rep["domains"]:
+        lines.append(
+            f"| {md(x['domain_code'])} | {md(x['domain_name'])} | {md(x['environment_tier'])} | {md(x['status'])} | "
+            f"{x['total_nhi_identities']} | {x['vault_managed_pct']} | {x['dynamic_short_ttl_pct']} | "
+            f"{x['static_secrets_over_90d']} | {x['orphan_unowned_nhi_count']} | {x['overprivileged_wildcard_nhi_count']} | "
+            f"{x['git_precommit_secret_scan_enabled']} | {x['open_leaked_secret_alerts']} | "
+            f"{x['vault_audit_siem_stream_enabled']} | {x['auto_rotation_enabled']} | "
+            f"{dv(x['last_attestation_date'])} | {dv(x['attestation_age_days'])} | {x['verdict']} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["domains"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['domain_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings. NHI secret vault domains meet the audited vault-managed secrets, dynamic short-TTL credentials, static secret age, ownership, least privilege, git pre-commit secret scanning, leaked secret alert, SIEM vault audit streaming, automatic rotation and 90-day attestation checks.")
+    lines.extend(["", "## Crosswalk", ""])
+    for c in rep["crosswalk"]:
+        lines.append(f"- {c['framework']}: {', '.join(c['ids'])}")
+    lines.extend(["", "Crosswalk identifiers:", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/nhi-secrets-vault-scanning-audit")
+def api_contracts_nhi_secrets_vault_scanning_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_nhi_secrets_vault_scanning_audit(
+        environment_tier=p.get("environment_tier") or "", status=p.get("status") or "",
+        vault_ttl_gap=p.get("vault_ttl_gap"),
+        hygiene_ownership_gap=p.get("hygiene_ownership_gap"),
+        leak_scan_gap=p.get("leak_scan_gap"),
+        audit_rotation_gap=p.get("audit_rotation_gap"),
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_nhi_secrets_vault_scanning_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-nhi-secrets-vault-scanning-audit.md"'},
         )
     return JSONResponse(rep)
