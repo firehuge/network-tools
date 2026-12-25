@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 13.8.0-beta.1 (2026-12-25) — Enterprise VoIP/SBC, Storage SAN/NVMe-oF, OOB/BMC & IPv6 Dual-Stack FW Suite
+
+### Highlights
+- **Enterprise Network & Firewall Suite (`v1380-fw-voip-storage-oob-ipv6-suite`):**
+  - VoIP / SIP SBC SIPS/SRTP & International Toll-Fraud Perimeter Auditor.
+  - Storage SAN / iSCSI / NVMe-oF / FC WWN Zoning & Air-Gapped Vault Isolation Auditor.
+  - Out-of-Band Console Server / BMC / iDRAC / iLO / IPMI Isolation Auditor.
+  - IPv6 Dual-Stack RA-Guard, DHCPv6-Guard & IPv4/IPv6 Firewall Policy Parity Auditor.
+
 ## 13.7.0-beta.1 (2026-12-25) — CISA SSDF/EO 14028 SBOM Attestation Auditor & AD-Protocol/K8s-CNI/DDI/B2B-VPN FW Suite
 
 ### Highlights

@@ -86771,6 +86771,113 @@
         ]
       }
     },
+    "/api/v1/network/ipv6-dualstack-raguard-fw-parity/audit": {
+      "post": {
+        "description": "Evaluates enterprise IPv6 dual-stack parity and anti-mitm6 controls against OMB M-21-07, NIST SP 800-119 and RFC 9099.",
+        "operationId": "auditIpv6DualstackRaguardFwParity",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "findings": {
+                      "description": "Identified IPv6 dual-stack parity, RA-Guard & transition-tunnel findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "icmpv6_ndp_ext_header_filtered": {
+                      "description": "ICMPv6 NDP cache rate-limited and malformed/atomic extension headers dropped (RFC 7112)",
+                      "type": "boolean"
+                    },
+                    "ipv4_ipv6_fw_policy_parity": {
+                      "description": "100% firewall policy, IPS and threat-profile parity between IPv4 and IPv6 rules",
+                      "type": "boolean"
+                    },
+                    "ipv6_enforcement_stack": {
+                      "description": "IPv6 Control Stack (PAN-OS Dual-Stack Policy + Cisco RA-Guard + DHCPv6-Shield)",
+                      "type": "string"
+                    },
+                    "ipv6_network_domain": {
+                      "description": "Enterprise dual-stack or IPv6-only campus/DC/cloud network domain",
+                      "type": "string"
+                    },
+                    "l2_raguard_dhcpv6_shield_on": {
+                      "description": "L2 access switches enforce IPv6 RA-Guard (RFC 6105) & DHCPv6-Guard (RFC 7610)",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "rogue_ra_ipv6_bypass_siem": {
+                      "description": "Rogue Router Advertisements, rogue DHCPv6 and IPv6 policy hits alert SOC SIEM",
+                      "type": "boolean"
+                    },
+                    "teredo_6to4_isatap_blocked": {
+                      "description": "Unintended Teredo, 6to4 and ISATAP IPv6 transition tunnels blocked at perimeter",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit dual-stack IPv6 networks for 100% IPv4/IPv6 firewall policy parity, L2 RA-Guard/DHCPv6-Guard, ICMPv6 NDP filtering & blocked Teredo/6to4 tunnels",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/ipv6-dualstack-raguard-parity/audit": {
       "post": {
         "description": "Evaluates enterprise IPv6 dual-stack perimeter and FHS security against NIST SP 800-119 and RFC 4890/7113.",
@@ -94725,6 +94832,113 @@
           }
         ],
         "summary": "Audit OOB console, BMC/iDRAC/iLO & management-plane air-gap isolation and MFA bastion controls",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/oob-bmc-idrac-ilo-console-sec/audit": {
+      "post": {
+        "description": "Evaluates data-center and branch OOB/BMC isolation against CISA BMC Hardening and DISA BMC STIG.",
+        "operationId": "auditOobBmcIdracIloConsoleSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "dedicated_airgapped_oob_vrf": {
+                      "description": "OOB/BMC interfaces isolated on dedicated VRF reachable only via MFA PAM bastion",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified OOB console & BMC/iDRAC/iLO/IPMI isolation findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "ipmi_cipher0_telnet_disabled": {
+                      "description": "IPMI v1.5/v2.0 Cipher-0, Telnet and HTTP disabled; Redfish TLS 1.3 + SSH only",
+                      "type": "boolean"
+                    },
+                    "oob_enclave_name": {
+                      "description": "Enterprise OOB console server or BMC/iDRAC/iLO management enclave",
+                      "type": "string"
+                    },
+                    "oob_login_powercycle_siem": {
+                      "description": "Every OOB console session, BMC login and remote power-cycle alerts SOC SIEM",
+                      "type": "boolean"
+                    },
+                    "oob_stack": {
+                      "description": "OOB Stack (Opengear + Cellular Failover, Dell iDRAC9, HPE iLO6, Redfish TLS)",
+                      "type": "string"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "signed_bmc_fw_vmedia_locked": {
+                      "description": "Signed BMC firmware verified and remote virtual-media ISO mounting restricted",
+                      "type": "boolean"
+                    },
+                    "unique_pam_rotated_bmc_creds": {
+                      "description": "100% of BMCs use unique PAM-rotated credentials (zero default root/calvin creds)",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Out-of-Band console servers and BMC/iDRAC/iLO/IPMI enclaves for air-gapped OOB VRF, disabled IPMI Cipher-0/Telnet, PAM-rotated creds & signed firmware",
         "tags": [
           "Firewall"
         ]
@@ -105020,6 +105234,113 @@
         ]
       }
     },
+    "/api/v1/network/storage-san-iscsi-nvmeof-isolation/audit": {
+      "post": {
+        "description": "Evaluates enterprise storage fabric isolation and anti-ransomware posture against NIST SP 800-209 and DISA SAN/NAS STIG.",
+        "operationId": "auditStorageSanIscsiNvmeofIsolation",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "findings": {
+                      "description": "Identified storage network (SAN/iSCSI/NVMe-oF/NFS) isolation & crypto findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "immutable_vault_mgmt_airgap": {
+                      "description": "Immutable backup/snapshot vault management isolated from storage data & AD domains",
+                      "type": "boolean"
+                    },
+                    "non_routable_storage_vrf": {
+                      "description": "Storage data plane isolated on dedicated non-routable VLANs/VRFs (zero user-LAN path)",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "rogue_initiator_lun_probe_siem": {
+                      "description": "Unauthorized WWN/IQN login attempts and snapshot-delete probes alert SOC SIEM",
+                      "type": "boolean"
+                    },
+                    "storage_fabric_name": {
+                      "description": "Enterprise storage fabric, SAN switch pair or iSCSI/NVMe-oF cluster",
+                      "type": "string"
+                    },
+                    "storage_stack": {
+                      "description": "Storage Network Stack (Cisco MDS FC, iSCSI VLAN, NVMe/TCP, NetApp ONTAP NFSv4)",
+                      "type": "string"
+                    },
+                    "transport_auth_encryption_on": {
+                      "description": "Mutual CHAP / TLS 1.3 (NVMe/TCP) / Kerberos sec=krb5p (NFSv4.1+) enforced",
+                      "type": "boolean"
+                    },
+                    "wwn_zoning_lun_masking_strict": {
+                      "description": "Strict hardware WWN FC zoning and per-host LUN masking enforced (zero open targets)",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit SAN/iSCSI/NVMe-oF/NFSv4 storage networks for non-routable VRFs, strict WWN zoning/LUN masking, transport auth/crypto & air-gapped vault management",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/swg-egress-proxy/audit": {
       "post": {
         "description": "Audits Zscaler ZIA, PAN-OS/Prisma Access, Netskope, Cisco Umbrella/WSA, FortiProxy, and Squid for default-deny egress, high-risk URL category blocking, TLS forward-proxy inspection, inline sandbox/DLP/CASB controls, SAML/Kerberos attribution & SIEM logging, and QUIC/DoH bypass prevention.",
@@ -106456,7 +106777,7 @@
     },
     "/api/v1/network/voip-sbc-sips-srtp-toll-fraud/audit": {
       "post": {
-        "description": "Evaluates VoIP/SIP perimeter SBC security and toll-fraud defenses against NIST SP 800-58 and DISA UC/VoIP STIG.",
+        "description": "Evaluates enterprise VoIP and SBC perimeter hardening against NIST SP 800-58 and CISA Telephony Guidance.",
         "operationId": "auditVoipSbcSipsSrtpTollFraud",
         "parameters": [],
         "responses": {
@@ -106466,44 +106787,44 @@
                 "schema": {
                   "properties": {
                     "findings": {
-                      "description": "Identified VoIP SBC, SIPS/SRTP & toll-fraud findings",
+                      "description": "Identified VoIP/SBC SIPS, SRTP & toll-fraud perimeter security findings",
                       "type": "string"
                     },
                     "grade": {
                       "description": "Posture grade (A-F)",
                       "type": "string"
                     },
+                    "perimeter_sip_alg_disabled": {
+                      "description": "Legacy firewall SIP ALG disabled to prevent signaling corruption and pinhole bypass",
+                      "type": "boolean"
+                    },
                     "risk_score": {
                       "description": "Computed risk score (0-100)",
                       "type": "integer"
                     },
-                    "sbc_cluster": {
-                      "description": "Enterprise Session Border Controller (SBC) or SIP trunk cluster",
+                    "sbc_isolated_voice_dmz": {
+                      "description": "All SIP trunks terminate on hardened SBC in isolated Voice DMZ (zero direct PBX exposure)",
+                      "type": "boolean"
+                    },
+                    "sip_bruteforce_flood_siem": {
+                      "description": "SIP REGISTER brute-force, INVITE floods and anomalous international calls alert SIEM",
+                      "type": "boolean"
+                    },
+                    "sips_tls_srtp_enforced": {
+                      "description": "SIPS (TLS 1.2+/5061) signaling and SRTP media encryption enforced end-to-end",
+                      "type": "boolean"
+                    },
+                    "telephony_stack": {
+                      "description": "Telephony Stack (Cisco CUBE, AudioCodes Mediant, Ribbon SBC, Teams Direct Routing)",
                       "type": "string"
                     },
-                    "sbc_vendor": {
-                      "description": "SBC Platform (Oracle Acme Packet, Ribbon, AudioCodes, Cisco CUBE)",
+                    "toll_fraud_geoblock_ratelimit": {
+                      "description": "International toll-fraud geo-blocking, concurrent-call caps and CPS rate-limits active",
+                      "type": "boolean"
+                    },
+                    "voip_sbc_cluster": {
+                      "description": "Enterprise VoIP/UCaaS Session Border Controller or SIP trunk cluster",
                       "type": "string"
-                    },
-                    "sip_flood_fraud_siem": {
-                      "description": "SIP registration floods, unauthorized INVITEs & toll-fraud triggers sent to SIEM",
-                      "type": "boolean"
-                    },
-                    "sips_tls_and_srtp_enforced": {
-                      "description": "SIP signaling uses TLS (SIPS) and RTP voice media encrypted with SRTP",
-                      "type": "boolean"
-                    },
-                    "toll_fraud_caps_active": {
-                      "description": "International dialing blocks, CPS limits and call-spend toll-fraud caps enforced",
-                      "type": "boolean"
-                    },
-                    "voice_vlan_firewall_isolated": {
-                      "description": "Voice VLAN isolated by firewall from user/guest LANs to prevent eavesdropping",
-                      "type": "boolean"
-                    },
-                    "zero_open_udp5060_internet": {
-                      "description": "No open UDP/5060 SIP ports exposed to untrusted internet (carrier IP/mTLS pinned)",
-                      "type": "boolean"
                     }
                   },
                   "type": "object"
@@ -106555,7 +106876,7 @@
             "bearer": []
           }
         ],
-        "summary": "Audit VoIP Session Border Controllers for SIPS-TLS/SRTP encryption, zero open internet UDP/5060, Voice VLAN isolation & toll-fraud caps",
+        "summary": "Audit VoIP/UCaaS SIP trunks and SBCs for isolated Voice DMZ termination, SIPS/SRTP encryption, SIP ALG disabled & international toll-fraud caps",
         "tags": [
           "Firewall"
         ]

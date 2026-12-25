@@ -74,6 +74,10 @@ from . import fw_enterprise_ad_ldaps_smb_signing_ntlmv1_network_protocol_auditor
 from . import fw_enterprise_kubernetes_ingress_egress_networkpolicy_cni_cilium_auditor as FWV43B
 from . import fw_enterprise_network_dhcp_ipam_dns_ddi_rogue_lease_exhaustion_auditor as FWV43C
 from . import fw_enterprise_third_party_b2b_extranet_partner_vpn_nat_isolation_auditor as FWV43D
+from . import fw_enterprise_voip_sip_sbc_sips_srtp_toll_fraud_perimeter_auditor as FWV44A
+from . import fw_enterprise_storage_san_iscsi_nvmeof_fc_zoning_isolation_auditor as FWV44B
+from . import fw_enterprise_oob_console_server_bmc_idrac_ilo_ipmi_isolation_auditor as FWV44C
+from . import fw_enterprise_ipv6_dualstack_ra_guard_dhcpv6_firewall_parity_auditor as FWV44D
 from . import fw_enterprise_network_segmentation_east_west_ransomware_killswitch_auditor as FWV41A
 from . import fw_enterprise_cloud_egress_nat_gateway_fqdn_filtering_metadata_imds_auditor as FWV41B
 from . import fw_enterprise_wifi6e_wpa3_enterprise_eap_tls_rogue_ap_wips_auditor as FWV41C
@@ -1023,6 +1027,10 @@ PUBLIC = {
     ("POST", "/api/v1/network/k8s-cni-networkpolicy-ingress-sec/audit"): _I("auditK8sCniNetworkpolicyIngressSec", "Audit Kubernetes CNI (Cilium/Calico) clusters for default-deny NetworkPolicies, API-server/etcd CIDR isolation, zero hostNetwork & Ingress WAF/TLS 1.3", "compliance:read", "Firewall", FWV43B.COLS_K8S_CNI, desc="Evaluates enterprise Kubernetes CNI NetworkPolicy and Ingress posture against CIS K8s Benchmark and NSA/CISA Hardening."),
     ("POST", "/api/v1/network/ddi-dhcp-ipam-failover-rogue-lease/audit"): _I("auditDdiDhcpIpamFailoverRogueLease", "Audit DDI (DHCP/DNS/IPAM) grids for redundant DHCP failover HA, <80% scope utilization, TSIG-authenticated DDNS & rogue-MAC IPAM/NAC sync", "compliance:read", "Firewall", FWV43C.COLS_DDI_IPAM, desc="Evaluates enterprise DDI infrastructure resilience and anti-spoofing posture against NIST SP 800-53 CP-10/CM-8."),
     ("POST", "/api/v1/network/b2b-partner-extranet-vpn-isolation/audit"): _I("auditB2bPartnerExtranetVpnIsolation", "Audit B2B third-party partner extranet VPNs for isolated DMZ VRF termination, Double-NAT hiding, IKEv2 AES-256-GCM crypto & annual contract recertification", "compliance:read", "Firewall", FWV43D.COLS_B2B_VPN, desc="Evaluates third-party B2B partner VPN isolation and supply-chain network risk against NIST SP 800-53 CA-3/SC-7."),
+    ("POST", "/api/v1/network/voip-sbc-sips-srtp-toll-fraud/audit"): _I("auditVoipSbcSipsSrtpTollFraud", "Audit VoIP/UCaaS SIP trunks and SBCs for isolated Voice DMZ termination, SIPS/SRTP encryption, SIP ALG disabled & international toll-fraud caps", "compliance:read", "Firewall", FWV44A.COLS_VOIP_SBC, desc="Evaluates enterprise VoIP and SBC perimeter hardening against NIST SP 800-58 and CISA Telephony Guidance."),
+    ("POST", "/api/v1/network/storage-san-iscsi-nvmeof-isolation/audit"): _I("auditStorageSanIscsiNvmeofIsolation", "Audit SAN/iSCSI/NVMe-oF/NFSv4 storage networks for non-routable VRFs, strict WWN zoning/LUN masking, transport auth/crypto & air-gapped vault management", "compliance:read", "Firewall", FWV44B.COLS_STORAGE_NET, desc="Evaluates enterprise storage fabric isolation and anti-ransomware posture against NIST SP 800-209 and DISA SAN/NAS STIG."),
+    ("POST", "/api/v1/network/oob-bmc-idrac-ilo-console-sec/audit"): _I("auditOobBmcIdracIloConsoleSec", "Audit Out-of-Band console servers and BMC/iDRAC/iLO/IPMI enclaves for air-gapped OOB VRF, disabled IPMI Cipher-0/Telnet, PAM-rotated creds & signed firmware", "compliance:read", "Firewall", FWV44C.COLS_OOB_BMC, desc="Evaluates data-center and branch OOB/BMC isolation against CISA BMC Hardening and DISA BMC STIG."),
+    ("POST", "/api/v1/network/ipv6-dualstack-raguard-fw-parity/audit"): _I("auditIpv6DualstackRaguardFwParity", "Audit dual-stack IPv6 networks for 100% IPv4/IPv6 firewall policy parity, L2 RA-Guard/DHCPv6-Guard, ICMPv6 NDP filtering & blocked Teredo/6to4 tunnels", "compliance:read", "Firewall", FWV44D.COLS_IPV6_PARITY, desc="Evaluates enterprise IPv6 dual-stack parity and anti-mitm6 controls against OMB M-21-07, NIST SP 800-119 and RFC 9099."),
     ("POST", "/api/v1/network/enterprise-posture/audit"): _I("auditEnterpriseNetworkPosture", "Unified 100-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Security Posture Index", "compliance:read", "Firewall", FWEP.COLS_ENTERPRISE_NET_POSTURE, desc="Aggregates up to 100 multi-vendor network and firewall security auditors into a single boardroom posture index."),
     ("POST", "/api/v1/network/enterprise-posture/audit"): _I("auditEnterpriseNetworkPosture", "Unified 70-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Security Posture Index", "compliance:read", "Firewall", FWEP.COLS_ENTERPRISE_NET_POSTURE, desc="Aggregates up to 70 multi-vendor network and firewall security auditors into a single boardroom posture index."),
     ("POST", "/api/v1/network/enterprise-posture/audit"): _I("auditEnterpriseNetworkPosture", "Unified 68-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Security Posture Index", "compliance:read", "Firewall", FWEP.COLS_ENTERPRISE_NET_POSTURE, desc="Aggregates up to 68 multi-vendor network and firewall security auditors into a single boardroom posture index."),
@@ -2024,6 +2032,10 @@ _EXTRA_TREES = {
     ("POST", "/api/v1/network/k8s-cni-networkpolicy-ingress-sec/audit"): {c[0]: True for c in FWV43B.COLS_K8S_CNI},
     ("POST", "/api/v1/network/ddi-dhcp-ipam-failover-rogue-lease/audit"): {c[0]: True for c in FWV43C.COLS_DDI_IPAM},
     ("POST", "/api/v1/network/b2b-partner-extranet-vpn-isolation/audit"): {c[0]: True for c in FWV43D.COLS_B2B_VPN},
+    ("POST", "/api/v1/network/voip-sbc-sips-srtp-toll-fraud/audit"): {c[0]: True for c in FWV44A.COLS_VOIP_SBC},
+    ("POST", "/api/v1/network/storage-san-iscsi-nvmeof-isolation/audit"): {c[0]: True for c in FWV44B.COLS_STORAGE_NET},
+    ("POST", "/api/v1/network/oob-bmc-idrac-ilo-console-sec/audit"): {c[0]: True for c in FWV44C.COLS_OOB_BMC},
+    ("POST", "/api/v1/network/ipv6-dualstack-raguard-fw-parity/audit"): {c[0]: True for c in FWV44D.COLS_IPV6_PARITY},
     ("POST", "/api/v1/network/enterprise-posture/audit"): {c[0]: True for c in FWEP.COLS_ENTERPRISE_NET_POSTURE},
     ("POST", "/api/v1/network/ssl-vpn-edge/audit"): {c[0]: True for c in FWSSLVPN.COLS_SSL_VPN_EDGE},
     ("POST", "/api/v1/network/post-quantum-tls-vpn/audit"): {c[0]: True for c in FWPQC.COLS_POST_QUANTUM_TLS_VPN},
