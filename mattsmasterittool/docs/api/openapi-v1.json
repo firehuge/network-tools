@@ -35019,6 +35019,83 @@
         ]
       }
     },
+    "/api/v1/compliance/server-ad-directory-audit-failures-and-mutations-audit": {
+      "get": {
+        "operationId": "getServerAdDirectoryAuditFailuresAndMutationsAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Active Directory admin action failures & unattributed mutation audit (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/server-ad-directory-ldaps-tls-and-ca-pinning-audit": {
       "get": {
         "operationId": "getServerAdDirectoryLdapsTlsAndCaPinningAudit",
@@ -35943,6 +36020,160 @@
         ]
       }
     },
+    "/api/v1/compliance/server-asset-exposed-cleartext-ports-audit": {
+      "get": {
+        "operationId": "getServerAssetExposedCleartextPortsAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Asset discovered cleartext & legacy admin port exposure audit (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/server-asset-property-custodian-and-inventory-audit": {
+      "get": {
+        "operationId": "getServerAssetPropertyCustodianAndInventoryAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Capitalized asset property tag, custodian & annual inventory audit (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/server-audit-hash-chain-and-auth-failures-audit": {
       "get": {
         "operationId": "getServerAuditHashChainAndAuthFailuresAudit",
@@ -36092,6 +36323,83 @@
           }
         ],
         "summary": "AWS cloud posture critical & high failed checks audit (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/server-background-activity-job-failure-and-stall-audit": {
+      "get": {
+        "operationId": "getServerBackgroundActivityJobFailureAndStallAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Platform background activity job failures & stalled worker audit (JSON or Markdown)",
         "tags": [
           "Compliance"
         ]
@@ -38719,6 +39027,83 @@
           }
         ],
         "summary": "Critical server service availability, watchlist health & telemetry freshness auditor (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/server-servicenow-sync-failure-and-error-audit": {
+      "get": {
+        "operationId": "getServerServicenowSyncFailureAndErrorAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ServiceNow ITSM/CMDB integration sync failures & HTTP error audit (JSON or Markdown)",
         "tags": [
           "Compliance"
         ]
@@ -93488,6 +93873,113 @@
         ]
       }
     },
+    "/api/v1/network/mpls-l3vpn-vrf-rt-leak-isolation/audit": {
+      "post": {
+        "description": "Evaluates enterprise MPLS L3VPN VRF isolation and carrier-WAN encryption against RFC 4381 and NIST SP 800-53 SC-7/SC-8.",
+        "operationId": "auditMplsL3vpnVrfRtLeakIsolation",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "carrier_mpls_ipsec_encrypted": {
+                      "description": "Sensitive traffic over third-party carrier MPLS is encrypted via IPsec/DMVPN/GETVPN overlay",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified MPLS L3VPN VRF route-target leak & overlay encryption findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "mpls_stack": {
+                      "description": "MPLS Stack (Cisco ASR/IOS-XR, Juniper MX + GETVPN/IPsec Overlay)",
+                      "type": "string"
+                    },
+                    "mpls_vrf_backbone": {
+                      "description": "Enterprise MPLS L3VPN or multi-VRF carrier WAN backbone",
+                      "type": "string"
+                    },
+                    "pe_ce_auth_prefix_limits_on": {
+                      "description": "PE-CE BGP/OSPF routing sessions enforce MD5/TCP-AO auth and strict max-prefix caps",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "untrusted_label_spoof_filtered": {
+                      "description": "MPLS label-injection filtering enforced on all untrusted CE/external PE interfaces (RFC 4381)",
+                      "type": "boolean"
+                    },
+                    "vrf_leak_pe_flap_siem": {
+                      "description": "VRF route-table anomalies, max-prefix trips and PE-CE flaps stream to NOC/SOC SIEM",
+                      "type": "boolean"
+                    },
+                    "vrf_rt_leak_guards_enforced": {
+                      "description": "Strict VRF Route-Target import/export policy verified with zero unintended cross-VRF leaks",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit MPLS L3VPN/carrier VRF backbones for strict Route-Target leak guards, authenticated PE-CE peering, RFC 4381 label-spoof filters & IPsec/GETVPN overlay crypto",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/mpls-vrf-l3vpn-rt-isolation/audit": {
       "post": {
         "description": "Evaluates enterprise MPLS L3VPN VRF isolation and PE router hardening against RFC 4381 and DISA MPLS L3VPN STIG.",
@@ -95351,6 +95843,113 @@
           }
         ],
         "summary": "Audit network device config backups for 100% daily coverage, encrypted immutable vaulting, real-time STIG drift alerts & diff approval gates",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/net-config-backup-immutable-dr/audit": {
+      "post": {
+        "description": "Evaluates enterprise firewall and network config backup resilience against NIST SP 800-53 CP-9 and CISA Ransomware Recovery.",
+        "operationId": "auditNetConfigBackupImmutableDr",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "backup_fail_secret_leak_siem": {
+                      "description": "Missed device backups, diff anomalies and secret-scanner hits alert NOC/SOC SIEM",
+                      "type": "boolean"
+                    },
+                    "backup_platform_stack": {
+                      "description": "Backup Stack (Oxidized/RANCID + S3 Object-Lock Immutable + KMS AES-256 + NetBox)",
+                      "type": "string"
+                    },
+                    "daily_100pct_fleet_coverage": {
+                      "description": "Automated daily config backups cover 100% of NetBox/CMDB firewalls, routers & switches",
+                      "type": "boolean"
+                    },
+                    "encrypted_secrets_scrubbed": {
+                      "description": "Backups encrypted at rest (AES-256/KMS) with zero plaintext PSKs or SNMP keys in Git",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified network config backup & immutable DR recovery findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "immutable_airgapped_offsite_copy": {
+                      "description": "WORM / Object-Lock immutable off-site backup copy isolated from AD/production credentials",
+                      "type": "boolean"
+                    },
+                    "net_backup_domain": {
+                      "description": "Enterprise network config backup domain (Firewalls, Core Routers, Switches, ADCs)",
+                      "type": "string"
+                    },
+                    "quarterly_restore_drills_passed": {
+                      "description": "Quarterly bare-metal firewall/switch config-restore DR drills verified within RTO",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit network device config backup pipelines (Oxidized/RANCID) for 100% daily fleet coverage, KMS AES-256 encryption, immutable air-gapped WORM copies & quarterly restore drills",
         "tags": [
           "Firewall"
         ]
@@ -101366,6 +101965,113 @@
           }
         ],
         "summary": "Audit enterprise web proxy discovery for disabled WPAD spoofing, HTTPS signed PAC files, SAML/Kerberos auth & blocked direct evasion",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/ptp-ieee1588-gnss-ntp-nts-sec/audit": {
+      "post": {
+        "description": "Evaluates enterprise timing security and anti-spoofing posture against NIST SP 800-53 AU-8, RFC 8915 and IEEE 1588-2019.",
+        "operationId": "auditPtpIeee1588GnssNtpNtsSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "clock_skew_gps_spoof_siem": {
+                      "description": "Clock-skew (>50ms), stratum drops and GNSS spoofing alerts stream to NOC/SOC SIEM",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified IEEE 1588 PTP, GNSS anti-spoofing & NTP NTS findings",
+                      "type": "string"
+                    },
+                    "gnss_jam_spoof_detector_active": {
+                      "description": "GNSS receiver jamming/spoofing anomaly detection and auto-holdover failover enabled",
+                      "type": "boolean"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "ntp_amp_monlist_peer_acl_locked": {
+                      "description": "NTP monlist/mode-6 disabled and strict ACLs restrict stratum-1/2 peering to approved hosts",
+                      "type": "boolean"
+                    },
+                    "nts_rfc8915_or_ptp_auth_on": {
+                      "description": "RFC 8915 NTS or IEEE 1588v2.1/MACsec time-sync authentication enforced (no open NTP)",
+                      "type": "boolean"
+                    },
+                    "redundant_gnss_holdover_gm": {
+                      "description": "Redundant multi-constellation GNSS grandmasters with rubidium/OCXO holdover deployed",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "timing_domain_name": {
+                      "description": "Enterprise PTP/NTP time-synchronization domain or grandmaster cluster",
+                      "type": "string"
+                    },
+                    "timing_stack": {
+                      "description": "Timing Stack (Microchip/Meinberg GNSS Grandmaster + IEEE 1588v2.1 + Chrony NTS)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit IEEE 1588 PTP & NTP time-sync networks for redundant GNSS/holdover grandmasters, RFC 8915 NTS/PTP auth, locked peer ACLs & GNSS anti-spoofing detection",
         "tags": [
           "Firewall"
         ]
@@ -110912,6 +111618,113 @@
           }
         ],
         "summary": "Audit multi-vendor WAF, reverse-proxy & OWASP API security against PCI-DSS 4.0 Req 6.4.2",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/waf-bot-mgmt-cred-stuffing-sec/audit": {
+      "post": {
+        "description": "Evaluates internet-facing login and API bot defenses against OWASP Automated Threats and NIST SP 800-63B.",
+        "operationId": "auditWafBotMgmtCredStuffingSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "ato_surge_bot_telemetry_siem": {
+                      "description": "Credential-stuffing waves, carding spikes and bot-challenge surges alert SOC SIEM",
+                      "type": "boolean"
+                    },
+                    "behavioral_ja4_headless_scoring": {
+                      "description": "Behavioral telemetry & JA4+ fingerprinting block headless Puppeteer/Playwright ATO bots",
+                      "type": "boolean"
+                    },
+                    "bot_defense_stack": {
+                      "description": "Bot Defense Stack (Cloudflare Bot Mgmt, Akamai Bot Manager, F5 XC, AWS WAF Bot)",
+                      "type": "string"
+                    },
+                    "cred_stuffing_velocity_blocked": {
+                      "description": "Auth endpoints enforce per-IP/ASN/JA4 credential-stuffing velocity caps & challenge gates",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified Edge WAF bot management & credential-stuffing defense findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "leaked_cred_check_integrated": {
+                      "description": "Edge WAF flags or blocks logins matching known breached credential-stuffing corpuses",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "verified_goodbot_no_ua_spoof": {
+                      "description": "Search-engine allowlists verify reverse-DNS/ASN crypto (blocking spoofed User-Agent bypass)",
+                      "type": "boolean"
+                    },
+                    "waf_bot_edge_app": {
+                      "description": "Enterprise internet-facing login, checkout or public API edge property",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Edge WAF Bot Management for credential-stuffing velocity caps, behavioral/JA4+ headless-bot scoring, verified good-bot crypto & leaked-credential checks",
         "tags": [
           "Firewall"
         ]

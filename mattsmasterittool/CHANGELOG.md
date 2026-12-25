@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 14.4.0-beta.1 (2026-12-25) — 360 Combined Posture Domains & Pillars (260 Server + 100 Network) & PTP/MPLS/Bot-WAF/Config-DR FW Suite
+
+### Highlights
+- **260-Pillar Enterprise Server Posture Milestone (`v1430-server-posture-260p-milestone`):**
+  - Added Pillars 256–260 (CleartextPorts, Property, ADAudit, ServiceNow, Jobs), bringing MMIT to **360 Combined Posture Domains & Pillars** (100 Network + 260 Server).
+- **Enterprise Network & Firewall v14.4.0 Suite (`v1440-fw-ptp-mpls-botwaf-cfgdr-suite`, `FWV49A`–`FWV49D`):**
+  - IEEE 1588 PTP / GNSS Anti-Spoofing & NTP-NTS Timing Security (`POST /api/v1/network/ptp-ieee1588-gnss-ntp-nts-sec/audit` + `.md`).
+  - MPLS L3VPN VRF Route-Target Leak Isolation (`POST /api/v1/network/mpls-l3vpn-vrf-rt-leak-isolation/audit` + `.md`).
+  - Edge WAF Bot Management & Credential Stuffing JA4 Guard (`POST /api/v1/network/waf-bot-mgmt-cred-stuffing-sec/audit` + `.md`).
+  - Network Config Backup (Oxidized/RANCID) Immutable DR (`POST /api/v1/network/net-config-backup-immutable-dr/audit` + `.md`).
+
 ## 14.3.0-beta.1 (2026-12-25) — 355 Combined Posture Domains & Pillars (255 Server + 100 Network) & EVPN/RA-VPN/Microseg/SD-WAN DIA FW Suite
 
 ### Highlights

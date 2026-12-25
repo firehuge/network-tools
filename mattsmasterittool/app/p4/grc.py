@@ -2675,6 +2675,11 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("server_asset_compliance_scan_score_and_staleness_audit", "Host Compliance Benchmark Scan Score & 30-Day Staleness", "CIS Benchmarks / NIST CA-7 Continuous Monitoring", "/api/v1/compliance/server-asset-compliance-scan-score-and-staleness-audit", lambda: audit_server_asset_compliance_scan_score_and_staleness_audit()),
         ("server_upstream_provider_outage_and_degradation_audit", "Upstream Cloud/SaaS Provider Active Outages & Degradation", "ISO 22301 / Third-Party Availability Continuity", "/api/v1/compliance/server-upstream-provider-outage-and-degradation-audit", lambda: audit_server_upstream_provider_outage_and_degradation_audit()),
         ("server_threat_intel_high_risk_ioc_exposure_audit", "Threat Intel High-Risk & Malicious IP Indicator Exposure", "NIST SI-5 / Threat Intelligence & IOC Hygiene", "/api/v1/compliance/server-threat-intel-high-risk-ioc-exposure-audit", lambda: audit_server_threat_intel_high_risk_ioc_exposure_audit()),
+        ("server_asset_exposed_cleartext_ports_audit", "Asset Discovered Cleartext & Legacy Admin Port Exposure", "CIS 4 / NIST CM-7 Port Surface Hardening", "/api/v1/compliance/server-asset-exposed-cleartext-ports-audit", lambda: audit_server_asset_exposed_cleartext_ports_audit()),
+        ("server_asset_property_custodian_and_inventory_audit", "Capitalized Asset Property Tag, Custodian & Annual Inventory", "FAR 52.245 / Enterprise Property Accountability", "/api/v1/compliance/server-asset-property-custodian-and-inventory-audit", lambda: audit_server_asset_property_custodian_and_inventory_audit()),
+        ("server_ad_directory_audit_failures_and_mutations_audit", "Active Directory Admin Action Failures & Unattributed Changes", "NIST AU-2 / Directory Change Accountability", "/api/v1/compliance/server-ad-directory-audit-failures-and-mutations-audit", lambda: audit_server_ad_directory_audit_failures_and_mutations_audit()),
+        ("server_servicenow_sync_failure_and_error_audit", "ServiceNow ITSM/CMDB Integration Sync Failures & HTTP Errors", "ITIL 4 / CMDB Synchronization Integrity", "/api/v1/compliance/server-servicenow-sync-failure-and-error-audit", lambda: audit_server_servicenow_sync_failure_and_error_audit()),
+        ("server_background_activity_job_failure_and_stall_audit", "Platform Background Activity Job Failures & Stalled Workers", "SRE Reliability / Automation Job Health", "/api/v1/compliance/server-background-activity-job-failure-and-stall-audit", lambda: audit_server_background_activity_job_failure_and_stall_audit()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -10147,6 +10152,319 @@ async def api_server_threat_intel_high_risk_ioc_exposure_audit(request: Request,
     if isinstance(err, JSONResponse):
         return err
     data = audit_server_threat_intel_high_risk_ioc_exposure_audit()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(data)
+
+
+def audit_server_asset_exposed_cleartext_ports_audit() -> dict:
+    """Pillar 256: Audit asset_ports for exposed cleartext and legacy high-risk administrative ports."""
+    from ..db import q as _q
+    critical_ports = {23, 69, 2375, 5900}
+    high_ports = {21, 161, 389, 445, 3389}
+    rows = _q(
+        "SELECT asset_id, port, proto, service, product, version "
+        "FROM asset_ports ORDER BY asset_id ASC, port ASC LIMIT 3000"
+    )
+    findings = []
+    crit_exp = high_exp = 0
+    for r in rows:
+        port = int(r["port"] or 0)
+        res = f"asset-{r['asset_id']}:{r['proto']}/{port} ({r['service'] or 'unknown'})"
+        if port in critical_ports:
+            crit_exp += 1
+            findings.append({
+                "severity": "critical",
+                "code": "ASSET_CRITICAL_CLEARTEXT_PORT_EXPOSED",
+                "resource": res,
+                "detail": f"Critical legacy/unencrypted port {port} ({r['service'] or ''}) discovered on asset-{r['asset_id']}",
+                "remediation": "Disable the cleartext/unauthenticated service and replace with SSH/TLS-protected administration.",
+            })
+        elif port in high_ports:
+            high_exp += 1
+            findings.append({
+                "severity": "high",
+                "code": "ASSET_HIGH_RISK_PORT_EXPOSED",
+                "resource": res,
+                "detail": f"High-risk administrative or cleartext port {port} ({r['service'] or ''}) discovered on asset-{r['asset_id']}",
+                "remediation": "Restrict port access via host firewall/jump bastion or upgrade to encrypted protocol (LDAPS/SNMPv3/SFTP).",
+            })
+    penalty = crit_exp * 20 + high_exp * 10
+    score = max(0, 100 - min(100, penalty))
+    status = "pass" if score >= 85 and crit_exp == 0 else ("warn" if score >= 60 else "fail")
+    return {
+        "pillar": "server_asset_exposed_cleartext_ports_audit",
+        "title": "Asset Discovered Cleartext & Legacy Admin Port Exposure",
+        "framework": "CIS 4 / NIST CM-7 Port Surface Hardening",
+        "score": score,
+        "status": status,
+        "summary": {
+            "total_discovered_ports": len(rows),
+            "critical_ports_exposed": crit_exp,
+            "high_risk_ports_exposed": high_exp,
+            "findings_count": len(findings),
+        },
+        "findings": findings[:50],
+    }
+
+
+def audit_server_asset_property_custodian_and_inventory_audit() -> dict:
+    """Pillar 257: Audit asset_property for capitalized assets missing property_tag/custodian and annual inventory overdue >365d."""
+    import datetime as _dt
+    from ..db import q as _q
+    cutoff365 = (_dt.datetime.now(_dt.timezone.utc) - _dt.timedelta(days=365)).strftime("%Y-%m-%d")
+    rows = _q(
+        "SELECT asset_id, property_tag, custodian, capitalized, disposition, last_inventory "
+        "FROM asset_property ORDER BY asset_id ASC LIMIT 2000"
+    )
+    findings = []
+    missing_tag_cust = overdue_inv = 0
+    for r in rows:
+        disp = (r["disposition"] or "").strip().lower()
+        if disp in ("disposed", "retired", "excessed"):
+            continue
+        res = f"asset-{r['asset_id']}:{r['property_tag'] or 'untagged'}"
+        cap = int(r["capitalized"] or 0)
+        tag = (r["property_tag"] or "").strip()
+        cust = (r["custodian"] or "").strip()
+        li = (r["last_inventory"] or "").strip()[:10]
+        if cap and (not tag or not cust):
+            missing_tag_cust += 1
+            findings.append({
+                "severity": "high",
+                "code": "CAPITALIZED_ASSET_MISSING_TAG_OR_CUSTODIAN",
+                "resource": res,
+                "detail": f"Capitalized asset-{r['asset_id']} lacks property_tag='{tag}' or custodian='{cust}'",
+                "remediation": "Assign an official property tag and accountable custodian in the property register.",
+            })
+        if not li or li < cutoff365:
+            overdue_inv += 1
+            findings.append({
+                "severity": "medium",
+                "code": "ASSET_ANNUAL_INVENTORY_OVERDUE",
+                "resource": res,
+                "detail": f"Asset property record {res} last_inventory is '{li or 'never'}' (< {cutoff365})",
+                "remediation": "Complete physical/electronic annual property verification and record inventoried_by.",
+            })
+    penalty = missing_tag_cust * 15 + overdue_inv * 8
+    score = max(0, 100 - min(100, penalty))
+    status = "pass" if score >= 85 and missing_tag_cust == 0 else ("warn" if score >= 60 else "fail")
+    return {
+        "pillar": "server_asset_property_custodian_and_inventory_audit",
+        "title": "Capitalized Asset Property Tag, Custodian & Annual Inventory",
+        "framework": "FAR 52.245 / Enterprise Property Accountability",
+        "score": score,
+        "status": status,
+        "summary": {
+            "total_property_records": len(rows),
+            "missing_tag_or_custodian": missing_tag_cust,
+            "annual_inventory_overdue": overdue_inv,
+            "findings_count": len(findings),
+        },
+        "findings": findings[:50],
+    }
+
+
+def audit_server_ad_directory_audit_failures_and_mutations_audit() -> dict:
+    """Pillar 258: Audit ad_audit for failed Active Directory admin actions and unattributed mutations."""
+    from ..db import q as _q
+    rows = _q(
+        "SELECT id, ts, actor, dir_id, action, target, result "
+        "FROM ad_audit ORDER BY id DESC LIMIT 2000"
+    )
+    findings = []
+    failed_actions = unattributed = 0
+    for r in rows:
+        res = f"ad-audit-{r['id']}:{r['action'] or 'op'}->{r['target'] or 'unknown'}"
+        act = (r["actor"] or "").strip()
+        outcome = (r["result"] or "").strip().lower()
+        if outcome and outcome not in ("ok", "success", "passed", "true"):
+            failed_actions += 1
+            findings.append({
+                "severity": "high",
+                "code": "AD_DIRECTORY_ACTION_FAILED",
+                "resource": res,
+                "detail": f"AD action {res} by '{act or 'unknown'}' failed with result='{r['result']}'",
+                "remediation": "Investigate directory bind/permission failure and verify no unauthorized escalation attempt.",
+            })
+        if not act:
+            unattributed += 1
+            findings.append({
+                "severity": "medium",
+                "code": "AD_DIRECTORY_MUTATION_UNATTRIBUTED",
+                "resource": res,
+                "detail": f"AD audit event {res} has no recorded actor identity",
+                "remediation": "Ensure all directory automation and admin calls carry an authenticated actor principal.",
+            })
+    penalty = failed_actions * 15 + unattributed * 8
+    score = max(0, 100 - min(100, penalty))
+    status = "pass" if score >= 85 and failed_actions == 0 else ("warn" if score >= 60 else "fail")
+    return {
+        "pillar": "server_ad_directory_audit_failures_and_mutations_audit",
+        "title": "Active Directory Admin Action Failures & Unattributed Changes",
+        "framework": "NIST AU-2 / Directory Change Accountability",
+        "score": score,
+        "status": status,
+        "summary": {
+            "total_ad_audit_events": len(rows),
+            "failed_actions": failed_actions,
+            "unattributed_events": unattributed,
+            "findings_count": len(findings),
+        },
+        "findings": findings[:50],
+    }
+
+
+def audit_server_servicenow_sync_failure_and_error_audit() -> dict:
+    """Pillar 259: Audit sn_log for failed ServiceNow ITSM/CMDB sync operations and HTTP 4xx/5xx responses."""
+    from ..db import q as _q
+    rows = _q(
+        "SELECT id, ts, conn_id, action, ref, ok, status, message "
+        "FROM sn_log ORDER BY id DESC LIMIT 2000"
+    )
+    findings = []
+    failed_sync = 0
+    for r in rows:
+        ok = r["ok"]
+        st = int(r["status"] or 0)
+        if (ok is not None and int(ok) == 0) or st >= 400:
+            failed_sync += 1
+            res = f"sn-{r['id']}:conn-{r['conn_id']}:{r['action'] or 'sync'}:{r['ref'] or ''}"
+            findings.append({
+                "severity": "high" if st >= 500 or ok == 0 else "medium",
+                "code": "SERVICENOW_SYNC_FAILURE",
+                "resource": res,
+                "detail": f"ServiceNow sync {res} failed (ok={ok}, http={st}): {(r['message'] or '')[:120]}",
+                "remediation": "Verify ServiceNow OAuth/API credentials, table ACLs, and retry failed CMDB/incident sync.",
+            })
+    penalty = failed_sync * 15
+    score = max(0, 100 - min(100, penalty))
+    status = "pass" if score >= 85 and failed_sync == 0 else ("warn" if score >= 60 else "fail")
+    return {
+        "pillar": "server_servicenow_sync_failure_and_error_audit",
+        "title": "ServiceNow ITSM/CMDB Integration Sync Failures & HTTP Errors",
+        "framework": "ITIL 4 / CMDB Synchronization Integrity",
+        "score": score,
+        "status": status,
+        "summary": {
+            "total_sync_events": len(rows),
+            "failed_sync_events": failed_sync,
+            "findings_count": len(findings),
+        },
+        "findings": findings[:50],
+    }
+
+
+def audit_server_background_activity_job_failure_and_stall_audit() -> dict:
+    """Pillar 260: Audit activity_jobs for failed background jobs and stalled running workers."""
+    from ..db import q as _q
+    rows = _q(
+        "SELECT id, kind, title, status, started, finished, detail "
+        "FROM activity_jobs ORDER BY id DESC LIMIT 2000"
+    )
+    findings = []
+    failed_jobs = stalled_jobs = 0
+    for r in rows:
+        res = f"activity-{r['id']}:{r['kind'] or 'job'}:{(r['title'] or '')[:50]}"
+        st = (r["status"] or "").strip().lower()
+        fin = (r["finished"] or "").strip()
+        if st in ("failed", "error", "timeout"):
+            failed_jobs += 1
+            findings.append({
+                "severity": "high",
+                "code": "ACTIVITY_JOB_FAILED",
+                "resource": res,
+                "detail": f"Background job {res} ended with status={st}: {(r['detail'] or '')[:120]}",
+                "remediation": "Inspect worker logs, resolve underlying error, and re-queue the failed job.",
+            })
+        elif st == "running" and not fin:
+            stalled_jobs += 1
+            findings.append({
+                "severity": "medium",
+                "code": "ACTIVITY_JOB_STALLED_RUNNING",
+                "resource": res,
+                "detail": f"Background job {res} remains in running state since {r['started'] or 'unknown'} with no finished timestamp",
+                "remediation": "Verify worker health and terminate or re-dispatch orphaned running jobs.",
+            })
+    penalty = failed_jobs * 15 + stalled_jobs * 8
+    score = max(0, 100 - min(100, penalty))
+    status = "pass" if score >= 85 and failed_jobs == 0 else ("warn" if score >= 60 else "fail")
+    return {
+        "pillar": "server_background_activity_job_failure_and_stall_audit",
+        "title": "Platform Background Activity Job Failures & Stalled Workers",
+        "framework": "SRE Reliability / Automation Job Health",
+        "score": score,
+        "status": status,
+        "summary": {
+            "total_activity_jobs": len(rows),
+            "failed_jobs": failed_jobs,
+            "stalled_running_jobs": stalled_jobs,
+            "findings_count": len(findings),
+        },
+        "findings": findings[:50],
+    }
+
+
+@router.get("/api/v1/compliance/server-asset-exposed-cleartext-ports-audit")
+async def api_server_asset_exposed_cleartext_ports_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    err = _ten.api_auth(request, "compliance:read")
+    if isinstance(err, JSONResponse):
+        return err
+    data = audit_server_asset_exposed_cleartext_ports_audit()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(data)
+
+
+@router.get("/api/v1/compliance/server-asset-property-custodian-and-inventory-audit")
+async def api_server_asset_property_custodian_and_inventory_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    err = _ten.api_auth(request, "compliance:read")
+    if isinstance(err, JSONResponse):
+        return err
+    data = audit_server_asset_property_custodian_and_inventory_audit()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(data)
+
+
+@router.get("/api/v1/compliance/server-ad-directory-audit-failures-and-mutations-audit")
+async def api_server_ad_directory_audit_failures_and_mutations_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    err = _ten.api_auth(request, "compliance:read")
+    if isinstance(err, JSONResponse):
+        return err
+    data = audit_server_ad_directory_audit_failures_and_mutations_audit()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(data)
+
+
+@router.get("/api/v1/compliance/server-servicenow-sync-failure-and-error-audit")
+async def api_server_servicenow_sync_failure_and_error_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    err = _ten.api_auth(request, "compliance:read")
+    if isinstance(err, JSONResponse):
+        return err
+    data = audit_server_servicenow_sync_failure_and_error_audit()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(data)
+
+
+@router.get("/api/v1/compliance/server-background-activity-job-failure-and-stall-audit")
+async def api_server_background_activity_job_failure_and_stall_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    err = _ten.api_auth(request, "compliance:read")
+    if isinstance(err, JSONResponse):
+        return err
+    data = audit_server_background_activity_job_failure_and_stall_audit()
     if format.lower() in ("md", "markdown"):
         return PlainTextResponse(_render_core_ops_md(data["title"], data), media_type="text/markdown; charset=utf-8")
     return JSONResponse(data)

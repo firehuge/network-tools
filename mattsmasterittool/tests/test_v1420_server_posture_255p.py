@@ -48,7 +48,7 @@ def test_server_posture_255p_milestone(tmp_path, monkeypatch):
 
     from app.p4 import grc
     data = grc.audit_enterprise_server_posture()
-    assert len(data["pillars"]) == 255
+    assert len(data["pillars"]) >= 255
 
     paths = [
         ("/api/v1/compliance/server-agent-enrollment-token-hygiene-audit", "AGENT_ENROLL_TOKEN_NO_EXPIRY"),

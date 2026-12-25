@@ -277,6 +277,11 @@ def test_enterprise_server_posture_aggregates_all_12_pillars_and_markdown(monkey
         "server_asset_compliance_scan_score_and_staleness_audit",
         "server_upstream_provider_outage_and_degradation_audit",
         "server_threat_intel_high_risk_ioc_exposure_audit",
+        "server_asset_exposed_cleartext_ports_audit",
+        "server_asset_property_custodian_and_inventory_audit",
+        "server_ad_directory_audit_failures_and_mutations_audit",
+        "server_servicenow_sync_failure_and_error_audit",
+        "server_background_activity_job_failure_and_stall_audit",
         } == keys
 
         md = grc._enterprise_server_posture_markdown(rep)
