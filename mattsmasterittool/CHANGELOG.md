@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 0.89.0-beta.1 (2026-12-24)
+- Added NIST SP 800-190 Container & Image Compliance Auditor (`GET /api/v1/sbom/container-compliance-audit`) and 0.89 wave updates.
+
 ## 0.88.0-beta.1 (2026-12-24)
 - Added PKI / TLS Certificate Lifecycle Compliance Auditor (`origin/v086-pki-tls-lifecycle-audit`).
 - Added Multi-Vendor SIEM & Firewall Logging Compliance Auditor (`origin/v087-fw-siem-logging-auditor`).

@@ -67203,6 +67203,92 @@
         ]
       }
     },
+    "/api/v1/sbom/container-compliance-audit": {
+      "get": {
+        "operationId": "auditContainerNist800190",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "max_restarts",
+            "required": false,
+            "schema": {
+              "default": 5,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit container workloads against NIST SP 800-190 (privileged flags, unpinned images, host network, risky ports)",
+        "tags": [
+          "SBOM & Supply Chain"
+        ]
+      }
+    },
     "/api/v1/sbom/deps-dev": {
       "get": {
         "description": "Queries cached or live Google deps.dev v3 package metadata (PyPI, npm, Go, Maven, Cargo) for SBOM supply-chain analysis.",
@@ -75832,6 +75918,9 @@
     },
     {
       "name": "SBOM"
+    },
+    {
+      "name": "SBOM & Supply Chain"
     },
     {
       "name": "Security"

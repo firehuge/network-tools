@@ -1886,3 +1886,187 @@ def api_sbom_fleet_drift_audit(request: Request, org: int = 0, format: str = "js
             lines.append(f"| {h['name']} | {h['ip']} | {h['eol_status']} | {h['sbom_packages']} | {h['kev_count']} | {h['high_epss_count']} | {h['score']} | {h['grade']} |")
         return PlainTextResponse(chr(10).join(lines) + chr(10), media_type="text/markdown; charset=utf-8")
     return JSONResponse(data)
+
+
+from datetime import datetime, timezone
+from fastapi.responses import PlainTextResponse
+
+def audit_container_nist800190(max_restarts: int = 5) -> dict:
+    """Audit container workloads against NIST SP 800-190 (privileged flags, unpinned tags, missing digests, host networking, risky ports, crashloops)."""
+    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    restart_lim = max(1, min(int(max_restarts or 5), 500))
+    risky_ports = {22, 23, 2375, 2376, 3306, 5432, 6379, 9200, 27017}
+
+    rows = []
+    try:
+        rows = [
+            dict(r)
+            for r in q(
+                "SELECT id, cluster_name, runtime, namespace, pod_name, container_name, "
+                "image, image_digest, state, restart_count, network_mode, "
+                "exposed_ports_json, security_flags_json, health_probes_json "
+                "FROM container_workloads ORDER BY id ASC"
+            )
+        ]
+    except Exception:
+        rows = []
+
+    workloads = []
+    privileged_count = 0
+    unpinned_count = 0
+    host_net_count = 0
+    risky_port_count = 0
+    missing_probe_count = 0
+    crashloop_count = 0
+    total_penalty = 0
+
+    for w in rows:
+        findings = []
+        penalty = 0
+        img = str(w.get("image") or "").strip()
+        digest = str(w.get("image_digest") or "").strip()
+        net_mode = str(w.get("network_mode") or "").lower().strip()
+        restarts = int(w.get("restart_count") or 0)
+
+        try:
+            sec = json.loads(w.get("security_flags_json") or "{}")
+            if not isinstance(sec, dict):
+                sec = {}
+        except Exception:
+            sec = {}
+        try:
+            ports = json.loads(w.get("exposed_ports_json") or "[]")
+            if not isinstance(ports, list):
+                ports = []
+        except Exception:
+            ports = []
+        try:
+            probes = json.loads(w.get("health_probes_json") or "[]")
+            if not isinstance(probes, list):
+                probes = []
+        except Exception:
+            probes = []
+
+        if sec.get("privileged") or sec.get("allow_privilege_escalation") or sec.get("run_as_root"):
+            privileged_count += 1
+            findings.append({"severity": "critical", "control": "AC-6", "code": "PRIVILEGED_OR_ROOT", "detail": "Privileged, root, or privilege-escalation enabled"})
+            penalty += 30
+
+        if not digest and (":latest" in img.lower() or (img and ":" not in img.split("/")[-1])):
+            unpinned_count += 1
+            findings.append({"severity": "high", "control": "CM-2", "code": "UNPINNED_IMAGE", "detail": f"Image '{img}' lacks immutable sha256 digest or version tag"})
+            penalty += 18
+
+        if net_mode in ("host", "hostnetwork"):
+            host_net_count += 1
+            findings.append({"severity": "high", "control": "SC-7", "code": "HOST_NETWORK", "detail": "Container shares host network namespace"})
+            penalty += 20
+
+        hit_ports = []
+        for p_item in ports:
+            p_num = None
+            if isinstance(p_item, int):
+                p_num = p_item
+            elif isinstance(p_item, dict):
+                for k in ("container_port", "host_port", "port"):
+                    if p_item.get(k):
+                        try:
+                            p_num = int(p_item[k])
+                            break
+                        except Exception:
+                            pass
+            elif isinstance(p_item, str):
+                tok = p_item.split("/")[0].split(":")[-1]
+                if tok.isdigit():
+                    p_num = int(tok)
+            if p_num in risky_ports:
+                hit_ports.append(p_num)
+        if hit_ports:
+            risky_port_count += 1
+            findings.append({"severity": "medium", "control": "SC-7", "code": "RISKY_PORT_EXPOSED", "detail": f"Sensitive ports exposed: {sorted(set(hit_ports))}"})
+            penalty += 12
+
+        if not probes:
+            missing_probe_count += 1
+            findings.append({"severity": "low", "control": "SI-4", "code": "NO_HEALTH_PROBE", "detail": "No liveness/readiness health probe configured"})
+            penalty += 5
+
+        if restarts >= restart_lim:
+            crashloop_count += 1
+            findings.append({"severity": "medium", "control": "SI-13", "code": "HIGH_RESTART_COUNT", "detail": f"Restart count {restarts} >= {restart_lim}"})
+            penalty += 10
+
+        w_score = max(0, 100 - penalty)
+        total_penalty += penalty
+        workloads.append({
+            "id": w.get("id"),
+            "cluster": w.get("cluster_name") or "",
+            "namespace": w.get("namespace") or "default",
+            "name": w.get("container_name") or w.get("pod_name") or f"workload-{w.get('id')}",
+            "runtime": w.get("runtime") or "docker",
+            "image": img,
+            "state": w.get("state") or "running",
+            "restart_count": restarts,
+            "score": w_score,
+            "findings": findings,
+        })
+
+    total = len(workloads)
+    score = max(0, int(round(100 - (total_penalty / max(1, total))))) if total else 100
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 60 else "F")))
+
+    return {
+        "audited_at": now_iso,
+        "frameworks": ["NIST SP 800-190", "CIS Docker/Kubernetes Benchmark", "NIST SP 800-53 CM-2/AC-6/SC-7"],
+        "summary": {
+            "total_workloads": total,
+            "score": score,
+            "grade": grade,
+            "privileged_count": privileged_count,
+            "unpinned_count": unpinned_count,
+            "host_net_count": host_net_count,
+            "risky_port_count": risky_port_count,
+            "missing_probe_count": missing_probe_count,
+            "crashloop_count": crashloop_count,
+        },
+        "workloads": workloads,
+    }
+
+
+def _container_nist800190_markdown(report: dict) -> str:
+    s = report["summary"]
+    lines = [
+        "# Container Runtime & Supply-Chain Compliance Audit (NIST SP 800-190)",
+        "",
+        f"- **Audited At:** {report['audited_at']}",
+        f"- **Overall Score:** {s['score']}/100 (Grade {s['grade']})",
+        f"- **Workloads Audited:** {s['total_workloads']}",
+        f"- **Privileged / Root:** {s['privileged_count']}",
+        f"- **Unpinned Images:** {s['unpinned_count']}",
+        f"- **Host Network:** {s['host_net_count']}",
+        f"- **Sensitive Ports Exposed:** {s['risky_port_count']}",
+        "",
+        "| Workload | Namespace | Runtime | Image | Score | Findings |",
+        "|---|---|---|---|---:|---|",
+    ]
+    for w in report["workloads"]:
+        f_txt = ", ".join(f["code"] for f in w["findings"]) or "CLEAN"
+        lines.append(f"| {w['name']} | {w['namespace']} | {w['runtime']} | {w['image']} | {w['score']} | {f_txt} |")
+    return chr(10).join(lines) + chr(10)
+
+
+@router.get("/api/v1/sbom/container-compliance-audit")
+def api_container_nist800190_audit(request: Request, max_restarts: int = 5, format: str = "json"):
+    from . import apiq
+
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        u = user(request)
+        require(u, *VIEW)
+
+    report = audit_container_nist800190(max_restarts=max_restarts)
+    if str(format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_container_nist800190_markdown(report), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(report)
