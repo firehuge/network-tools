@@ -1734,3 +1734,119 @@ def api_get_readiness(request: Request, oid: int):
     res = compute_readiness(int(org_id), oid)
     apiq.log_read(tok, f"proposal readiness #{oid}", 1)
     return res
+
+
+# ── Pillar 178: RFP Shred, Color-Team Review & Submission Receipt Custody ────
+def audit_rfp_shred_review_custody() -> dict:
+    from ..db import q as _q
+
+    findings = []
+    try:
+        docs = _q("SELECT id, opp_id, filename, sha256 FROM bd_documents")
+    except Exception:
+        docs = []
+    try:
+        reviews = _q("SELECT id, opp_id, color, status, signed_by FROM bd_reviews")
+    except Exception:
+        reviews = []
+    try:
+        comments = _q("SELECT id, review_id, severity, disposition FROM bd_review_comments")
+    except Exception:
+        comments = []
+    try:
+        subs = _q("SELECT opp_id, receipt_ref, receipt_sha256 FROM bd_submission")
+    except Exception:
+        subs = []
+
+    unverified_subs = [
+        s for s in subs
+        if not str(s.get("receipt_ref") or "").strip() or not str(s.get("receipt_sha256") or "").strip()
+    ]
+    unhashed_docs = [d for d in docs if not str(d.get("sha256") or "").strip()]
+    unsigned_reviews = [
+        r for r in reviews
+        if str(r.get("status") or "").strip().lower() in ("completed", "closed", "done")
+        and not str(r.get("signed_by") or "").strip()
+    ]
+    open_major_comments = [
+        c for c in comments
+        if str(c.get("severity") or "").strip().lower() in ("critical", "major", "high")
+        and str(c.get("disposition") or "open").strip().lower() == "open"
+    ]
+
+    if unverified_subs:
+        findings.append({
+            "id": "RFP-001", "severity": "critical",
+            "title": f"{len(unverified_subs)} proposal submissions lack receipt_ref or SHA-256 receipt custody digest",
+            "detail": f"Opp IDs: {', '.join(str(s.get('opp_id')) for s in unverified_subs[:5])}",
+            "recommendation": "Capture portal/email submission receipt reference and SHA-256 hash to protect against late-proposal disputes (FAR 15.208).",
+        })
+    if unhashed_docs:
+        findings.append({
+            "id": "RFP-002", "severity": "high",
+            "title": f"{len(unhashed_docs)} shredded RFP/amendment documents lack SHA-256 hashes",
+            "detail": f"Files: {', '.join(str(d.get('filename') or d.get('id')) for d in unhashed_docs[:5])}",
+            "recommendation": "Hash all solicitation documents and amendments upon upload.",
+        })
+    if unsigned_reviews:
+        findings.append({
+            "id": "RFP-003", "severity": "high",
+            "title": f"{len(unsigned_reviews)} completed Pink/Red/Gold team reviews lack chair sign-off (signed_by)",
+            "detail": f"Reviews: {', '.join(str(r.get('color') or r.get('id')) for r in unsigned_reviews[:5])}",
+            "recommendation": "Require Review Chair sign-off before advancing proposal color-team gates.",
+        })
+    if open_major_comments:
+        findings.append({
+            "id": "RFP-004", "severity": "high",
+            "title": f"{len(open_major_comments)} Critical/Major color-team review comments remain Open",
+            "detail": f"Comment IDs: {', '.join(str(c.get('id')) for c in open_major_comments[:5])}",
+            "recommendation": "Adjudicate all Critical/Major Red Team findings prior to final production.",
+        })
+
+    pen = sum({"critical": 25, "high": 15, "medium": 8, "low": 4}.get(f["severity"], 0) for f in findings)
+    score = max(0, 100 - pen)
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    return {
+        "pillar": "rfp_shred_review_custody",
+        "title": "RFP Shred, Color-Team Review & Submission Receipt Custody",
+        "framework": "FAR 15.208 / Shipley Color Teams / Proposal Custody",
+        "score": score, "grade": grade,
+        "summary": {
+            "shredded_docs": len(docs),
+            "unverified_submissions": len(unverified_subs),
+            "unhashed_docs": len(unhashed_docs),
+            "unsigned_reviews": len(unsigned_reviews),
+            "open_major_comments": len(open_major_comments),
+        },
+        "findings": findings,
+        "finding_count": len(findings),
+    }
+
+
+def _render_rfp_shred_review_custody_md(res: dict) -> str:
+    lines = [
+        f"# {res['title']}",
+        f"- **Score:** {res['score']}/100 (Grade {res['grade']})",
+        f"- **Framework:** {res['framework']}",
+        "", "## Summary",
+    ]
+    for k, v in res.get("summary", {}).items():
+        lines.append(f"- **{k}:** {v}")
+    lines.append("")
+    lines.append("## Findings")
+    if not res["findings"]:
+        lines.append("- None. RFP documents, color-team reviews, and submission receipts are clean.")
+    for f in res["findings"]:
+        lines.append(f"- **[{f['severity'].upper()}] {f['id']}** — {f['title']}: {f['detail']} *(Action: {f['recommendation']})*")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/compliance/rfp-shred-review-custody-audit")
+def api_rfp_shred_review_custody_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    res = audit_rfp_shred_review_custody()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_rfp_shred_review_custody_md(res), media_type="text/markdown")
+    return JSONResponse(res)

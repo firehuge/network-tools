@@ -2414,7 +2414,7 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
     from . import snmptraps as _snmp
     from . import chgctl as _chgctl
     from . import cisrollup as _cisr, backups as _bkp, cfgchanges as _cc, certmon as _cm, svcmon as _sm, syslogd as _sl
-    from . import cisrollup as _cisr, backups as _bkp, cfgchanges as _cc, certmon as _cm, svcmon as _sm, syslogd as _sl, auto_evidence as _aev, cfgcopy as _ccopy, cisattest as _cat, segmentation_matrix as _segm, topo as _topo, auditlog as _auditlog, certauto as _certauto, container_agent as _container_agent, dcimx as _dcimx, enterprise_connectors as _entconn, awsposture as _awsp, cloudposture as _cloudp, evidencepkg as _evpkg, integrations_hub as _inthub, monv2 as _monv2, profiles as _profiles, problems as _problems, oncall as _oncall, repsched as _repsched, webauthn as _webauthn, sessions as _sessions, useradmin as _useradmin, oidc as _oidc, jirapd as _jirapd, netcfg as _netcfg, netbox as _netbox, licenses as _licenses, itil_iso20k as _itil_iso20k, pathtrace as _pathtrace, netpatch as _netpatch, apiwrite as _apiwrite, assetprop as _assetprop, cmppack as _cmppack, ipamx as _ipamx, qol as _qol, crosswalks as _crosswalks, csf as _csf, flows as _flows, ipsec as _ipsec, vendor_diag as _vendor_diag, ctrlclass as _ctrlclass, itential as _itential, junos_netconf as _junos_netconf, mir as _mir, siteinfo as _siteinfo, cisco_dnac as _cisco_dnac, juniper_mist as _juniper_mist, meraki as _meraki, fwretrieve as _fwretrieve, panos_upgrade as _panos_upgrade, fortigate_upgrade as _fortigate_upgrade, fwrules as _fwrules, passkeys as _passkeys, people as _people, onboard as _onboard, fim as _fim, hostfw as _hostfw, pam as _pam, patching as _patching, harden as _harden, dcim as _dcim, evidence as _evidence, itsm as _itsm, kb as _kb, lifecycle as _lifecycle, cloud_posture as _cloud_posture, catfulfill as _catfulfill, custdir as _custdir, execdash as _execdash, milestones as _milestones, vulnscan as _vulnscan, rbac as _rbac, poam as _poam, policy_diff as _policy_diff, net_intel as _net_intel, pm as _pm, report_builder as _report_builder, ocr as _ocr, timekeep as _timekeep, hr as _hr, finproc as _finproc, p2p as _p2p, intel as _intel, capture as _capture, proposals as _proposals, bdcapture as _bdcapture, kcontracts as _kcontracts, opportunity_radar as _opportunity_radar, pricing as _pricing, propcontent as _propcontent
+    from . import cisrollup as _cisr, backups as _bkp, cfgchanges as _cc, certmon as _cm, svcmon as _sm, syslogd as _sl, auto_evidence as _aev, cfgcopy as _ccopy, cisattest as _cat, segmentation_matrix as _segm, topo as _topo, auditlog as _auditlog, certauto as _certauto, container_agent as _container_agent, dcimx as _dcimx, enterprise_connectors as _entconn, awsposture as _awsp, cloudposture as _cloudp, evidencepkg as _evpkg, integrations_hub as _inthub, monv2 as _monv2, profiles as _profiles, problems as _problems, oncall as _oncall, repsched as _repsched, webauthn as _webauthn, sessions as _sessions, useradmin as _useradmin, oidc as _oidc, jirapd as _jirapd, netcfg as _netcfg, netbox as _netbox, licenses as _licenses, itil_iso20k as _itil_iso20k, pathtrace as _pathtrace, netpatch as _netpatch, apiwrite as _apiwrite, assetprop as _assetprop, cmppack as _cmppack, ipamx as _ipamx, qol as _qol, crosswalks as _crosswalks, csf as _csf, flows as _flows, ipsec as _ipsec, vendor_diag as _vendor_diag, ctrlclass as _ctrlclass, itential as _itential, junos_netconf as _junos_netconf, mir as _mir, siteinfo as _siteinfo, cisco_dnac as _cisco_dnac, juniper_mist as _juniper_mist, meraki as _meraki, fwretrieve as _fwretrieve, panos_upgrade as _panos_upgrade, fortigate_upgrade as _fortigate_upgrade, fwrules as _fwrules, passkeys as _passkeys, people as _people, onboard as _onboard, fim as _fim, hostfw as _hostfw, pam as _pam, patching as _patching, harden as _harden, dcim as _dcim, evidence as _evidence, itsm as _itsm, kb as _kb, lifecycle as _lifecycle, cloud_posture as _cloud_posture, catfulfill as _catfulfill, custdir as _custdir, execdash as _execdash, milestones as _milestones, vulnscan as _vulnscan, rbac as _rbac, poam as _poam, policy_diff as _policy_diff, net_intel as _net_intel, pm as _pm, report_builder as _report_builder, ocr as _ocr, timekeep as _timekeep, hr as _hr, finproc as _finproc, p2p as _p2p, intel as _intel, capture as _capture, proposals as _proposals, bdcapture as _bdcapture, kcontracts as _kcontracts, opportunity_radar as _opportunity_radar, pricing as _pricing, propcontent as _propcontent, records as _records, repcatalog as _repcatalog, rfpshred as _rfpshred
 
     limit_n = max(5, min(int(top_n or 15), 50))
     now_dt = datetime.now(timezone.utc)
@@ -2595,6 +2595,11 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("opportunity_radar_feed", "Opportunity Radar Source TLS & Watchlist Hygiene", "NIST SC-8 / GovCon Acquisition Intelligence", "/api/v1/compliance/opportunity-radar-feed-audit", lambda: _opportunity_radar.audit_opportunity_radar_feed()),
         ("pricing_model_boe_freshness", "Pricing Model Indirect-Rate, BOE & Benchmark Freshness", "DCAA Cost/Pricing / FAR 15.404 / FAR 52.219-14", "/api/v1/compliance/pricing-model-boe-freshness-audit", lambda: _pricing.audit_pricing_model_boe_freshness()),
         ("proposal_content_key_personnel", "Proposal Content Library, Past Performance & Key Personnel", "FAR 15.305 / GAO Key Personnel / Past Performance", "/api/v1/compliance/proposal-content-key-personnel-audit", lambda: _propcontent.audit_proposal_content_key_personnel()),
+        ("change_record_journal", "Change Record Journal, Backout & Approval Attribution", "ITIL v4 Change Enablement / SOX ITGC / NIST CM-3", "/api/v1/compliance/change-record-journal-audit", lambda: _records.audit_change_record_journal()),
+        ("report_catalog_governance", "Report Catalog Governance & Operational Alert Delivery", "SOC 2 CC7.2 / NIST AU-5 / Multi-Tenant Reporting", "/api/v1/compliance/report-catalog-governance-audit", lambda: _repcatalog.audit_report_catalog_governance()),
+        ("rfp_shred_review_custody", "RFP Shred, Color-Team Review & Submission Receipt Custody", "FAR 15.208 / Shipley Color Teams / Proposal Custody", "/api/v1/compliance/rfp-shred-review-custody-audit", lambda: _rfpshred.audit_rfp_shred_review_custody()),
+        ("ipam_switchport_hygiene", "IPAM Subnet Allocation & Switch-Port Hygiene", "DISA L2 Switch STIG / CIS Control 1 / IPAM", "/api/v1/compliance/ipam-switchport-hygiene-audit", lambda: audit_ipam_switchport_hygiene()),
+        ("circuit_entitlement_vendor_case", "Telecom Circuit, Entitlement & Automation Run Hygiene", "NIST SA-22 / ITIL Supplier & Capacity Management", "/api/v1/compliance/circuit-entitlement-vendor-case-audit", lambda: audit_circuit_entitlement_vendor_case()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -4520,3 +4525,235 @@ def api_pii_dlp_guardrail_audit(request: Request, max_guard_hits: int = 10, form
     if str(format or "").lower() in ("md", "markdown"):
         return PlainTextResponse(_pii._pii_dlp_guardrail_markdown(report), media_type="text/markdown; charset=utf-8")
     return JSONResponse(report)
+
+
+# ── Pillar 179: IPAM Subnet Allocation & Switch-Port Hygiene ───────────────
+def audit_ipam_switchport_hygiene() -> dict:
+    from ..db import q as _q
+
+    findings = []
+    try:
+        subnets = _q("SELECT id, site, vlan_id, cidr, gateway FROM subnets")
+    except Exception:
+        subnets = []
+    try:
+        ips = _q("SELECT id, ip, hostname, asset_id, status FROM ip_addrs")
+    except Exception:
+        ips = []
+    try:
+        ports = _q("SELECT id, asset_id, ifname, status, vlan, description FROM switch_ports")
+    except Exception:
+        ports = []
+
+    vlan1_up = [
+        p for p in ports
+        if str(p.get("status") or "").strip().lower() in ("up", "active", "connected")
+        and int(p.get("vlan") or 0) == 1
+    ]
+    orphan_ips = [
+        i for i in ips
+        if str(i.get("status") or "").strip().lower() == "allocated"
+        and not str(i.get("hostname") or "").strip()
+        and not i.get("asset_id")
+    ]
+    incomplete_subnets = [
+        s for s in subnets
+        if not str(s.get("cidr") or "").strip() or not str(s.get("gateway") or "").strip()
+    ]
+    undescribed_up_ports = [
+        p for p in ports
+        if str(p.get("status") or "").strip().lower() in ("up", "active", "connected")
+        and not str(p.get("description") or "").strip()
+    ]
+
+    if vlan1_up:
+        findings.append({
+            "id": "IPAM-001", "severity": "high",
+            "title": f"{len(vlan1_up)} active switch ports are assigned to default VLAN 1",
+            "detail": f"Interfaces: {', '.join(str(p.get('ifname') or p.get('id')) for p in vlan1_up[:5])}",
+            "recommendation": "Migrate active access/trunk ports off default VLAN 1 per DISA STIG / CIS Network benchmarks.",
+        })
+    if orphan_ips:
+        findings.append({
+            "id": "IPAM-002", "severity": "medium",
+            "title": f"{len(orphan_ips)} allocated IPAM addresses have neither hostname nor CMDB asset_id",
+            "detail": f"IPs: {', '.join(str(i.get('ip')) for i in orphan_ips[:5])}",
+            "recommendation": "Reconcile orphan IP allocations with CMDB assets or reclaim unused leases.",
+        })
+    if incomplete_subnets:
+        findings.append({
+            "id": "IPAM-003", "severity": "medium",
+            "title": f"{len(incomplete_subnets)} IPAM subnets lack CIDR or gateway definition",
+            "detail": f"Subnet IDs: {', '.join(str(s.get('id')) for s in incomplete_subnets[:5])}",
+            "recommendation": "Document CIDR and default gateway for every managed subnet.",
+        })
+    if undescribed_up_ports:
+        findings.append({
+            "id": "IPAM-004", "severity": "low",
+            "title": f"{len(undescribed_up_ports)} active switch ports have no port description",
+            "detail": f"Interfaces: {', '.join(str(p.get('ifname') or p.get('id')) for p in undescribed_up_ports[:5])}",
+            "recommendation": "Label active switch ports with connected host/uplink descriptions.",
+        })
+
+    pen = sum({"critical": 25, "high": 15, "medium": 8, "low": 4}.get(f["severity"], 0) for f in findings)
+    score = max(0, 100 - pen)
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    return {
+        "pillar": "ipam_switchport_hygiene",
+        "title": "IPAM Subnet Allocation & Switch-Port Hygiene",
+        "framework": "DISA L2 Switch STIG / CIS Control 1 / IPAM",
+        "score": score, "grade": grade,
+        "summary": {
+            "subnets_total": len(subnets),
+            "active_vlan1_ports": len(vlan1_up),
+            "orphan_allocated_ips": len(orphan_ips),
+            "incomplete_subnets": len(incomplete_subnets),
+            "undescribed_up_ports": len(undescribed_up_ports),
+        },
+        "findings": findings,
+        "finding_count": len(findings),
+    }
+
+
+def _render_ipam_switchport_hygiene_md(res: dict) -> str:
+    lines = [
+        f"# {res['title']}",
+        f"- **Score:** {res['score']}/100 (Grade {res['grade']})",
+        f"- **Framework:** {res['framework']}",
+        "", "## Summary",
+    ]
+    for k, v in res.get("summary", {}).items():
+        lines.append(f"- **{k}:** {v}")
+    lines.append("")
+    lines.append("## Findings")
+    if not res["findings"]:
+        lines.append("- None. IPAM subnets, allocations, and switch ports are clean.")
+    for f in res["findings"]:
+        lines.append(f"- **[{f['severity'].upper()}] {f['id']}** — {f['title']}: {f['detail']} *(Action: {f['recommendation']})*")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/compliance/ipam-switchport-hygiene-audit")
+def api_ipam_switchport_hygiene_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    res = audit_ipam_switchport_hygiene()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_ipam_switchport_hygiene_md(res), media_type="text/markdown")
+    return JSONResponse(res)
+
+
+# ── Pillar 180: Telecom Circuit, Entitlement & Automation Run Hygiene ────────
+def audit_circuit_entitlement_vendor_case() -> dict:
+    from ..db import q as _q
+    from datetime import datetime, timezone
+
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    findings = []
+
+    try:
+        entitlements = _q("SELECT id, serial, level, expires FROM entitlements")
+    except Exception:
+        entitlements = []
+    try:
+        circuits = _q("SELECT id, carrier, circuit_id, bandwidth, a_site, z_site FROM circuits")
+    except Exception:
+        circuits = []
+    try:
+        cases = _q("SELECT id, case_no, status FROM vendor_cases")
+    except Exception:
+        cases = []
+    try:
+        jobs = _q("SELECT id, playbook, status FROM ansible_jobs ORDER BY id DESC LIMIT 50")
+    except Exception:
+        jobs = []
+
+    expired_ent = [e for e in entitlements if str(e.get("expires") or "").strip() and str(e.get("expires"))[:10] < today]
+    failed_jobs = [j for j in jobs if str(j.get("status") or "").strip().lower() in ("failed", "error")]
+    incomplete_circuits = [
+        c for c in circuits
+        if not str(c.get("a_site") or "").strip() or not str(c.get("z_site") or "").strip() or not str(c.get("bandwidth") or "").strip()
+    ]
+    untracked_cases = [
+        c for c in cases
+        if str(c.get("status") or "open").strip().lower() not in ("closed", "resolved")
+        and not str(c.get("case_no") or "").strip()
+    ]
+
+    if expired_ent:
+        findings.append({
+            "id": "CIRC-001", "severity": "high",
+            "title": f"{len(expired_ent)} hardware/software vendor support entitlements are expired",
+            "detail": f"Serials: {', '.join(str(e.get('serial') or e.get('id')) for e in expired_ent[:5])}",
+            "recommendation": "Renew support entitlements or decommission unsupported assets to preserve security patch eligibility.",
+        })
+    if failed_jobs:
+        findings.append({
+            "id": "CIRC-002", "severity": "high",
+            "title": f"{len(failed_jobs)} recent Ansible automation jobs ended in Failed status",
+            "detail": f"Playbooks: {', '.join(str(j.get('playbook') or j.get('id')) for j in failed_jobs[:5])}",
+            "recommendation": "Investigate failed automation runs so configuration drift does not accumulate.",
+        })
+    if incomplete_circuits:
+        findings.append({
+            "id": "CIRC-003", "severity": "medium",
+            "title": f"{len(incomplete_circuits)} WAN/telecom circuits lack A/Z site endpoints or bandwidth metadata",
+            "detail": f"Circuits: {', '.join(str(c.get('circuit_id') or c.get('id')) for c in incomplete_circuits[:5])}",
+            "recommendation": "Complete A-site, Z-site, and committed bandwidth fields for capacity/DR planning.",
+        })
+    if untracked_cases:
+        findings.append({
+            "id": "CIRC-004", "severity": "medium",
+            "title": f"{len(untracked_cases)} open vendor support/RMA cases lack a vendor case_no",
+            "detail": f"Case IDs: {', '.join(str(c.get('id')) for c in untracked_cases[:5])}",
+            "recommendation": "Record vendor TAC/RMA case numbers for SLA escalation tracking.",
+        })
+
+    pen = sum({"critical": 25, "high": 15, "medium": 8, "low": 4}.get(f["severity"], 0) for f in findings)
+    score = max(0, 100 - pen)
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    return {
+        "pillar": "circuit_entitlement_vendor_case",
+        "title": "Telecom Circuit, Entitlement & Automation Run Hygiene",
+        "framework": "NIST SA-22 / ITIL Supplier & Capacity Management",
+        "score": score, "grade": grade,
+        "summary": {
+            "entitlements_total": len(entitlements),
+            "expired_entitlements": len(expired_ent),
+            "failed_ansible_jobs": len(failed_jobs),
+            "incomplete_circuits": len(incomplete_circuits),
+            "untracked_vendor_cases": len(untracked_cases),
+        },
+        "findings": findings,
+        "finding_count": len(findings),
+    }
+
+
+def _render_circuit_entitlement_vendor_case_md(res: dict) -> str:
+    lines = [
+        f"# {res['title']}",
+        f"- **Score:** {res['score']}/100 (Grade {res['grade']})",
+        f"- **Framework:** {res['framework']}",
+        "", "## Summary",
+    ]
+    for k, v in res.get("summary", {}).items():
+        lines.append(f"- **{k}:** {v}")
+    lines.append("")
+    lines.append("## Findings")
+    if not res["findings"]:
+        lines.append("- None. Support entitlements, telecom circuits, vendor cases, and automation runs are clean.")
+    for f in res["findings"]:
+        lines.append(f"- **[{f['severity'].upper()}] {f['id']}** — {f['title']}: {f['detail']} *(Action: {f['recommendation']})*")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/compliance/circuit-entitlement-vendor-case-audit")
+def api_circuit_entitlement_vendor_case_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    res = audit_circuit_entitlement_vendor_case()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_circuit_entitlement_vendor_case_md(res), media_type="text/markdown")
+    return JSONResponse(res)

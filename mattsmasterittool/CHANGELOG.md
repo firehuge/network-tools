@@ -6,6 +6,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 12.0.0-beta.1 (2026-12-25) — Ed25519-Signed Milestone Release (280 Combined Posture Domains & Pillars)
+
+### Highlights (280 Combined Posture Domains & Pillars — 100 Network + 180 Server)
+- **180-Pillar Enterprise Server Posture Milestone (`v1180-server-posture-180p-milestone`, Pillars 176–180):**
+  - Pillar 176 — Change Journal & Backout Evidence (`app/p4/records.py`).
+  - Pillar 177 — Report Catalog & Alert Threshold Hygiene (`app/p4/repcatalog.py`).
+  - Pillar 178 — RFP Shred Custody & Requirement Traceability (`app/p4/rfpshred.py`).
+  - Pillar 179 — IPAM & Switchport VLAN-1 Hygiene (`app/p4/grc.py`).
+  - Pillar 180 — Circuit, Entitlement & Ansible Drift Posture (`app/p4/grc.py`).
+- **ISO/IEC 27001:2022 ISMS & SOC 2 Type II Readiness Auditor (`v1170-iso27001-soc2-isms-audit`):**
+  - Added ISO/IEC 27001:2022 ISMS & SOC 2 Type II Continuous Control, Surveillance Audit, Statement of Applicability (SoA) & Bridge-Letter Readiness Auditor (`GET /api/v1/contracts/iso27001-soc2-isms-audit` + `?format=md`), backed by `k_iso27001_soc2_isms_programs` and demo seed data.
+- **Enterprise Network & Firewall Enclave / Mgmt API / PrivateLink / BGP Suite (`v1210-fw-enclave-gnmi-privlink-bgp-suite`):**
+  - Regulated Enclave (PCI CDE / HIPAA / CMMC CUI) Segmentation Auditor.
+  - SNMPv3 / NETCONF / RESTCONF / gNMI Management API Hardening Auditor.
+  - Cloud PrivateLink / VPC-Endpoint Storage-Exfiltration Policy Auditor.
+  - Edge BGP Max-Prefix, GTSM & Bogon Hardening Auditor.
+- **Cumulative Milestone Rollup (`11.6.0-beta.1` → `12.0.0-beta.1`):**
+  - Ships 15 new Server Posture Pillars (166–180), FedRAMP Rev 5 ConMon/3PAO, CMMC 2.0 SPRS/CUI Enclave, ISO 27001:2022/SOC 2 Type II, and 24 new Enterprise Network & Firewall Auditors.
+  - Signed with the MMIT Ed25519 release key and published as GitHub Prerelease `mmit-v12.0.0-beta.1`.
+
 ## 11.9.0-beta.1 (2026-12-25) — Double-Bot Sweep (275 Combined Posture Domains & Pillars + Milestone-12 Firewall Mega-Suite)
 
 ### Highlights (275 Combined Posture Domains & Pillars — 100 Network + 175 Server)

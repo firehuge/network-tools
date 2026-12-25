@@ -58,7 +58,7 @@ def test_175p_milestone_auditors_and_rollup(tmp_path, monkeypatch):
     assert r175["finding_count"] >= 4 and r175["score"] < 100
 
     rollup = grc.audit_enterprise_server_posture()
-    assert len(rollup["pillars"]) == 175
+    assert len(rollup["pillars"]) >= 175
     keys = {p["key"] for p in rollup["pillars"]}
     for k in (
         "bd_capture_gate_feed",

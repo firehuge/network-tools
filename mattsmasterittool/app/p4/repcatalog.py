@@ -251,3 +251,95 @@ def migrate():
         hr = {r[1] for r in c.execute("PRAGMA table_info(rs_runs)")}
         for col, decl in (("webhook", "TEXT"), ("alert_recorded", "INTEGER NOT NULL DEFAULT 0")):
             if col not in hr: c.execute(f"ALTER TABLE rs_runs ADD COLUMN {col} {decl}")
+
+
+# ── Pillar 177: Report Catalog Governance & Operational Alert Delivery ───────
+def audit_report_catalog_governance() -> dict:
+    from ..db import q as _q
+
+    findings = []
+    try:
+        favs = _q("SELECT username, org_id, report_key FROM report_favorites")
+    except Exception:
+        favs = []
+    try:
+        alerts = _q("SELECT id, kind, severity, delivered FROM alerts ORDER BY id DESC LIMIT 100")
+    except Exception:
+        alerts = []
+
+    undelivered_crit = [
+        a for a in alerts
+        if str(a.get("severity") or "").strip().lower() in ("critical", "high")
+        and not str(a.get("delivered") or "").strip()
+    ]
+    bad_favs = [f for f in favs if not str(f.get("username") or "").strip() or not str(f.get("report_key") or "").strip()]
+    unscoped_favs = [f for f in favs if int(f.get("org_id") or 0) == 0]
+
+    if undelivered_crit:
+        findings.append({
+            "id": "RCAT-001", "severity": "high",
+            "title": f"{len(undelivered_crit)} High/Critical operational alerts were never delivered to a channel",
+            "detail": f"Alert IDs: {', '.join(str(a.get('id')) for a in undelivered_crit[:5])}",
+            "recommendation": "Verify webhook/SMTP/Slack alert routing so critical telemetry reaches on-call responders.",
+        })
+    if bad_favs:
+        findings.append({
+            "id": "RCAT-002", "severity": "medium",
+            "title": f"{len(bad_favs)} report catalog favorite entries have blank username or report_key",
+            "detail": f"Count: {len(bad_favs)}",
+            "recommendation": "Prune malformed report_favorites rows to maintain catalog integrity.",
+        })
+    if unscoped_favs:
+        findings.append({
+            "id": "RCAT-003", "severity": "low",
+            "title": f"{len(unscoped_favs)} report catalog favorites are scoped to org_id=0 (global/unscoped)",
+            "detail": f"Keys: {', '.join(sorted({str(f.get('report_key')) for f in unscoped_favs})[:5])}",
+            "recommendation": "Scope executive report bookmarks to explicit tenant org_id boundaries.",
+        })
+
+    pen = sum({"critical": 25, "high": 15, "medium": 8, "low": 4}.get(f["severity"], 0) for f in findings)
+    score = max(0, 100 - pen)
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    return {
+        "pillar": "report_catalog_governance",
+        "title": "Report Catalog Governance & Operational Alert Delivery",
+        "framework": "SOC 2 CC7.2 / NIST AU-5 / Multi-Tenant Reporting",
+        "score": score, "grade": grade,
+        "summary": {
+            "report_favorites": len(favs),
+            "undelivered_high_alerts": len(undelivered_crit),
+            "malformed_favorites": len(bad_favs),
+            "unscoped_org0_favorites": len(unscoped_favs),
+        },
+        "findings": findings,
+        "finding_count": len(findings),
+    }
+
+
+def _render_report_catalog_governance_md(res: dict) -> str:
+    lines = [
+        f"# {res['title']}",
+        f"- **Score:** {res['score']}/100 (Grade {res['grade']})",
+        f"- **Framework:** {res['framework']}",
+        "", "## Summary",
+    ]
+    for k, v in res.get("summary", {}).items():
+        lines.append(f"- **{k}:** {v}")
+    lines.append("")
+    lines.append("## Findings")
+    if not res["findings"]:
+        lines.append("- None. Report catalog governance and alert delivery are clean.")
+    for f in res["findings"]:
+        lines.append(f"- **[{f['severity'].upper()}] {f['id']}** — {f['title']}: {f['detail']} *(Action: {f['recommendation']})*")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/compliance/report-catalog-governance-audit")
+def api_report_catalog_governance_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    res = audit_report_catalog_governance()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_report_catalog_governance_md(res), media_type="text/markdown")
+    return JSONResponse(res)

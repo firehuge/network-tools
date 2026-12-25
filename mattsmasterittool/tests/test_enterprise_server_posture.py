@@ -197,6 +197,11 @@ def test_enterprise_server_posture_aggregates_all_12_pillars_and_markdown(monkey
         "opportunity_radar_feed",
         "pricing_model_boe_freshness",
         "proposal_content_key_personnel",
+        "change_record_journal",
+        "report_catalog_governance",
+        "rfp_shred_review_custody",
+        "ipam_switchport_hygiene",
+        "circuit_entitlement_vendor_case",
         } == keys
 
         md = grc._enterprise_server_posture_markdown(rep)

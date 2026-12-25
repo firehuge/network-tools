@@ -547,6 +547,8 @@ def migrate():
         c.executescript(HIPAA_BAA_SCHEMA)
         c.executescript(PCI_DSS_V4_SCHEMA)
         c.executescript(FEDRAMP_CONMON_SCHEMA)
+        c.executescript(CMMC_SPRS_SCHEMA)
+        c.executescript(ISO27001_SOC2_ISMS_SCHEMA)
         c.execute("CREATE TABLE IF NOT EXISTS fin_customer_contracts(id INTEGER PRIMARY KEY, org_id INTEGER, opp_id INTEGER, name TEXT, kind TEXT, start TEXT, end_date TEXT, value REAL, status TEXT DEFAULT 'Active', notes TEXT, created TEXT)")
         have = {r[1] for r in c.execute("PRAGMA table_info(fin_customer_contracts)").fetchall()}
         for col, decl in K_COLS:
@@ -19629,6 +19631,7 @@ def build_fedramp_conmon_3pao_audit(impact_level: str = "", status: str = "", ov
     """Audit FedRAMP and DoD cloud service offering authorization packages for continuous monitoring, annual 3PAO assessment, POA&M SLAs, significant changes, deviation requests, OSCAL SSP currency and incident response testing."""
     ensure_fedramp_conmon_table()
     ensure_cmmc_sprs_table()
+    ensure_iso27001_soc2_isms_table()
     today = dt.date.today()
     now_s = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
     impact_filter = str(impact_level or "").strip().lower().replace("-", "_").replace(" ", "_")
@@ -20446,3 +20449,500 @@ def api_contract_clin_mod_cpars_audit(request: Request, format: str = "json"):
     if format.lower() in ("md", "markdown"):
         return PlainTextResponse(_render_contract_clin_mod_cpars_md(res), media_type="text/markdown")
     return JSONResponse(res)
+
+
+ISO27001_SOC2_ISMS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_iso27001_soc2_isms_programs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER,
+    contract_id INTEGER,
+    program_code TEXT UNIQUE NOT NULL,
+    program_name TEXT NOT NULL,
+    business_unit TEXT,
+    framework_scope TEXT NOT NULL DEFAULT 'iso27001',
+    iso_standard_edition TEXT NOT NULL DEFAULT '2022',
+    certification_body TEXT,
+    certificate_id TEXT,
+    cert_issued_date TEXT,
+    cert_expiry_date TEXT,
+    last_surveillance_date TEXT,
+    next_surveillance_due TEXT,
+    soa_version TEXT,
+    soa_approved_date TEXT,
+    soa_controls_applicable INTEGER NOT NULL DEFAULT 0,
+    soa_controls_excluded INTEGER NOT NULL DEFAULT 0,
+    soc2_opinion TEXT NOT NULL DEFAULT 'n/a',
+    soc2_period_end_date TEXT,
+    bridge_letter_valid_until TEXT,
+    tsc_criteria TEXT,
+    open_major_ncrs INTEGER NOT NULL DEFAULT 0,
+    open_minor_ncrs INTEGER NOT NULL DEFAULT 0,
+    overdue_ncrs INTEGER NOT NULL DEFAULT 0,
+    last_internal_audit_date TEXT,
+    last_mgmt_review_date TEXT,
+    isms_owner TEXT,
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+"""
+
+
+ISO27001_SOC2_FRAMEWORK_SCOPES = ("iso27001", "soc2_type2", "dual_iso_soc2")
+
+
+ISO27001_SOC2_ISO_SCOPES = ("iso27001", "dual_iso_soc2")
+
+
+ISO27001_SOC2_SOC2_SCOPES = ("soc2_type2", "dual_iso_soc2")
+
+
+ISO27001_SOC2_STATUSES = ("pass", "warn", "fail")
+
+
+ISO27001_SOC2_TRANSITION_DEADLINE = dt.date(2025, 10, 31)
+
+
+ISO27001_SOC2_CERT_EXPIRING_DAYS = 60
+
+
+ISO27001_SOC2_SURVEILLANCE_MAX_DAYS = 365
+
+
+ISO27001_SOC2_SURVEILLANCE_DUE_SOON_DAYS = 45
+
+
+ISO27001_SOC2_SOA_MAX_AGE_DAYS = 365
+
+
+ISO27001_SOC2_BRIDGE_GRACE_DAYS = 90
+
+
+ISO27001_SOC2_BRIDGE_EXPIRING_DAYS = 30
+
+
+ISO27001_SOC2_REVIEW_FAIL_DAYS = 365
+
+
+ISO27001_SOC2_REVIEW_WARN_DAYS = 300
+
+
+ISO27001_SOC2_CROSSWALK_IDS = ["ISO/IEC 27001:2022", "AICPA SOC 2 TSC", "NIST SP 800-53 Rev 5", "FedRAMP Rev 5", "CMMC 2.0"]
+
+
+ISO27001_SOC2_FRAMEWORK_IDS = ["ISO-27001-2022", "SOC2-TSC-2017", "NIST-800-53-R5"]
+
+
+ISO27001_SOC2_REFERENCES = [
+    {"citation": "ISO/IEC 27001:2022 clauses 9.2, 9.3 and 6.1.3 d)", "title": "Internal audit, management review and Statement of Applicability", "relevance": "The ISMS is internally audited and reviewed by management at planned intervals, and the Statement of Applicability is approved and kept current"},
+    {"citation": "ISO/IEC 27001:2022 clause 10.2 and ISO/IEC 17021-1", "title": "Nonconformity, corrective action and surveillance audits", "relevance": "Major nonconformities block certification, corrective actions close within their due dates, and accredited certification bodies perform surveillance audits at least annually within a three-year certificate cycle"},
+    {"citation": "IAF MD 26 / ISO/IEC 27001:2013 to 2022 transition", "title": "Transition deadline", "relevance": "Certificates issued to the 2013 edition had to transition to the 2022 edition by 31 October 2025"},
+    {"citation": "AICPA SOC 2 Trust Services Criteria (2017, revised points of focus)", "title": "SOC 2 Type II opinion and bridge letters", "relevance": "A qualified or adverse opinion signals controls that did not operate effectively; a bridge letter from management supports reliance on a report after its period end"},
+    {"citation": "NIST SP 800-53 Rev 5, FedRAMP Rev 5 and CMMC 2.0", "title": "Crosswalk", "relevance": "ISMS and SOC 2 controls map to NIST SP 800-53 Rev 5 control families used by FedRAMP Rev 5 and CMMC 2.0"},
+]
+
+
+ISO27001_SOC2_REMEDIATION = {
+    "iso_cert_expired": ("Schedule the recertification audit with the accredited certification body and obtain a renewed ISO/IEC 27001 certificate", "ISO/IEC 27001:2022 clause 10.2 and ISO/IEC 17021-1"),
+    "legacy_iso_2013_edition": ("Complete the transition to ISO/IEC 27001:2022 and record the 2022 edition certificate", "IAF MD 26 / ISO/IEC 27001:2013 to 2022 transition"),
+    "surveillance_overdue": ("Book and complete the overdue surveillance audit with the certification body and record the audit date and next due date", "ISO/IEC 27001:2022 clause 10.2 and ISO/IEC 17021-1"),
+    "open_major_ncrs": ("Close every open major nonconformity with root-cause corrective action and obtain certification body acceptance", "ISO/IEC 27001:2022 clause 10.2 and ISO/IEC 17021-1"),
+    "overdue_ncrs": ("Close or formally re-plan every nonconformity corrective action that is past its due date", "ISO/IEC 27001:2022 clause 10.2 and ISO/IEC 17021-1"),
+    "soc2_opinion_qualified_or_adverse": ("Remediate the control exceptions behind the qualified or adverse SOC 2 opinion and engage the CPA firm for the next examination", "AICPA SOC 2 Trust Services Criteria (2017, revised points of focus)"),
+    "soc2_bridge_letter_gap": ("Obtain a current bridge letter from management for the period since the SOC 2 report period end, or deliver a new SOC 2 Type II report", "AICPA SOC 2 Trust Services Criteria (2017, revised points of focus)"),
+    "internal_audit_overdue": ("Complete the overdue internal ISMS audit and record its completion date", "ISO/IEC 27001:2022 clauses 9.2, 9.3 and 6.1.3 d)"),
+    "mgmt_review_overdue": ("Hold the overdue management review of the ISMS and record its completion date", "ISO/IEC 27001:2022 clauses 9.2, 9.3 and 6.1.3 d)"),
+    "iso_cert_expiring_soon": ("Plan the recertification audit before the ISO/IEC 27001 certificate expires", "ISO/IEC 27001:2022 clause 10.2 and ISO/IEC 17021-1"),
+    "surveillance_due_soon": ("Confirm the surveillance audit date with the certification body before the next surveillance due date", "ISO/IEC 27001:2022 clause 10.2 and ISO/IEC 17021-1"),
+    "soa_stale_or_unapproved": ("Review, update and approve the Statement of Applicability and record its version and approval date", "ISO/IEC 27001:2022 clauses 9.2, 9.3 and 6.1.3 d)"),
+    "open_minor_ncrs": ("Close open minor nonconformities with corrective action before their due dates", "ISO/IEC 27001:2022 clause 10.2 and ISO/IEC 17021-1"),
+    "soc2_bridge_letter_expiring": ("Renew the bridge letter or deliver the next SOC 2 Type II report before the current bridge letter expires", "AICPA SOC 2 Trust Services Criteria (2017, revised points of focus)"),
+    "internal_audit_aging": ("Schedule the next internal ISMS audit before it becomes older than 365 days", "ISO/IEC 27001:2022 clauses 9.2, 9.3 and 6.1.3 d)"),
+    "mgmt_review_aging": ("Schedule the next management review before it becomes older than 365 days", "ISO/IEC 27001:2022 clauses 9.2, 9.3 and 6.1.3 d)"),
+}
+
+
+ISO27001_SOC2_ORDER = list(ISO27001_SOC2_REMEDIATION)
+
+
+def ensure_iso27001_soc2_isms_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(ISO27001_SOC2_ISMS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _iso27001_soc2_letter(score: float) -> str:
+    if score >= 90.0:
+        return "A"
+    if score >= 80.0:
+        return "B"
+    if score >= 70.0:
+        return "C"
+    if score >= 60.0:
+        return "D"
+    return "F"
+
+
+def _iso27001_soc2_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def _iso27001_soc2_norm_scope(v) -> str:
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_")
+
+
+def build_iso27001_soc2_isms_audit(framework_scope: str = "", status: str = "", major_ncr_only=None, bridge_gap_only=None, contract_id: int = 0) -> dict:
+    ensure_iso27001_soc2_isms_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    fw_filter = _iso27001_soc2_norm_scope(framework_scope)
+    if fw_filter not in ISO27001_SOC2_FRAMEWORK_SCOPES:
+        fw_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in ISO27001_SOC2_STATUSES:
+        status_filter = ""
+    major_filter = _vt_bool_filter(major_ncr_only) == 1
+    bridge_filter = _vt_bool_filter(bridge_gap_only) == 1
+    cid_filter = max(0, _ci_int(contract_id, 0))
+
+    rows = _safe_rows(
+        "SELECT id, org_id, contract_id, program_code, program_name, business_unit, framework_scope, iso_standard_edition, "
+        "certification_body, certificate_id, cert_issued_date, cert_expiry_date, last_surveillance_date, next_surveillance_due, "
+        "soa_version, soa_approved_date, soa_controls_applicable, soa_controls_excluded, soc2_opinion, soc2_period_end_date, "
+        "bridge_letter_valid_until, tsc_criteria, open_major_ncrs, open_minor_ncrs, overdue_ncrs, last_internal_audit_date, "
+        "last_mgmt_review_date, isms_owner, notes, created_at, updated_at "
+        "FROM k_iso27001_soc2_isms_programs ORDER BY program_code, id"
+    )
+    if cid_filter > 0:
+        rows = [r for r in rows if _ci_int(r.get("contract_id"), 0) == cid_filter]
+    if fw_filter:
+        rows = [r for r in rows if _iso27001_soc2_norm_scope(r.get("framework_scope")) == fw_filter]
+
+    findings: list[dict] = []
+    programs: list[dict] = []
+
+    for r in rows:
+        pid = int(r["id"])
+        raw_cid = r.get("contract_id")
+        cid = _ci_int(raw_cid, 0) if raw_cid is not None else 0
+        code = str(r.get("program_code") or "").strip()
+        name = str(r.get("program_name") or "").strip()
+        fw = _iso27001_soc2_norm_scope(r.get("framework_scope")) or "iso27001"
+        iso_in = fw in ISO27001_SOC2_ISO_SCOPES
+        soc2_in = fw in ISO27001_SOC2_SOC2_SCOPES
+        edition = str(r.get("iso_standard_edition") or "").strip().lower() or ("2022" if iso_in else "n/a")
+        opinion = str(r.get("soc2_opinion") or "").strip().lower() or "n/a"
+        major = max(0, _ci_int(r.get("open_major_ncrs"), 0))
+        minor = max(0, _ci_int(r.get("open_minor_ncrs"), 0))
+        overdue = max(0, _ci_int(r.get("overdue_ncrs"), 0))
+        label = f"{code} {name}".strip()
+
+        expiry = _vt_date(r.get("cert_expiry_date"))
+        days_to_expiry = (expiry - today).days if expiry is not None else None
+        last_surv = _vt_date(r.get("last_surveillance_date"))
+        days_since_surv = max(0, (today - last_surv).days) if last_surv is not None else None
+        next_surv = _vt_date(r.get("next_surveillance_due"))
+        days_to_next_surv = (next_surv - today).days if next_surv is not None else None
+        soa_appr = _vt_date(r.get("soa_approved_date"))
+        soa_age = max(0, (today - soa_appr).days) if soa_appr is not None else None
+        period_end = _vt_date(r.get("soc2_period_end_date"))
+        days_since_period_end = (today - period_end).days if period_end is not None else None
+        bridge_until = _vt_date(r.get("bridge_letter_valid_until"))
+        bridge_days_left = (bridge_until - today).days if bridge_until is not None else None
+        bridge_active = bridge_until is not None and bridge_until >= today
+        ia = _vt_date(r.get("last_internal_audit_date"))
+        days_since_ia = max(0, (today - ia).days) if ia is not None else None
+        mr = _vt_date(r.get("last_mgmt_review_date"))
+        days_since_mr = max(0, (today - mr).days) if mr is not None else None
+
+        cert_expired = bool(iso_in and days_to_expiry is not None and days_to_expiry < 0)
+        cert_expiring = bool(iso_in and days_to_expiry is not None and 0 <= days_to_expiry <= ISO27001_SOC2_CERT_EXPIRING_DAYS)
+        legacy_2013 = bool(iso_in and edition == "2013" and today > ISO27001_SOC2_TRANSITION_DEADLINE)
+        surv_overdue = bool(iso_in and (
+            (days_since_surv is not None and days_since_surv > ISO27001_SOC2_SURVEILLANCE_MAX_DAYS)
+            or (days_to_next_surv is not None and days_to_next_surv < 0)
+            or (last_surv is None and next_surv is None)
+        ))
+        surv_due_soon = bool(iso_in and not surv_overdue and days_to_next_surv is not None and 0 <= days_to_next_surv <= ISO27001_SOC2_SURVEILLANCE_DUE_SOON_DAYS)
+        soa_gap = bool(iso_in and (soa_age is None or soa_age > ISO27001_SOC2_SOA_MAX_AGE_DAYS))
+        bridge_gap = bool(soc2_in and days_since_period_end is not None and days_since_period_end > ISO27001_SOC2_BRIDGE_GRACE_DAYS and not bridge_active)
+        bridge_gap_days = days_since_period_end if bridge_gap else 0
+        bridge_expiring = bool(
+            soc2_in and not bridge_gap and bridge_active and bridge_days_left is not None
+            and bridge_days_left <= ISO27001_SOC2_BRIDGE_EXPIRING_DAYS
+            and days_since_period_end is not None and 0 <= days_since_period_end <= ISO27001_SOC2_BRIDGE_GRACE_DAYS
+        )
+        bad_opinion = bool(soc2_in and opinion in ("qualified", "adverse"))
+        ia_overdue = days_since_ia is None or days_since_ia > ISO27001_SOC2_REVIEW_FAIL_DAYS
+        mr_overdue = days_since_mr is None or days_since_mr > ISO27001_SOC2_REVIEW_FAIL_DAYS
+        ia_aging = bool(not ia_overdue and days_since_ia is not None and days_since_ia > ISO27001_SOC2_REVIEW_WARN_DAYS)
+        mr_aging = bool(not mr_overdue and days_since_mr is not None and days_since_mr > ISO27001_SOC2_REVIEW_WARN_DAYS)
+
+        row_findings: list[dict] = []
+
+        def add(severity, fcode, detail):
+            f = {
+                "severity": severity, "code": fcode, "program_id": pid, "program_code": code, "program_name": name,
+                "framework_scope": fw, "contract_id": cid or None, "detail": detail,
+                "action": ISO27001_SOC2_REMEDIATION[fcode][0], "reference": ISO27001_SOC2_REMEDIATION[fcode][1],
+            }
+            findings.append(f)
+            row_findings.append(f)
+
+        def age_text(days):
+            return f"{days} days old" if days is not None else "missing or invalid"
+
+        if cert_expired:
+            add("FAIL", "iso_cert_expired", f"{label}: ISO/IEC 27001 certificate expired {-days_to_expiry} day(s) ago on {expiry.isoformat()}")
+        if legacy_2013:
+            add("FAIL", "legacy_iso_2013_edition", f"{label}: certificate is recorded against the legacy 2013 edition, past the 31 October 2025 transition deadline")
+        if surv_overdue:
+            why = []
+            if days_since_surv is not None and days_since_surv > ISO27001_SOC2_SURVEILLANCE_MAX_DAYS:
+                why.append(f"last surveillance audit is {days_since_surv} days old")
+            if days_to_next_surv is not None and days_to_next_surv < 0:
+                why.append(f"next surveillance due date {next_surv.isoformat()} passed {-days_to_next_surv} day(s) ago")
+            if last_surv is None and next_surv is None:
+                why.append("no surveillance audit date or next due date is recorded")
+            add("FAIL", "surveillance_overdue", f"{label}: surveillance audit overdue; " + "; ".join(why))
+        if major > 0:
+            add("FAIL", "open_major_ncrs", f"{label}: {major} open major nonconformity(ies) block certification readiness")
+        if overdue > 0:
+            add("FAIL", "overdue_ncrs", f"{label}: {overdue} nonconformity corrective action(s) are past their due date")
+        if bad_opinion:
+            add("FAIL", "soc2_opinion_qualified_or_adverse", f"{label}: latest SOC 2 Type II opinion is {opinion}")
+        if bridge_gap:
+            add("FAIL", "soc2_bridge_letter_gap", f"{label}: SOC 2 report period ended {days_since_period_end} days ago and no bridge letter is valid today")
+        if ia_overdue:
+            add("FAIL", "internal_audit_overdue", f"{label}: internal audit is {age_text(days_since_ia)}; missing or older than 365 days")
+        if mr_overdue:
+            add("FAIL", "mgmt_review_overdue", f"{label}: management review is {age_text(days_since_mr)}; missing or older than 365 days")
+
+        if cert_expiring:
+            add("WARN", "iso_cert_expiring_soon", f"{label}: ISO/IEC 27001 certificate expires in {days_to_expiry} day(s) on {expiry.isoformat()}")
+        if surv_due_soon:
+            add("WARN", "surveillance_due_soon", f"{label}: next surveillance audit is due in {days_to_next_surv} day(s) on {next_surv.isoformat()}")
+        if soa_gap:
+            add("WARN", "soa_stale_or_unapproved", f"{label}: Statement of Applicability approval is {age_text(soa_age)}; unapproved or older than 365 days")
+        if minor > 0:
+            add("WARN", "open_minor_ncrs", f"{label}: {minor} open minor nonconformity(ies) awaiting corrective action within SLA")
+        if bridge_expiring:
+            add("WARN", "soc2_bridge_letter_expiring", f"{label}: SOC 2 report period ended {days_since_period_end} days ago and the bridge letter expires in {bridge_days_left} day(s)")
+        if ia_aging:
+            add("WARN", "internal_audit_aging", f"{label}: internal audit is {days_since_ia} days old; older than 300 days")
+        if mr_aging:
+            add("WARN", "mgmt_review_aging", f"{label}: management review is {days_since_mr} days old; older than 300 days")
+
+        fails = sum(1 for f in row_findings if f["severity"] == "FAIL")
+        warns = sum(1 for f in row_findings if f["severity"] == "WARN")
+        score = round(max(0.0, 100.0 - 25.0 * fails - 8.0 * warns), 1)
+        st = "fail" if fails else ("warn" if warns else "pass")
+
+        programs.append({
+            "program_id": pid, "org_id": r.get("org_id"), "contract_id": cid or None,
+            "program_code": code, "program_name": name, "business_unit": str(r.get("business_unit") or ""),
+            "framework_scope": fw, "iso_in_scope": iso_in, "soc2_in_scope": soc2_in,
+            "iso_standard_edition": edition, "legacy_iso_2013": legacy_2013,
+            "certification_body": str(r.get("certification_body") or ""), "certificate_id": str(r.get("certificate_id") or ""),
+            "cert_issued_date": str(r.get("cert_issued_date") or "") or None,
+            "cert_expiry_date": expiry.isoformat() if expiry else None, "days_to_cert_expiry": days_to_expiry,
+            "cert_expired": cert_expired, "cert_expiring_within_60d": cert_expiring,
+            "last_surveillance_date": last_surv.isoformat() if last_surv else None, "days_since_surveillance": days_since_surv,
+            "next_surveillance_due": next_surv.isoformat() if next_surv else None, "days_to_next_surveillance": days_to_next_surv,
+            "surveillance_overdue": surv_overdue,
+            "soa_version": str(r.get("soa_version") or ""), "soa_approved_date": soa_appr.isoformat() if soa_appr else None,
+            "soa_age_days": soa_age, "soa_stale_or_unapproved": soa_gap,
+            "soa_controls_applicable": max(0, _ci_int(r.get("soa_controls_applicable"), 0)),
+            "soa_controls_excluded": max(0, _ci_int(r.get("soa_controls_excluded"), 0)),
+            "soc2_opinion": opinion, "soc2_period_end_date": period_end.isoformat() if period_end else None,
+            "days_since_soc2_period_end": days_since_period_end,
+            "bridge_letter_valid_until": bridge_until.isoformat() if bridge_until else None,
+            "bridge_letter_days_left": bridge_days_left, "bridge_letter_active": bool(bridge_active),
+            "bridge_gap": bridge_gap, "bridge_gap_days": bridge_gap_days,
+            "tsc_criteria": str(r.get("tsc_criteria") or ""),
+            "open_major_ncrs": major, "open_minor_ncrs": minor, "overdue_ncrs": overdue,
+            "last_internal_audit_date": ia.isoformat() if ia else None, "days_since_internal_audit": days_since_ia,
+            "last_mgmt_review_date": mr.isoformat() if mr else None, "days_since_mgmt_review": days_since_mr,
+            "isms_owner": str(r.get("isms_owner") or ""), "notes": str(r.get("notes") or ""),
+            "updated_at": str(r.get("updated_at") or "") or None,
+            "fail_findings": fails, "warn_findings": warns,
+            "score": score, "status": st,
+            "findings": [dict(f) for f in row_findings],
+            "finding_codes": [f["code"] for f in row_findings],
+        })
+
+    if status_filter:
+        programs = [x for x in programs if x["status"] == status_filter]
+    if major_filter:
+        programs = [x for x in programs if x["open_major_ncrs"] > 0]
+    if bridge_filter:
+        programs = [x for x in programs if x["bridge_gap"]]
+    keep = {x["program_id"] for x in programs}
+    findings = [f for f in findings if f["program_id"] in keep]
+
+    order = {"FAIL": 0, "WARN": 1}
+    findings.sort(key=lambda f: (order.get(f["severity"], 9), f["program_code"], f["program_id"]))
+    n = len(programs)
+    avg_score = round(sum(x["score"] for x in programs) / n, 1) if n else 100.0
+    breakdown = {}
+    for fwname in ISO27001_SOC2_FRAMEWORK_SCOPES:
+        grp = [x for x in programs if x["framework_scope"] == fwname]
+        breakdown[fwname] = {
+            "total": len(grp),
+            "pass": sum(1 for x in grp if x["status"] == "pass"),
+            "warn": sum(1 for x in grp if x["status"] == "warn"),
+            "fail": sum(1 for x in grp if x["status"] == "fail"),
+        }
+    other = [x for x in programs if x["framework_scope"] not in ISO27001_SOC2_FRAMEWORK_SCOPES]
+    if other:
+        breakdown["other"] = {
+            "total": len(other),
+            "pass": sum(1 for x in other if x["status"] == "pass"),
+            "warn": sum(1 for x in other if x["status"] == "warn"),
+            "fail": sum(1 for x in other if x["status"] == "fail"),
+        }
+
+    remediation = []
+    for fcode in ISO27001_SOC2_ORDER:
+        hits = [f for f in findings if f["code"] == fcode]
+        if hits:
+            action, ref = ISO27001_SOC2_REMEDIATION[fcode]
+            remediation.append({
+                "priority": 0, "code": fcode, "severity": hits[0]["severity"], "affected_findings": len(hits),
+                "programs": sorted({h["program_code"] or h["program_name"] for h in hits}),
+                "action": action, "reference": ref,
+            })
+    remediation.sort(key=lambda x: order.get(x["severity"], 9))
+    for i, x in enumerate(remediation, 1):
+        x["priority"] = i
+
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "framework_scope": fw_filter or None,
+            "status": status_filter or None,
+            "major_ncr_only": major_filter,
+            "bridge_gap_only": bridge_filter,
+            "contract_id": cid_filter or None,
+        },
+        "summary": {
+            "total_programs": n,
+            "pass_count": sum(1 for x in programs if x["status"] == "pass"),
+            "warn_count": sum(1 for x in programs if x["status"] == "warn"),
+            "fail_count": sum(1 for x in programs if x["status"] == "fail"),
+            "avg_score": avg_score,
+            "overall_grade": _iso27001_soc2_letter(avg_score),
+            "total_open_major_ncrs": sum(x["open_major_ncrs"] for x in programs),
+            "total_open_minor_ncrs": sum(x["open_minor_ncrs"] for x in programs),
+            "total_overdue_ncrs": sum(x["overdue_ncrs"] for x in programs),
+            "legacy_iso2013_count": sum(1 for x in programs if x["legacy_iso_2013"]),
+            "bridge_gap_count": sum(1 for x in programs if x["bridge_gap"]),
+            "expiring_within_60d_count": sum(1 for x in programs if x["cert_expiring_within_60d"]),
+            "fail_findings": sum(1 for f in findings if f["severity"] == "FAIL"),
+            "warn_findings": sum(1 for f in findings if f["severity"] == "WARN"),
+            "framework_breakdown": breakdown,
+        },
+        "programs": programs,
+        "findings": findings,
+        "prioritized_remediation": remediation,
+        "crosswalk_ids": list(ISO27001_SOC2_CROSSWALK_IDS),
+        "framework_ids": list(ISO27001_SOC2_FRAMEWORK_IDS),
+        "calculation_notes": [
+            "Dates are evaluated against the local date.today(); stored dates are ISO dates and missing or invalid values are treated as absent",
+            "ISO checks (certificate expiry, 2013 edition, surveillance, Statement of Applicability) apply to framework_scope iso27001 and dual_iso_soc2; SOC 2 checks (opinion, bridge letter) apply to soc2_type2 and dual_iso_soc2",
+            "days_to_cert_expiry = cert_expiry_date - local today (negative when expired); days_since_surveillance = local today - last_surveillance_date",
+            "bridge_gap_days = days since soc2_period_end_date when that is more than 90 days and no bridge_letter_valid_until is on or after today, else 0",
+            "surveillance is overdue when the last surveillance audit is more than 365 days old, the next surveillance due date has passed, or neither date is recorded",
+            "program status: fail when any fail trigger fires, warn when only warn triggers fire, else pass",
+            "score = max(0, 100 - 25 * fail findings - 8 * warn findings); avg_score is the average across the filtered programs",
+            "Only framework identifiers and crosswalk identifiers are stored; no licensed ISO/IEC 27001 or AICPA text is bundled",
+        ],
+        "standards_references": [dict(x) for x in ISO27001_SOC2_REFERENCES],
+    }
+
+
+def render_iso27001_soc2_isms_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    lines = [
+        "# Executive ISO/IEC 27001:2022 ISMS & SOC 2 Type II Readiness Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Average score: **{s['avg_score']}** (grade {s['overall_grade']})",
+        f"- Programs audited: {s['total_programs']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Open nonconformities: major {s['total_open_major_ncrs']}, minor {s['total_open_minor_ncrs']}, overdue {s['total_overdue_ncrs']}",
+        f"- Programs on the legacy ISO/IEC 27001:2013 edition: {s['legacy_iso2013_count']}",
+        f"- Programs with a SOC 2 bridge letter gap: {s['bridge_gap_count']}",
+        f"- ISO certificates expiring within 60 days: {s['expiring_within_60d_count']}",
+        f"- Findings: fail {s['fail_findings']}, warn {s['warn_findings']}",
+        "",
+        "### Framework Breakdown",
+        "",
+        "| Framework scope | Total | Pass | Warn | Fail |",
+        "|---|---|---|---|---|",
+    ]
+    for fwname, b in s["framework_breakdown"].items():
+        lines.append(f"| {fwname} | {b['total']} | {b['pass']} | {b['warn']} | {b['fail']} |")
+    lines.extend(["", "## Programs", ""])
+    if rep["programs"]:
+        lines.append("| Code | Program | Scope | Edition | Cert expiry | Days to expiry | Days since surveillance | SOC 2 opinion | Bridge gap days | Major NCR | Minor NCR | Overdue NCR | Score | Status |")
+        lines.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+        for x in rep["programs"]:
+            lines.append(
+                f"| {_iso27001_soc2_md(x['program_code'])} | {_iso27001_soc2_md(x['program_name'])} | {x['framework_scope']} | {x['iso_standard_edition']} | "
+                f"{x['cert_expiry_date'] or '-'} | {x['days_to_cert_expiry'] if x['days_to_cert_expiry'] is not None else '-'} | "
+                f"{x['days_since_surveillance'] if x['days_since_surveillance'] is not None else '-'} | {x['soc2_opinion']} | {x['bridge_gap_days']} | "
+                f"{x['open_major_ncrs']} | {x['open_minor_ncrs']} | {x['overdue_ncrs']} | {x['score']} | {x['status']} |"
+            )
+    else:
+        lines.append("No programs match the selected filters.")
+    lines.extend(["", "## Findings", ""])
+    if rep["findings"]:
+        lines.append("| Severity | Code | Program | Scope | Detail | Action |")
+        lines.append("|---|---|---|---|---|---|")
+        for f in rep["findings"]:
+            lines.append(f"| {f['severity']} | {f['code']} | {_iso27001_soc2_md(f['program_code'])} | {f['framework_scope']} | {_iso27001_soc2_md(f['detail'])} | {_iso27001_soc2_md(f['action'])} |")
+    else:
+        lines.append("No findings. Programs meet the audited certification, surveillance, Statement of Applicability, nonconformity, SOC 2 opinion, bridge letter, internal audit and management review checks.")
+    lines.extend(["", "## Prioritized Remediation", ""])
+    if rep["prioritized_remediation"]:
+        for x in rep["prioritized_remediation"]:
+            lines.append(f"- [ ] {x['priority']}. **[{x['severity']}] {x['code']}** ({x['affected_findings']} finding(s), {x['reference']}): {x['action']}")
+    else:
+        lines.append("No remediation required.")
+    lines.extend(["", "## Crosswalk", ""])
+    for x in rep["crosswalk_ids"]:
+        lines.append(f"- {x}")
+    lines.extend(["", "## Standards References", ""])
+    for x in rep["standards_references"]:
+        lines.append(f"- **{x['citation']}** \u2014 {x['title']}: {x['relevance']}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/iso27001-soc2-isms-audit")
+def api_contracts_iso27001_soc2_isms_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    raw_cid = p.get("contract_id")
+    try:
+        cid = int(raw_cid) if raw_cid not in (None, "") else 0
+    except (TypeError, ValueError):
+        cid = 0
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_iso27001_soc2_isms_audit(
+        framework_scope=p.get("framework_scope") or "", status=p.get("status") or "",
+        major_ncr_only=p.get("major_ncr_only"), bridge_gap_only=p.get("bridge_gap_only"), contract_id=cid,
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_iso27001_soc2_isms_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-iso27001-soc2-isms-audit.md"'},
+        )
+    return JSONResponse(rep)
