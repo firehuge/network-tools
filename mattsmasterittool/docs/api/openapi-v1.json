@@ -62609,6 +62609,97 @@
         ]
       }
     },
+    "/api/v1/network/nat-policy-optimization/analyze": {
+      "post": {
+        "description": "Audits firewall rulebases against NIST SP 800-41r1 and PCI-DSS 4.0 Req 1.2.7 to generate a prioritized Safe Decommission & Tightening Queue.",
+        "operationId": "analyzeFirewallPolicyOptimization",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "duplicate_shadowed_rules": {
+                      "description": "Duplicate or shadowed rule entries",
+                      "type": "integer"
+                    },
+                    "expired_temp_rules": {
+                      "description": "Expired temporary exception rules still active",
+                      "type": "integer"
+                    },
+                    "hygiene_score": {
+                      "description": "Rulebase hygiene & optimization score (0-100)",
+                      "type": "integer"
+                    },
+                    "rules_evaluated": {
+                      "description": "Total firewall/NAT rules analyzed",
+                      "type": "integer"
+                    },
+                    "undocumented_rules": {
+                      "description": "Rules missing CAB/ticket justification",
+                      "type": "integer"
+                    },
+                    "unused_stale_rules": {
+                      "description": "Zero-hit or >90-day stale rules eligible for decommission",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Analyze firewall/NAT rulebases for zero-hit stale rules, expired exceptions, shadowed duplicates & missing CAB tickets",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/nat-pool-session-dos/audit": {
       "post": {
         "description": "Audits PAN-OS, FortiGate, F5 BIG-IP, and Cisco ASA/FTD for RFC 6056 source-port randomization, per-client session/embryonic caps, aggressive aging/SYN-cookies, hardened timeouts, and pool-exhaustion alerting.",
@@ -69621,6 +69712,97 @@
           }
         ],
         "summary": "Audit multi-vendor IPsec/IKEv2 VPN configs against NIST SP 800-77 Rev 1 & FIPS 140-3",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/vpn-mesh-ha-failover/audit": {
+      "post": {
+        "description": "Audits enterprise VPN tunnel inventories for single-point-of-failure peers, legacy IKEv1/weak PFS groups, missing DPD/BFD detection, stale >90d failover drills, and down/degraded tunnels.",
+        "operationId": "auditVpnMeshHaFailover",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "legacy_crypto_tunnels": {
+                      "description": "Tunnels using IKEv1 or weak PFS/DH groups",
+                      "type": "integer"
+                    },
+                    "mesh_resilient": {
+                      "description": "True when resilience_score >= 85 and zero down/SPOF criticals",
+                      "type": "boolean"
+                    },
+                    "resilience_score": {
+                      "description": "VPN mesh & HA failover resilience score (0-100)",
+                      "type": "integer"
+                    },
+                    "spof_tunnels": {
+                      "description": "Single-point-of-failure tunnels lacking dual-ISP/HA peer redundancy",
+                      "type": "integer"
+                    },
+                    "tunnels_evaluated": {
+                      "description": "Total site-to-site VPN tunnels evaluated",
+                      "type": "integer"
+                    },
+                    "untested_failover_tunnels": {
+                      "description": "Tunnels with >90 days since last failover test",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit multi-site IPsec/WireGuard VPN mesh redundancy, DPD/BFD failover & IKEv2 crypto resilience",
         "tags": [
           "Firewall"
         ]

@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 7.2.0-beta.1 (2026-12-25)
+- **Multi-Site IPsec/WireGuard VPN Mesh & HA Failover Resilience Auditor (`fw_vpn_mesh_ha_failover_auditor.py`):** Added `POST /api/v1/network/vpn-mesh-ha-failover/audit` (JSON + `?format=md`) flagging SPOF tunnels, legacy IKEv1/weak PFS, missing DPD/BFD, >90d stale failover drills, and down tunnels.
+- **Firewall Rulebase & NAT Policy Optimization Engine (`fw_nat_policy_optimization_engine.py`):** Added `POST /api/v1/network/nat-policy-optimization/analyze` (JSON + `?format=md`) identifying zero-hit/stale >90d rules, expired temporary exceptions, shadowed duplicates, undocumented CAB-less rules, and a prioritized Safe Decommission Queue.
+
 ## 7.1.0-beta.1 (2026-12-25)
 - **Firewall Zone-to-Zone Attack Path & Lateral-Movement Graph Analyzer (`fw_attack_path_lateral_analyzer.py`):** Added `POST /api/v1/network/attack-path-lateral/analyze` (JSON + `?format=md`) with BFS transitive attack-path discovery (untrusted/DMZ/guest -> Tier-0/AD/DB/OT crown jewels), lateral-port risk scoring, and Mermaid graph output.
 - **Firewall/Network TLS & IPsec Certificate Fleet Expiry Radar (`fw_cert_tls_fleet_expiry_radar.py`):** Added `POST /api/v1/network/cert-tls-fleet-radar/analyze` (JSON + `?format=md`) detecting expiring certs, weak keys/SHA-1, legacy TLS, and manual-only renewals with prioritized 1-click rotation queues.
