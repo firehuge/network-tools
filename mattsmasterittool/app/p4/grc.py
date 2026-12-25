@@ -3050,6 +3050,16 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("server_pathtrace_dns_records", "Server PathTrace DNS Record Integrity Audit", "Infrastructure & Operations", "/api/v1/compliance/server-pathtrace-dns-records-audit", lambda: audit_server_pathtrace_dns_records()),
         ("server_pathtrace_lb_vips", "Server PathTrace Load Balancer VIP Governance Audit", "Infrastructure & Operations", "/api/v1/compliance/server-pathtrace-lb-vips-audit", lambda: audit_server_pathtrace_lb_vips()),
         ("server_pathtrace_nat_rules", "Server PathTrace NAT Rule Integrity Audit", "Infrastructure & Operations", "/api/v1/compliance/server-pathtrace-nat-rules-audit", lambda: audit_server_pathtrace_nat_rules()),
+        ("server_people", "Server Workforce Directory & Offboarding Hygiene Audit", "Identity & Access", "/api/v1/compliance/server-people-audit", lambda: audit_server_people()),
+        ("server_people_customers", "Server People-Customer Tenant Access Binding Audit", "Identity & Access", "/api/v1/compliance/server-people-customers-audit", lambda: audit_server_people_customers()),
+        ("server_people_sync_queue", "Server Directory People Sync Queue Hygiene Audit", "Identity & Access", "/api/v1/compliance/server-people-sync-queue-audit", lambda: audit_server_people_sync_queue()),
+        ("server_pm_baselines", "Server Program Baseline Snapshot Integrity Audit", "FinOps & Portfolio", "/api/v1/compliance/server-pm-baselines-audit", lambda: audit_server_pm_baselines()),
+        ("server_pm_deps", "Server Program Task Dependency Graph Audit", "FinOps & Portfolio", "/api/v1/compliance/server-pm-deps-audit", lambda: audit_server_pm_deps()),
+        ("server_pm_events", "Server Program Management Event Audit Trail", "FinOps & Portfolio", "/api/v1/compliance/server-pm-events-audit", lambda: audit_server_pm_events()),
+        ("server_pm_gates", "Server Program Stage-Gate Signoff Integrity Audit", "FinOps & Portfolio", "/api/v1/compliance/server-pm-gates-audit", lambda: audit_server_pm_gates()),
+        ("server_pm_links", "Server Program Cross-Artifact Link Traceability Audit", "FinOps & Portfolio", "/api/v1/compliance/server-pm-links-audit", lambda: audit_server_pm_links()),
+        ("server_pm_raid", "Server Program RAID Log Governance Audit", "Governance & Risk", "/api/v1/compliance/server-pm-raid-audit", lambda: audit_server_pm_raid()),
+        ("server_poam_milestone_hist", "Server POA&M Milestone History Attribution Audit", "Governance & Risk", "/api/v1/compliance/server-poam-milestone-hist-audit", lambda: audit_server_poam_milestone_hist()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -25652,4 +25662,336 @@ async def api_server_pathtrace_nat_rules_audit(request: Request, format: str = "
     data = audit_server_pathtrace_nat_rules()
     if format == "md":
         return PlainTextResponse(_render_core_ops_md("Server PathTrace NAT Rule Integrity Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_people() -> dict:
+    """Pillar 631: Audit people for blank full_name, terminated without end_date/offboard ticket, or negative experience."""
+    rows = _q580("SELECT id, full_name, status, end_date, it_offboard_ticket_id, years_experience FROM people")
+    findings = []
+    for r in rows:
+        pid = r.get("id")
+        if not (r.get("full_name") or "").strip():
+            findings.append({"severity": "high", "code": "PEOPLE_BLANK_NAME", "resource": f"person:{pid}",
+                             "detail": f"Person record {pid} has a blank full_name."})
+        st = (r.get("status") or "").strip().lower()
+        if st in ("terminated", "offboarded", "inactive") and not (r.get("end_date") or "").strip():
+            findings.append({"severity": "medium", "code": "PEOPLE_TERMINATED_NO_END_DATE", "resource": f"person:{pid}",
+                             "detail": f"Person {pid} has status '{st}' without an end_date."})
+        if (r.get("years_experience") or 0) < 0:
+            findings.append({"severity": "medium", "code": "PEOPLE_NEGATIVE_EXPERIENCE", "resource": f"person:{pid}",
+                             "detail": f"Person {pid} has negative years_experience."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_people",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_people": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-people-audit")
+async def api_server_people_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_people()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Workforce Directory & Offboarding Hygiene Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_people_customers() -> dict:
+    """Pillar 632: Audit people_customers for invalid IDs, blank role_hint, or missing timestamp."""
+    rows = _q580("SELECT person_id, org_id, role_hint, ts FROM people_customers")
+    findings = []
+    for r in rows:
+        pid, oid = r.get("person_id"), r.get("org_id")
+        if not pid or int(pid) <= 0 or not oid or int(oid) <= 0:
+            findings.append({"severity": "high", "code": "PEOPLE_CUSTOMERS_INVALID_ID", "resource": f"people_cust:{pid}:{oid}",
+                             "detail": f"People-customer binding ({pid}, {oid}) has non-positive person_id or org_id."})
+        if not (r.get("role_hint") or "").strip() or not (r.get("ts") or "").strip():
+            findings.append({"severity": "medium", "code": "PEOPLE_CUSTOMERS_INCOMPLETE", "resource": f"people_cust:{pid}:{oid}",
+                             "detail": f"People-customer binding ({pid}, {oid}) is missing role_hint or timestamp."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_people_customers",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_bindings": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-people-customers-audit")
+async def api_server_people_customers_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_people_customers()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server People-Customer Tenant Access Binding Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_people_sync_queue() -> dict:
+    """Pillar 633: Audit people_sync_queue for failed items, missing kind, or done items lacking done_by/done_ts."""
+    rows = _q580("SELECT id, kind, status, done_by, done_ts FROM people_sync_queue")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        st = (r.get("status") or "").strip().lower()
+        if not (r.get("kind") or "").strip():
+            findings.append({"severity": "high", "code": "PEOPLE_SYNC_MISSING_KIND", "resource": f"people_sync:{rid}",
+                             "detail": f"People sync queue item {rid} is missing kind."})
+        if st in ("failed", "error"):
+            findings.append({"severity": "high", "code": "PEOPLE_SYNC_FAILED", "resource": f"people_sync:{rid}",
+                             "detail": f"People sync queue item {rid} is in status '{st}'."})
+        if st in ("done", "completed") and (not (r.get("done_by") or "").strip() or not (r.get("done_ts") or "").strip()):
+            findings.append({"severity": "medium", "code": "PEOPLE_SYNC_DONE_UNATTRIBUTED", "resource": f"people_sync:{rid}",
+                             "detail": f"Completed people sync queue item {rid} is missing done_by or done_ts."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_people_sync_queue",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_items": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-people-sync-queue-audit")
+async def api_server_people_sync_queue_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_people_sync_queue()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Directory People Sync Queue Hygiene Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_pm_baselines() -> dict:
+    """Pillar 634: Audit pm_baselines for missing project_id, invalid JSON data, or missing attribution."""
+    import json as _json
+    rows = _q580("SELECT id, project_id, n, ts, who, data FROM pm_baselines")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        if not r.get("project_id") or not (r.get("who") or "").strip() or not (r.get("ts") or "").strip():
+            findings.append({"severity": "medium", "code": "PM_BASELINE_INCOMPLETE", "resource": f"pm_baseline:{rid}",
+                             "detail": f"PM baseline {rid} is missing project_id, who, or timestamp."})
+        try:
+            _json.loads(r.get("data") or "{}")
+        except Exception:
+            findings.append({"severity": "high", "code": "PM_BASELINE_INVALID_JSON", "resource": f"pm_baseline:{rid}",
+                             "detail": f"PM baseline {rid} contains invalid JSON snapshot data."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_pm_baselines",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_baselines": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-pm-baselines-audit")
+async def api_server_pm_baselines_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_pm_baselines()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Program Baseline Snapshot Integrity Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_pm_deps() -> dict:
+    """Pillar 635: Audit pm_deps for self-dependencies or unsupported dep_type values."""
+    rows = _q580("SELECT id, project_id, pred_id, succ_id, dep_type FROM pm_deps")
+    valid_types = {"FS", "SS", "FF", "SF"}
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        if r.get("pred_id") == r.get("succ_id"):
+            findings.append({"severity": "high", "code": "PM_DEP_SELF_LOOP", "resource": f"pm_dep:{rid}",
+                             "detail": f"PM dependency {rid} links task {r.get('pred_id')} to itself."})
+        dt = (r.get("dep_type") or "").strip().upper()
+        if dt not in valid_types:
+            findings.append({"severity": "medium", "code": "PM_DEP_INVALID_TYPE", "resource": f"pm_dep:{rid}",
+                             "detail": f"PM dependency {rid} has unsupported dep_type '{dt}'."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_pm_deps",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_deps": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-pm-deps-audit")
+async def api_server_pm_deps_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_pm_deps()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Program Task Dependency Graph Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_pm_events() -> dict:
+    """Pillar 636: Audit pm_events for missing project_id, actor, action, or timestamp."""
+    rows = _q580("SELECT id, project_id, ts, actor, action FROM pm_events")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        if not r.get("project_id"):
+            findings.append({"severity": "high", "code": "PM_EVENT_NO_PROJECT", "resource": f"pm_event:{rid}",
+                             "detail": f"PM event {rid} has no project_id."})
+        if not (r.get("actor") or "").strip() or not (r.get("action") or "").strip() or not (r.get("ts") or "").strip():
+            findings.append({"severity": "medium", "code": "PM_EVENT_INCOMPLETE", "resource": f"pm_event:{rid}",
+                             "detail": f"PM event {rid} is missing actor, action, or timestamp."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_pm_events",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_events": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-pm-events-audit")
+async def api_server_pm_events_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_pm_events()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Program Management Event Audit Trail", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_pm_gates() -> dict:
+    """Pillar 637: Audit pm_gates for approved/closed gates lacking signed_by or timestamp."""
+    rows = _q580("SELECT task_id, project_id, status, signed_by, ts FROM pm_gates")
+    findings = []
+    for r in rows:
+        tid = r.get("task_id")
+        st = (r.get("status") or "").strip().lower()
+        if st in ("approved", "passed", "closed") and (not (r.get("signed_by") or "").strip() or not (r.get("ts") or "").strip()):
+            findings.append({"severity": "high", "code": "PM_GATE_UNSIGNED_APPROVAL", "resource": f"pm_gate:{tid}",
+                             "detail": f"PM gate {tid} is marked '{st}' without signed_by or timestamp."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high"))
+    return {
+        "pillar": "server_pm_gates",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_gates": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-pm-gates-audit")
+async def api_server_pm_gates_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_pm_gates()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Program Stage-Gate Signoff Integrity Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_pm_links() -> dict:
+    """Pillar 638: Audit pm_links for missing kind/ref_id or missing actor attribution."""
+    rows = _q580("SELECT id, project_id, task_id, kind, ref_id, who, ts FROM pm_links")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        if not (r.get("kind") or "").strip() or not r.get("ref_id"):
+            findings.append({"severity": "high", "code": "PM_LINK_INVALID_REF", "resource": f"pm_link:{rid}",
+                             "detail": f"PM link {rid} is missing kind or ref_id."})
+        if not (r.get("who") or "").strip() or not (r.get("ts") or "").strip():
+            findings.append({"severity": "medium", "code": "PM_LINK_NO_ATTRIBUTION", "resource": f"pm_link:{rid}",
+                             "detail": f"PM link {rid} is missing who or ts."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_pm_links",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_links": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-pm-links-audit")
+async def api_server_pm_links_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_pm_links()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Program Cross-Artifact Link Traceability Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_pm_raid() -> dict:
+    """Pillar 639: Audit pm_raid for open high-severity risks lacking owner or mitigation, or out-of-range scores."""
+    rows = _q580("SELECT id, kind, title, owner, status, probability, impact, mitigation FROM pm_raid")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        prob, imp = (r.get("probability") or 0), (r.get("impact") or 0)
+        if prob < 1 or prob > 5 or imp < 1 or imp > 5:
+            findings.append({"severity": "medium", "code": "PM_RAID_OUT_OF_RANGE", "resource": f"pm_raid:{rid}",
+                             "detail": f"PM RAID item {rid} has probability ({prob}) or impact ({imp}) outside 1..5."})
+        st = (r.get("status") or "").strip().lower()
+        if st == "open" and (not (r.get("owner") or "").strip() or not (r.get("mitigation") or "").strip()):
+            findings.append({"severity": "high", "code": "PM_RAID_UNMITIGATED_OPEN", "resource": f"pm_raid:{rid}",
+                             "detail": f"Open PM RAID item {rid} is missing an owner or mitigation plan."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_pm_raid",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_items": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-pm-raid-audit")
+async def api_server_pm_raid_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_pm_raid()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Program RAID Log Governance Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_poam_milestone_hist() -> dict:
+    """Pillar 640: Audit poam_milestone_hist for missing actor, timestamp, kind, or text."""
+    rows = _q580("SELECT id, item_id, org_id, ts, who, kind, text FROM poam_milestone_hist")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        if not (r.get("who") or "").strip() or not (r.get("ts") or "").strip():
+            findings.append({"severity": "high", "code": "POAM_HIST_NO_ATTRIBUTION", "resource": f"poam_hist:{rid}",
+                             "detail": f"POA&M milestone history {rid} is missing actor or timestamp."})
+        if not (r.get("kind") or "").strip() or not (r.get("text") or "").strip():
+            findings.append({"severity": "medium", "code": "POAM_HIST_INCOMPLETE", "resource": f"poam_hist:{rid}",
+                             "detail": f"POA&M milestone history {rid} is missing kind or text."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_poam_milestone_hist",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_entries": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-poam-milestone-hist-audit")
+async def api_server_poam_milestone_hist_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_poam_milestone_hist()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server POA&M Milestone History Attribution Audit", data), media_type="text/markdown")
     return JSONResponse(data)

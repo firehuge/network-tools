@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 21.0.0-beta.1 (2026-12-25) — Ed25519-Signed Landmark Milestone: 740 Combined Posture (640 Server + 100 Network), FedRAMP ConMon/POA&M/3PAO & DHCP/VRF/Fragment/BGP-Loop Suite
+
+### Highlights
+- **Enterprise Server Posture 640-Pillar Milestone (`v2070-server-posture-640p-milestone`):**
+  - Added Server Posture Pillars 631–640, advancing MMIT to **740 Combined Posture Domains & Pillars (640 Server + 100 Network)**.
+- **FedRAMP High / DoD IL5 / CMMC L2 / StateRAMP ConMon, POA&M & 3PAO Assessment Readiness Audit (`v2010-fedramp-conmon-poam-3pao-audit`):**
+  - Extended `k_fedramp_conmon_packages` and added `GET /api/v1/contracts/fedramp-conmon-poam-3pao-audit` (JSON + Markdown, 7 filters) auditing monthly ConMon scans, 30/90/180-day POA&M SLA aging, Deviation Requests, Significant-Change Requests, and Annual 3PAO readiness (`CON-01`..`CON-06` demo-seeded).
+- **Landmark 21.0 Mega-Suite (`v2100-fw-milestone-210-mega-suite`, `FWV102A`–`FWV102D`):**
+  - Added four enterprise network/firewall auditors covering DHCPv4/v6 Relay-Agent Option-82/18/37 & Rogue-Server, VRF-Lite & Cross-VRF Route-Leaking Tenant-Isolation, IPv4 Tiny-Fragment/Overlap & IPv6 Atomic-Fragment Reassembly, and BGP `allowas-in`/`as-override` SoO routing-loop protection.
+- **Ed25519-Signed Release (`mmit-v21.0.0-beta.1`):**
+  - Published Ed25519-signed GitHub Prerelease with SHA256SUMS, CycloneDX SBOM, and 3/3 archive parity verification.
+
 ## 20.9.0-beta.1 (2026-12-25) — 730 Combined Posture (630 Server + 100 Network) & Storm-Control/TFO/MED/Bogon Suite
 
 ### Highlights

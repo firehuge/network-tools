@@ -1994,9 +1994,14 @@ def v9_regulated_enterprise_rollups():
         "open_qsa_remediation_items, status FROM k_pci_dss_v4_environments"
     )
     fedramp = _static_rows(
-        "SELECT overdue_high_poam_30d, overdue_moderate_poam_90d, overdue_low_poam_180d, "
+        "SELECT id, overdue_high_poam_30d, overdue_moderate_poam_90d, overdue_low_poam_180d, "
         "unapproved_significant_changes, expired_deviation_requests, oscal_ssp_current, status FROM k_fedramp_conmon_packages"
     )
+    # v20.10 continuous monitoring rows share this table and carry a non-empty boundary_tier; keep them out of the v9 rollup.
+    fedramp_v2010_ids = {r.get("id") for r in _static_rows(
+        "SELECT id FROM k_fedramp_conmon_packages WHERE TRIM(COALESCE(boundary_tier, '')) != ''")}
+    if fedramp_v2010_ids:
+        fedramp = [r for r in fedramp if r.get("id") not in fedramp_v2010_ids]
     cmmc = _static_rows(
         "SELECT sprs_score, conditional_poam_open, disallowed_poam_controls, fips_140_crypto_validated, "
         "esp_fedramp_mod_equiv, status FROM k_cmmc_sprs_enclaves"

@@ -644,6 +644,7 @@ def migrate():
         c.executescript(CSCRM_HARDWARE_LOTS_SCHEMA)
         c.executescript(GENAI_LLM_DEPLOYMENTS_SCHEMA)
         c.executescript(DORA_ICT_RESILIENCE_SERVICES_SCHEMA)
+        ensure_fedramp_conmon_poam_packages_table()
 
 
 # ---------------- access ----------------
@@ -19726,6 +19727,9 @@ def build_fedramp_conmon_3pao_audit(impact_level: str = "", status: str = "", ov
         "unapproved_significant_changes, expired_deviation_requests, oscal_ssp_current, ir_tabletop_date, status, remediation_note, updated_at "
         "FROM k_fedramp_conmon_packages ORDER BY package_code, id"
     )
+    v2010_ids = _fedramp_conmon_poam_legacy_excluded_ids()
+    if v2010_ids:
+        rows = [r for r in rows if int(r["id"]) not in v2010_ids]
     if cid_filter > 0:
         rows = [r for r in rows if _ci_int(r.get("contract_id"), 0) == cid_filter]
     if impact_filter:
@@ -41844,5 +41848,406 @@ def api_contracts_dora_tlpt_ict_resilience_audit(request: Request):
             render_dora_tlpt_ict_resilience_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-dora-tlpt-ict-resilience-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+# ---------------- v20.10 enterprise FedRAMP High / DoD IL5 / CMMC Level 2 continuous monitoring (ConMon), POA&M SLA aging, significant-change request (SCR) and annual 3PAO assessment readiness auditor ----------------
+# The v11.30 auditor already owns k_fedramp_conmon_packages with its own columns, so the v20.10 columns are added beside them.
+# Rows written by this auditor carry a non-empty boundary_tier; legacy v11.30 rows keep boundary_tier '' and are ignored here.
+FEDRAMP_CONMON_POAM_PACKAGES_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_fedramp_conmon_packages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER,
+    contract_id INTEGER,
+    package_code TEXT UNIQUE NOT NULL,
+    cso_name TEXT NOT NULL DEFAULT '',
+    impact_level TEXT NOT NULL DEFAULT 'moderate',
+    authorization_type TEXT NOT NULL DEFAULT 'agency_auth',
+    sponsoring_agency TEXT,
+    assessor_3pao TEXT,
+    last_monthly_conmon_date TEXT,
+    last_annual_3pao_date TEXT,
+    overdue_high_poam_30d INTEGER NOT NULL DEFAULT 0,
+    overdue_moderate_poam_90d INTEGER NOT NULL DEFAULT 0,
+    overdue_low_poam_180d INTEGER NOT NULL DEFAULT 0,
+    unapproved_significant_changes INTEGER NOT NULL DEFAULT 0,
+    expired_deviation_requests INTEGER NOT NULL DEFAULT 0,
+    oscal_ssp_current INTEGER NOT NULL DEFAULT 1,
+    ir_tabletop_date TEXT,
+    status TEXT NOT NULL DEFAULT 'pass',
+    remediation_note TEXT,
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    package_name TEXT NOT NULL DEFAULT '',
+    boundary_tier TEXT NOT NULL DEFAULT '',
+    business_unit TEXT NOT NULL DEFAULT '',
+    regime TEXT NOT NULL DEFAULT '',
+    in_scope_assets INTEGER NOT NULL DEFAULT 0,
+    monthly_conmon_scans_submitted INTEGER NOT NULL DEFAULT 0,
+    overdue_high_poams INTEGER NOT NULL DEFAULT 0,
+    overdue_moderate_poams INTEGER NOT NULL DEFAULT 0,
+    overdue_low_poams INTEGER NOT NULL DEFAULT 0,
+    inventory_boundary_verified_pct REAL NOT NULL DEFAULT 0.0,
+    last_3pao_assessment_date TEXT,
+    owner_team TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+"""
+
+
+FEDRAMP_CONMON_POAM_ADD_COLUMNS = (
+    ("package_name", "ALTER TABLE k_fedramp_conmon_packages ADD COLUMN package_name TEXT NOT NULL DEFAULT ''"),
+    ("boundary_tier", "ALTER TABLE k_fedramp_conmon_packages ADD COLUMN boundary_tier TEXT NOT NULL DEFAULT ''"),
+    ("business_unit", "ALTER TABLE k_fedramp_conmon_packages ADD COLUMN business_unit TEXT NOT NULL DEFAULT ''"),
+    ("regime", "ALTER TABLE k_fedramp_conmon_packages ADD COLUMN regime TEXT NOT NULL DEFAULT ''"),
+    ("in_scope_assets", "ALTER TABLE k_fedramp_conmon_packages ADD COLUMN in_scope_assets INTEGER NOT NULL DEFAULT 0"),
+    ("monthly_conmon_scans_submitted", "ALTER TABLE k_fedramp_conmon_packages ADD COLUMN monthly_conmon_scans_submitted INTEGER NOT NULL DEFAULT 0"),
+    ("overdue_high_poams", "ALTER TABLE k_fedramp_conmon_packages ADD COLUMN overdue_high_poams INTEGER NOT NULL DEFAULT 0"),
+    ("overdue_moderate_poams", "ALTER TABLE k_fedramp_conmon_packages ADD COLUMN overdue_moderate_poams INTEGER NOT NULL DEFAULT 0"),
+    ("overdue_low_poams", "ALTER TABLE k_fedramp_conmon_packages ADD COLUMN overdue_low_poams INTEGER NOT NULL DEFAULT 0"),
+    ("inventory_boundary_verified_pct", "ALTER TABLE k_fedramp_conmon_packages ADD COLUMN inventory_boundary_verified_pct REAL NOT NULL DEFAULT 0.0"),
+    ("last_3pao_assessment_date", "ALTER TABLE k_fedramp_conmon_packages ADD COLUMN last_3pao_assessment_date TEXT"),
+    ("owner_team", "ALTER TABLE k_fedramp_conmon_packages ADD COLUMN owner_team TEXT NOT NULL DEFAULT ''"),
+    ("notes", "ALTER TABLE k_fedramp_conmon_packages ADD COLUMN notes TEXT NOT NULL DEFAULT ''"),
+    ("created_at", "ALTER TABLE k_fedramp_conmon_packages ADD COLUMN created_at TEXT NOT NULL DEFAULT ''"),
+)
+
+
+FEDRAMP_CONMON_POAM_BOUNDARY_TIERS = ("fedramp_high", "dod_il5", "fedramp_moderate", "cmmc_l2", "stateramp_high")
+
+
+FEDRAMP_CONMON_POAM_REGIMES = ("fedramp_rev5", "dod_srg_il5", "cmmc_2_0", "stateramp_rev5")
+
+
+FEDRAMP_CONMON_POAM_VERDICTS = ("fail", "warn", "pass")
+
+
+FEDRAMP_CONMON_POAM_INVENTORY_FAIL_PCT = 90.0
+
+
+FEDRAMP_CONMON_POAM_INVENTORY_PASS_PCT = 98.0
+
+
+FEDRAMP_CONMON_POAM_3PAO_WARN_DAYS = 330
+
+
+FEDRAMP_CONMON_POAM_3PAO_FAIL_DAYS = 365
+
+
+FEDRAMP_CONMON_POAM_CROSSWALK = [
+    "FEDRAMP-REV5-CA-7",
+    "FEDRAMP-REV5-CA-5-POAM",
+    "FEDRAMP-REV5-CM-3-SCR",
+    "FEDRAMP-REV5-RA-5",
+    "DOD-SRG-IL5-CONMON",
+    "CMMC-L2-CA.L2-3.12.2",
+    "NIST-800-53R5-CA-7",
+    "STATERAMP-CONMON",
+]
+
+
+def ensure_fedramp_conmon_poam_packages_table() -> None:
+    """Create k_fedramp_conmon_packages if missing and add the v20.10 columns beside the v11.30 columns when absent."""
+    try:
+        with conn() as c:
+            c.executescript(FEDRAMP_CONMON_POAM_PACKAGES_SCHEMA)
+            have = {r[1] for r in c.execute("PRAGMA table_info(k_fedramp_conmon_packages)").fetchall()}
+            for col, stmt in FEDRAMP_CONMON_POAM_ADD_COLUMNS:
+                if stmt and col not in have:
+                    c.execute(stmt)
+    except Exception:
+        pass
+
+
+def _fedramp_conmon_poam_legacy_excluded_ids() -> set:
+    """Ids of v20.10 rows (non-empty boundary_tier), used to keep them out of the v11.30 auditor and scorecard."""
+    try:
+        with conn() as c:
+            cols = {r[1] for r in c.execute("PRAGMA table_info(k_fedramp_conmon_packages)").fetchall()}
+            if "boundary_tier" not in cols:
+                return set()
+            return {int(r[0]) for r in c.execute(
+                "SELECT id FROM k_fedramp_conmon_packages WHERE TRIM(COALESCE(boundary_tier, '')) != ''").fetchall()}
+    except Exception:
+        return set()
+
+
+def _fedramp_conmon_poam_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def _fedramp_conmon_poam_float(v, default: float = 0.0) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def _fedramp_conmon_poam_only_filter(v) -> bool:
+    return str(v if v is not None else "").strip().lower() in ("1", "true", "yes")
+
+
+def build_fedramp_conmon_poam_3pao_audit(boundary_tier: str = "", business_unit: str = "", regime: str = "",
+                                         status: str = "", scans_submitted_only=None, poam_overdue_only=None,
+                                         org_id=None) -> dict:
+    """Audit FedRAMP High, DoD IL5, FedRAMP Moderate, CMMC Level 2 and StateRAMP High authorization packages for monthly continuous monitoring scan submission, POA&M SLA aging (high 30 days, moderate 90 days, low 180 days), expired deviation requests, unapproved significant-change requests, inventory boundary verification and annual 3PAO assessment freshness."""
+    ensure_fedramp_conmon_poam_packages_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    tier_filter = str(boundary_tier or "").strip().lower()
+    if tier_filter not in FEDRAMP_CONMON_POAM_BOUNDARY_TIERS:
+        tier_filter = ""
+    unit_filter = str(business_unit or "").strip().lower()
+    regime_filter = str(regime or "").strip().lower()
+    if regime_filter not in FEDRAMP_CONMON_POAM_REGIMES:
+        regime_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in FEDRAMP_CONMON_POAM_VERDICTS:
+        status_filter = ""
+    scans_filter = _fedramp_conmon_poam_only_filter(scans_submitted_only)
+    poam_filter = _fedramp_conmon_poam_only_filter(poam_overdue_only)
+    org_filter = None if org_id is None or org_id == "" else str(org_id).strip()
+
+    rows = _safe_rows(
+        "SELECT id, org_id, package_code, package_name, boundary_tier, business_unit, regime, in_scope_assets, "
+        "monthly_conmon_scans_submitted, overdue_high_poams, overdue_moderate_poams, overdue_low_poams, "
+        "expired_deviation_requests, unapproved_significant_changes, inventory_boundary_verified_pct, "
+        "last_3pao_assessment_date, owner_team, notes "
+        "FROM k_fedramp_conmon_packages WHERE TRIM(COALESCE(boundary_tier, '')) != '' ORDER BY package_code, id"
+    )
+
+    packages: list[dict] = []
+    for r in rows:
+        if org_filter is not None and str(r.get("org_id")).strip() != org_filter:
+            continue
+        code = str(r.get("package_code") or "").strip()
+        name = str(r.get("package_name") or "").strip()
+        label = f"{code} {name}".strip()
+        tier = str(r.get("boundary_tier") or "").strip().lower()
+        unit = str(r.get("business_unit") or "").strip()
+        pkg_regime = str(r.get("regime") or "").strip().lower()
+        assets = max(0, _ci_int(r.get("in_scope_assets"), 0))
+        scans = 1 if _bcp_flag(r.get("monthly_conmon_scans_submitted"), 0) else 0
+        high_poam = max(0, _ci_int(r.get("overdue_high_poams"), 0))
+        mod_poam = max(0, _ci_int(r.get("overdue_moderate_poams"), 0))
+        low_poam = max(0, _ci_int(r.get("overdue_low_poams"), 0))
+        expired_dr = max(0, _ci_int(r.get("expired_deviation_requests"), 0))
+        unapproved_scr = max(0, _ci_int(r.get("unapproved_significant_changes"), 0))
+        inv = _fedramp_conmon_poam_float(r.get("inventory_boundary_verified_pct"), 0.0)
+
+        assess_raw = str(r.get("last_3pao_assessment_date") or "").strip()
+        assess_d = _vt_date(assess_raw)
+        assess_age = (today - assess_d).days if assess_d is not None else None
+
+        fail_gaps: list[str] = []
+        warn_gaps: list[str] = []
+        details: dict[str, str] = {}
+        if not scans:
+            fail_gaps.append("monthly_conmon_scans_missing")
+            details["monthly_conmon_scans_missing"] = f"{label}: the monthly continuous monitoring scan deliverable was not submitted"
+        if high_poam > 0:
+            fail_gaps.append("high_poam_30d_sla_breach")
+            details["high_poam_30d_sla_breach"] = f"{label}: {high_poam} high-risk POA&M item(s) are past the 30-day SLA"
+        if mod_poam > 0:
+            fail_gaps.append("moderate_poam_90d_sla_breach")
+            details["moderate_poam_90d_sla_breach"] = f"{label}: {mod_poam} moderate-risk POA&M item(s) are past the 90-day SLA"
+        if expired_dr > 0:
+            fail_gaps.append("deviation_request_expired")
+            details["deviation_request_expired"] = f"{label}: {expired_dr} deviation request(s) have expired"
+        if unapproved_scr > 0:
+            fail_gaps.append("unapproved_significant_change")
+            details["unapproved_significant_change"] = f"{label}: {unapproved_scr} significant change(s) were implemented without approval"
+        if inv < FEDRAMP_CONMON_POAM_INVENTORY_FAIL_PCT:
+            fail_gaps.append("inventory_boundary_critical")
+            details["inventory_boundary_critical"] = f"{label}: inventory boundary verification {inv}% is below 90%"
+        elif inv < FEDRAMP_CONMON_POAM_INVENTORY_PASS_PCT:
+            warn_gaps.append("inventory_boundary_partial")
+            details["inventory_boundary_partial"] = f"{label}: inventory boundary verification {inv}% is below 98%"
+        if assess_age is None:
+            fail_gaps.append("annual_3pao_assessment_overdue")
+            details["annual_3pao_assessment_overdue"] = f"{label}: no annual 3PAO assessment date is recorded"
+        elif assess_age > FEDRAMP_CONMON_POAM_3PAO_FAIL_DAYS:
+            fail_gaps.append("annual_3pao_assessment_overdue")
+            details["annual_3pao_assessment_overdue"] = f"{label}: last annual 3PAO assessment was {assess_age} day(s) ago, more than 365 days"
+        elif assess_age > FEDRAMP_CONMON_POAM_3PAO_WARN_DAYS:
+            warn_gaps.append("annual_3pao_assessment_expiring")
+            details["annual_3pao_assessment_expiring"] = f"{label}: last annual 3PAO assessment was {assess_age} day(s) ago, more than 330 days"
+        if low_poam > 0:
+            warn_gaps.append("low_poam_180d_sla_breach")
+            details["low_poam_180d_sla_breach"] = f"{label}: {low_poam} low-risk POA&M item(s) are past the 180-day SLA"
+
+        if fail_gaps:
+            verdict = "fail"
+        elif warn_gaps:
+            verdict = "warn"
+        else:
+            verdict = "pass"
+        gaps = fail_gaps + warn_gaps
+        findings = [{"severity": "critical", "code": g, "detail": details[g]} for g in fail_gaps]
+        findings += [{"severity": "medium", "code": g, "detail": details[g]} for g in warn_gaps]
+
+        packages.append({
+            "package_id": int(r["id"]), "org_id": r.get("org_id"),
+            "package_code": code, "package_name": name,
+            "boundary_tier": tier,
+            "business_unit": unit,
+            "regime": pkg_regime,
+            "in_scope_assets": assets,
+            "monthly_conmon_scans_submitted": scans,
+            "overdue_high_poams": high_poam,
+            "overdue_moderate_poams": mod_poam,
+            "overdue_low_poams": low_poam,
+            "overdue_poams_total": high_poam + mod_poam + low_poam,
+            "expired_deviation_requests": expired_dr,
+            "unapproved_significant_changes": unapproved_scr,
+            "inventory_boundary_verified_pct": inv,
+            "last_3pao_assessment_date": assess_raw or None,
+            "assessment_age_days": assess_age,
+            "owner_team": str(r.get("owner_team") or ""),
+            "status": verdict,
+            "verdict": verdict,
+            "gaps": gaps,
+            "fail_gaps": fail_gaps,
+            "warn_gaps": warn_gaps,
+            "findings": findings,
+            "notes": str(r.get("notes") or ""),
+        })
+
+    if tier_filter:
+        packages = [x for x in packages if x["boundary_tier"] == tier_filter]
+    if unit_filter:
+        packages = [x for x in packages if x["business_unit"].lower() == unit_filter]
+    if regime_filter:
+        packages = [x for x in packages if x["regime"] == regime_filter]
+    if status_filter:
+        packages = [x for x in packages if x["status"] == status_filter]
+    if scans_filter:
+        packages = [x for x in packages if x["monthly_conmon_scans_submitted"] == 1]
+    if poam_filter:
+        packages = [x for x in packages if x["overdue_poams_total"] > 0]
+
+    n = len(packages)
+    pass_n = sum(1 for x in packages if x["status"] == "pass")
+    warn_n = sum(1 for x in packages if x["status"] == "warn")
+    fail_n = sum(1 for x in packages if x["status"] == "fail")
+    if fail_n:
+        overall = "fail"
+    elif warn_n:
+        overall = "warn"
+    else:
+        overall = "pass"
+    summary = {
+        "total_packages": n,
+        "total_in_scope_assets": sum(x["in_scope_assets"] for x in packages),
+        "pass_count": pass_n,
+        "warn_count": warn_n,
+        "fail_count": fail_n,
+        "scans_missing_count": sum(1 for x in packages if x["monthly_conmon_scans_submitted"] != 1),
+        "total_overdue_high_poams": sum(x["overdue_high_poams"] for x in packages),
+        "total_overdue_moderate_poams": sum(x["overdue_moderate_poams"] for x in packages),
+        "total_overdue_low_poams": sum(x["overdue_low_poams"] for x in packages),
+        "total_expired_deviation_requests": sum(x["expired_deviation_requests"] for x in packages),
+        "total_unapproved_significant_changes": sum(x["unapproved_significant_changes"] for x in packages),
+        "avg_inventory_boundary_verified_pct": round(sum(x["inventory_boundary_verified_pct"] for x in packages) / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "compliance_crosswalk": list(FEDRAMP_CONMON_POAM_CROSSWALK),
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "boundary_tier": tier_filter or None,
+            "business_unit": unit_filter or None,
+            "regime": regime_filter or None,
+            "status": status_filter or None,
+            "scans_submitted_only": True if scans_filter else None,
+            "poam_overdue_only": True if poam_filter else None,
+        },
+        "summary": summary,
+        "packages": packages,
+        "crosswalk": list(FEDRAMP_CONMON_POAM_CROSSWALK),
+        "crosswalk_ids": list(FEDRAMP_CONMON_POAM_CROSSWALK),
+        "compliance_crosswalk": list(FEDRAMP_CONMON_POAM_CROSSWALK),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "status is fail when the monthly continuous monitoring scans are missing, high-risk POA&M items are past 30 days, moderate-risk POA&M items are past 90 days, a deviation request has expired, a significant change is unapproved, inventory boundary verification is below 90%, or the annual 3PAO assessment date is missing or more than 365 days old",
+            "status is warn when not fail and low-risk POA&M items are past 180 days, inventory boundary verification is at least 90% and below 98%, or the annual 3PAO assessment is more than 330 and at most 365 days old; otherwise pass",
+            "warn gap flags are still recorded on a package whose status is fail",
+            "averages are the unweighted mean across the packages returned",
+            "overall_status is fail when any package fails, warn when none fail and any package warns, otherwise pass",
+            "crosswalk identifiers only; no licensed regulation text is stored",
+        ],
+    }
+
+
+def render_fedramp_conmon_poam_3pao_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _fedramp_conmon_poam_md
+    dv = lambda v: v if v is not None and v != "" else "-"
+    lines = [
+        "# Enterprise FedRAMP High / DoD IL5 / CMMC Level 2 Continuous Monitoring (ConMon), POA&M SLA Aging, Significant-Change Request (SCR) & Annual 3PAO Assessment Readiness Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Packages audited: {s['total_packages']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Overall status: {s['overall_status']}",
+        f"- Total in-scope assets: {s['total_in_scope_assets']}",
+        f"- Packages missing monthly continuous monitoring scans: {s['scans_missing_count']}",
+        f"- Overdue high-risk POA&M items (30-day SLA): {s['total_overdue_high_poams']}",
+        f"- Overdue moderate-risk POA&M items (90-day SLA): {s['total_overdue_moderate_poams']}",
+        f"- Overdue low-risk POA&M items (180-day SLA): {s['total_overdue_low_poams']}",
+        f"- Expired deviation requests: {s['total_expired_deviation_requests']}",
+        f"- Unapproved significant changes: {s['total_unapproved_significant_changes']}",
+        f"- Average inventory boundary verification: {s['avg_inventory_boundary_verified_pct']}%",
+        "",
+        "## Packages",
+        "",
+        "| Package | Name | Boundary tier | Business unit | Regime | Assets | Monthly scans | High POA&M | Moderate POA&M | Low POA&M | Expired DR | Unapproved SCR | Inventory % | Last 3PAO assessment | Assessment age (days) | Status | Gaps |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+    for x in rep["packages"]:
+        lines.append(
+            f"| {md(x['package_code'])} | {md(x['package_name'])} | {md(x['boundary_tier'])} | {md(x['business_unit'])} | "
+            f"{md(x['regime'])} | {x['in_scope_assets']} | {x['monthly_conmon_scans_submitted']} | {x['overdue_high_poams']} | "
+            f"{x['overdue_moderate_poams']} | {x['overdue_low_poams']} | {x['expired_deviation_requests']} | {x['unapproved_significant_changes']} | "
+            f"{x['inventory_boundary_verified_pct']} | {dv(x['last_3pao_assessment_date'])} | "
+            f"{dv(x['assessment_age_days'])} | {x['status']} | {md(', '.join(x['gaps'])) or '-'} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["packages"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['package_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings. Packages meet the audited monthly continuous monitoring scan, POA&M SLA, deviation request, significant-change approval, inventory boundary verification and annual 3PAO assessment checks.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/fedramp-conmon-poam-3pao-audit")
+def api_contracts_fedramp_conmon_poam_3pao_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    fmt = str(p.get("format") or "json").strip().lower()
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    rep = build_fedramp_conmon_poam_3pao_audit(
+        boundary_tier=p.get("boundary_tier") or "", business_unit=p.get("business_unit") or "",
+        regime=p.get("regime") or "", status=p.get("status") or "",
+        scans_submitted_only=p.get("scans_submitted_only"),
+        poam_overdue_only=p.get("poam_overdue_only"),
+        org_id=org_id,
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_fedramp_conmon_poam_3pao_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-fedramp-conmon-poam-3pao-audit.md"'},
         )
     return JSONResponse(rep)
