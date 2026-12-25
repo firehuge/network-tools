@@ -556,6 +556,7 @@ def migrate():
         c.executescript(FDA_GXP_SCHEMA)
         c.executescript(NIS2_UKCAF_SCHEMA)
         c.executescript(FERPA_DSA_SCHEMA)
+        c.executescript(DORA_ICT_SCHEMA)
         c.execute("CREATE TABLE IF NOT EXISTS fin_customer_contracts(id INTEGER PRIMARY KEY, org_id INTEGER, opp_id INTEGER, name TEXT, kind TEXT, start TEXT, end_date TEXT, value REAL, status TEXT DEFAULT 'Active', notes TEXT, created TEXT)")
         have = {r[1] for r in c.execute("PRAGMA table_info(fin_customer_contracts)").fetchall()}
         for col, decl in K_COLS:
@@ -23741,5 +23742,360 @@ def api_contracts_ferpa_coppa_edtech_dsa_audit(request: Request):
             render_ferpa_coppa_edtech_dsa_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-ferpa-coppa-edtech-dsa-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+DORA_ICT_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_dora_ict_tp_arrangements (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER,
+    arrangement_code TEXT NOT NULL,
+    entity_name TEXT NOT NULL,
+    entity_sector TEXT NOT NULL DEFAULT 'credit_institution',
+    ict_provider_name TEXT NOT NULL,
+    provider_lei_code TEXT,
+    supports_cif INTEGER NOT NULL DEFAULT 0,
+    designated_ctpp INTEGER NOT NULL DEFAULT 0,
+    roi_complete INTEGER NOT NULL DEFAULT 0,
+    art30_contract_clauses_signed INTEGER NOT NULL DEFAULT 0,
+    exit_strategy_tested_date TEXT,
+    tlpt_required INTEGER NOT NULL DEFAULT 0,
+    last_tlpt_date TEXT,
+    art19_incident_sla_hours INTEGER NOT NULL DEFAULT 4,
+    concentration_risk_tier TEXT NOT NULL DEFAULT 'low',
+    subcontractor_chain_mapped INTEGER NOT NULL DEFAULT 0,
+    rto_hours INTEGER NOT NULL DEFAULT 0,
+    rto_target_hours INTEGER NOT NULL DEFAULT 0,
+    next_contract_review_date TEXT,
+    owner_name TEXT,
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (org_id, arrangement_code)
+);
+"""
+
+
+DORA_ICT_SECTORS = ("credit_institution", "payment_institution", "insurance_undertaking", "investment_firm", "crypto_asset_sp", "ctp_ict_provider")
+
+
+DORA_ICT_TIERS = ("low", "moderate", "high", "critical")
+
+
+DORA_ICT_STATUSES = ("pass", "warn", "fail")
+
+
+DORA_ICT_CROSSWALK_IDS = [
+    "DORA-Art19-Incident-Reporting",
+    "DORA-Art26-TLPT",
+    "DORA-Art28-ICT-RoI-Exit",
+    "DORA-Art30-Contract-Clauses",
+    "EBA-ITS-RoI-2024",
+]
+
+
+DORA_ICT_EXIT_TEST_MAX_DAYS = 365
+
+
+DORA_ICT_TLPT_MAX_DAYS = 1095
+
+
+DORA_ICT_ART19_MAX_HOURS = 4
+
+
+DORA_ICT_REVIEW_SOON_DAYS = 45
+
+
+def ensure_dora_ict_tp_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(DORA_ICT_SCHEMA)
+    except Exception:
+        pass
+
+
+def _dora_ict_age(raw, today):
+    d = _vt_date(raw)
+    if d is None:
+        return None
+    return (today - d).days
+
+
+def _dora_ict_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def build_dora_ict_tlpt_register_audit(entity_sector: str = "", status: str = "", supports_cif=None,
+                                       designated_ctpp=None, concentration_risk_tier: str = "", q: str = "") -> dict:
+    """Audit EU DORA (Regulation 2022/2554) ICT third-party arrangements for the Art. 28(3) Register of Information, Art. 30 CIF contract clauses, Art. 26 TLPT cadence, Art. 19 incident notification SLA, exit strategy testing, subcontractor chain mapping, concentration risk and ICT continuity RTO."""
+    ensure_dora_ict_tp_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    sector_filter = str(entity_sector or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if sector_filter not in DORA_ICT_SECTORS:
+        sector_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in DORA_ICT_STATUSES:
+        status_filter = ""
+    cif_filter = _vt_bool_filter(supports_cif)
+    ctpp_filter = _vt_bool_filter(designated_ctpp)
+    tier_filter = str(concentration_risk_tier or "").strip().lower()
+    if tier_filter not in DORA_ICT_TIERS:
+        tier_filter = ""
+    q_filter = str(q or "").strip().lower()
+
+    rows = _safe_rows(
+        "SELECT id, org_id, arrangement_code, entity_name, entity_sector, ict_provider_name, provider_lei_code, "
+        "supports_cif, designated_ctpp, roi_complete, art30_contract_clauses_signed, exit_strategy_tested_date, "
+        "tlpt_required, last_tlpt_date, art19_incident_sla_hours, concentration_risk_tier, subcontractor_chain_mapped, "
+        "rto_hours, rto_target_hours, next_contract_review_date, owner_name, notes, created_at "
+        "FROM k_dora_ict_tp_arrangements ORDER BY arrangement_code, id"
+    )
+
+    items: list[dict] = []
+    for r in rows:
+        code = str(r.get("arrangement_code") or "").strip()
+        entity = str(r.get("entity_name") or "").strip()
+        provider = str(r.get("ict_provider_name") or "").strip()
+        owner = str(r.get("owner_name") or "").strip()
+        sector = str(r.get("entity_sector") or "").strip().lower()
+        tier = str(r.get("concentration_risk_tier") or "").strip().lower()
+        label = f"{code} {entity} / {provider}".strip()
+        found: list[dict] = []
+
+        def add(severity, fcode, article, detail, penalty):
+            found.append({"severity": severity, "code": fcode, "article": article, "detail": detail, "penalty": penalty})
+
+        cif = 1 if _bcp_flag(r.get("supports_cif"), 0) else 0
+        ctpp = 1 if _bcp_flag(r.get("designated_ctpp"), 0) else 0
+        roi = 1 if _bcp_flag(r.get("roi_complete"), 0) else 0
+        art30 = 1 if _bcp_flag(r.get("art30_contract_clauses_signed"), 0) else 0
+        tlpt_req = 1 if _bcp_flag(r.get("tlpt_required"), 0) else 0
+        chain = 1 if _bcp_flag(r.get("subcontractor_chain_mapped"), 0) else 0
+        art19 = max(0, _ci_int(r.get("art19_incident_sla_hours"), 0))
+        rto = max(0, _ci_int(r.get("rto_hours"), 0))
+        rto_target = max(0, _ci_int(r.get("rto_target_hours"), 0))
+
+        if roi == 0:
+            add("critical", "roi_incomplete", "DORA Art. 28(3)",
+                f"{label}: missing Art. 28(3) Register of Information (complete and EBA ITS-formatted)", 25)
+
+        art30_missing = cif == 1 and art30 == 0
+        if art30_missing:
+            add("critical", "art30_clauses_missing", "DORA Art. 30",
+                f"{label}: CIF arrangement lacks executed Art. 30 mandatory audit, termination, subcontracting and SLA clauses", 30)
+
+        exit_raw = str(r.get("exit_strategy_tested_date") or "").strip()
+        days_exit = _dora_ict_age(exit_raw, today)
+        exit_overdue = cif == 1 and (days_exit is None or days_exit > DORA_ICT_EXIT_TEST_MAX_DAYS)
+        if exit_overdue:
+            if days_exit is None:
+                add("high", "exit_strategy_untested", "DORA Art. 28(8)",
+                    f"{label}: Art. 28(8) CIF exit strategy has no recorded test date", 15)
+            else:
+                add("high", "exit_strategy_untested", "DORA Art. 28(8)",
+                    f"{label}: Art. 28(8) CIF exit strategy last tested {days_exit} days ago, more than 365 days", 15)
+
+        tlpt_raw = str(r.get("last_tlpt_date") or "").strip()
+        days_tlpt = _dora_ict_age(tlpt_raw, today)
+        tlpt_overdue = tlpt_req == 1 and (days_tlpt is None or days_tlpt > DORA_ICT_TLPT_MAX_DAYS)
+        if tlpt_overdue:
+            if days_tlpt is None:
+                add("critical", "tlpt_overdue", "DORA Art. 26",
+                    f"{label}: Art. 26 threat-led penetration test is required but has no recorded test date", 25)
+            else:
+                add("critical", "tlpt_overdue", "DORA Art. 26",
+                    f"{label}: last Art. 26 threat-led penetration test was {days_tlpt} days ago, beyond the 3-year (1095-day) cadence", 25)
+
+        art19_breach = art19 > DORA_ICT_ART19_MAX_HOURS
+        if art19_breach:
+            add("high", "art19_sla_breach", "DORA Art. 19",
+                f"{label}: Art. 19 initial major ICT incident notification SLA is {art19} hours, above the 4-hour target", 15)
+
+        chain_gap = cif == 1 and chain == 0
+        if chain_gap:
+            add("medium", "subcontractor_chain_unmapped", "DORA Art. 28(2)",
+                f"{label}: Art. 28(2) fourth-party subcontractor chain for a CIF arrangement is unmapped", 10)
+
+        rto_breach = rto > rto_target
+        if rto_breach:
+            add("high", "rto_exceeds_target", "DORA Art. 11",
+                f"{label}: ICT continuity RTO is {rto} hours, above the {rto_target}-hour target", 15)
+
+        concentration_flag = tier == "critical" and cif == 1
+        if concentration_flag:
+            add("medium", "critical_concentration_risk", "DORA Art. 29",
+                f"{label}: Art. 29 critical ICT concentration risk on a CIF arrangement", 10)
+
+        review_raw = str(r.get("next_contract_review_date") or "").strip()
+        review_d = _vt_date(review_raw)
+        days_review = (review_d - today).days if review_d is not None else None
+        if days_review is not None and days_review < 0:
+            add("high", "contract_review_overdue", "DORA Art. 28(3)",
+                f"{label}: ICT contract review date passed {-days_review} day(s) ago", 15)
+        elif days_review is not None and days_review <= DORA_ICT_REVIEW_SOON_DAYS:
+            add("medium", "contract_review_due_soon", "DORA Art. 28(3)",
+                f"{label}: ICT contract review is due in {days_review} day(s), within 45 days", 5)
+
+        score = max(0, 100 - sum(f["penalty"] for f in found))
+        crit = sum(1 for f in found if f["severity"] == "critical")
+        high = sum(1 for f in found if f["severity"] == "high")
+        med = sum(1 for f in found if f["severity"] == "medium")
+        if crit > 0 or score < 60:
+            computed = "fail"
+        elif score < 85 or high > 0 or med > 0:
+            computed = "warn"
+        else:
+            computed = "pass"
+
+        items.append({
+            "arrangement_id": int(r["id"]), "org_id": r.get("org_id"),
+            "arrangement_code": code, "entity_name": entity, "entity_sector": sector,
+            "ict_provider_name": provider,
+            "provider_lei_code": str(r.get("provider_lei_code") or "").strip() or None,
+            "supports_cif": cif, "designated_ctpp": ctpp, "roi_complete": roi,
+            "art30_contract_clauses_signed": art30,
+            "art30_missing": bool(art30_missing),
+            "exit_strategy_tested_date": exit_raw or None,
+            "days_since_exit_test": days_exit,
+            "exit_strategy_overdue": bool(exit_overdue),
+            "tlpt_required": tlpt_req,
+            "last_tlpt_date": tlpt_raw or None,
+            "days_since_tlpt": days_tlpt,
+            "tlpt_overdue": bool(tlpt_overdue),
+            "art19_incident_sla_hours": art19,
+            "art19_sla_breach": bool(art19_breach),
+            "concentration_risk_tier": tier,
+            "subcontractor_chain_mapped": chain,
+            "rto_hours": rto, "rto_target_hours": rto_target,
+            "rto_breach": bool(rto_breach),
+            "next_contract_review_date": review_raw or None,
+            "days_to_review": days_review,
+            "owner_name": owner,
+            "notes": str(r.get("notes") or ""),
+            "created_at": str(r.get("created_at") or "") or None,
+            "critical_findings": crit, "high_findings": high, "medium_findings": med,
+            "score": score, "status": computed,
+            "findings": found,
+        })
+
+    if sector_filter:
+        items = [x for x in items if x["entity_sector"] == sector_filter]
+    if status_filter:
+        items = [x for x in items if x["status"] == status_filter]
+    if cif_filter is not None:
+        items = [x for x in items if x["supports_cif"] == cif_filter]
+    if ctpp_filter is not None:
+        items = [x for x in items if x["designated_ctpp"] == ctpp_filter]
+    if tier_filter:
+        items = [x for x in items if x["concentration_risk_tier"] == tier_filter]
+    if q_filter:
+        items = [x for x in items if q_filter in " ".join(
+            (x["arrangement_code"], x["entity_name"], x["ict_provider_name"], x["owner_name"])).lower()]
+
+    n = len(items)
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "entity_sector": sector_filter or None,
+            "status": status_filter or None,
+            "supports_cif": None if cif_filter is None else bool(cif_filter),
+            "designated_ctpp": None if ctpp_filter is None else bool(ctpp_filter),
+            "concentration_risk_tier": tier_filter or None,
+            "q": q_filter or None,
+        },
+        "summary": {
+            "total_arrangements": n,
+            "pass_count": sum(1 for x in items if x["status"] == "pass"),
+            "warn_count": sum(1 for x in items if x["status"] == "warn"),
+            "fail_count": sum(1 for x in items if x["status"] == "fail"),
+            "cif_count": sum(1 for x in items if x["supports_cif"] == 1),
+            "ctpp_count": sum(1 for x in items if x["designated_ctpp"] == 1),
+            "roi_incomplete_count": sum(1 for x in items if x["roi_complete"] == 0),
+            "art30_missing_count": sum(1 for x in items if x["art30_missing"]),
+            "tlpt_overdue_count": sum(1 for x in items if x["tlpt_overdue"]),
+            "art19_sla_breach_count": sum(1 for x in items if x["art19_sla_breach"]),
+            "rto_breach_count": sum(1 for x in items if x["rto_breach"]),
+            "avg_readiness_score": round(sum(x["score"] for x in items) / n, 1) if n else 100.0,
+        },
+        "arrangements": items,
+        "crosswalk_ids": list(DORA_ICT_CROSSWALK_IDS),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "score starts at 100 and subtracts the penalty of each finding, floored at 0",
+            "status is fail when any critical finding exists or the score is below 60; warn when the score is 60 to 84 or any high or medium finding exists; else pass",
+            "a CIF exit strategy test that is missing or older than 365 days is overdue",
+            "a required TLPT that is missing or older than 1095 days (3 years) is overdue",
+            "an Art. 19 initial major ICT incident notification SLA above 4 hours is a breach",
+            "an expired contract review date deducts 15; a review due within 45 days deducts 5",
+        ],
+    }
+
+
+def render_dora_ict_tlpt_register_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _dora_ict_md
+    lines = [
+        "# Executive EU DORA ICT Third-Party Register of Information, TLPT & Major ICT Incident Readiness Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Arrangements: {s['total_arrangements']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Average readiness score: {s['avg_readiness_score']}",
+        f"- CIF arrangements: {s['cif_count']}; ESA-designated critical ICT third-party providers: {s['ctpp_count']}",
+        f"- Register of Information incomplete: {s['roi_incomplete_count']}",
+        f"- CIF arrangements missing Art. 30 clauses: {s['art30_missing_count']}",
+        f"- TLPT overdue or missing: {s['tlpt_overdue_count']}",
+        f"- Art. 19 notification SLA above 4 hours: {s['art19_sla_breach_count']}",
+        f"- ICT continuity RTO above target: {s['rto_breach_count']}",
+        "",
+        "## Arrangements",
+        "",
+        "| Arrangement | Entity | ICT provider | Sector | CIF | Score | Status | Days to review | Days since exit test | Days since TLPT |",
+        "|---|---|---|---|---|---|---|---|---|---|",
+    ]
+
+    def dv(v):
+        return md(v) if v is not None else "-"
+
+    for x in rep["arrangements"]:
+        lines.append(
+            f"| {md(x['arrangement_code'])} | {md(x['entity_name'])} | {md(x['ict_provider_name'])} | {md(x['entity_sector'])} | "
+            f"{'yes' if x['supports_cif'] else 'no'} | {x['score']} | {x['status']} | {dv(x['days_to_review'])} | "
+            f"{dv(x['days_since_exit_test'])} | {dv(x['days_since_tlpt'])} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["arrangements"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['arrangement_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/dora-ict-tlpt-register-audit")
+def api_contracts_dora_ict_tlpt_register_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_dora_ict_tlpt_register_audit(
+        entity_sector=p.get("entity_sector") or "", status=p.get("status") or "",
+        supports_cif=p.get("supports_cif"), designated_ctpp=p.get("designated_ctpp"),
+        concentration_risk_tier=p.get("concentration_risk_tier") or "", q=p.get("q") or "",
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_dora_ict_tlpt_register_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-dora-ict-tlpt-register-audit.md"'},
         )
     return JSONResponse(rep)

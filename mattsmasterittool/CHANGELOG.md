@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 13.4.0-beta.1 (2026-12-25) — Triple-Bot Sweep (335 Combined Posture Domains & Pillars + EU DORA ICT/TLPT + Flow/Tunnel/PCI-CDE/Firmware Suite)
+
+### Highlights
+- **235-Pillar Enterprise Server Posture Milestone — 335 Combined Posture Domains & Pillars (100 Network + 235 Server, `v1330-server-posture-235p-milestone`):**
+  - Added Server Pillars 231–235: Agent Fleet Hygiene, Patch Job Execution, SBOM/KEV/EPSS Prioritization, Container Runtime Hygiene, and DR Exercise Verification.
+- **EU DORA (Regulation 2022/2554) ICT Third-Party Register of Information, TLPT & Major ICT Incident Readiness Auditor (`v1310-dora-ict-tlpt-register-audit`):**
+  - Added EU DORA ICT Third-Party Risk RoI, TLPT & Major ICT Incident Readiness Auditor (`GET /api/v1/contracts/dora-ict-tlpt-register-audit` + `?format=md`), backed by `k_dora_ict_tp_arrangements` and demo seed data.
+- **Enterprise Network & Firewall Flow / Tunnel / PCI-CDE / Firmware Suite (`v1340-fw-flow-tunnel-pcicde-firmware-suite`):**
+  - NetFlow v9 / IPFIX / sFlow / VPC Flow-Log Visibility & Forensic Retention Auditor.
+  - Edge GRE / IP-in-IP / GENEVE / VXLAN Anti-Spoofing & IPsec Wrapping Auditor.
+  - Retail / Branch POS & PCI-DSS v4.0 CDE Network Segmentation Auditor.
+  - Firewall & Network OS Firmware PSIRT / CISA KEV SLA & Secure-Boot Integrity Auditor.
+
 ## 13.3.0-beta.1 (2026-12-25) — Double-Bot Sweep (330 Combined Posture Domains & Pillars + WAAP/TLS-Decrypt/VDI/Net-DLP Suite)
 
 ### Highlights

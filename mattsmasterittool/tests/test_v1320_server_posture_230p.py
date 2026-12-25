@@ -62,7 +62,7 @@ def test_v1320_server_posture_230p_milestone(tmp_path, monkeypatch):
 
     from app.p4 import grc
     data = grc.audit_enterprise_server_posture()
-    assert len(data["pillars"]) == 230
+    assert len(data["pillars"]) >= 230
     keys = {p["key"] for p in data["pillars"]}
     for k in (
         "server_pam_checkout_overdue_and_ticket_audit",

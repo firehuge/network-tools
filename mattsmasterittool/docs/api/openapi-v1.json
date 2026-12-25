@@ -34942,6 +34942,83 @@
         ]
       }
     },
+    "/api/v1/compliance/server-agent-fleet-enrollment-and-key-rotation-audit": {
+      "get": {
+        "operationId": "getServerAgentFleetEnrollmentAndKeyRotationAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Active agent pending key rotation, CMDB asset_id link & heartbeat/version audit (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/server-alert-storm-and-webhook-delivery-hygiene-audit": {
       "get": {
         "operationId": "getServerAlertStormAndWebhookDeliveryHygieneAudit",
@@ -36020,6 +36097,83 @@
         ]
       }
     },
+    "/api/v1/compliance/server-container-finding-critical-remediation-audit": {
+      "get": {
+        "operationId": "getServerContainerFindingCriticalRemediationAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Container workload open Critical/High findings & missing remediation audit (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/server-contract-renewal-owner-and-tbm-audit": {
       "get": {
         "operationId": "getServerContractRenewalOwnerAndTbmAudit",
@@ -36169,6 +36323,83 @@
           }
         ],
         "summary": "CISA KEV due-date & open critical CVE patch SLA auditor (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/server-dr-exercise-rto-rpo-sla-and-evidence-audit": {
+      "get": {
+        "operationId": "getServerDrExerciseRtoRpoSlaAndEvidenceAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "DR exercise RTO/RPO SLA breach & missing SHA-256 evidence digest audit (JSON or Markdown)",
         "tags": [
           "Compliance"
         ]
@@ -36713,6 +36944,83 @@
         ]
       }
     },
+    "/api/v1/compliance/server-patch-job-failure-and-change-link-audit": {
+      "get": {
+        "operationId": "getServerPatchJobFailureAndChangeLinkAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Server patch_jobs failure exit_code & missing CAB change_id audit (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/server-patch-window-maintenance-hygiene-audit": {
       "get": {
         "operationId": "getServerPatchWindowMaintenanceHygieneAudit",
@@ -37102,6 +37410,83 @@
           }
         ],
         "summary": "Unified 5-pillar CISO/ISSO server & infrastructure audit readiness bundle (Fleet, PKI/TLS, Containers 800-190, Zero Trust Identity, CP-9 Backups)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/server-sbom-osv-kev-and-high-epss-audit": {
+      "get": {
+        "operationId": "getServerSbomOsvKevAndHighEpssAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "SBOM OSV package CISA KEV hits & high-EPSS (>=0.5) exposure audit (JSON or Markdown)",
         "tags": [
           "Compliance"
         ]
@@ -44729,6 +45114,74 @@
           }
         ],
         "summary": "DCAA timekeeping, labor distribution, floor-check & uncompensated overtime (FAR 52.237-10) compliance auditor (JSON or Markdown)",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
+    "/api/v1/contracts/dora-ict-tlpt-register-audit": {
+      "get": {
+        "description": "Audits k_dora_ict_tp_arrangements of EU and global financial entity ICT third-party arrangements against the EU DORA (Regulation 2022/2554) Digital Operational Resilience Act, including the Art. 28(3) Register of Information in EBA ITS format, Art. 30 mandatory audit, termination, subcontracting and SLA clauses for arrangements supporting critical or important functions, Art. 28(8) exit strategy testing, Art. 26 threat-led penetration testing on a 3-year cadence, Art. 19 initial major ICT incident notification, Art. 28(2) subcontractor chain mapping, Art. 29 ICT concentration risk and ICT continuity RTO targets; stores only regulation and crosswalk identifiers, with no licensed text; flags an incomplete Register of Information, a CIF arrangement without signed Art. 30 clauses, a CIF exit strategy test missing or older than 365 days, a required TLPT missing or older than 1095 days, an Art. 19 notification SLA above 4 hours, an unmapped CIF subcontractor chain, an RTO above target, critical concentration risk on a CIF arrangement, an expired contract review and a contract review due within 45 days; returns per-arrangement score (starting at 100), pass/warn/fail status, findings, days to contract review, days since exit strategy test and days since TLPT, summary rollups and crosswalk identifiers (?entity_sector=credit_institution|payment_institution|insurance_undertaking|investment_firm|crypto_asset_sp|ctp_ict_provider&status=pass|warn|fail&supports_cif=true|false&designated_ctpp=true|false&concentration_risk_tier=low|moderate|high|critical&q=&format=md).",
+        "operationId": "getDoraIctTlptRegisterAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "EU DORA (Regulation 2022/2554) Digital Operational Resilience Act ICT Third-Party Register of Information (RoI), TLPT & Major ICT Incident Readiness auditor (JSON or Markdown)",
         "tags": [
           "Contracts"
         ]
@@ -90883,6 +91336,113 @@
         ]
       }
     },
+    "/api/v1/network/net-device-firmware-psirt-secureboot/audit": {
+      "post": {
+        "description": "Evaluates network appliance firmware lifecycle, PSIRT KEV SLA and boot integrity against CISA BOD 22-01 and NIST SI-2/SI-7.",
+        "operationId": "auditNetDeviceFirmwarePsirtSecureboot",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "device_fleet_group": {
+                      "description": "Enterprise firewall, router or core switch firmware fleet cohort",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "Identified network OS firmware PSIRT, KEV SLA & Secure-Boot findings",
+                      "type": "string"
+                    },
+                    "firmware_tamper_kev_alerts_siem": {
+                      "description": "Boot-integrity warnings, unsigned image loads & PSIRT KEV hits alert SIEM",
+                      "type": "boolean"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "kev_cvss9_patched_within_72h": {
+                      "description": "CISA KEV and CVSS >=9.0 edge-appliance PSIRT advisories patched within 72 hours",
+                      "type": "boolean"
+                    },
+                    "nightly_encrypted_config_backups": {
+                      "description": "Automated nightly encrypted off-box config backups with quarterly restore drills",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "secure_boot_signed_image_verified": {
+                      "description": "Hardware Secure Boot / TPM verifies cryptographic OS image signatures on boot",
+                      "type": "boolean"
+                    },
+                    "vendor_os_family": {
+                      "description": "Vendor OS (PAN-OS 11.1, FortiOS 7.4, IOS-XE 17.18, Junos, F5 TMOS)",
+                      "type": "string"
+                    },
+                    "zero_eol_eos_perimeter_gear": {
+                      "description": "Zero End-of-Life / End-of-Security-Support firmware running on perimeter gear",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit multi-vendor firewall/router/switch fleets for zero EOL perimeter gear, <=72h CISA KEV/CVSS>=9 patching, hardware Secure Boot & nightly config backups",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/net-dlp-icap-smtp-egress-exfil/audit": {
       "post": {
         "description": "Evaluates enterprise network DLP egress exfiltration defenses against NIST SP 800-53 SC-7(10)/AC-4, PCI-DSS v4.0 and HIPAA.",
@@ -91389,6 +91949,113 @@
           }
         ],
         "summary": "Audit NetFlow v9, IPFIX & sFlow fabrics for full N-S/E-W coverage, forensic sampling fidelity, isolated/TLS export & 90-day IR retention",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/netflow-ipfix-vpc-flow-visibility/audit": {
+      "post": {
+        "description": "Evaluates enterprise network flow-telemetry visibility and retention against NIST SP 800-53 AU-12/SI-4 and OMB M-21-31.",
+        "operationId": "auditNetflowIpfixVpcFlowVisibility",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "beacon_lateral_scan_baselines": {
+                      "description": "Automated behavioral baselines detect C2 beaconing, port-scans & exfil spikes",
+                      "type": "boolean"
+                    },
+                    "collector_drops_alerted_siem": {
+                      "description": "Exporter silence, UDP buffer drops and collector outages alert NOC/SOC via SIEM",
+                      "type": "boolean"
+                    },
+                    "collector_platform": {
+                      "description": "Flow Collector Stack (Kentik, Cisco SNA, Plixer Scrutinizer, VPC Flow Logs)",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "Identified NetFlow / IPFIX / VPC Flow-Log visibility & retention findings",
+                      "type": "string"
+                    },
+                    "flow_telemetry_domain": {
+                      "description": "Enterprise NetFlow / IPFIX / VPC Flow-Log telemetry domain",
+                      "type": "string"
+                    },
+                    "forensic_retention_90d_plus": {
+                      "description": "Flow records retained >=90 days in immutable/searchable storage for IR reconstruction",
+                      "type": "boolean"
+                    },
+                    "full_ns_ew_cloud_coverage": {
+                      "description": "100% of perimeter firewalls, DC cores, WAN edges & cloud VPCs export flow records",
+                      "type": "boolean"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "isolated_auth_collector_transport": {
+                      "description": "Flow export traverses dedicated telemetry VLAN/TLS collector (no untrusted spoofing)",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit NetFlow/IPFIX/VPC Flow-Log fabrics for 100% NS+EW+cloud coverage, isolated transport, >=90d forensic retention & C2-beacon baselines",
         "tags": [
           "Firewall"
         ]
@@ -93714,6 +94381,113 @@
           }
         ],
         "summary": "Audit PCI-DSS CDE and payment HSM enclaves for stateful isolation, zero direct internet, switch mTLS & OOB HSM admin",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/pci-cde-pos-network-segmentation/audit": {
+      "post": {
+        "description": "Evaluates PCI-DSS v4.0 Requirement 1 and 11.4.5 Cardholder Data Environment segmentation and monitoring posture.",
+        "operationId": "auditPciCdePosNetworkSegmentation",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "cde_boundary_drops_siem": {
+                      "description": "All CDE firewall denies, rule edits and rogue-AP detections alert SOC via SIEM",
+                      "type": "boolean"
+                    },
+                    "cde_enclave_site": {
+                      "description": "Enterprise PCI-DSS CDE enclave or retail POS store cohort",
+                      "type": "string"
+                    },
+                    "cde_fw_stack": {
+                      "description": "CDE Firewall Stack (FortiGate Retail SD-WAN, PAN-OS CDE Vsys, Meraki MX)",
+                      "type": "string"
+                    },
+                    "default_deny_cde_isolated": {
+                      "description": "Stateful default-deny firewall strictly isolates CDE/POS VLANs from corp & guest",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified PCI-DSS v4.0 CDE / POS network segmentation findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "pos_egress_processor_only": {
+                      "description": "POS terminals have zero general internet access (allowlisted payment gateway IPs only)",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "semiannual_seg_pentest_passed": {
+                      "description": "Independent PCI-DSS Req 11.4.5 segmentation-bypass test passed within 6 months",
+                      "type": "boolean"
+                    },
+                    "wireless_cde_fw_and_wips": {
+                      "description": "Strict firewall mediates any wireless-to-CDE path and WIPS suppresses rogue APs",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit PCI-DSS v4.0 CDE & retail POS enclaves for default-deny isolation, semi-annual Req 11.4.5 pentesting, processor-only egress & WIPS rogue-AP guard",
         "tags": [
           "Firewall"
         ]
@@ -103390,6 +104164,113 @@
           }
         ],
         "summary": "Audit firewall/ADC TLS certificate revocation (OCSP stapling, CRL & CA pinning) against NIST SP 800-52r2",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/tunnel-gre-ipip-vxlan-antispoof/audit": {
+      "post": {
+        "description": "Evaluates tunnel encapsulation anti-spoofing and encryption controls against RFC 2827 (BCP 38), CERT VU#636397 and NIST SC-7.",
+        "operationId": "auditTunnelGreIpipVxlanAntispoof",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "encap_spoof_probes_siem": {
+                      "description": "Unauthorized GRE/IPIP/VXLAN injection attempts and tunnel flaps stream to SIEM",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified GRE / IPIP / VXLAN tunnel anti-spoofing & encryption findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "mtu_mss_clamping_validated": {
+                      "description": "Overlay interfaces enforce proper Path-MTU / TCP MSS clamping (no silent blackhole drops)",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "router_fw_platform": {
+                      "description": "Platform (PAN-OS Edge, Cisco IOS-XE DMVPN, Arista VTEP, VyOS)",
+                      "type": "string"
+                    },
+                    "strict_peer_allowlist_urpf": {
+                      "description": "Tunnel interfaces enforce explicit peer-IP allowlists and inner-packet uRPF anti-spoofing",
+                      "type": "boolean"
+                    },
+                    "tunnel_edge_boundary": {
+                      "description": "Enterprise internet edge or WAN overlay tunnel boundary",
+                      "type": "string"
+                    },
+                    "unauth_ext_encap_blocked": {
+                      "description": "Edge ACLs block unauthenticated external GRE (47), IPIP (4), 6in4 (41) & VXLAN (4789)",
+                      "type": "boolean"
+                    },
+                    "wan_overlays_ipsec_wrapped": {
+                      "description": "All WAN GRE/DMVPN/GENEVE/VXLAN overlays wrapped inside IPsec IKEv2 ESP encryption",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit edge routers/firewalls for blocking unauthenticated external GRE/IPIP/6in4/VXLAN injection, IPsec overlay wrapping, uRPF & MTU/MSS clamping",
         "tags": [
           "Firewall"
         ]

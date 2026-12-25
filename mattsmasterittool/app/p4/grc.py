@@ -2650,6 +2650,11 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("server_session_hijack_and_stale_admin_audit", "Admin Session Fingerprinting & Locked-Session Hygiene", "NIST AC-12 / Session Security", "/api/v1/compliance/server-session-hijack-and-stale-admin-audit", lambda: audit_server_session_hijack_and_stale_admin_audit()),
         ("server_backup_run_failure_and_detail_audit", "Server Backup Job Run Failure & Diagnostic Integrity", "NIST CP-9 / ISO 22301 Backup Assurance", "/api/v1/compliance/server-backup-run-failure-and-detail-audit", lambda: audit_server_backup_run_failure_and_detail_audit()),
         ("server_fim_critical_unreviewed_drift_audit", "Critical File Integrity Monitoring (FIM) Unreviewed Drift", "PCI-DSS Req 11.5 / NIST SI-7 FIM", "/api/v1/compliance/server-fim-critical-unreviewed-drift-audit", lambda: audit_server_fim_critical_unreviewed_drift_audit()),
+        ("server_agent_fleet_enrollment_and_key_rotation_audit", "Agent Fleet Pending Key Rotation, CMDB Link & Heartbeat", "NIST IA-5 / CM-8 Endpoint Governance", "/api/v1/compliance/server-agent-fleet-enrollment-and-key-rotation-audit", lambda: audit_server_agent_fleet_enrollment_and_key_rotation_audit()),
+        ("server_patch_job_failure_and_change_link_audit", "Server Patch Job Failures & Untracked Change Governance", "NIST SI-2 / CM-3 Patch Management", "/api/v1/compliance/server-patch-job-failure-and-change-link-audit", lambda: audit_server_patch_job_failure_and_change_link_audit()),
+        ("server_sbom_osv_kev_and_high_epss_audit", "SBOM OSV KEV Hits & High-EPSS Package Exposure", "EO 14028 SBOM / CISA KEV / EPSS", "/api/v1/compliance/server-sbom-osv-kev-and-high-epss-audit", lambda: audit_server_sbom_osv_kev_and_high_epss_audit()),
+        ("server_container_finding_critical_remediation_audit", "Container Workload Critical/High Findings & Remediation", "CIS Container / NIST SP 800-190", "/api/v1/compliance/server-container-finding-critical-remediation-audit", lambda: audit_server_container_finding_critical_remediation_audit()),
+        ("server_dr_exercise_rto_rpo_sla_and_evidence_audit", "DR Exercise RTO/RPO SLA Breaches & Evidence Integrity", "NIST CP-4 / ISO 22301 DR Testing", "/api/v1/compliance/server-dr-exercise-rto-rpo-sla-and-evidence-audit", lambda: audit_server_dr_exercise_rto_rpo_sla_and_evidence_audit()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -8471,4 +8476,285 @@ def api_server_fim_critical_unreviewed_drift_audit(request: Request, format: str
     data = audit_server_fim_critical_unreviewed_drift_audit()
     if format.lower() in ("md", "markdown"):
         return PlainTextResponse(_render_core_ops_md("Critical FIM Unreviewed Drift Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_agent_fleet_enrollment_and_key_rotation_audit() -> dict:
+    """Audit active agents for pending key rotations, unlinked CMDB asset_id, and missing heartbeat/version."""
+    from ..db import q as _q
+    findings = []
+    agents = _q("SELECT id, asset_id, hostname, version, rotate_pending, last_seen, revoked FROM agents")
+
+    pending_rot = 0
+    unlinked = 0
+    no_heartbeat = 0
+    for a in agents:
+        if int(a["revoked"] or 0) == 1:
+            continue
+        if int(a["rotate_pending"] or 0) == 1:
+            pending_rot += 1
+            findings.append({
+                "severity": "high",
+                "code": "AGENT_KEY_ROTATION_PENDING",
+                "resource": f"agent:{a['hostname'] or a['id']}",
+                "detail": f"Active agent '{a['hostname']}' has an unfinished key rotation pending.",
+            })
+        if not a["asset_id"]:
+            unlinked += 1
+            findings.append({
+                "severity": "medium",
+                "code": "AGENT_UNLINKED_FROM_CMDB_ASSET",
+                "resource": f"agent:{a['hostname'] or a['id']}",
+                "detail": f"Active agent '{a['hostname']}' has no linked CMDB asset_id.",
+            })
+        if not (a["last_seen"] or "").strip() or not (a["version"] or "").strip():
+            no_heartbeat += 1
+            findings.append({
+                "severity": "medium",
+                "code": "AGENT_MISSING_HEARTBEAT_OR_VERSION",
+                "resource": f"agent:{a['hostname'] or a['id']}",
+                "detail": f"Active agent '{a['hostname']}' lacks last_seen heartbeat or version string.",
+            })
+
+    ded = sum(18 if f["severity"] == "high" else 10 for f in findings)
+    score = max(0, 100 - ded)
+    return {
+        "pillar": "server_agent_fleet_enrollment_and_key_rotation_audit",
+        "score": score,
+        "status": "pass" if score >= 80 else ("warn" if score >= 60 else "fail"),
+        "summary": {
+            "agents_total": len(agents),
+            "pending_rot": pending_rot,
+            "unlinked": unlinked,
+            "no_heartbeat": no_heartbeat,
+            "findings_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+def audit_server_patch_job_failure_and_change_link_audit() -> dict:
+    """Audit patch_jobs for failed/non-zero exit_code executions and live patch jobs lacking a linked change_id."""
+    from ..db import q as _q
+    findings = []
+    jobs = _q("SELECT id, asset_id, kind, status, change_id, exit_code FROM patch_jobs")
+
+    failed_jobs = 0
+    no_change = 0
+    for j in jobs:
+        ec = j["exit_code"]
+        st = (j["status"] or "").strip().lower()
+        if st in ("fail", "failed", "error") or (ec is not None and int(ec) != 0):
+            failed_jobs += 1
+            findings.append({
+                "severity": "high",
+                "code": "PATCH_JOB_EXECUTION_FAILED",
+                "resource": f"patch_job:{j['id']}",
+                "detail": f"Patch job {j['id']} ({j['kind']}) on asset {j['asset_id']} failed (status={j['status']}, exit_code={ec}).",
+            })
+        if not j["change_id"]:
+            no_change += 1
+            findings.append({
+                "severity": "medium",
+                "code": "PATCH_JOB_MISSING_CHANGE_ID",
+                "resource": f"patch_job:{j['id']}",
+                "detail": f"Patch job {j['id']} ({j['kind']}) ran without a linked CAB change_id.",
+            })
+
+    ded = sum(18 if f["severity"] == "high" else 10 for f in findings)
+    score = max(0, 100 - ded)
+    return {
+        "pillar": "server_patch_job_failure_and_change_link_audit",
+        "score": score,
+        "status": "pass" if score >= 80 else ("warn" if score >= 60 else "fail"),
+        "summary": {
+            "patch_jobs_total": len(jobs),
+            "failed_jobs": failed_jobs,
+            "no_change": no_change,
+            "findings_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+def audit_server_sbom_osv_kev_and_high_epss_audit() -> dict:
+    """Audit sbom_osv_findings for CISA KEV package hits and high-EPSS (>=0.5) vulnerable packages."""
+    from ..db import q as _q
+    findings = []
+    rows = _q("SELECT id, asset_id, ecosystem, pkg_name, pkg_version, vuln_count, max_epss, kev_hits FROM sbom_osv_findings")
+
+    kev_pkgs = 0
+    high_epss_pkgs = 0
+    for r in rows:
+        if int(r["kev_hits"] or 0) > 0:
+            kev_pkgs += 1
+            findings.append({
+                "severity": "high",
+                "code": "SBOM_PACKAGE_CISA_KEV_HIT",
+                "resource": f"sbom_pkg:{r['pkg_name']}@{r['pkg_version']}",
+                "detail": f"Asset {r['asset_id']} package '{r['pkg_name']}' ({r['ecosystem']}) has {r['kev_hits']} CISA KEV hits.",
+            })
+        if float(r["max_epss"] or 0.0) >= 0.5:
+            high_epss_pkgs += 1
+            findings.append({
+                "severity": "high",
+                "code": "SBOM_PACKAGE_HIGH_EPSS_SCORE",
+                "resource": f"sbom_pkg:{r['pkg_name']}@{r['pkg_version']}",
+                "detail": f"Asset {r['asset_id']} package '{r['pkg_name']}' carries max_epss={float(r['max_epss']):.2f} (>=0.50).",
+            })
+
+    ded = sum(18 for _ in findings)
+    score = max(0, 100 - ded)
+    return {
+        "pillar": "server_sbom_osv_kev_and_high_epss_audit",
+        "score": score,
+        "status": "pass" if score >= 80 else ("warn" if score >= 60 else "fail"),
+        "summary": {
+            "sbom_rows_total": len(rows),
+            "kev_pkgs": kev_pkgs,
+            "high_epss_pkgs": high_epss_pkgs,
+            "findings_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+def audit_server_container_finding_critical_remediation_audit() -> dict:
+    """Audit container_findings for open Critical/High issues and open findings missing remediation guidance."""
+    from ..db import q as _q
+    findings = []
+    rows = _q("SELECT id, workload_id, rule_id, severity, title, remediation, status FROM container_findings")
+
+    open_high = 0
+    no_remed = 0
+    for r in rows:
+        if (r["status"] or "").strip().lower() in ("closed", "fixed", "resolved", "remediated", "suppressed"):
+            continue
+        if (r["severity"] or "").strip().lower() in ("critical", "high"):
+            open_high += 1
+            findings.append({
+                "severity": "high",
+                "code": "CONTAINER_OPEN_HIGH_SEVERITY_FINDING",
+                "resource": f"container_finding:{r['id']}",
+                "detail": f"Workload {r['workload_id']} has open {r['severity']} finding '{r['title']}' ({r['rule_id']}).",
+            })
+        if not (r["remediation"] or "").strip():
+            no_remed += 1
+            findings.append({
+                "severity": "medium",
+                "code": "CONTAINER_FINDING_MISSING_REMEDIATION",
+                "resource": f"container_finding:{r['id']}",
+                "detail": f"Open container finding {r['id']} ({r['rule_id']}) lacks remediation guidance.",
+            })
+
+    ded = sum(18 if f["severity"] == "high" else 10 for f in findings)
+    score = max(0, 100 - ded)
+    return {
+        "pillar": "server_container_finding_critical_remediation_audit",
+        "score": score,
+        "status": "pass" if score >= 80 else ("warn" if score >= 60 else "fail"),
+        "summary": {
+            "container_findings_total": len(rows),
+            "open_high": open_high,
+            "no_remed": no_remed,
+            "findings_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+def audit_server_dr_exercise_rto_rpo_sla_and_evidence_audit() -> dict:
+    """Audit dr_exercises for breached RTO/RPO SLA outcomes and missing SHA-256 evidence digests."""
+    from ..db import q as _q
+    findings = []
+    rows = _q("SELECT id, target_id, exercise_type, actual_rto_minutes, actual_rpo_minutes, sla_status, outcome, evidence_sha256 FROM dr_exercises")
+
+    sla_breaches = 0
+    missing_digest = 0
+    for r in rows:
+        if (r["sla_status"] or "").strip().lower() in ("breach", "breached", "fail", "failed") or (r["outcome"] or "").strip().lower() in ("fail", "failed"):
+            sla_breaches += 1
+            findings.append({
+                "severity": "high",
+                "code": "DR_EXERCISE_SLA_OR_OUTCOME_FAILED",
+                "resource": f"dr_exercise:{r['id']}",
+                "detail": f"DR exercise {r['id']} ({r['exercise_type']}) failed SLA/outcome (RTO={r['actual_rto_minutes']}m, RPO={r['actual_rpo_minutes']}m).",
+            })
+        if not (r["evidence_sha256"] or "").strip():
+            missing_digest += 1
+            findings.append({
+                "severity": "medium",
+                "code": "DR_EXERCISE_MISSING_EVIDENCE_SHA256",
+                "resource": f"dr_exercise:{r['id']}",
+                "detail": f"DR exercise {r['id']} ({r['exercise_type']}) has no cryptographic evidence_sha256 digest.",
+            })
+
+    ded = sum(18 if f["severity"] == "high" else 10 for f in findings)
+    score = max(0, 100 - ded)
+    return {
+        "pillar": "server_dr_exercise_rto_rpo_sla_and_evidence_audit",
+        "score": score,
+        "status": "pass" if score >= 80 else ("warn" if score >= 60 else "fail"),
+        "summary": {
+            "dr_exercises_total": len(rows),
+            "sla_breaches": sla_breaches,
+            "missing_digest": missing_digest,
+            "findings_count": len(findings),
+        },
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-agent-fleet-enrollment-and-key-rotation-audit")
+def api_server_agent_fleet_enrollment_and_key_rotation_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_agent_fleet_enrollment_and_key_rotation_audit()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Agent Fleet Key Rotation & Enrollment Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+@router.get("/api/v1/compliance/server-patch-job-failure-and-change-link-audit")
+def api_server_patch_job_failure_and_change_link_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_patch_job_failure_and_change_link_audit()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Server Patch Job Failure & Change-Link Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+@router.get("/api/v1/compliance/server-sbom-osv-kev-and-high-epss-audit")
+def api_server_sbom_osv_kev_and_high_epss_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_sbom_osv_kev_and_high_epss_audit()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("SBOM OSV KEV & High-EPSS Package Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+@router.get("/api/v1/compliance/server-container-finding-critical-remediation-audit")
+def api_server_container_finding_critical_remediation_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_container_finding_critical_remediation_audit()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("Container Workload Critical/High Findings Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+@router.get("/api/v1/compliance/server-dr-exercise-rto-rpo-sla-and-evidence-audit")
+def api_server_dr_exercise_rto_rpo_sla_and_evidence_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_dr_exercise_rto_rpo_sla_and_evidence_audit()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_ops_md("DR Exercise RTO/RPO SLA & Evidence Integrity Audit", data), media_type="text/markdown")
     return JSONResponse(data)
