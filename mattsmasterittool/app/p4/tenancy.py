@@ -1150,3 +1150,223 @@ def ensure_default_org():
 def tick():
     ensure_default_org()
 JINJA = {}
+
+
+def audit_tenancy_rbac_isolation(
+    max_platform_admins: int = 3,
+    max_admin_ratio_pct: int = 50,
+) -> dict:
+    """NIST SP 800-53 AC-2/AC-4/AC-6 & SOC 2 CC6.1/CC6.3 Multi-Tenant Isolation, RBAC Role-Sprawl & API Client Governance Auditor."""
+    from datetime import datetime, timezone
+
+    now_iso = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    max_platform_admins = max(1, min(int(max_platform_admins or 3), 50))
+    max_admin_ratio_pct = max(10, min(int(max_admin_ratio_pct or 50), 100))
+
+    def _safe_rows(sql: str) -> list:
+        try:
+            return q(sql) or []
+        except Exception:
+            return []
+
+    orgs = _safe_rows("SELECT id, name, parent_id FROM orgs ORDER BY id")
+    members = _safe_rows("SELECT username, org_id, role FROM org_members")
+    clients = _safe_rows("SELECT id, org_id, name, client_id, scopes FROM api_clients ORDER BY id")
+    users = _safe_rows("SELECT id, username, COALESCE(platform_admin, 0) AS platform_admin FROM users ORDER BY id")
+
+    findings: list[dict] = []
+    penalty = 0
+
+    def _add(severity: str, control: str, code: str, resource: str, detail: str, remediation: str):
+        nonlocal penalty
+        weights = {"critical": 15, "high": 10, "medium": 5, "low": 2}
+        penalty += weights.get(severity, 2)
+        findings.append(
+            {
+                "severity": severity,
+                "control": control,
+                "code": code,
+                "resource": resource,
+                "detail": detail,
+                "remediation": remediation,
+            }
+        )
+
+    # 1. Platform Admin Sprawl & Unscoped Users (AC-2 / AC-6(1))
+    member_users = {str(m.get("username") or "").lower() for m in members}
+    platform_admins = [u for u in users if int(u.get("platform_admin") or 0) == 1]
+    if len(platform_admins) > max_platform_admins:
+        _add(
+            "high",
+            "AC-6(1) / SOC 2 CC6.1",
+            "TENANCY_EXCESSIVE_PLATFORM_ADMINS",
+            f"platform_admins:{len(platform_admins)}",
+            f"{len(platform_admins)} users hold global platform_admin privileges (max recommended {max_platform_admins}).",
+            "Demote routine operators to scoped per-tenant roles and reserve platform_admin for break-glass owners.",
+        )
+
+    unscoped_users = 0
+    for u in users:
+        uname = str(u.get("username") or "")
+        if int(u.get("platform_admin") or 0) == 1:
+            continue
+        if uname.lower() not in member_users:
+            unscoped_users += 1
+            _add(
+                "medium",
+                "AC-2 / AC-4",
+                "TENANCY_UNSCOPED_USER",
+                f"user:{uname}",
+                f"User '{uname}' has no tenant org_members assignment and is fail-closed with empty scope.",
+                "Assign user to their authorized tenant organization or deactivate unused account.",
+            )
+
+    # 2. Organization Membership & Tenant-Admin Ratio (AC-6 / AC-4)
+    members_by_org: dict[int, list] = {}
+    for m in members:
+        members_by_org.setdefault(int(m["org_id"]), []).append(m)
+
+    orphan_orgs = 0
+    admin_heavy_orgs = 0
+    for o in orgs:
+        oid = int(o["id"])
+        oname = str(o.get("name") or f"org-{oid}")
+        om = members_by_org.get(oid, [])
+        if not om:
+            orphan_orgs += 1
+            _add(
+                "low",
+                "AC-2 / CM-8",
+                "TENANCY_ORPHAN_ORG_NO_MEMBERS",
+                f"org-{oid}:{oname}",
+                f"Tenant organization '{oname}' has zero assigned members.",
+                "Assign an organization owner or archive decommissioned tenant.",
+            )
+        elif len(om) >= 3:
+            admins = sum(
+                1 for x in om if str(x.get("role") or "").strip().lower() in ("tenant_admin", "admin")
+            )
+            ratio = (admins / float(len(om))) * 100.0
+            if ratio > max_admin_ratio_pct:
+                admin_heavy_orgs += 1
+                _add(
+                    "high",
+                    "AC-6 / SOC 2 CC6.3",
+                    "TENANCY_EXCESSIVE_TENANT_ADMINS",
+                    f"org-{oid}:{oname}",
+                    f"Tenant '{oname}' has {admins}/{len(om)} ({round(ratio, 1)}%) members as tenant_admin (max {max_admin_ratio_pct}%).",
+                    "Apply least privilege by moving non-admin staff to operator or readonly tenant roles.",
+                )
+
+    # 3. API Client Tenant Isolation & Least-Privilege Scopes (AC-4 / AC-6 / OWASP API5)
+    unscoped_clients = 0
+    wildcard_clients = 0
+    for cl in clients:
+        clabel = f"client:{cl.get('client_id') or cl['id']}"
+        if not cl.get("org_id"):
+            unscoped_clients += 1
+            _add(
+                "high",
+                "AC-4 / SOC 2 CC6.1",
+                "TENANCY_CLIENT_UNSCOPED_ORG",
+                clabel,
+                f"API client '{cl.get('name')}' ({cl.get('client_id')}) is not bound to a specific tenant org_id.",
+                "Bind every integration API client to its dedicated tenant org_id.",
+            )
+        sp = {p.strip().lower() for p in str(cl.get("scopes") or "").replace(",", " ").split() if p.strip()}
+        if "*" in sp or "all" in sp or "admin:*" in sp:
+            wildcard_clients += 1
+            _add(
+                "high",
+                "AC-6 / OWASP API5",
+                "TENANCY_CLIENT_WILDCARD_SCOPE",
+                clabel,
+                f"API client '{cl.get('name')}' holds wildcard scope ('{cl.get('scopes')}').",
+                "Restrict API client to explicit read/write scopes required by its workflow.",
+            )
+
+    score = max(0, min(100, 100 - penalty))
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    sev_counts = {
+        s: sum(1 for f in findings if f["severity"] == s)
+        for s in ("critical", "high", "medium", "low")
+    }
+
+    return {
+        "audited_at": now_iso,
+        "frameworks": [
+            "NIST SP 800-53 AC-2 / AC-4 / AC-6 / AC-6(1)",
+            "SOC 2 CC6.1 & CC6.3 (Multi-Tenant Logical Access)",
+            "OWASP API Security Top 10 (API5)",
+        ],
+        "thresholds": {
+            "max_platform_admins": max_platform_admins,
+            "max_admin_ratio_pct": max_admin_ratio_pct,
+        },
+        "summary": {
+            "score": score,
+            "grade": grade,
+            "orgs_total": len(orgs),
+            "orphan_orgs": orphan_orgs,
+            "admin_heavy_orgs": admin_heavy_orgs,
+            "users_total": len(users),
+            "platform_admins_total": len(platform_admins),
+            "unscoped_users": unscoped_users,
+            "api_clients_total": len(clients),
+            "unscoped_clients": unscoped_clients,
+            "wildcard_clients": wildcard_clients,
+            "findings_total": len(findings),
+            "severity_counts": sev_counts,
+        },
+        "findings": findings,
+    }
+
+
+def _tenancy_rbac_isolation_markdown(report: dict) -> str:
+    s = report["summary"]
+    lines = [
+        "# Multi-Tenant Isolation, RBAC Role-Sprawl & API Client Audit",
+        "",
+        f"- **Audited At:** {report['audited_at']}",
+        f"- **Score:** {s['score']}/100 (Grade {s['grade']})",
+        f"- **Organizations:** {s['orgs_total']} total ({s['orphan_orgs']} orphan, {s['admin_heavy_orgs']} admin-heavy)",
+        f"- **Users & Privileges:** {s['users_total']} total ({s['platform_admins_total']} platform_admin, {s['unscoped_users']} unscoped)",
+        f"- **API Clients:** {s['api_clients_total']} total ({s['unscoped_clients']} missing org_id, {s['wildcard_clients']} wildcard scope)",
+        f"- **Findings:** {s['findings_total']} total (critical: {s['severity_counts']['critical']}, high: {s['severity_counts']['high']}, medium: {s['severity_counts']['medium']}, low: {s['severity_counts']['low']})",
+        "",
+        "## Findings",
+        "",
+        "| Severity | Control | Code | Resource | Detail |",
+        "|---|---|---|---|---|",
+    ]
+    for f in report["findings"]:
+        lines.append(f"| {f['severity']} | {f['control']} | {f['code']} | {f['resource']} | {f['detail']} |")
+    if not report["findings"]:
+        lines.append("| clean | AC-4/AC-6 | CLEAN | tenancy | Zero multi-tenant isolation, RBAC sprawl, or API client governance findings |")
+    return chr(10).join(lines) + chr(10)
+
+
+@router.get("/api/v1/compliance/tenancy-rbac-isolation-audit")
+def api_tenancy_rbac_isolation_audit(
+    request: Request,
+    max_platform_admins: int = 3,
+    max_admin_ratio_pct: int = 50,
+    format: str = "json",
+):
+    from fastapi.responses import PlainTextResponse
+    from . import apiq
+
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        u = user(request)
+        require(u, "Admin", "ISSO", "Auditor", "Server", "Network")
+
+    report = audit_tenancy_rbac_isolation(
+        max_platform_admins=max_platform_admins,
+        max_admin_ratio_pct=max_admin_ratio_pct,
+    )
+    if str(format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_tenancy_rbac_isolation_markdown(report), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(report)

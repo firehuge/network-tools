@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 2.7.0-beta.1 (2026-12-25)
+- Added Firewall Rule Hit-Count, Recertification & Stale-Policy Decommission Auditor (`POST /api/v1/network/rule-decommission/audit` & `.md`, PCI-DSS 4.0 Req 1.2.7 / NIST CM-7).
+- Added NTP, NTS & Network Time-Synchronization Security Auditor (`POST /api/v1/network/ntp-time-security/audit` & `.md`, NIST AU-8 / RFC 8915).
+- Added DCAA Timekeeping, Labor Distribution, Floor-Check & Uncompensated Overtime (FAR 52.237-10) Compliance Auditor (`GET /api/v1/contracts/dcaa-timekeeping-audit`, JSON & Markdown).
+
 ## 2.6.0-beta.1 (2026-12-25)
 - Added Cloud Direct Connect, ExpressRoute, Interconnect & MPLS WAN Peering Security Auditor (`POST /api/v1/network/wan-cloud-interconnect/audit` & `.md`, NIST SC-7/SC-8 & CISA TIC 3.0).
 - Added NIST SC-12/SC-17 & CA/B Forum 47-Day TLS ACR Certificate Automation Readiness Auditor (`GET /api/v1/sbom/acr-cert-automation-audit`, JSON & Markdown).
