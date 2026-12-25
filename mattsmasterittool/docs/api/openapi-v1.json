@@ -74685,6 +74685,101 @@
         ]
       }
     },
+    "/api/v1/sbom/supply-chain-provenance-audit": {
+      "get": {
+        "operationId": "auditSbomSupplyChainProvenance",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "stale_days",
+            "required": false,
+            "schema": {
+              "default": 90,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_openssf_score",
+            "required": false,
+            "schema": {
+              "default": 5.0,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Software Supply-Chain SBOM Provenance, NTIA PURL Completeness, Copyleft License Risk, OpenSSF Scorecard & OSV Findings (EO 14028, NIST 800-161 SR-3)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/sbom/vendor-scrm-audit": {
       "get": {
         "operationId": "auditVendorScrm800161",

@@ -1383,7 +1383,7 @@ def api_identity_zero_trust_audit(request: Request, max_token_days: int = 90, fo
 
 def build_server_readiness_bundle() -> dict:
     """Unified CISO/ISSO Server & Infrastructure Audit Readiness Bundle aggregating Fleet Drift, PKI/TLS, Container NIST 800-190, Zero Trust Identity, and CP-9 Backup Verification."""
-    from . import sbom as _sbom
+    from . import sbom as _sbom, tenancy as _tenancy
 
     now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     fleet = _sbom.compute_fleet_drift_audit()
@@ -2388,11 +2388,12 @@ def _extract_pillar_metrics(raw: dict) -> tuple[int, list[dict]]:
 
 
 def audit_enterprise_server_posture(top_n: int = 15) -> dict:
-    """Unified 23-Pillar Enterprise Server & Compliance Executive Posture Scorecard
+    """Unified 24-Pillar Enterprise Server & Compliance Executive Posture Scorecard
     aggregating Fleet Drift, PKI/TLS, Containers 800-190, Zero Trust Identity,
     Change Control, Incident/Vuln SLA, Vendor SCRM, Audit-Log Retention,
     Cryptographic Posture, DR RTO/RPO, OS Hardening Baseline, and Access Review/Policy/CAPA."""
     from . import sbom as _sbom
+    from . import tenancy as _tenancy
 
     limit_n = max(5, min(int(top_n or 15), 50))
     now_dt = datetime.now(timezone.utc)
@@ -2421,6 +2422,7 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("cloud_posture_evidence", "Multi-Cloud Posture (CSPM) & Evidence Vault", "CA-7 / CM-8 / AU-9", "/api/v1/sbom/cloud-posture-evidence-audit", lambda: _sbom.audit_cloud_posture_evidence()),
         ("acr_cert_automation", "ACR Cert Automation & CT Shadow-Certs", "SC-12 / SC-17 / CA/B 47d", "/api/v1/sbom/acr-cert-automation-audit", lambda: _sbom.audit_acr_cert_automation()),
         ("vuln_scan_hostkey", "Vuln-Scan KEV/EPSS & SSH Host-Key Hygiene", "RA-5 / SI-2 / BOD 22-01", "/api/v1/compliance/vuln-scan-hostkey-audit", lambda: audit_vuln_scan_hostkey()),
+        ("tenancy_rbac_isolation", "Multi-Tenant Isolation, RBAC & API Clients", "AC-2 / AC-4 / AC-6", "/api/v1/compliance/tenancy-rbac-isolation-audit", lambda: _tenancy.audit_tenancy_rbac_isolation()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -2501,7 +2503,7 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
 def _enterprise_server_posture_markdown(report: dict) -> str:
     s = report["summary"]
     lines = [
-        "# 23-Pillar Enterprise Server & Compliance Executive Posture Scorecard",
+        "# 24-Pillar Enterprise Server & Compliance Executive Posture Scorecard",
         "",
         f"- **Audited At:** {report['audited_at']}",
         f"- **Overall Enterprise Score:** {s['overall_score']}/100 (Grade {s['overall_grade']})",

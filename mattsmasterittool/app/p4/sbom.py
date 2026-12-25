@@ -4434,3 +4434,233 @@ def api_acr_cert_automation_audit(
     if str(format or "").lower() in ("md", "markdown"):
         return PlainTextResponse(_acr_cert_automation_markdown(report), media_type="text/markdown; charset=utf-8")
     return JSONResponse(report)
+
+
+def audit_sbom_supply_chain_provenance(
+    stale_days: int = 90,
+    min_openssf_score: float = 5.0,
+) -> dict:
+    """EO 14028 / NTIA Minimum Elements / NIST SP 800-161 Software Supply-Chain SBOM Provenance, License Risk & OpenSSF Scorecard Auditor."""
+    from datetime import datetime, timezone
+
+    now_dt = datetime.now(timezone.utc)
+    now_iso = now_dt.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    stale_days = max(1, min(int(stale_days or 90), 3650))
+    min_openssf_score = max(0.0, min(float(min_openssf_score if min_openssf_score is not None else 5.0), 10.0))
+
+    def _safe_rows(sql: str) -> list:
+        try:
+            return q(sql) or []
+        except Exception:
+            return []
+
+    def _parse_iso(ts: str):
+        if not ts:
+            return None
+        s = str(ts).strip().replace("Z", "+00:00")
+        for fmt in (None, "%Y-%m-%d %H:%M:%S", "%Y-%m-%d"):
+            try:
+                d = datetime.fromisoformat(s) if fmt is None else datetime.strptime(s[:19], fmt)
+                return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+            except Exception:
+                continue
+        return None
+
+    docs = _safe_rows("SELECT id, product, version, fmt, uploaded FROM sbom_docs ORDER BY id")
+    comps = _safe_rows("SELECT doc_id, name, version, purl, ecosystem, license FROM sbom_comps")
+    osv = _safe_rows("SELECT id, asset_id, ecosystem, pkg_name, pkg_version, vuln_count, scanned_at FROM sbom_osv_findings WHERE vuln_count > 0 ORDER BY vuln_count DESC")
+    openssf = _safe_rows("SELECT id, repo, score, grade, scorecard_date FROM sbom_openssf_scores ORDER BY score ASC")
+
+    findings: list[dict] = []
+    penalty = 0
+
+    def _add(severity: str, control: str, code: str, resource: str, detail: str, remediation: str):
+        nonlocal penalty
+        weights = {"critical": 15, "high": 10, "medium": 5, "low": 2}
+        penalty += weights.get(severity, 2)
+        findings.append(
+            {
+                "severity": severity,
+                "control": control,
+                "code": code,
+                "resource": resource,
+                "detail": detail,
+                "remediation": remediation,
+            }
+        )
+
+    # 1. Stale SBOM Inventory (EO 14028 / NTIA)
+    stale_docs = 0
+    for d in docs:
+        dt_up = _parse_iso(d.get("uploaded") or "")
+        age = (now_dt - dt_up).days if dt_up else None
+        if age is None or age > stale_days:
+            stale_docs += 1
+            _add(
+                "medium",
+                "EO 14028 / NIST SR-3",
+                "SBOM_DOC_STALE",
+                f"sbom-{d['id']}:{d.get('product') or 'product'}",
+                f"SBOM '{d.get('product')}' ({d.get('version') or 'unversioned'}) is stale ({age if age is not None else 'unknown'}d old; threshold {stale_days}d).",
+                "Regenerate and ingest fresh CycloneDX or SPDX SBOM from CI/CD build pipeline.",
+            )
+
+    # 2. NTIA Minimum Elements (PURL + Version) & License Risk (Copyleft / Unknown)
+    missing_purl = 0
+    copyleft_comps = 0
+    unknown_lic = 0
+    copyleft_tokens = ("agpl", "gpl-3", "gpl-2", "gplv3", "gplv2", "sspl")
+    for c in comps:
+        cname = str(c.get("name") or "unknown")
+        purl = str(c.get("purl") or "").strip()
+        ver = str(c.get("version") or "").strip()
+        lic = str(c.get("license") or "").strip()
+        if not purl or not ver:
+            missing_purl += 1
+            _add(
+                "medium",
+                "NTIA Min Elements / CM-8",
+                "SBOM_COMP_MISSING_PURL",
+                f"doc-{c.get('doc_id')}:{cname}",
+                f"Component '{cname}' is missing {'PURL' if not purl else 'version'} metadata required for automated CVE correlation.",
+                "Populate canonical Package URL (purl) and pinned semantic version in SBOM generator.",
+            )
+        lic_l = lic.lower()
+        if not lic_l or lic_l in ("unknown", "none", "noassertion"):
+            unknown_lic += 1
+            _add(
+                "low",
+                "NIST SA-10 / Legal",
+                "SBOM_COMP_UNKNOWN_LICENSE",
+                f"doc-{c.get('doc_id')}:{cname}",
+                f"Component '{cname}' has no verified SPDX license identifier.",
+                "Audit upstream package metadata and record verified SPDX license identifier.",
+            )
+        elif any(tok in lic_l for tok in copyleft_tokens):
+            copyleft_comps += 1
+            _add(
+                "medium",
+                "Supply-Chain IP / Legal",
+                "SBOM_COMP_COPYLEFT_LICENSE",
+                f"doc-{c.get('doc_id')}:{cname}",
+                f"Component '{cname}' uses restrictive copyleft license '{lic}'.",
+                "Review copyleft distribution obligations with legal counsel or replace with permissive alternative.",
+            )
+
+    # 3. OpenSSF Scorecard Supply-Chain Hygiene (NIST SP 800-161 SR-3)
+    low_openssf = 0
+    for sc in openssf:
+        val = float(sc.get("score") or 0.0)
+        if val < min_openssf_score:
+            low_openssf += 1
+            sev = "critical" if val < 3.0 else "high"
+            _add(
+                sev,
+                "NIST SP 800-161 SR-3",
+                "SBOM_OPENSSF_LOW_SCORE",
+                f"repo:{sc.get('repo')}",
+                f"Upstream repository '{sc.get('repo')}' scored {val:.1f}/10 on OpenSSF Scorecard (min {min_openssf_score:.1f}).",
+                "Evaluate upstream maintenance posture, pin verified commit hashes, or migrate to higher-assurance dependency.",
+            )
+
+    # 4. Unresolved OSV Vulnerability Findings (NIST RA-5 / SI-2)
+    osv_affected = 0
+    for o in osv:
+        vc = int(o.get("vuln_count") or 0)
+        if vc > 0:
+            osv_affected += 1
+            sev = "critical" if vc >= 5 else "high"
+            _add(
+                sev,
+                "NIST RA-5 / SI-2",
+                "SBOM_OSV_VULNERABLE_PACKAGE",
+                f"asset-{o.get('asset_id')}:{o.get('pkg_name')}@{o.get('pkg_version')}",
+                f"Package '{o.get('pkg_name')}@{o.get('pkg_version')}' ({o.get('ecosystem')}) has {vc} open OSV advisories.",
+                "Upgrade affected package to fixed upstream release and re-run OSV scan.",
+            )
+
+    score = max(0, min(100, 100 - penalty))
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    sev_counts = {
+        s: sum(1 for f in findings if f["severity"] == s)
+        for s in ("critical", "high", "medium", "low")
+    }
+
+    return {
+        "audited_at": now_iso,
+        "frameworks": [
+            "EO 14028 & NTIA SBOM Minimum Elements",
+            "NIST SP 800-161 Rev. 1 (SR-3 / C-SCRM)",
+            "OpenSSF Scorecard & OSV Vulnerability Governance",
+        ],
+        "thresholds": {
+            "stale_days": stale_days,
+            "min_openssf_score": min_openssf_score,
+        },
+        "summary": {
+            "score": score,
+            "grade": grade,
+            "sbom_docs_total": len(docs),
+            "stale_sbom_docs": stale_docs,
+            "components_total": len(comps),
+            "missing_purl_components": missing_purl,
+            "copyleft_components": copyleft_comps,
+            "unknown_license_components": unknown_lic,
+            "openssf_repos_total": len(openssf),
+            "low_openssf_repos": low_openssf,
+            "osv_vulnerable_packages": osv_affected,
+            "findings_total": len(findings),
+            "severity_counts": sev_counts,
+        },
+        "findings": findings,
+    }
+
+
+def _sbom_supply_chain_markdown(report: dict) -> str:
+    s = report["summary"]
+    lines = [
+        "# Software Supply-Chain SBOM Provenance, License Risk & OpenSSF Audit",
+        "",
+        f"- **Audited At:** {report['audited_at']}",
+        f"- **Score:** {s['score']}/100 (Grade {s['grade']})",
+        f"- **SBOM Inventory:** {s['sbom_docs_total']} docs ({s['stale_sbom_docs']} stale)",
+        f"- **Components & Licenses:** {s['components_total']} total ({s['missing_purl_components']} missing PURL/version, {s['copyleft_components']} copyleft, {s['unknown_license_components']} unknown license)",
+        f"- **OpenSSF & OSV:** {s['low_openssf_repos']}/{s['openssf_repos_total']} low OpenSSF repos, {s['osv_vulnerable_packages']} OSV-vulnerable packages",
+        f"- **Findings:** {s['findings_total']} total (critical: {s['severity_counts']['critical']}, high: {s['severity_counts']['high']}, medium: {s['severity_counts']['medium']}, low: {s['severity_counts']['low']})",
+        "",
+        "## Findings",
+        "",
+        "| Severity | Control | Code | Resource | Detail |",
+        "|---|---|---|---|---|",
+    ]
+    for f in report["findings"]:
+        lines.append(f"| {f['severity']} | {f['control']} | {f['code']} | {f['resource']} | {f['detail']} |")
+    if not report["findings"]:
+        lines.append("| clean | EO 14028 / SR-3 | CLEAN | sbom | Zero SBOM provenance, license, OpenSSF, or OSV supply-chain findings |")
+    return chr(10).join(lines) + chr(10)
+
+
+@router.get("/api/v1/sbom/supply-chain-provenance-audit")
+def api_sbom_supply_chain_provenance_audit(
+    request: Request,
+    stale_days: int = 90,
+    min_openssf_score: float = 5.0,
+    format: str = "json",
+):
+    from fastapi.responses import PlainTextResponse
+    from . import apiq
+
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        u = user(request)
+        require(u, "Admin", "ISSO", "Auditor", "Server", "Network")
+
+    report = audit_sbom_supply_chain_provenance(
+        stale_days=stale_days,
+        min_openssf_score=min_openssf_score,
+    )
+    if str(format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_sbom_supply_chain_markdown(report), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(report)

@@ -472,6 +472,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/sbom/patch-sla/sync` | `compliance:write` | Sync NIST NVD v2 and CISA ICS-CERT advisories with FedRAMP Patch SLA due dates |
 | `GET /api/v1/sbom/registry-drift` | `compliance:read` | Check PyPI and npm registry version drift and SPDX license metadata for SBOM dependencies |
 | `GET /api/v1/sbom/software-license-cmdb-audit` | `compliance:read` | Audit SAM license true-up exposure, shelfware waste, prohibited software, CMDB sync freshness, and asset lifecycle EOL (NIST CM-8/SA-22, ISO 19770-1, FinOps) |
+| `GET /api/v1/sbom/supply-chain-provenance-audit` | `compliance:read` | Audit Software Supply-Chain SBOM Provenance, NTIA PURL Completeness, Copyleft License Risk, OpenSSF Scorecard & OSV Findings (EO 14028, NIST 800-161 SR-3) |
 | `GET /api/v1/sbom/vendor-scrm-audit` | `compliance:read` | Audit third-party vendor risk, SOC 2/ISO 27001/FedRAMP attestation expiry, and exposed contract spend (NIST SP 800-161 / SR-3 / SR-6 / SOC 2 CC9.2) |
 | `GET /api/v1/security/access-reviews` | `compliance:read` | List privileged access review campaigns and NIST AC-2/AC-6 summary |
 | `POST /api/v1/security/access-reviews` | `compliance:write` | Create an access review campaign, add a directory roster item, or decide a non-self item |

@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 2.9.0-beta.1 (2026-12-25)
+- Upgraded Unified Enterprise Server Posture Index (`GET /api/v1/compliance/enterprise-server-posture`) to 24 pillars (adding `tenancy_rbac_isolation`) plus any concurrent Admin/Firewall lane updates.
+
 ## 2.8.0-beta.1 (2026-12-25)
 - Added OOB Console Server, BMC/IPMI VLAN & SSH Bastion Network Security Auditor (`POST /api/v1/network/oob-bastion-console/audit` & `.md`, NIST AC-17 / DISA STIG).
 

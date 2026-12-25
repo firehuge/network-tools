@@ -1,4 +1,4 @@
-"""Tests for Unified 23-Pillar Enterprise Server & Compliance Executive Posture Scorecard."""
+"""Tests for Unified 24-Pillar Enterprise Server & Compliance Executive Posture Scorecard."""
 import os
 import tempfile
 
@@ -16,8 +16,8 @@ def test_enterprise_server_posture_aggregates_all_12_pillars_and_markdown(monkey
         dbmod.init()
 
         rep = grc.audit_enterprise_server_posture(top_n=10)
-        assert rep["summary"]["pillars_total"] == 23
-        assert len(rep["pillars"]) == 23
+        assert rep["summary"]["pillars_total"] == 24
+        assert len(rep["pillars"]) == 24
         assert 0 <= rep["summary"]["overall_score"] <= 100
         assert rep["summary"]["overall_grade"] in ("A", "B", "C", "D", "F")
         keys = {p["key"] for p in rep["pillars"]}
@@ -45,9 +45,10 @@ def test_enterprise_server_posture_aggregates_all_12_pillars_and_markdown(monkey
             "cloud_posture_evidence",
             "acr_cert_automation",
             "vuln_scan_hostkey",
+            "tenancy_rbac_isolation",
         } == keys
 
         md = grc._enterprise_server_posture_markdown(rep)
-        assert "23-Pillar Enterprise Server & Compliance Executive Posture Scorecard" in md
+        assert "24-Pillar Enterprise Server & Compliance Executive Posture Scorecard" in md
         assert "## Pillar Scorecard" in md
         assert "## Top Prioritized Remediation Actions" in md
