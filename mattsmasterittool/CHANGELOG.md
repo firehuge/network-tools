@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 4.3.0-beta.1 (2026-12-25)
+- Hit the **35-Pillar Unified Enterprise Server & Infrastructure Posture Index** milestone (`feat(server): 35-Pillar Enterprise Server Posture Milestone (Agent Update + Self-Backup + CISA KEV Patch-SLA)`).
+
 ## 4.2.0-beta.1 (2026-12-25)
 - Added **Enterprise & GovCon Business Continuity, COOP, Tabletop Exercise & MEF Resilience Auditor** (`GET /api/v1/contracts/bcp-coop-resilience-audit` JSON + MD, `k_bcp_coop_plans`).
 - Added **Multicast PIM/IGMP Security Auditor** (`fw_multicast_pim_igmp_security.py`), **Network Automation GitOps Drift Auditor** (`fw_net_automation_gitops_drift.py`), and upgraded **Unified Enterprise Network & Firewall Security Posture Index** to **52 domains**.

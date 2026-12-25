@@ -179,6 +179,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/compliance/incident-sla-audit` | `compliance:read` | Audit Incident Response SLAs, DFARS 7012 / CISA CIRCIA 72-hour reporting compliance, and FedRAMP vulnerability remediation windows |
 | `GET /api/v1/compliance/ir-runbook-readiness-audit` | `compliance:read` | Audit Incident Response Playbook Ownership, Annual Review Freshness, Tabletop Drill Cadence, AAR Evidence & DFARS 72h Clocks (NIST IR-3/IR-4/IR-8, DFARS 7012) |
 | `GET /api/v1/compliance/itil-iso20k` | `compliance:read` | List ITIL 4 practice mappings and ISO/IEC 20000-1:2018 clause crosswalks with org-scoped readiness |
+| `GET /api/v1/compliance/kev-patch-sla-audit` | `compliance:read` | Audit CISA BOD 22-01 Known Exploited Vulnerabilities Patch-SLA, Ransomware Exposure & POA&M Promotion Gaps (NIST RA-5/SI-2/CA-5) |
 | `GET /api/v1/compliance/mfa-passkey-session-audit` | `compliance:read` | Audit Privileged & User MFA Enrollment, FIDO2 Passkey Phishing-Resistance, Tenant MFA Enforcement & Session Lifetimes (NIST 800-63B AAL3, IA-2(1), AC-12, EO 14028) |
 | `GET /api/v1/compliance/monitoring-availability-audit` | `compliance:read` | Audit Watched Critical Services, Alert Routing, Maintenance Windows & Backup RPO Resilience (NIST SI-4/AU-6/CA-7/CP-9, SOC 2 CC7.2/A1.2, ISO 27001) |
 | `GET /api/v1/compliance/nist-oscal-baselines` | `compliance:read` | Get NIST SP 800-53 Rev 5 LOW/MODERATE/HIGH baseline summary and controls |

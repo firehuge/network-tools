@@ -1566,3 +1566,192 @@ def kev_sync_epss_post(request: Request, u: dict = Depends(user)):
     if not out.get("ok"):
         return go("/security/kev-priority?err=" + str(out.get("error") or "EPSS sync failed"))
     return go(f"/security/kev-priority?msg=Synced+FIRST+EPSS+scores+for+{out.get('synced', 0)}+CVE(s)")
+
+
+def audit_kev_patch_sla_compliance(
+    org_id: int = 1,
+    max_catalog_age_days: int = 14,
+) -> dict[str, Any]:
+    """CISA BOD 22-01, NIST SP 800-53 RA-5 / SI-2 / CA-5 & FedRAMP KEV Patch-SLA Compliance Auditor."""
+    now_dt = datetime.now(timezone.utc)
+    now_iso = now_dt.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    max_catalog_age_days = max(1, min(int(max_catalog_age_days or 14), 365))
+
+    try:
+        data = load_org_kev_prioritization(int(org_id or 1))
+        s = data.get("summary") or {}
+    except Exception:
+        s = {
+            "catalog_entries": 0,
+            "catalog_version": "none",
+            "catalog_imported_at": "",
+            "total_matched": 0,
+            "overdue_count": 0,
+            "due_soon_count": 0,
+            "ransomware_count": 0,
+            "unpromoted_count": 0,
+        }
+
+    overdue = int(s.get("overdue_count") or 0)
+    due_soon = int(s.get("due_soon_count") or 0)
+    ransomware = int(s.get("ransomware_count") or 0)
+    unpromoted = int(s.get("unpromoted_count") or 0)
+    total_matched = int(s.get("total_matched") or 0)
+    cat_entries = int(s.get("catalog_entries") or 0)
+    cat_ts = str(s.get("catalog_imported_at") or "").strip()
+
+    findings: list[dict[str, Any]] = []
+    penalty = 0
+
+    def _add(severity: str, control: str, code: str, resource: str, detail: str, remediation: str):
+        nonlocal penalty
+        weights = {"critical": 15, "high": 10, "medium": 5, "low": 2}
+        penalty += weights.get(severity, 2)
+        findings.append(
+            {
+                "severity": severity,
+                "control": control,
+                "code": code,
+                "resource": resource,
+                "detail": detail,
+                "remediation": remediation,
+            }
+        )
+
+    if overdue > 0:
+        _add(
+            "critical",
+            "CISA BOD 22-01 / NIST SI-2",
+            "KEV_BOD2201_OVERDUE",
+            f"org:{org_id}:kev-overdue",
+            f"{overdue} matched CISA KEV vulnerability finding(s) are past their mandatory remediation due date.",
+            "Patch or isolate affected assets immediately and document compensating controls in POA&M.",
+        )
+
+    if ransomware > 0:
+        _add(
+            "critical",
+            "CISA BOD 22-01 / NIST RA-5",
+            "KEV_RANSOMWARE_ACTIVE_EXPOSURE",
+            f"org:{org_id}:kev-ransomware",
+            f"{ransomware} matched CISA KEV finding(s) are associated with known ransomware campaigns.",
+            "Prioritize emergency out-of-band patching and verify EDR/network containment on affected hosts.",
+        )
+
+    if due_soon > 0:
+        _add(
+            "high",
+            "NIST SI-2 / FedRAMP RA-5",
+            "KEV_DUE_SOON_WINDOW",
+            f"org:{org_id}:kev-due-soon",
+            f"{due_soon} matched CISA KEV finding(s) are approaching their BOD 22-01 due date.",
+            "Schedule remediation inside the next maintenance window to avoid SLA breach.",
+        )
+
+    if unpromoted > 0:
+        _add(
+            "medium",
+            "NIST CA-5 / ConMon",
+            "KEV_UNPROMOTED_POAM_GAP",
+            f"org:{org_id}:kev-poam",
+            f"{unpromoted} matched KEV finding(s) have not been promoted to tracked POA&M items.",
+            "Use 1-click KEV-to-POA&M promotion so ConMon SLA tracking and executive milestones stay current.",
+        )
+
+    if cat_entries > 0 and cat_ts:
+        try:
+            dt_imp = datetime.fromisoformat(cat_ts.replace("Z", "+00:00"))
+            if dt_imp.tzinfo is None:
+                dt_imp = dt_imp.replace(tzinfo=timezone.utc)
+            age_d = (now_dt - dt_imp).total_seconds() / 86400.0
+            if age_d > max_catalog_age_days:
+                _add(
+                    "low",
+                    "NIST RA-5 / SI-5",
+                    "KEV_CATALOG_STALE",
+                    f"org:{org_id}:kev-catalog",
+                    f"CISA KEV catalog was last imported {round(age_d, 1)} days ago (max {max_catalog_age_days} days).",
+                    "Refresh the offline or live CISA KEV catalog JSON to stay current with new actively exploited CVEs.",
+                )
+        except Exception:
+            pass
+
+    score = max(0, min(100, 100 - penalty))
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    sev_counts = {
+        sev: sum(1 for f in findings if f["severity"] == sev)
+        for sev in ("critical", "high", "medium", "low")
+    }
+
+    return {
+        "audited_at": now_iso,
+        "frameworks": [
+            "CISA BOD 22-01 (Known Exploited Vulnerabilities)",
+            "NIST SP 800-53 RA-5 / SI-2 / CA-5",
+            "FedRAMP High & ConMon Vulnerability SLA",
+        ],
+        "thresholds": {
+            "org_id": int(org_id or 1),
+            "max_catalog_age_days": max_catalog_age_days,
+        },
+        "summary": {
+            "score": score,
+            "grade": grade,
+            "catalog_entries": cat_entries,
+            "total_matched": total_matched,
+            "overdue_count": overdue,
+            "due_soon_count": due_soon,
+            "ransomware_count": ransomware,
+            "unpromoted_count": unpromoted,
+            "findings_total": len(findings),
+            "severity_counts": sev_counts,
+        },
+        "findings": findings,
+    }
+
+
+def _kev_patch_sla_markdown(report: dict[str, Any]) -> str:
+    s = report["summary"]
+    lines = [
+        "# CISA BOD 22-01 KEV Patch-SLA & POA&M Compliance Audit",
+        "",
+        f"- **Audited At:** {report['audited_at']}",
+        f"- **Score:** {s['score']}/100 (Grade {s['grade']})",
+        f"- **KEV Exposure:** matched={s['total_matched']}, overdue={s['overdue_count']}, ransomware={s['ransomware_count']}, due_soon={s['due_soon_count']}, unpromoted_poam={s['unpromoted_count']}",
+        f"- **Findings:** {s['findings_total']} total (critical: {s['severity_counts']['critical']}, high: {s['severity_counts']['high']}, medium: {s['severity_counts']['medium']}, low: {s['severity_counts']['low']})",
+        "",
+        "## Findings",
+        "",
+        "| Severity | Control | Code | Resource | Detail |",
+        "|---|---|---|---|---|",
+    ]
+    for f in report["findings"]:
+        lines.append(f"| {f['severity']} | {f['control']} | {f['code']} | {f['resource']} | {f['detail']} |")
+    if not report["findings"]:
+        lines.append("| clean | BOD 22-01 / RA-5 | CLEAN | kev | Zero overdue CISA KEV, ransomware exposure, or unpromoted POA&M findings |")
+    return chr(10).join(lines) + chr(10)
+
+
+@router.get("/api/v1/compliance/kev-patch-sla-audit")
+def api_kev_patch_sla_audit(
+    request: Request,
+    org_id: int = 1,
+    max_catalog_age_days: int = 14,
+    format: str = "json",
+):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        u = user(request)
+        require(u, "Admin", "ISSO", "Auditor", "Server", "Network")
+
+    report = audit_kev_patch_sla_compliance(
+        org_id=org_id,
+        max_catalog_age_days=max_catalog_age_days,
+    )
+    if str(format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_kev_patch_sla_markdown(report), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(report)
