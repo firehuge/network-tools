@@ -636,6 +636,7 @@ def migrate():
         c.executescript(ENDPOINT_EDR_MDM_FLEETS_SCHEMA)
 
         c.executescript(NHI_SECRET_VAULT_DOMAINS_SCHEMA)
+        c.executescript(SEC_AWARENESS_BOARD_PROGRAMS_SCHEMA)
 
 
 # ---------------- access ----------------
@@ -38944,5 +38945,375 @@ def api_contracts_nhi_secrets_vault_scanning_audit(request: Request):
             render_nhi_secrets_vault_scanning_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-nhi-secrets-vault-scanning-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+
+# ---------------- v19.10 enterprise security awareness training, role-based training, IR tabletop exercise & board cybersecurity governance auditor ----------------
+
+SEC_AWARENESS_BOARD_PROGRAMS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_sec_awareness_board_programs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    program_code TEXT NOT NULL,
+    business_unit TEXT NOT NULL,
+    regulatory_tier TEXT NOT NULL DEFAULT 'enterprise',
+    status TEXT NOT NULL DEFAULT 'active',
+    headcount INTEGER NOT NULL DEFAULT 0,
+    annual_awareness_complete_pct REAL NOT NULL DEFAULT 0.0,
+    newhire_30d_complete_pct REAL NOT NULL DEFAULT 0.0,
+    role_based_dev_admin_pct REAL NOT NULL DEFAULT 0.0,
+    overdue_learners_count INTEGER NOT NULL DEFAULT 0,
+    ir_tabletop_last_date TEXT NOT NULL DEFAULT '',
+    board_briefings_last_12m INTEGER NOT NULL DEFAULT 0,
+    sec_materiality_playbook_tested INTEGER NOT NULL DEFAULT 0,
+    ciso_board_charter_current INTEGER NOT NULL DEFAULT 0,
+    notes TEXT NOT NULL DEFAULT '',
+    UNIQUE (org_id, program_code)
+);
+"""
+
+
+SEC_AWARENESS_BOARD_TIERS = ("public_sec_filer", "federal_cmmc_cui", "regulated_finserv", "enterprise")
+
+
+SEC_AWARENESS_BOARD_STATUSES = ("active", "remediating", "transitioning")
+
+
+SEC_AWARENESS_BOARD_SEC_TIERS = ("public_sec_filer", "regulated_finserv")
+
+
+SEC_AWARENESS_BOARD_TABLETOP_WARN_DAYS = 270
+
+
+SEC_AWARENESS_BOARD_TABLETOP_FAIL_DAYS = 365
+
+
+SEC_AWARENESS_BOARD_CROSSWALK = [
+    "NIST-SP-800-53-AT-2",
+    "NIST-SP-800-53-AT-3",
+    "NIST-SP-800-53-IR-3",
+    "NIST-SP-800-53-PM-1",
+    "NIST-SP-800-53-PM-9",
+    "NIST-SP-800-171-AT.L2-3.2.1",
+    "NIST-SP-800-171-AT.L2-3.2.2",
+    "NIST-SP-800-171-AT.L2-3.2.3",
+    "CMMC-L2-AT.L2-3.2.1",
+    "CMMC-L2-AT.L2-3.2.2",
+    "CMMC-L2-AT.L2-3.2.3",
+    "NIST-CSF-2.0-GV.OC",
+    "NIST-CSF-2.0-GV.RM",
+    "NIST-CSF-2.0-GV.OV",
+    "NIST-CSF-2.0-PR.AT",
+    "SEC-REG-SK-ITEM-106",
+    "SEC-FORM-8K-ITEM-1.05",
+    "SOC2-CC1.1",
+    "SOC2-CC1.4",
+    "SOC2-CC2.2",
+    "ISO-27001-A.6.3",
+    "ISO-27001-5.1",
+    "ISO-27001-7.2",
+    "ISO-27001-7.3",
+]
+
+
+def ensure_sec_awareness_board_programs_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(SEC_AWARENESS_BOARD_PROGRAMS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _sab_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def _sab_float(v, default: float = 0.0) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def build_sec_awareness_training_board_gov_audit(regulatory_tier: str = "", status: str = "", awareness_gap=None,
+                                                 role_training_gap=None, tabletop_gap=None, board_gov_gap=None) -> dict:
+    """Audit business-unit security awareness training programs for annual awareness completion, new-hire 30-day completion, role-based developer and administrator training, overdue learners, IR tabletop exercise cadence, board cybersecurity briefings, SEC materiality playbook testing and a current CISO board charter."""
+    ensure_sec_awareness_board_programs_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    tier_filter = str(regulatory_tier or "").strip().lower()
+    if tier_filter not in SEC_AWARENESS_BOARD_TIERS:
+        tier_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in SEC_AWARENESS_BOARD_STATUSES:
+        status_filter = ""
+    aware_filter = _vt_bool_filter(awareness_gap)
+    role_filter = _vt_bool_filter(role_training_gap)
+    table_filter = _vt_bool_filter(tabletop_gap)
+    board_filter = _vt_bool_filter(board_gov_gap)
+
+    rows = _safe_rows(
+        "SELECT id, org_id, program_code, business_unit, regulatory_tier, status, headcount, "
+        "annual_awareness_complete_pct, newhire_30d_complete_pct, role_based_dev_admin_pct, "
+        "overdue_learners_count, ir_tabletop_last_date, board_briefings_last_12m, "
+        "sec_materiality_playbook_tested, ciso_board_charter_current, notes "
+        "FROM k_sec_awareness_board_programs ORDER BY program_code, id"
+    )
+
+    programs: list[dict] = []
+    for r in rows:
+        code = str(r.get("program_code") or "").strip()
+        unit = str(r.get("business_unit") or "").strip()
+        label = f"{code} {unit}".strip()
+        tier = str(r.get("regulatory_tier") or "").strip().lower() or "enterprise"
+        pstatus = str(r.get("status") or "active").strip().lower() or "active"
+        head = max(0, _ci_int(r.get("headcount"), 0))
+        annual = _sab_float(r.get("annual_awareness_complete_pct"), 0.0)
+        newhire = _sab_float(r.get("newhire_30d_complete_pct"), 0.0)
+        role = _sab_float(r.get("role_based_dev_admin_pct"), 0.0)
+        overdue = max(0, _ci_int(r.get("overdue_learners_count"), 0))
+        briefings = max(0, _ci_int(r.get("board_briefings_last_12m"), 0))
+        playbook = 1 if _bcp_flag(r.get("sec_materiality_playbook_tested"), 0) else 0
+        charter = 1 if _bcp_flag(r.get("ciso_board_charter_current"), 0) else 0
+
+        tt_raw = str(r.get("ir_tabletop_last_date") or "").strip()
+        tt_d = _vt_date(tt_raw)
+        tt_age = (today - tt_d).days if tt_d is not None else None
+        tt_missing = tt_age is None
+        sec_tier = tier in SEC_AWARENESS_BOARD_SEC_TIERS
+        playbook_missing = sec_tier and playbook == 0
+
+        aware_gap = annual < 95.0 or newhire < 98.0 or overdue > 0
+        role_gap = role < 90.0
+        tt_gap = tt_missing or tt_age > SEC_AWARENESS_BOARD_TABLETOP_WARN_DAYS
+        gov_gap = briefings < 4 or charter == 0 or playbook_missing
+
+        found: list[dict] = []
+
+        def add(severity, fcode, crosswalk, detail):
+            found.append({"severity": severity, "code": fcode, "crosswalk_id": crosswalk, "detail": detail})
+
+        if annual < 85.0:
+            add("critical", "sec_awareness_annual_below_85_pct", "NIST-SP-800-53-AT-2",
+                f"{label}: annual security awareness training completion {annual}% is below 85%")
+        elif annual < 95.0:
+            add("medium", "sec_awareness_annual_below_95_pct", "NIST-SP-800-53-AT-2",
+                f"{label}: annual security awareness training completion {annual}% is below the 95% target")
+        if newhire < 90.0:
+            add("critical", "sec_awareness_newhire_30d_below_90_pct", "NIST-SP-800-53-AT-2",
+                f"{label}: new-hire security awareness completion within 30 days {newhire}% is below 90%")
+        elif newhire < 98.0:
+            add("medium", "sec_awareness_newhire_30d_below_98_pct", "NIST-SP-800-53-AT-2",
+                f"{label}: new-hire security awareness completion within 30 days {newhire}% is below the 98% target")
+        if overdue > 15:
+            add("critical", "sec_awareness_overdue_learners_above_15", "NIST-SP-800-53-AT-2",
+                f"{label}: {overdue} learner(s) overdue for required security awareness training exceed the limit of 15")
+        elif overdue > 0:
+            add("medium", "sec_awareness_overdue_learners_present", "NIST-SP-800-53-AT-2",
+                f"{label}: {overdue} learner(s) overdue for required security awareness training")
+        if role < 75.0:
+            add("critical", "sec_awareness_role_based_below_75_pct", "NIST-SP-800-53-AT-3",
+                f"{label}: role-based security training completion for developers and administrators {role}% is below 75%")
+        elif role < 90.0:
+            add("medium", "sec_awareness_role_based_below_90_pct", "NIST-SP-800-53-AT-3",
+                f"{label}: role-based security training completion for developers and administrators {role}% is below the 90% target")
+        if tt_missing:
+            add("critical", "sec_awareness_ir_tabletop_missing", "NIST-SP-800-53-IR-3",
+                f"{label}: no incident response tabletop exercise date is recorded")
+        elif tt_age > SEC_AWARENESS_BOARD_TABLETOP_FAIL_DAYS:
+            add("critical", "sec_awareness_ir_tabletop_older_than_365d", "NIST-SP-800-53-IR-3",
+                f"{label}: last incident response tabletop exercise was {tt_age} day(s) ago, more than 365 days")
+        elif tt_age > SEC_AWARENESS_BOARD_TABLETOP_WARN_DAYS:
+            add("medium", "sec_awareness_ir_tabletop_older_than_270d", "NIST-SP-800-53-IR-3",
+                f"{label}: last incident response tabletop exercise was {tt_age} day(s) ago, more than 270 days")
+        if briefings < 2:
+            add("critical", "sec_awareness_board_briefings_below_2", "NIST-SP-800-53-PM-9",
+                f"{label}: {briefings} board cybersecurity briefing(s) in the last 12 months, fewer than 2")
+        elif briefings < 4:
+            add("medium", "sec_awareness_board_briefings_below_4", "NIST-SP-800-53-PM-9",
+                f"{label}: {briefings} board cybersecurity briefing(s) in the last 12 months, below the quarterly target of 4")
+        if charter == 0:
+            add("critical", "sec_awareness_ciso_board_charter_not_current", "NIST-SP-800-53-PM-1",
+                f"{label}: the CISO board charter or board cybersecurity oversight charter is not current")
+        if playbook_missing:
+            add("critical", "sec_awareness_sec_materiality_playbook_not_tested", "SEC-REG-SK-ITEM-106",
+                f"{label}: the SEC cybersecurity incident materiality determination playbook has not been tested for a {tier} business unit")
+
+        fail_hit = (annual < 85.0 or newhire < 90.0 or role < 75.0 or overdue > 15
+                    or tt_missing or tt_age > SEC_AWARENESS_BOARD_TABLETOP_FAIL_DAYS
+                    or briefings < 2 or charter == 0 or playbook_missing)
+        if fail_hit:
+            verdict = "fail"
+        elif aware_gap or role_gap or tt_gap or gov_gap:
+            verdict = "warn"
+        else:
+            verdict = "pass"
+
+        programs.append({
+            "program_id": int(r["id"]), "org_id": r.get("org_id"),
+            "program_code": code, "business_unit": unit,
+            "regulatory_tier": tier,
+            "status": pstatus,
+            "headcount": head,
+            "annual_awareness_complete_pct": annual,
+            "newhire_30d_complete_pct": newhire,
+            "role_based_dev_admin_pct": role,
+            "overdue_learners_count": overdue,
+            "awareness_gap": bool(aware_gap),
+            "role_training_gap": bool(role_gap),
+            "ir_tabletop_last_date": tt_raw or None,
+            "tabletop_age_days": tt_age,
+            "tabletop_gap": bool(tt_gap),
+            "board_briefings_last_12m": briefings,
+            "sec_materiality_playbook_tested": playbook,
+            "ciso_board_charter_current": charter,
+            "board_gov_gap": bool(gov_gap),
+            "verdict": verdict,
+            "notes": str(r.get("notes") or ""),
+            "findings": found,
+        })
+
+    if tier_filter:
+        programs = [x for x in programs if x["regulatory_tier"] == tier_filter]
+    if status_filter:
+        programs = [x for x in programs if x["status"] == status_filter]
+    if aware_filter is not None:
+        programs = [x for x in programs if int(x["awareness_gap"]) == aware_filter]
+    if role_filter is not None:
+        programs = [x for x in programs if int(x["role_training_gap"]) == role_filter]
+    if table_filter is not None:
+        programs = [x for x in programs if int(x["tabletop_gap"]) == table_filter]
+    if board_filter is not None:
+        programs = [x for x in programs if int(x["board_gov_gap"]) == board_filter]
+
+    n = len(programs)
+    pass_n = sum(1 for x in programs if x["verdict"] == "pass")
+    warn_n = sum(1 for x in programs if x["verdict"] == "warn")
+    fail_n = sum(1 for x in programs if x["verdict"] == "fail")
+    headcount = sum(x["headcount"] for x in programs)
+
+    def weighted(key):
+        if headcount <= 0:
+            return 0.0
+        return round(sum(x[key] * x["headcount"] for x in programs) / headcount, 1)
+
+    if fail_n:
+        readiness = "fail"
+    elif warn_n:
+        readiness = "warn"
+    else:
+        readiness = "pass"
+    summary = {
+        "total_programs": n,
+        "total_headcount": headcount,
+        "pass_count": pass_n,
+        "warn_count": warn_n,
+        "fail_count": fail_n,
+        "awareness_gap_count": sum(1 for x in programs if x["awareness_gap"]),
+        "role_training_gap_count": sum(1 for x in programs if x["role_training_gap"]),
+        "tabletop_gap_count": sum(1 for x in programs if x["tabletop_gap"]),
+        "board_gov_gap_count": sum(1 for x in programs if x["board_gov_gap"]),
+        "total_overdue_learners": sum(x["overdue_learners_count"] for x in programs),
+        "weighted_annual_awareness_pct": weighted("annual_awareness_complete_pct"),
+        "weighted_newhire_30d_pct": weighted("newhire_30d_complete_pct"),
+        "weighted_role_based_pct": weighted("role_based_dev_admin_pct"),
+        "overall_readiness_status": readiness,
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "regulatory_tier": tier_filter or None,
+            "status": status_filter or None,
+            "awareness_gap": None if aware_filter is None else bool(aware_filter),
+            "role_training_gap": None if role_filter is None else bool(role_filter),
+            "tabletop_gap": None if table_filter is None else bool(table_filter),
+            "board_gov_gap": None if board_filter is None else bool(board_filter),
+        },
+        "summary": summary,
+        "programs": programs,
+        "crosswalk": list(SEC_AWARENESS_BOARD_CROSSWALK),
+        "crosswalk_ids": list(SEC_AWARENESS_BOARD_CROSSWALK),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "verdict is fail when annual awareness completion is below 85%, new-hire 30-day completion is below 90%, role-based developer and administrator training is below 75%, overdue learners exceed 15, the IR tabletop exercise date is missing or more than 365 days old, board cybersecurity briefings in the last 12 months are fewer than 2, the CISO board charter is not current, or a public SEC filer or regulated financial services business unit has not tested its SEC materiality playbook",
+            "verdict is warn when not fail and any awareness, role training, tabletop or board governance gap flag is true; otherwise pass",
+            "weighted percentages are weighted by headcount of the programs returned",
+            "overall_readiness_status is fail when any program fails, warn when none fail and any program warns, otherwise pass",
+            "crosswalk identifiers only; no licensed standard text is stored",
+        ],
+    }
+
+
+def render_sec_awareness_training_board_gov_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _sab_md
+    dv = lambda v: v if v is not None and v != "" else "-"
+    lines = [
+        "# Enterprise Security Awareness Training, Role-Based Training, IR Tabletop Exercise & Board Cybersecurity Governance Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Programs audited: {s['total_programs']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Overall readiness status: {s['overall_readiness_status']}",
+        f"- Total headcount: {s['total_headcount']}",
+        f"- Programs with an awareness training gap: {s['awareness_gap_count']}",
+        f"- Programs with a role-based training gap: {s['role_training_gap_count']}",
+        f"- Programs with an IR tabletop exercise gap: {s['tabletop_gap_count']}",
+        f"- Programs with a board governance gap: {s['board_gov_gap_count']}",
+        f"- Overdue learners: {s['total_overdue_learners']}",
+        f"- Headcount-weighted annual awareness completion: {s['weighted_annual_awareness_pct']}%",
+        f"- Headcount-weighted new-hire 30-day completion: {s['weighted_newhire_30d_pct']}%",
+        f"- Headcount-weighted role-based developer and administrator training: {s['weighted_role_based_pct']}%",
+        "",
+        "## Programs",
+        "",
+        "| Program | Business unit | Tier | Status | Headcount | Annual % | New-hire 30d % | Role-based % | Overdue | Last IR tabletop | Tabletop age (days) | Board briefings 12m | SEC playbook tested | CISO charter current | Verdict |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+    for x in rep["programs"]:
+        lines.append(
+            f"| {md(x['program_code'])} | {md(x['business_unit'])} | {md(x['regulatory_tier'])} | {md(x['status'])} | "
+            f"{x['headcount']} | {x['annual_awareness_complete_pct']} | {x['newhire_30d_complete_pct']} | "
+            f"{x['role_based_dev_admin_pct']} | {x['overdue_learners_count']} | {dv(x['ir_tabletop_last_date'])} | "
+            f"{dv(x['tabletop_age_days'])} | {x['board_briefings_last_12m']} | {x['sec_materiality_playbook_tested']} | "
+            f"{x['ciso_board_charter_current']} | {x['verdict']} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["programs"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['program_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings. Programs meet the audited annual awareness, new-hire 30-day, role-based training, overdue learner, IR tabletop exercise, board briefing, SEC materiality playbook and CISO board charter checks.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/sec-awareness-training-board-gov-audit")
+def api_contracts_sec_awareness_training_board_gov_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_sec_awareness_training_board_gov_audit(
+        regulatory_tier=p.get("regulatory_tier") or "", status=p.get("status") or "",
+        awareness_gap=p.get("awareness_gap"),
+        role_training_gap=p.get("role_training_gap"),
+        tabletop_gap=p.get("tabletop_gap"),
+        board_gov_gap=p.get("board_gov_gap"),
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_sec_awareness_training_board_gov_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-sec-awareness-training-board-gov-audit.md"'},
         )
     return JSONResponse(rep)

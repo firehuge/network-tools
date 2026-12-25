@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 19.5.0-beta.1 (2026-12-25) — Ed25519-Signed Milestone: 630 Combined Posture, Sec-Awareness & Board Cyber-Governance, and Milestone 19.5 Mega Network Suite
+
+### Highlights
+- **Ed25519-Signed Milestone Prerelease (`mmit-v19.5.0-beta.1`):**
+  - Signed bundle covering **630 Combined Posture Domains & Pillars (530 Server + 100 Network)**, SaaS SSPM, Endpoint EDR/MDM/FDE/CIS, NHI Secret-Vault & Git Secret-Scanning, Security Awareness & Board Cyber-Governance, and `FWV84A`–`FWV88D` (`MODULES=702`).
+- **Enterprise Security Awareness Training, Role-Based Secure-Coding, IR Tabletop & Board Cyber-Governance Auditor (`v1910-sec-awareness-training-board-gov-audit`):**
+  - Added `GET /api/v1/contracts/sec-awareness-training-board-gov-audit` covering OWASP/NIST SSDF role-based training, IR tabletop exercises, and SEC 4-day materiality / NIST CSF 2.0 board cyber-governance (`k_sec_awareness_board_programs`).
+- **Milestone 19.5 Mega Network Suite (`v1950-fw-milestone-195-mega-suite`, `FWV88A`–`FWV88D`):**
+  - Added four enterprise network/firewall auditors covering GRE (RFC 2784) / NVGRE (RFC 7637), EIGRP (RFC 7868) HMAC-SHA256/Stub/SIA, VTPv3/DTP Dynamic Trunk Hijack, and LACP 802.1AX / PAgP Link-Aggregation Spoof Guard.
+
 ## 19.4.0-beta.1 (2026-12-25) — 630 Combined Posture (530 Server + 100 Network) & MPLS-LDP/IGMP-Snooping/TI-LFA/RIPv2 Suite
 
 ### Highlights
