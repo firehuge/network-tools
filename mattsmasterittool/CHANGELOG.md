@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 18.0.0-beta.1 (2026-12-25) — Ed25519-Signed Milestone: 500 Combined Posture Domains & Pillars (400 Server + 100 Network), Certification Pack v15 & Milestone 180 Firewall Suite
+
+### Highlights
+- **500 Combined Posture Domains & Pillars (400 Server + 100 Network — `v1780-server-posture-400p-milestone`):**
+  - Crossed the **500 Combined Posture Domains & Pillars** mark with Enterprise Server Posture **400 Pillars (Pillars 391–400)** + **100 Network/Firewall Posture Domains**, regenerated OpenAPI v1 specs, and full test coverage.
+- **Enterprise Certification Pack v15 & Assurance Rollup (`v1730-cert-pack-v15-assurance-rollup`):**
+  - Added `v15_enterprise_assurance_rollups` + `total_v15_tracked_records` across all 7 enterprise assurance auditors (JSON + `?format=md`, preserving all prior milestone keys) and refreshed `docs/COMPETITIVE-BATTLECARD.md`, `docs/EXECUTIVE-OVERVIEW.md`, `docs/GOVCON-CAPTURE-TO-DELIVERY.md`, and `docs/TESTING-MATRIX.md`.
+- **Milestone 180 Enterprise Firewall Suite (`v1800-fw-milestone-180-mega-suite`, `FWV75A`–`FWV75D`):**
+  - Added Linux Host eBPF/XDP & nftables Kernel Firewall, Utility ICCP/TASE.2 & IEC 60870-5-104 SCADA, SDN Controller OpenFlow/PCEP/BGP-LS Control-Plane, and Cisco DMVPN/FlexVPN NHRP Phase-3 IPsec auditors.
+
 ## 17.8.0-beta.1 (2026-12-25) — 490 Combined Posture Domains & Pillars (390 Server + 100 Network) & SWIFT / LoRaWAN / TSN / Matter Suite
 
 ### Highlights

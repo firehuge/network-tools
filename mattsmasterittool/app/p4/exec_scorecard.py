@@ -2954,6 +2954,180 @@ def v14_enterprise_governance_rollups():
     })
     return out
 
+
+V15_MILESTONE = "17.5.0-beta.1"
+
+V15_TABLES = (
+    "k_physical_facility_pe_sites", "k_insider_threat_program_units", "k_privacy_dsar_breach_programs",
+    "k_vdp_pentest_programs", "k_itgc_change_cab_systems", "k_ssdf_slsa_release_pipelines",
+    "k_dr_failover_rto_rpo_tiers",
+)
+V15_ROLLUP_KEYS = (
+    "physical_facility_pe", "insider_threat_dlp", "privacy_dsar_breach", "vdp_pentest_sla",
+    "itgc_change_cab", "ssdf_slsa_sbom", "dr_failover_rto_rpo",
+)
+V15_AUDITOR_ENDPOINTS = [
+    "GET /api/v1/contracts/physical-facility-scif-pe-audit",
+    "GET /api/v1/contracts/insider-threat-dlp-ueba-audit",
+    "GET /api/v1/contracts/privacy-dsar-gdpr-cpra-breach-audit",
+    "GET /api/v1/contracts/vdp-cvd-pentest-sla-audit",
+    "GET /api/v1/contracts/itgc-change-cab-sod-audit",
+    "GET /api/v1/contracts/ssdf-slsa-sbom-provenance-audit",
+    "GET /api/v1/contracts/dr-failover-immutable-rto-rpo-audit",
+]
+V15_CROSSWALK_IDS = [
+    "NIST-SP-800-53-PE-2-PE-3-PE-6",
+    "NIST-SP-800-53-PM-12",
+    "GDPR-Art-15-17-30-33-46",
+    "CISA-BOD-20-01-VDP",
+    "SOX-404-ITGC-Change",
+    "NIST-SP-800-218-SSDF",
+    "NIST-SP-800-34-CP",
+]
+V15_FRAMEWORKS = (
+    "Physical facility / SCIF & classified-area access, visitor escort & CCTV retention (NIST PE, ICD 705)",
+    "Insider threat program, privileged UEBA, DLP egress & dual-person integrity",
+    "Data privacy DSAR, GDPR / CPRA / HIPAA 72h breach-notification SLA & cross-border SCC / TIA",
+    "Vulnerability disclosure (CISA BOD 20-01, RFC 9116 security.txt) & external pentest SLA",
+    "SOX 404 ITGC change management, CAB approval & segregation of duties",
+    "NIST SSDF / SLSA provenance, artifact signing & CycloneDX / SPDX SBOM",
+    "DR failover drills, immutable air-gapped vault & RTO / RPO SLA",
+)
+_V15_CCTV_MIN_DAYS = 90
+
+
+def v15_enterprise_assurance_rollups():
+    """Live 16.8.0-17.5.0 enterprise assurance rollups: physical facility / SCIF PE, insider threat DLP / UEBA, privacy DSAR and 72h breach notification, VDP / pentest SLA, SOX ITGC change / CAB / SoD, NIST SSDF / SLSA / SBOM provenance and DR failover immutable RTO / RPO. Each query is a fixed SELECT; a register that is not provisioned yet counts as zero."""
+    phy = _static_rows(
+        "SELECT org_id, site_code, facility_class, badge_mfa_server_room, cctv_retention_days, "
+        "visitor_escort_log_verified, open_tailgate_findings FROM k_physical_facility_pe_sites"
+    )
+    itp = _static_rows(
+        "SELECT org_id, unit_code, program_tier, itso_designated, uam_ueba_active, dlp_usb_egress_blocked, "
+        "dual_person_integrity, open_exfil_alerts FROM k_insider_threat_program_units"
+    )
+    prv = _static_rows(
+        "SELECT org_id, program_code, jurisdiction_scope, overdue_dsar_count, scc_tia_signed, dpia_completed, "
+        "open_regulator_inquiries FROM k_privacy_dsar_breach_programs"
+    )
+    vdp = _static_rows(
+        "SELECT org_id, program_code, program_type, security_txt_rfc9116_valid, safe_harbor_published, "
+        "overdue_crit_high_vulns, retest_verified FROM k_vdp_pentest_programs"
+    )
+    itgc = _static_rows(
+        "SELECT org_id, system_code, audit_scope, dev_prod_sod_enforced, unapproved_prod_changes, "
+        "emergency_retro_review_missing, signed_release_provenance FROM k_itgc_change_cab_systems"
+    )
+    ssdf = _static_rows(
+        "SELECT org_id, pipeline_code, release_tier, sbom_cyclonedx_spdx_archived, slsa_level, "
+        "artifact_signing_enforced, open_crit_high_sca_cves FROM k_ssdf_slsa_release_pipelines"
+    )
+    dr = _static_rows(
+        "SELECT org_id, tier_code, criticality_tier, immutable_airgap_vault, target_rto_minutes, "
+        "actual_rto_minutes, target_rpo_minutes, actual_rpo_minutes, open_drill_deficiencies "
+        "FROM k_dr_failover_rto_rpo_tiers"
+    )
+
+    def n(rows, fn):
+        return sum(1 for r in rows if fn(r))
+
+    def tot(rows, col):
+        return int(sum(max(0.0, _f(r.get(col))) for r in rows))
+
+    def off(col):
+        return lambda r: _flag(r.get(col), 0) == 0
+
+    def pos(col):
+        return lambda r: _f(r.get(col)) > 0
+
+    entries = [
+        {"record_count": len(phy), "total_sites": len(phy),
+         "open_tailgate_findings_total": tot(phy, "open_tailgate_findings"),
+         "tailgate_gap_count": n(phy, pos("open_tailgate_findings")),
+         "badge_mfa_gap_count": n(phy, off("badge_mfa_server_room")),
+         "cctv_retention_gap_count": n(phy, lambda r: _f(r.get("cctv_retention_days")) < _V15_CCTV_MIN_DAYS),
+         "visitor_escort_gap_count": n(phy, off("visitor_escort_log_verified"))},
+        {"record_count": len(itp), "total_units": len(itp),
+         "open_exfil_alerts": tot(itp, "open_exfil_alerts"),
+         "units_with_open_exfil_alerts": n(itp, pos("open_exfil_alerts")),
+         "uam_ueba_gap_count": n(itp, off("uam_ueba_active")),
+         "dlp_egress_gap_count": n(itp, off("dlp_usb_egress_blocked")),
+         "dual_person_integrity_gap_count": n(itp, off("dual_person_integrity"))},
+        {"record_count": len(prv), "total_programs": len(prv),
+         "overdue_dsars": tot(prv, "overdue_dsar_count"),
+         "programs_with_overdue_dsars": n(prv, pos("overdue_dsar_count")),
+         "open_regulator_inquiries": tot(prv, "open_regulator_inquiries"),
+         "programs_with_open_regulator_inquiries": n(prv, pos("open_regulator_inquiries")),
+         "scc_tia_gap_count": n(prv, off("scc_tia_signed")),
+         "dpia_gap_count": n(prv, off("dpia_completed"))},
+        {"record_count": len(vdp), "total_programs": len(vdp),
+         "overdue_crit_high_vulns": tot(vdp, "overdue_crit_high_vulns"),
+         "programs_with_overdue_crit_high_vulns": n(vdp, pos("overdue_crit_high_vulns")),
+         "security_txt_gap_count": n(vdp, off("security_txt_rfc9116_valid")),
+         "safe_harbor_gap_count": n(vdp, off("safe_harbor_published"))},
+        {"record_count": len(itgc), "total_systems": len(itgc),
+         "unapproved_prod_changes": tot(itgc, "unapproved_prod_changes"),
+         "systems_with_unapproved_prod_changes": n(itgc, pos("unapproved_prod_changes")),
+         "sod_gap_count": n(itgc, off("dev_prod_sod_enforced")),
+         "emergency_retro_review_gap_count": n(itgc, pos("emergency_retro_review_missing"))},
+        {"record_count": len(ssdf), "total_pipelines": len(ssdf),
+         "open_crit_high_sca_cves": tot(ssdf, "open_crit_high_sca_cves"),
+         "pipelines_with_open_crit_high_sca_cves": n(ssdf, pos("open_crit_high_sca_cves")),
+         "signing_gap_count": n(ssdf, off("artifact_signing_enforced")),
+         "sbom_gap_count": n(ssdf, off("sbom_cyclonedx_spdx_archived"))},
+        {"record_count": len(dr), "total_tiers": len(dr),
+         "rto_sla_breach_count": n(dr, lambda r: _f(r.get("actual_rto_minutes")) > _f(r.get("target_rto_minutes"))),
+         "rpo_sla_breach_count": n(dr, lambda r: _f(r.get("actual_rpo_minutes")) > _f(r.get("target_rpo_minutes"))),
+         "immutable_vault_gap_count": n(dr, off("immutable_airgap_vault")),
+         "open_drill_deficiencies_total": tot(dr, "open_drill_deficiencies")},
+    ]
+    gap_keys = (
+        ("tailgate_gap_count", "badge_mfa_gap_count", "cctv_retention_gap_count"),
+        ("units_with_open_exfil_alerts", "uam_ueba_gap_count", "dlp_egress_gap_count"),
+        ("programs_with_overdue_dsars", "programs_with_open_regulator_inquiries", "scc_tia_gap_count"),
+        ("programs_with_overdue_crit_high_vulns", "security_txt_gap_count", "safe_harbor_gap_count"),
+        ("systems_with_unapproved_prod_changes", "sod_gap_count"),
+        ("pipelines_with_open_crit_high_sca_cves", "signing_gap_count", "sbom_gap_count"),
+        ("rto_sla_breach_count", "rpo_sla_breach_count", "immutable_vault_gap_count"),
+    )
+    present = [_table_present(t) for t in V15_TABLES]
+    out = {}
+    for i, key in enumerate(V15_ROLLUP_KEYS):
+        e = dict(entries[i])
+        e["gaps"] = sum(e[k] for k in gap_keys[i])
+        e.update({"total": e["record_count"], "domain": V15_FRAMEWORKS[i], "framework": V15_FRAMEWORKS[i],
+                  "table": V15_TABLES[i], "endpoint": V15_AUDITOR_ENDPOINTS[i],
+                  "crosswalk_id": V15_CROSSWALK_IDS[i], "table_present": present[i]})
+        out[key] = e
+    net = _network_posture_domains()
+    srv = _server_posture_pillars()
+    total = sum(e["record_count"] for e in entries)
+    out.update({
+        "v15_milestone": V15_MILESTONE,
+        "cert_pack_version": "v15",
+        "domains_audited": len(V15_ROLLUP_KEYS),
+        "auditors_total": len(V15_ROLLUP_KEYS),
+        "tables_present_count": sum(1 for p in present if p),
+        "total_records": total,
+        "total_v15_tracked_records": total,
+        "domains_with_data": sum(1 for e in entries if e["record_count"] > 0),
+        "gaps_total": sum(out[k]["gaps"] for k in V15_ROLLUP_KEYS),
+        "open_exfil_alerts": entries[1]["open_exfil_alerts"],
+        "overdue_dsars": entries[2]["overdue_dsars"],
+        "overdue_crit_high_vulns": entries[3]["overdue_crit_high_vulns"],
+        "unapproved_prod_changes": entries[4]["unapproved_prod_changes"],
+        "open_crit_high_sca_cves": entries[5]["open_crit_high_sca_cves"],
+        "v15_auditor_endpoints": list(V15_AUDITOR_ENDPOINTS),
+        "v15_crosswalk_ids": list(V15_CROSSWALK_IDS),
+        "network_posture_domains": net,
+        "server_posture_pillars": srv,
+        "combined_posture_domains_and_pillars": net + srv,
+        "posture_scale_label": f"{net + srv} Combined Posture Domains & Pillars ({srv} Server + {net} Network)",
+        "milestone_posture_target": "470+ Combined Posture Domains & Pillars (370+ Server + 100 Network)",
+    })
+    return out
+
+
 def build_enterprise_certification_pack(org_label=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -2981,6 +3155,7 @@ def build_enterprise_certification_pack(org_label=None):
     v12 = v12_critical_infra_finance_zt_rollups()
     v13 = v13_resilience_finops_ai_rollups()
     v14 = v14_enterprise_governance_rollups()
+    v15 = v15_enterprise_assurance_rollups()
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -3031,6 +3206,7 @@ def build_enterprise_certification_pack(org_label=None):
         "v12_milestone": V12_MILESTONE,
         "v13_milestone": V13_MILESTONE,
         "v14_milestone": V14_MILESTONE,
+        "v15_milestone": V15_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -3065,6 +3241,8 @@ def build_enterprise_certification_pack(org_label=None):
         "total_v13_tracked_records": v13["total_v13_tracked_records"],
         "v14_enterprise_governance_rollups": v14,
         "total_v14_tracked_records": v14["total_v14_tracked_records"],
+        "v15_enterprise_assurance_rollups": v15,
+        "total_v15_tracked_records": v15["total_v15_tracked_records"],
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",
@@ -3140,6 +3318,7 @@ def render_certification_pack_markdown(rep):
         f"**Certification Pack v12 Milestone:** {rep.get('v12_milestone', V12_MILESTONE)} (Ed25519-Signed Milestone 15.0.0-beta.1, 365+ Combined Posture Domains & Pillars)",
         f"**Certification Pack v13 Milestone:** {rep.get('v13_milestone', V13_MILESTONE)} (Ed25519-Signed Milestone 15.5.0-beta.1, 400 Combined Posture Domains & Pillars: 300 Server + 100 Network)",
         f"**Certification Pack v14 Milestone:** {rep.get('v14_milestone', V14_MILESTONE)} (Ed25519-Signed Milestone 16.5.0-beta.1, 420+ Combined Posture Domains & Pillars: 320+ Server + 100 Network)",
+        f"**Certification Pack v15 Milestone:** {rep.get('v15_milestone', V15_MILESTONE)} (Ed25519-Signed Milestone 17.5.0-beta.1, 470+ Combined Posture Domains & Pillars: 370+ Server + 100 Network)",
         "",
         f"Pillars: {s['pillars_total']} | Certified ready: {s['certified_ready']} | Remediation required: {s['remediation_required']} | "
         f"Critical blockers: {s['critical_blocker']} | Evidence records: {s['evidence_total']}",
@@ -3523,6 +3702,56 @@ def render_certification_pack_markdown(rep):
                   f"| Combined posture domains & pillars (live, v14) | {v14.get('combined_posture_domains_and_pillars', 0)} |",
                   "",
                   "**v14 crosswalks:** " + ", ".join(v14.get("v14_crosswalk_ids") or [])]
+    v15 = rep.get("v15_enterprise_assurance_rollups") or {}
+    if v15:
+        def _v15_note(key):
+            e = v15.get(key) or {}
+            return "live" if e.get("table_present") else "not yet provisioned"
+        ph = v15.get("physical_facility_pe") or {}
+        it = v15.get("insider_threat_dlp") or {}
+        pr = v15.get("privacy_dsar_breach") or {}
+        vd = v15.get("vdp_pentest_sla") or {}
+        ig = v15.get("itgc_change_cab") or {}
+        ss = v15.get("ssdf_slsa_sbom") or {}
+        df = v15.get("dr_failover_rto_rpo") or {}
+        lines += ["", f"## Enterprise Assurance & Resilience Rollups (v15 — {rep.get('v15_milestone', V15_MILESTONE)})", "",
+                  f"Target milestone: **{v15.get('milestone_posture_target', '470+ Combined Posture Domains & Pillars (370+ Server + 100 Network)')}**. "
+                  f"Live posture scale: **{v15.get('posture_scale_label', '')}**.", "",
+                  "| Metric | Live Value |", "|---|---|",
+                  f"| Physical facility / SCIF PE sites ({BT}k_physical_facility_pe_sites{BT}, {_v15_note('physical_facility_pe')}) | {ph.get('record_count', 0)} |",
+                  f"| Sites with open tailgating findings | {ph.get('tailgate_gap_count', 0)} |",
+                  f"| Sites without dual-factor badge access on server rooms | {ph.get('badge_mfa_gap_count', 0)} |",
+                  f"| Sites with CCTV retention below 90 days | {ph.get('cctv_retention_gap_count', 0)} |",
+                  f"| Insider threat program units ({BT}k_insider_threat_program_units{BT}, {_v15_note('insider_threat_dlp')}) | {it.get('record_count', 0)} |",
+                  f"| Open exfiltration alerts | {it.get('open_exfil_alerts', 0)} |",
+                  f"| Units without active UAM / UEBA monitoring | {it.get('uam_ueba_gap_count', 0)} |",
+                  f"| Units without USB / egress DLP blocking | {it.get('dlp_egress_gap_count', 0)} |",
+                  f"| Privacy DSAR & breach programs ({BT}k_privacy_dsar_breach_programs{BT}, {_v15_note('privacy_dsar_breach')}) | {pr.get('record_count', 0)} |",
+                  f"| Overdue DSARs | {pr.get('overdue_dsars', 0)} |",
+                  f"| Open regulator inquiries | {pr.get('open_regulator_inquiries', 0)} |",
+                  f"| Programs without signed SCC / TIA | {pr.get('scc_tia_gap_count', 0)} |",
+                  f"| VDP / pentest SLA programs ({BT}k_vdp_pentest_programs{BT}, {_v15_note('vdp_pentest_sla')}) | {vd.get('record_count', 0)} |",
+                  f"| Overdue critical / high vulnerabilities | {vd.get('overdue_crit_high_vulns', 0)} |",
+                  f"| Programs without a valid RFC 9116 security.txt | {vd.get('security_txt_gap_count', 0)} |",
+                  f"| Programs without a published safe harbor | {vd.get('safe_harbor_gap_count', 0)} |",
+                  f"| SOX ITGC change / CAB systems ({BT}k_itgc_change_cab_systems{BT}, {_v15_note('itgc_change_cab')}) | {ig.get('record_count', 0)} |",
+                  f"| Unapproved production changes | {ig.get('unapproved_prod_changes', 0)} |",
+                  f"| Systems without dev / prod segregation of duties | {ig.get('sod_gap_count', 0)} |",
+                  f"| SSDF / SLSA release pipelines ({BT}k_ssdf_slsa_release_pipelines{BT}, {_v15_note('ssdf_slsa_sbom')}) | {ss.get('record_count', 0)} |",
+                  f"| Open critical / high SCA CVEs | {ss.get('open_crit_high_sca_cves', 0)} |",
+                  f"| Pipelines without enforced artifact signing | {ss.get('signing_gap_count', 0)} |",
+                  f"| Pipelines without an archived CycloneDX / SPDX SBOM | {ss.get('sbom_gap_count', 0)} |",
+                  f"| DR failover RTO / RPO tiers ({BT}k_dr_failover_rto_rpo_tiers{BT}, {_v15_note('dr_failover_rto_rpo')}) | {df.get('record_count', 0)} |",
+                  f"| Tiers breaching the RTO SLA | {df.get('rto_sla_breach_count', 0)} |",
+                  f"| Tiers breaching the RPO SLA | {df.get('rpo_sla_breach_count', 0)} |",
+                  f"| Tiers without an immutable air-gapped vault | {df.get('immutable_vault_gap_count', 0)} |",
+                  f"| Enterprise assurance domains audited (v15) | {v15.get('domains_audited', 0)} |",
+                  f"| Enterprise assurance domains with data (v15) | {v15.get('domains_with_data', 0)} |",
+                  f"| Total v15 tracked records | {v15.get('total_records', 0)} |",
+                  f"| Total v15 assurance gaps | {v15.get('gaps_total', 0)} |",
+                  f"| Combined posture domains & pillars (live, v15) | {v15.get('combined_posture_domains_and_pillars', 0)} |",
+                  "",
+                  "**v15 crosswalks:** " + ", ".join(v15.get("v15_crosswalk_ids") or [])]
     lines += ["", "## Attestation Manifest", "", "| Evidence Endpoint | Domain | Frameworks |", "|---|---|---|"]
     for a in rep["attestation_manifest"]:
         lines.append(f"| {BT}{a['endpoint']}{BT} | {_md(a['domain'])} | {_md(', '.join(a['frameworks']))} |")
