@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 11.3.0-beta.1 (2026-12-25)
+
+### Highlights (260 Combined Posture Domains & Pillars — 100 Network + 160 Server)
+- **160-Pillar Enterprise Server Posture Milestone (`v1100-server-posture-160p-milestone`, Pillars 156–160):**
+  - Pillar 156 — Vulnerability Scan Fleet & KEV Hygiene (`app/p4/vulnscan.py`).
+  - Pillar 157 — RBAC Template & IdP Group Hygiene (`app/p4/rbac.py`).
+  - Pillar 158 — POA&M Slippage & Remediation SLA (`app/p4/poam.py`).
+  - Pillar 159 — Policy Diff Exposure Governance (`app/p4/policy_diff.py`).
+  - Pillar 160 — Network-Intel RPKI & Prefix Freshness (`app/p4/net_intel.py`).
+- **Firewall & Network Enterprise Suite (`v1120-fw-nts-ipv6-mesh-sslvpn-suite`):**
+  - NTP / NTS / PTPv2 Time-Sync Perimeter Auditor (`POST /api/v1/network/ntp-nts-ptpv2-time-sync-perimeter/audit` + `.md`).
+  - IPv6 Dual-Stack NDP RA-Guard & DHCPv6 Security Parity Auditor (`POST /api/v1/network/ipv6-dualstack-raguard-dhcpv6-parity/audit` + `.md`).
+  - Kubernetes Service Mesh (Istio / Cilium) SPIFFE mTLS & L7 AuthZ Auditor (`POST /api/v1/network/k8s-service-mesh-spiffe-mtls-authz/audit` + `.md`).
+  - SSL VPN Gateway FIDO2 / WebAuthn & Zero-Day Hardening Auditor (`POST /api/v1/network/sslvpn-gateway-fido2-zeroday-hardening/audit` + `.md`).
+
 ## 11.2.0-beta.1 (2026-12-25)
 
 ### Highlights

@@ -3165,3 +3165,127 @@ def ui_network_intel_post(
         form_domain=domain,
         form_live=is_live,
     )
+
+
+# ── Pillar 160: Network & Cloud Prefix / RPKI Intelligence Freshness ───────
+def audit_net_intel_cache_freshness() -> dict:
+    from ..db import q as _q
+    from datetime import datetime, timezone, timedelta
+
+    now_dt = datetime.now(timezone.utc)
+    cutoff_14d = (now_dt - timedelta(days=14)).strftime("%Y-%m-%d")
+    cutoff_30d = (now_dt - timedelta(days=30)).strftime("%Y-%m-%d")
+    findings = []
+
+    try:
+        rpki = _q("SELECT asn, prefix, status, checked_at FROM net_intel_rpki_cache")
+    except Exception:
+        rpki = []
+    try:
+        prefixes = _q("SELECT provider, cidr, updated_at FROM net_intel_cloud_prefixes")
+    except Exception:
+        prefixes = []
+    try:
+        domains = _q("SELECT domain, dnssec_valid, dmarc_policy FROM net_intel_domain_posture_cache")
+    except Exception:
+        domains = []
+    try:
+        iocs = _q("SELECT source, indicator, updated_at FROM net_intel_ioc_feed")
+    except Exception:
+        iocs = []
+
+    rpki_invalid = [r for r in rpki if str(r.get("status") or "").lower() == "invalid"]
+    rpki_stale = [r for r in rpki if not str(r.get("checked_at") or "") or str(r.get("checked_at") or "")[:10] < cutoff_14d]
+    stale_prefixes = [p for p in prefixes if not str(p.get("updated_at") or "") or str(p.get("updated_at") or "")[:10] < cutoff_30d]
+    weak_domains = [
+        d for d in domains
+        if int(d.get("dnssec_valid") or 0) == 0 or str(d.get("dmarc_policy") or "").lower() in ("", "none")
+    ]
+    stale_iocs = [i for i in iocs if not str(i.get("updated_at") or "") or str(i.get("updated_at") or "")[:10] < cutoff_14d]
+
+    if rpki_invalid:
+        findings.append({
+            "id": "NINTEL-001", "severity": "critical",
+            "title": f"{len(rpki_invalid)} BGP prefixes failed RPKI ROA origin validation (status=invalid)",
+            "detail": f"Invalid prefixes: {', '.join('AS' + str(r.get('asn')) + ':' + str(r.get('prefix')) for r in rpki_invalid[:5])}",
+            "recommendation": "Investigate RPKI-invalid announcements immediately and publish/correct ROAs at the RIR.",
+        })
+    if weak_domains:
+        findings.append({
+            "id": "NINTEL-002", "severity": "high",
+            "title": f"{len(weak_domains)} audited domains lack valid DNSSEC or enforcing DMARC policy",
+            "detail": f"Domains: {', '.join(str(d.get('domain') or '') for d in weak_domains[:5])}",
+            "recommendation": "Enable DNSSEC signing and enforce DMARC p=quarantine or p=reject on all public domains.",
+        })
+    if rpki_stale:
+        findings.append({
+            "id": "NINTEL-003", "severity": "medium",
+            "title": f"{len(rpki_stale)} cached RPKI validation entries are older than 14 days",
+            "detail": "Stale RPKI cache may miss recently revoked or modified ROAs.",
+            "recommendation": "Schedule automated RPKI cache refresh at least weekly.",
+        })
+    if stale_prefixes:
+        findings.append({
+            "id": "NINTEL-004", "severity": "medium",
+            "title": f"{len(stale_prefixes)} cloud provider prefix records are older than 30 days",
+            "detail": f"Providers: {', '.join(sorted({str(p.get('provider') or '') for p in stale_prefixes})[:5])}",
+            "recommendation": "Re-sync AWS/Azure/GCP/Cloudflare IP prefix feeds monthly.",
+        })
+    if stale_iocs:
+        findings.append({
+            "id": "NINTEL-005", "severity": "low",
+            "title": f"{len(stale_iocs)} network threat IOC feed records are older than 14 days",
+            "detail": f"Sources: {', '.join(sorted({str(i.get('source') or '') for i in stale_iocs})[:5])}",
+            "recommendation": "Refresh external threat IOC feeds regularly to prevent stale blocklists.",
+        })
+
+    pen = sum({"critical": 25, "high": 15, "medium": 8, "low": 4}.get(f["severity"], 0) for f in findings)
+    score = max(0, 100 - pen)
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    return {
+        "pillar": "net_intel_cache_freshness",
+        "title": "Network & Cloud Prefix / RPKI Intelligence Freshness",
+        "framework": "NIST SC-7 / CISA SCuBA / MANRS RPKI",
+        "score": score, "grade": grade,
+        "summary": {
+            "rpki_entries": len(rpki),
+            "rpki_invalid": len(rpki_invalid),
+            "rpki_stale": len(rpki_stale),
+            "cloud_prefixes": len(prefixes),
+            "stale_cloud_prefixes": len(stale_prefixes),
+            "audited_domains": len(domains),
+            "weak_domains": len(weak_domains),
+            "ioc_records": len(iocs),
+        },
+        "findings": findings,
+        "finding_count": len(findings),
+    }
+
+
+def _render_net_intel_freshness_md(res: dict) -> str:
+    lines = [
+        f"# {res['title']}",
+        f"- **Score:** {res['score']}/100 (Grade {res['grade']})",
+        f"- **Framework:** {res['framework']}",
+        "", "## Summary",
+    ]
+    for k, v in res.get("summary", {}).items():
+        lines.append(f"- **{k}:** {v}")
+    lines.append("")
+    lines.append("## Findings")
+    if not res["findings"]:
+        lines.append("- None. Network intelligence caches and domain posture are fresh.")
+    for f in res["findings"]:
+        lines.append(f"- **[{f['severity'].upper()}] {f['id']}** — {f['title']}: {f['detail']} *(Action: {f['recommendation']})*")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/compliance/net-intel-cache-freshness-audit")
+def api_net_intel_cache_freshness_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    res = audit_net_intel_cache_freshness()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_net_intel_freshness_md(res), media_type="text/markdown")
+    return JSONResponse(res)

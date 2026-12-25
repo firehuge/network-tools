@@ -512,3 +512,132 @@ def poam_csv(pid: int, u=Depends(user), completed: int = 0):
     audit(u, f"poam plan {pid} exported csv completed={completed}")
     return StreamingResponse(io.BytesIO(data), media_type="text/csv",
                              headers={"Content-Disposition": f'attachment; filename="POAM-{p["id"]}{"-completed" if completed else ""}.csv"'})
+
+
+# ── Pillar 158: POA&M Plan & Milestone Slippage Governance ─────────────────
+def audit_poam_milestone_slippage() -> dict:
+    from ..db import q as _q
+    from datetime import datetime, timezone, timedelta
+
+    now_dt = datetime.now(timezone.utc)
+    today = now_dt.strftime("%Y-%m-%d")
+    cutoff_30d = (now_dt - timedelta(days=30)).strftime("%Y-%m-%d")
+    findings = []
+
+    try:
+        plans = _q("SELECT id, system_name, date_last_update, issm_name, issm_email FROM poam_plans")
+    except Exception:
+        plans = []
+    try:
+        items = _q("SELECT id, plan_id, item_key, security_control, poc, scheduled_completion, risk_level, status FROM poam_items")
+    except Exception:
+        items = []
+
+    closed_states = {"completed", "closed", "resolved", "mitigated", "done"}
+    open_items = [i for i in items if str(i.get("status") or "Ongoing").strip().lower() not in closed_states]
+    overdue_high = []
+    overdue_other = []
+    missing_poc = []
+    missing_due = []
+
+    for i in open_items:
+        due = str(i.get("scheduled_completion") or "").strip()
+        risk = str(i.get("risk_level") or "").strip().lower()
+        if not str(i.get("poc") or "").strip():
+            missing_poc.append(i)
+        if not due:
+            missing_due.append(i)
+        elif len(due) >= 10 and due[:10] < today:
+            if risk in ("critical", "high", "very high"):
+                overdue_high.append(i)
+            else:
+                overdue_other.append(i)
+
+    stale_plans = [p for p in plans if not str(p.get("date_last_update") or "") or str(p.get("date_last_update") or "")[:10] < cutoff_30d]
+    no_issm_plans = [p for p in plans if not str(p.get("issm_name") or "").strip() or not str(p.get("issm_email") or "").strip()]
+
+    if overdue_high:
+        findings.append({
+            "id": "POAM-001", "severity": "critical",
+            "title": f"{len(overdue_high)} High/Critical POA&M items are past scheduled completion",
+            "detail": f"Overdue keys: {', '.join(str(i.get('item_key') or i.get('id')) for i in overdue_high[:5])}",
+            "recommendation": "Escalate overdue High/Critical POA&M items to the AO/ISSM and document approved deviation requests.",
+        })
+    if overdue_other:
+        findings.append({
+            "id": "POAM-002", "severity": "high",
+            "title": f"{len(overdue_other)} Moderate/Low POA&M items are past scheduled completion",
+            "detail": f"Overdue keys: {', '.join(str(i.get('item_key') or i.get('id')) for i in overdue_other[:5])}",
+            "recommendation": "Update milestone schedules or close remediated POA&M items with evidence.",
+        })
+    if missing_due or missing_poc:
+        findings.append({
+            "id": "POAM-003", "severity": "medium",
+            "title": f"{len(missing_due)} open POA&M items lack due dates and {len(missing_poc)} lack an assigned POC",
+            "detail": "Incomplete POA&M records fail FedRAMP ConMon monthly submission checks.",
+            "recommendation": "Assign an accountable POC and target completion date to every open POA&M item.",
+        })
+    if stale_plans:
+        findings.append({
+            "id": "POAM-004", "severity": "medium",
+            "title": f"{len(stale_plans)} POA&M plans have not been updated in over 30 days",
+            "detail": f"Systems: {', '.join(str(p.get('system_name') or p.get('id')) for p in stale_plans[:5])}",
+            "recommendation": "Perform monthly POA&M review and refresh date_last_update per FedRAMP ConMon cadence.",
+        })
+    if no_issm_plans:
+        findings.append({
+            "id": "POAM-005", "severity": "low",
+            "title": f"{len(no_issm_plans)} POA&M plans are missing ISSM name or email",
+            "detail": f"Systems: {', '.join(str(p.get('system_name') or p.get('id')) for p in no_issm_plans[:5])}",
+            "recommendation": "Populate ISSM contact fields on all active system POA&M plans.",
+        })
+
+    pen = sum({"critical": 25, "high": 15, "medium": 8, "low": 4}.get(f["severity"], 0) for f in findings)
+    score = max(0, 100 - pen)
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    return {
+        "pillar": "poam_milestone_slippage",
+        "title": "POA&M Plan & Milestone Slippage Governance",
+        "framework": "FedRAMP CA-5 / NIST PM-4 / CMMC CA.L2-3.12.2",
+        "score": score, "grade": grade,
+        "summary": {
+            "plans": len(plans),
+            "open_items": len(open_items),
+            "overdue_high_critical": len(overdue_high),
+            "overdue_other": len(overdue_other),
+            "missing_due_date": len(missing_due),
+            "missing_poc": len(missing_poc),
+            "stale_plans": len(stale_plans),
+        },
+        "findings": findings,
+        "finding_count": len(findings),
+    }
+
+
+def _render_poam_slippage_md(res: dict) -> str:
+    lines = [
+        f"# {res['title']}",
+        f"- **Score:** {res['score']}/100 (Grade {res['grade']})",
+        f"- **Framework:** {res['framework']}",
+        "", "## Summary",
+    ]
+    for k, v in res.get("summary", {}).items():
+        lines.append(f"- **{k}:** {v}")
+    lines.append("")
+    lines.append("## Findings")
+    if not res["findings"]:
+        lines.append("- None. All POA&M plans and milestones are on track.")
+    for f in res["findings"]:
+        lines.append(f"- **[{f['severity'].upper()}] {f['id']}** — {f['title']}: {f['detail']} *(Action: {f['recommendation']})*")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/compliance/poam-milestone-slippage-audit")
+def api_poam_milestone_slippage_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    res = audit_poam_milestone_slippage()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_poam_slippage_md(res), media_type="text/markdown")
+    return JSONResponse(res)

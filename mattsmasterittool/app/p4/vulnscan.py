@@ -548,3 +548,139 @@ def api_findings(u=Depends(user), status: str = "Open"):
     require(u, *ROLES, "Auditor")
     return JSONResponse([dict(r) for r in q("SELECT f.*, t.host FROM vs_findings f JOIN vs_targets t ON t.id=f.target_id WHERE f.status=? ORDER BY priority, risk DESC", (status,))])
 JINJA = {}
+
+
+# ── Pillar 156: Vulnerability Scanner Fleet & KEV/EPSS Posture ──────────────
+def audit_vulnscan_fleet_hygiene() -> dict:
+    from ..db import q as _q
+    from datetime import datetime, timezone, timedelta
+
+    now_dt = datetime.now(timezone.utc)
+    cutoff_14d = (now_dt - timedelta(days=14)).strftime("%Y-%m-%d")
+    findings = []
+
+    try:
+        targets = _q("SELECT id, host, cred_id, enabled, last_scan, last_status, pkg_count FROM vs_targets")
+    except Exception:
+        targets = []
+    try:
+        vfinds = _q("SELECT id, target_id, cve, pkg, cvss, kev, priority, status FROM vs_findings")
+    except Exception:
+        vfinds = []
+    try:
+        runs = _q("SELECT id, started, finished, targets, ok, failed FROM vs_runs ORDER BY id DESC LIMIT 50")
+    except Exception:
+        runs = []
+
+    enabled_targets = [t for t in targets if int(t.get("enabled") or 0) == 1]
+    stale_targets = []
+    failed_targets = []
+    uncred_targets = []
+    for t in enabled_targets:
+        ls = str(t.get("last_scan") or "")
+        st = str(t.get("last_status") or "").lower()
+        if not ls or ls[:10] < cutoff_14d:
+            stale_targets.append(t)
+        if st and st not in ("ok", "success", "completed", "clean", "done"):
+            failed_targets.append(t)
+        if not t.get("cred_id"):
+            uncred_targets.append(t)
+
+    open_finds = [f for f in vfinds if str(f.get("status") or "Open").lower() in ("open", "active", "new", "")]
+    kev_open = [f for f in open_finds if int(f.get("kev") or 0) == 1]
+    crit_cvss = [f for f in open_finds if float(f.get("cvss") or 0.0) >= 9.0]
+    failed_runs = [r for r in runs if int(r.get("failed") or 0) > 0]
+
+    if kev_open:
+        findings.append({
+            "id": "VSCAN-001", "severity": "critical",
+            "title": f"{len(kev_open)} open CISA KEV vulnerabilities detected by scanner fleet",
+            "detail": f"KEV CVEs: {', '.join(sorted({str(f.get('cve') or '') for f in kev_open if f.get('cve')})[:5])}",
+            "recommendation": "Prioritize emergency patching for all CISA KEV findings within BOD 22-01 due dates.",
+        })
+    if crit_cvss:
+        findings.append({
+            "id": "VSCAN-002", "severity": "high",
+            "title": f"{len(crit_cvss)} open CVSS >= 9.0 critical findings across scanned hosts",
+            "detail": f"Affected packages include: {', '.join(sorted({str(f.get('pkg') or '') for f in crit_cvss if f.get('pkg')})[:5])}",
+            "recommendation": "Remediate or apply compensating controls for CVSS >= 9.0 vulnerabilities.",
+        })
+    if failed_targets:
+        findings.append({
+            "id": "VSCAN-003", "severity": "high",
+            "title": f"{len(failed_targets)} enabled vulnerability scan targets reported failure",
+            "detail": f"Hosts: {', '.join(str(t.get('host') or t.get('id')) for t in failed_targets[:5])}",
+            "recommendation": "Verify SSH reachability, hostkeys, and package manager permissions on failed targets.",
+        })
+    if stale_targets:
+        findings.append({
+            "id": "VSCAN-004", "severity": "medium",
+            "title": f"{len(stale_targets)} enabled scan targets have not scanned within 14 days",
+            "detail": f"Stale hosts: {', '.join(str(t.get('host') or t.get('id')) for t in stale_targets[:5])}",
+            "recommendation": "Run scheduled authenticated vulnerability scans at least bi-weekly across all enabled hosts.",
+        })
+    if uncred_targets:
+        findings.append({
+            "id": "VSCAN-005", "severity": "medium",
+            "title": f"{len(uncred_targets)} enabled scan targets lack assigned scanner credentials",
+            "detail": f"Uncredentialed hosts: {', '.join(str(t.get('host') or t.get('id')) for t in uncred_targets[:5])}",
+            "recommendation": "Assign least-privilege SSH credentials to enable authenticated package inventory scans.",
+        })
+    if failed_runs:
+        findings.append({
+            "id": "VSCAN-006", "severity": "low",
+            "title": f"{len(failed_runs)} recent scanner runs had partial target failures",
+            "detail": f"Latest failed run id: {failed_runs[0].get('id')}",
+            "recommendation": "Review scanner run logs and clear transient target failures.",
+        })
+
+    pen = sum({"critical": 25, "high": 15, "medium": 8, "low": 4}.get(f["severity"], 0) for f in findings)
+    score = max(0, 100 - pen)
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    return {
+        "pillar": "vulnscan_fleet_hygiene",
+        "title": "Vulnerability Scanner Fleet & KEV/EPSS Posture",
+        "framework": "NIST RA-5 / CISA BOD 22-01 / FedRAMP ConMon",
+        "score": score, "grade": grade,
+        "summary": {
+            "enabled_targets": len(enabled_targets),
+            "stale_targets": len(stale_targets),
+            "failed_targets": len(failed_targets),
+            "uncredentialed_targets": len(uncred_targets),
+            "open_findings": len(open_finds),
+            "open_kev_findings": len(kev_open),
+            "open_critical_cvss": len(crit_cvss),
+            "failed_runs": len(failed_runs),
+        },
+        "findings": findings,
+        "finding_count": len(findings),
+    }
+
+
+def _render_vulnscan_fleet_md(res: dict) -> str:
+    lines = [
+        f"# {res['title']}",
+        f"- **Score:** {res['score']}/100 (Grade {res['grade']})",
+        f"- **Framework:** {res['framework']}",
+        "", "## Summary",
+    ]
+    for k, v in res.get("summary", {}).items():
+        lines.append(f"- **{k}:** {v}")
+    lines.append("")
+    lines.append("## Findings")
+    if not res["findings"]:
+        lines.append("- None. Scanner fleet posture is clean.")
+    for f in res["findings"]:
+        lines.append(f"- **[{f['severity'].upper()}] {f['id']}** — {f['title']}: {f['detail']} *(Action: {f['recommendation']})*")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/compliance/vulnscan-fleet-hygiene-audit")
+def api_vulnscan_fleet_hygiene_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    res = audit_vulnscan_fleet_hygiene()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_vulnscan_fleet_md(res), media_type="text/markdown")
+    return JSONResponse(res)

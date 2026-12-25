@@ -319,3 +319,118 @@ def access_idp_default(u=Depends(user), mode: str = Form("deny")):
     v = "portal" if mode == "portal" else "deny"
     ex("INSERT INTO settings(k,v) VALUES('idp_default_access',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (v,))
     audit(u, f"Access: directory/SSO users with no mapped group: {v}"); return go("/settings/access", "Saved")
+
+
+# ── Pillar 157: RBAC Template & IdP Group Mapping Governance ───────────────
+def audit_rbac_template_idp_governance() -> dict:
+    from ..db import q as _q
+
+    findings = []
+    try:
+        tmpls = _q("SELECT key, name, platform_admin, auditor, builtin FROM rbac_templates")
+    except Exception:
+        tmpls = []
+    try:
+        assigns = _q("SELECT username, template_key, scope_mode, source, ts, by_user FROM rbac_assign")
+    except Exception:
+        assigns = []
+    try:
+        idp_maps = _q("SELECT idp_group, template_key, ts, by_user, org_id, scope FROM rbac_idp_map")
+    except Exception:
+        idp_maps = []
+
+    tmpl_map = {str(t.get("key") or ""): t for t in tmpls}
+    orphan_assigns = [a for a in assigns if str(a.get("template_key") or "") not in tmpl_map]
+    orphan_idp = [m for m in idp_maps if str(m.get("template_key") or "") not in tmpl_map]
+    unattributed_assigns = [a for a in assigns if not str(a.get("by_user") or "").strip()]
+    platform_admins = [
+        a for a in assigns
+        if int((tmpl_map.get(str(a.get("template_key") or "")) or {}).get("platform_admin") or 0) == 1
+    ]
+    unscoped_idp = [m for m in idp_maps if m.get("org_id") is None and not str(m.get("scope") or "").strip()]
+
+    if orphan_assigns:
+        findings.append({
+            "id": "RBAC-001", "severity": "high",
+            "title": f"{len(orphan_assigns)} user RBAC assignments reference missing templates",
+            "detail": f"Users: {', '.join(str(a.get('username') or '') for a in orphan_assigns[:5])}",
+            "recommendation": "Re-bind orphaned user assignments to valid RBAC templates.",
+        })
+    if orphan_idp:
+        findings.append({
+            "id": "RBAC-002", "severity": "high",
+            "title": f"{len(orphan_idp)} IdP group mappings reference missing RBAC templates",
+            "detail": f"IdP groups: {', '.join(str(m.get('idp_group') or '') for m in orphan_idp[:5])}",
+            "recommendation": "Update or remove stale IdP-to-RBAC group mappings.",
+        })
+    if len(platform_admins) > 3:
+        findings.append({
+            "id": "RBAC-003", "severity": "high",
+            "title": f"{len(platform_admins)} users hold platform_admin RBAC templates (threshold <= 3)",
+            "detail": f"Platform admins: {', '.join(str(a.get('username') or '') for a in platform_admins[:5])}",
+            "recommendation": "Enforce least privilege by reducing standing platform_admin assignments to 3 or fewer.",
+        })
+    if unscoped_idp:
+        findings.append({
+            "id": "RBAC-004", "severity": "medium",
+            "title": f"{len(unscoped_idp)} IdP group mappings lack explicit org_id or scope restriction",
+            "detail": f"Groups: {', '.join(str(m.get('idp_group') or '') for m in unscoped_idp[:5])}",
+            "recommendation": "Bind every IdP group mapping to a specific tenant org_id or explicit scope.",
+        })
+    if unattributed_assigns:
+        findings.append({
+            "id": "RBAC-005", "severity": "low",
+            "title": f"{len(unattributed_assigns)} RBAC assignments lack grantor attribution (by_user)",
+            "detail": f"Users: {', '.join(str(a.get('username') or '') for a in unattributed_assigns[:5])}",
+            "recommendation": "Record grantor identity on all RBAC role assignments for audit traceability.",
+        })
+
+    pen = sum({"critical": 25, "high": 15, "medium": 8, "low": 4}.get(f["severity"], 0) for f in findings)
+    score = max(0, 100 - pen)
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    return {
+        "pillar": "rbac_template_idp_governance",
+        "title": "RBAC Template & IdP Group Mapping Governance",
+        "framework": "NIST AC-2 / AC-6 / SOC 2 CC6.1",
+        "score": score, "grade": grade,
+        "summary": {
+            "templates": len(tmpls),
+            "assignments": len(assigns),
+            "idp_mappings": len(idp_maps),
+            "orphan_assignments": len(orphan_assigns),
+            "orphan_idp_mappings": len(orphan_idp),
+            "platform_admin_assignments": len(platform_admins),
+            "unscoped_idp_mappings": len(unscoped_idp),
+        },
+        "findings": findings,
+        "finding_count": len(findings),
+    }
+
+
+def _render_rbac_template_idp_md(res: dict) -> str:
+    lines = [
+        f"# {res['title']}",
+        f"- **Score:** {res['score']}/100 (Grade {res['grade']})",
+        f"- **Framework:** {res['framework']}",
+        "", "## Summary",
+    ]
+    for k, v in res.get("summary", {}).items():
+        lines.append(f"- **{k}:** {v}")
+    lines.append("")
+    lines.append("## Findings")
+    if not res["findings"]:
+        lines.append("- None. RBAC template and IdP mappings are clean.")
+    for f in res["findings"]:
+        lines.append(f"- **[{f['severity'].upper()}] {f['id']}** — {f['title']}: {f['detail']} *(Action: {f['recommendation']})*")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/compliance/rbac-template-idp-governance-audit")
+def api_rbac_template_idp_governance_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    res = audit_rbac_template_idp_governance()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_rbac_template_idp_md(res), media_type="text/markdown")
+    return JSONResponse(res)

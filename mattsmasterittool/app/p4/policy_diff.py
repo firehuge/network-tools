@@ -1170,3 +1170,109 @@ def api_run_policy_diff(
 
 
 migrate()
+
+
+# ── Pillar 159: Policy Diff & Exposure Regression Governance ───────────────
+def audit_policy_diff_drift() -> dict:
+    from ..db import q as _q
+
+    findings = []
+    try:
+        runs = _q(
+            "SELECT run_id, device_name, vendor, verdict, new_exposures_count, "
+            "new_regressions_count, risk_delta, baseline_sha256, candidate_sha256, created_at "
+            "FROM policy_diff_runs ORDER BY id DESC LIMIT 100"
+        )
+    except Exception:
+        runs = []
+
+    failed_verdicts = [r for r in runs if str(r.get("verdict") or "").lower() in ("fail", "failed", "block", "blocked", "critical", "error")]
+    exposure_runs = [r for r in runs if int(r.get("new_exposures_count") or 0) > 0]
+    regression_runs = [r for r in runs if int(r.get("new_regressions_count") or 0) > 0]
+    risk_increase_runs = [r for r in runs if int(r.get("risk_delta") or 0) > 0]
+    missing_hashes = [r for r in runs if not str(r.get("baseline_sha256") or "").strip() or not str(r.get("candidate_sha256") or "").strip()]
+
+    if failed_verdicts:
+        findings.append({
+            "id": "PDIFF-001", "severity": "critical",
+            "title": f"{len(failed_verdicts)} policy diff runs resulted in a failing/blocked verdict",
+            "detail": f"Devices: {', '.join(str(r.get('device_name') or r.get('run_id')) for r in failed_verdicts[:5])}",
+            "recommendation": "Block candidate policy promotion until failing security invariants are resolved.",
+        })
+    if exposure_runs:
+        findings.append({
+            "id": "PDIFF-002", "severity": "high",
+            "title": f"{len(exposure_runs)} policy diff runs introduced new network/service exposures",
+            "detail": f"Total new exposures: {sum(int(r.get('new_exposures_count') or 0) for r in exposure_runs)}",
+            "recommendation": "Review newly exposed rules and tighten source/destination CIDRs and service ports.",
+        })
+    if regression_runs:
+        findings.append({
+            "id": "PDIFF-003", "severity": "high",
+            "title": f"{len(regression_runs)} policy diff runs introduced security regressions",
+            "detail": f"Total new regressions: {sum(int(r.get('new_regressions_count') or 0) for r in regression_runs)}",
+            "recommendation": "Rollback or remediate regressed baseline rules prior to change approval.",
+        })
+    if risk_increase_runs:
+        findings.append({
+            "id": "PDIFF-004", "severity": "medium",
+            "title": f"{len(risk_increase_runs)} policy diff runs increased aggregate risk score",
+            "detail": f"Max risk delta: +{max(int(r.get('risk_delta') or 0) for r in risk_increase_runs)}",
+            "recommendation": "Require CAB risk sign-off for any candidate policy with positive risk_delta.",
+        })
+    if missing_hashes:
+        findings.append({
+            "id": "PDIFF-005", "severity": "low",
+            "title": f"{len(missing_hashes)} policy diff runs lack baseline or candidate SHA-256 hashes",
+            "detail": f"Run IDs: {', '.join(str(r.get('run_id') or '') for r in missing_hashes[:5])}",
+            "recommendation": "Ensure all policy diff runs record cryptographic SHA-256 digests for audit custody.",
+        })
+
+    pen = sum({"critical": 25, "high": 15, "medium": 8, "low": 4}.get(f["severity"], 0) for f in findings)
+    score = max(0, 100 - pen)
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    return {
+        "pillar": "policy_diff_drift",
+        "title": "Policy Diff & Exposure Regression Governance",
+        "framework": "NIST CM-3 / PCI DSS 1.2 / SOC 2 CC8.1",
+        "score": score, "grade": grade,
+        "summary": {
+            "runs_evaluated": len(runs),
+            "failed_verdicts": len(failed_verdicts),
+            "exposure_runs": len(exposure_runs),
+            "regression_runs": len(regression_runs),
+            "risk_increase_runs": len(risk_increase_runs),
+            "missing_hashes": len(missing_hashes),
+        },
+        "findings": findings,
+        "finding_count": len(findings),
+    }
+
+
+def _render_policy_diff_drift_md(res: dict) -> str:
+    lines = [
+        f"# {res['title']}",
+        f"- **Score:** {res['score']}/100 (Grade {res['grade']})",
+        f"- **Framework:** {res['framework']}",
+        "", "## Summary",
+    ]
+    for k, v in res.get("summary", {}).items():
+        lines.append(f"- **{k}:** {v}")
+    lines.append("")
+    lines.append("## Findings")
+    if not res["findings"]:
+        lines.append("- None. All evaluated policy diffs are clean.")
+    for f in res["findings"]:
+        lines.append(f"- **[{f['severity'].upper()}] {f['id']}** — {f['title']}: {f['detail']} *(Action: {f['recommendation']})*")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/compliance/policy-diff-drift-audit")
+def api_policy_diff_drift_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    res = audit_policy_diff_drift()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_policy_diff_drift_md(res), media_type="text/markdown")
+    return JSONResponse(res)

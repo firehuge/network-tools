@@ -26283,6 +26283,83 @@
         ]
       }
     },
+    "/api/v1/compliance/net-intel-cache-freshness-audit": {
+      "get": {
+        "operationId": "getNetIntelCacheFreshnessAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Network & cloud prefix / RPKI intelligence freshness auditor (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/netbox-sync-hygiene-audit": {
       "get": {
         "operationId": "getNetboxSyncHygieneAudit",
@@ -29692,6 +29769,160 @@
         ]
       }
     },
+    "/api/v1/compliance/poam-milestone-slippage-audit": {
+      "get": {
+        "operationId": "getPoamMilestoneSlippageAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "POA&M plan & milestone slippage governance auditor (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/policy-diff-drift-audit": {
+      "get": {
+        "operationId": "getPolicyDiffDriftAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Policy diff & exposure regression governance auditor (JSON or Markdown)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/privacy-training-ato-audit": {
       "get": {
         "operationId": "auditPrivacyTrainingAto",
@@ -29945,6 +30176,83 @@
           }
         ],
         "summary": "Audit SOX / NIST AC-2(3) Quarterly Access Review Overdue Campaigns, Self-Certification SoD & Unapplied Revocations",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/rbac-template-idp-governance-audit": {
+      "get": {
+        "operationId": "getRbacTemplateIdpGovernanceAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "RBAC template & IdP group mapping governance auditor (JSON or Markdown)",
         "tags": [
           "Compliance"
         ]
@@ -35450,6 +35758,83 @@
           }
         ],
         "summary": "Audit Vulnerability Scanner SLA (CISA KEV, Critical CVSS, High EPSS), Scan Run Coverage & SSH Host-Key Cryptographic Hygiene (NIST RA-5/SI-2/SC-13)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/vulnscan-fleet-hygiene-audit": {
+      "get": {
+        "operationId": "getVulnscanFleetHygieneAudit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Vulnerability scanner fleet & CISA KEV/EPSS posture auditor (JSON or Markdown)",
         "tags": [
           "Compliance"
         ]
@@ -74819,6 +75204,113 @@
         ]
       }
     },
+    "/api/v1/network/ipv6-dualstack-raguard-dhcpv6-parity/audit": {
+      "post": {
+        "description": "Evaluates dual-stack IPv6 firewall parity and First-Hop Security controls against NIST SP 800-119, OMB M-21-07 and RFC 4890.",
+        "operationId": "auditIpv6DualstackRaguardDhcpv6Parity",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "dualstack_segment": {
+                      "description": "Dual-stack enterprise VLAN or perimeter firewall zone",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "Identified IPv6 dual-stack & First-Hop Security findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "icmpv6_rfc4890_filtered": {
+                      "description": "ICMPv6 filtered per RFC 4890 (required NDP/PTB only; redirects/type-0 dropped)",
+                      "type": "boolean"
+                    },
+                    "infra_stack": {
+                      "description": "Stack (Palo Alto PAN-OS + Cisco Cat9K FHS, FortiGate + Arista)",
+                      "type": "string"
+                    },
+                    "ipv6_ipv4_policy_parity": {
+                      "description": "NGFW enforces 1:1 IPv6-to-IPv4 security, IPS, URL and DLP policy parity",
+                      "type": "boolean"
+                    },
+                    "ipv6_ndp_flows_siem": {
+                      "description": "IPv6 NGFW flow logs and rogue-RA switch violations streamed to SIEM",
+                      "type": "boolean"
+                    },
+                    "ra_dhcpv6_guard_savi": {
+                      "description": "Access switches enforce IPv6 First-Hop Security (RA-Guard, DHCPv6-Guard, SAVI)",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "transition_tunnels_blocked": {
+                      "description": "Uninspected 6to4, Teredo (UDP/3544) and ISATAP tunnels blocked at edge",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit IPv6 dual-stack networks for 1:1 IPv6/IPv4 NGFW policy parity, RA-Guard/DHCPv6-Guard/SAVI, blocked 6to4/Teredo tunnels & RFC 4890 ICMPv6",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/ipv6-dualstack/audit": {
       "post": {
         "description": "Audits PAN-OS, FortiGate, Cisco, pfSense, and VyOS IPv6/dual-stack policies for unrestricted ::/0 ingress, RFC 4890 ICMPv6 filtering, RA-Guard/DHCPv6-Guard first-hop security, transition tunnel blocking (6to4/Teredo/proto 41), IPv6 uRPF, and dual-stack logging parity.",
@@ -76547,6 +77039,113 @@
           }
         ],
         "summary": "Audit Kubernetes NetworkPolicy, Ingress TLS & Service-Mesh mTLS against NSA/CISA K8s & NIST SP 800-204",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/k8s-service-mesh-spiffe-mtls-authz/audit": {
+      "post": {
+        "description": "Evaluates Kubernetes service mesh SPIFFE mTLS and L7 authorization controls against NIST SP 800-204A and NSA K8s Hardening.",
+        "operationId": "auditK8sServiceMeshSpiffeMtlsAuthz",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "default_deny_l7_authz": {
+                      "description": "Default-deny L7 AuthorizationPolicy enforces method, path and JWT identity",
+                      "type": "boolean"
+                    },
+                    "egress_gateway_forced": {
+                      "description": "Pod external egress forced through audited Service Mesh Egress Gateway",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified Kubernetes service mesh mTLS & AuthZ findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "mesh_cluster": {
+                      "description": "Kubernetes service mesh cluster or namespace",
+                      "type": "string"
+                    },
+                    "mesh_deny_logs_siem": {
+                      "description": "Envoy/Hubble L7 authz denies and mTLS failures streamed to SOC SIEM",
+                      "type": "boolean"
+                    },
+                    "mesh_platform": {
+                      "description": "Mesh (Istio Ambient/Envoy, Cilium Service Mesh, Linkerd 2.15)",
+                      "type": "string"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "spiffe_svid_short_rotation": {
+                      "description": "SPIFFE/SPIRE workload SVIDs rotate automatically in <=24h",
+                      "type": "boolean"
+                    },
+                    "strict_mtls_no_permissive": {
+                      "description": "Mesh enforces STRICT mTLS everywhere (zero PERMISSIVE plaintext namespaces)",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Kubernetes service meshes (Istio/Cilium/Linkerd) for STRICT mTLS, <=24h SPIFFE SVID rotation, default-deny L7 AuthZ & forced egress gateway",
         "tags": [
           "Firewall"
         ]
@@ -79817,6 +80416,113 @@
           }
         ],
         "summary": "Audit NetOps IaC pipelines for zero hardcoded secrets, auto drift reconciliation & signed commits",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/ntp-nts-ptpv2-time-sync-perimeter/audit": {
+      "post": {
+        "description": "Evaluates enterprise NTP, NTS and PTPv2 time-synchronization perimeter controls against NIST AU-8, RFC 8915 and PCI-DSS v4.0.1.",
+        "operationId": "auditNtpNtsPtpv2TimeSyncPerimeter",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "clock_skew_alerts_siem": {
+                      "description": "Clock-drift >100ms, GNSS spoofing and NTS auth failures alerted in SIEM",
+                      "type": "boolean"
+                    },
+                    "direct_ext_udp123_blocked": {
+                      "description": "Firewall blocks endpoints from syncing directly to arbitrary internet NTP",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified NTP / NTS / PTPv2 time-sync security findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "ntp_amplification_disabled": {
+                      "description": "Mode 6/7 control queries and monlist disabled; UDP/123 blocked from internet",
+                      "type": "boolean"
+                    },
+                    "nts_or_auth_enforced": {
+                      "description": "Time clients enforce RFC 8915 NTS or authenticated symmetric-key NTP",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "stratum1_redundant_ptp_iso": {
+                      "description": "Redundant Stratum-1/2 clocks with dedicated isolated VLAN for PTPv2",
+                      "type": "boolean"
+                    },
+                    "time_domain": {
+                      "description": "Enterprise NTP / NTS / PTPv2 time-sync domain",
+                      "type": "string"
+                    },
+                    "time_stack": {
+                      "description": "Stack (Chrony NTS, Meinberg GNSS Stratum-1, Cisco PTPv2, Windows AD Time)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Stratum-1 NTP/NTS (RFC 8915) & PTPv2 time-sync perimeters for authenticated sync, anti-amplification, blocked external UDP/123 & clock-skew alerts",
         "tags": [
           "Firewall"
         ]
@@ -88783,6 +89489,113 @@
           }
         ],
         "summary": "Audit SSL-VPN & Remote-Access Edge Appliance Hardening (CISA ED 24-01 / NIST SP 800-113)",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/sslvpn-gateway-fido2-zeroday-hardening/audit": {
+      "post": {
+        "description": "Evaluates enterprise SSL-VPN remote-access zero-day and FIDO2 hardening controls against CISA Edge Hardening, NIST SP 800-46 and OMB M-22-09.",
+        "operationId": "auditSslvpnGatewayFido2ZerodayHardening",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "cisa_kev_24h_patch_sla": {
+                      "description": "Edge VPN firmware meets CISA KEV <=24h emergency patch SLA with WAF shield",
+                      "type": "boolean"
+                    },
+                    "fido2_device_cert_required": {
+                      "description": "Enforces phishing-resistant FIDO2/WebAuthn + managed device certificate",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified SSL-VPN zero-day & FIDO2 hardening findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "legacy_web_portal_disabled": {
+                      "description": "Legacy clientless web-bookmark portal & management UI disabled on WAN",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "split_tunnel_dns_governed": {
+                      "description": "Split-tunnel routes/DNS strictly governed; zero arbitrary internet backhaul",
+                      "type": "boolean"
+                    },
+                    "vpn_anomaly_logs_siem": {
+                      "description": "Impossible-travel, password-spray and exploit-probe logs streamed to SIEM",
+                      "type": "boolean"
+                    },
+                    "vpn_gateway": {
+                      "description": "Internet-facing SSL-VPN or remote-access gateway name",
+                      "type": "string"
+                    },
+                    "vpn_vendor": {
+                      "description": "Vendor (Palo Alto GlobalProtect, FortiGate IPsec/SSL, Cisco AnyConnect)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit SSL-VPN/remote-access gateways for FIDO2/WebAuthn + device-cert auth, disabled legacy web-bookmark portals, CISA KEV 24h SLA & SIEM alerts",
         "tags": [
           "Firewall"
         ]
