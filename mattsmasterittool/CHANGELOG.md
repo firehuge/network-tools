@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 2.2.0-beta.1 (2026-12-25)
+- Upgraded Unified Enterprise Network & Firewall Posture Index (`POST /api/v1/network/enterprise-posture/audit` & `.md`) to 27 domains (adds Network PKI/ACME/CNSA 2.0 PQC and NGFW IDS/IPS Threat Prevention).
+- Added Data Center Spine-Leaf, EVPN-VXLAN & Overlay Fabric Security Auditor (`POST /api/v1/network/evpn-vxlan-fabric/audit` & `.md`, NIST SC-7/SC-8 / RFC 7432).
+- Added NIST IA-5/AC-6/SC-8/SC-23/AU-6, SOC 2 & OWASP API Top 10 API Token & Webhook Security Auditor (`GET /api/v1/compliance/api-token-webhook-audit`, JSON & Markdown).
+
 ## 2.1.0-beta.1 (2026-12-24)
 - Upgraded Unified Enterprise Network & Firewall Posture Index (`POST /api/v1/network/enterprise-posture/audit` & `.md`) from 19 to 25 domains (adds K8s NetworkPolicy/Mesh, ADC/Load Balancer, NetFlow/IPFIX/NDR, SWG Egress Proxy, East-West Microsegmentation, and Network AAA/TACACS+/RadSec).
 - Added DFARS 252.204-7012, CIRCIA/CISA, SEC Form 8-K Item 1.05 & Subcontractor Flowdown Cyber Incident Reporting SLA Auditor (`GET /api/v1/contracts/cyber-incident-sla-audit`, JSON & Markdown).

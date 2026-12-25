@@ -3664,3 +3664,263 @@ def api_privacy_training_ato_audit(
     if str(format or "").lower() in ("md", "markdown"):
         return PlainTextResponse(_privacy_training_ato_markdown(report), media_type="text/markdown; charset=utf-8")
     return JSONResponse(report)
+
+
+def audit_api_token_webhook(
+    max_token_ttl_days: int = 90,
+    max_webhook_fail_rate_pct: int = 25,
+) -> dict:
+    """NIST SP 800-53 IA-5/SC-8/SC-23/AU-6, SOC 2 CC6.1/CC6.7 & OWASP API Security Top 10 API Token & Webhook Governance Auditor."""
+    import time
+    from datetime import datetime, timezone
+
+    now = datetime.now(timezone.utc)
+    now_ts = time.time()
+    now_iso = now.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    max_token_ttl_days = max(1, min(int(max_token_ttl_days or 90), 3650))
+    max_webhook_fail_rate_pct = max(1, min(int(max_webhook_fail_rate_pct or 25), 100))
+
+    def _safe_rows(sql: str) -> list:
+        try:
+            return q(sql) or []
+        except Exception:
+            return []
+
+    tokens = _safe_rows("SELECT token_hash, client_id, org_id, scopes, exp FROM api_tokens")
+    hooks = _safe_rows("SELECT id, org_id, url, secret_enc, events, active FROM webhooks WHERE COALESCE(active, 1) = 1 ORDER BY id")
+    deliveries = _safe_rows("SELECT id, hook_id, status, code FROM webhook_deliveries")
+    inbound = _safe_rows("SELECT id, org_id, name, source, secret_enc, active, last_used FROM inbound_webhooks WHERE COALESCE(active, 1) = 1 ORDER BY id")
+
+    findings: list[dict] = []
+    penalty = 0
+
+    def _add(severity: str, control: str, code: str, resource: str, detail: str, remediation: str):
+        nonlocal penalty
+        weights = {"critical": 15, "high": 10, "medium": 5, "low": 2}
+        penalty += weights.get(severity, 2)
+        findings.append(
+            {
+                "severity": severity,
+                "control": control,
+                "code": code,
+                "resource": resource,
+                "detail": detail,
+                "remediation": remediation,
+            }
+        )
+
+    # 1. API Token Lifecycle & Least-Privilege Scope Governance (IA-5 / AC-6 / OWASP API2)
+    tokens_expired = 0
+    tokens_excessive_ttl = 0
+    tokens_wildcard_scope = 0
+    for tk in tokens:
+        cid = str(tk.get("client_id") or "unknown-client")
+        scopes = str(tk.get("scopes") or "").strip()
+        exp = tk.get("exp")
+        if exp is None or float(exp) <= 0:
+            tokens_excessive_ttl += 1
+            _add(
+                "high",
+                "IA-5(1) / OWASP API2",
+                "API_TOKEN_NO_EXPIRY",
+                f"client:{cid}",
+                f"API token for client '{cid}' has no expiration timestamp set.",
+                "Rotate token and enforce <=90-day bounded TTL on all API credentials.",
+            )
+        else:
+            exp_f = float(exp)
+            if exp_f < now_ts:
+                tokens_expired += 1
+                _add(
+                    "medium",
+                    "IA-5 / AC-2",
+                    "API_TOKEN_EXPIRED_STILL_STORED",
+                    f"client:{cid}",
+                    f"Expired API token for client '{cid}' remains in api_tokens store.",
+                    "Purge expired API tokens on a scheduled hygiene job.",
+                )
+            elif (exp_f - now_ts) / 86400.0 > max_token_ttl_days:
+                tokens_excessive_ttl += 1
+                days_rem = int((exp_f - now_ts) / 86400.0)
+                _add(
+                    "high",
+                    "IA-5(1)",
+                    "API_TOKEN_EXCESSIVE_TTL",
+                    f"client:{cid}",
+                    f"API token for client '{cid}' remains valid for {days_rem} days (max allowed {max_token_ttl_days}d).",
+                    "Reissue token with short-lived TTL and automated rotation.",
+                )
+        scope_parts = {p.strip().lower() for p in scopes.replace(",", " ").split() if p.strip()}
+        if "*" in scope_parts or "all" in scope_parts or "admin:*" in scope_parts:
+            tokens_wildcard_scope += 1
+            _add(
+                "high",
+                "AC-6 / OWASP API5",
+                "API_TOKEN_WILDCARD_SCOPE",
+                f"client:{cid}",
+                f"API token for client '{cid}' holds overly broad wildcard scope ('{scopes}').",
+                "Restrict token to minimal resource:action scopes required by the integration.",
+            )
+
+    # 2. Outbound Webhook TLS, HMAC Signing & Delivery Health (SC-8 / SC-23 / AU-6)
+    hooks_plaintext = 0
+    hooks_unsigned = 0
+    hooks_wildcard = 0
+    deliv_by_hook: dict[int, list] = {}
+    for d in deliveries:
+        deliv_by_hook.setdefault(int(d["hook_id"]), []).append(d)
+
+    hooks_high_fail = 0
+    for hk in hooks:
+        hid = int(hk["id"])
+        url = str(hk.get("url") or "").strip()
+        if url.lower().startswith("http://"):
+            hooks_plaintext += 1
+            _add(
+                "critical",
+                "SC-8 / SOC 2 CC6.7",
+                "WEBHOOK_PLAINTEXT_HTTP",
+                f"webhook-{hid}",
+                f"Active outbound webhook #{hid} posts event payloads over unencrypted HTTP ({url}).",
+                "Migrate webhook destination to HTTPS (TLS 1.2+/1.3).",
+            )
+        if not str(hk.get("secret_enc") or "").strip():
+            hooks_unsigned += 1
+            _add(
+                "high",
+                "SC-23 / SC-8",
+                "WEBHOOK_UNSIGNED",
+                f"webhook-{hid}",
+                f"Active outbound webhook #{hid} has no HMAC signing secret configured.",
+                "Configure a per-webhook HMAC-SHA256 signing secret so receivers can verify authenticity.",
+            )
+        if str(hk.get("events") or "*").strip() == "*":
+            hooks_wildcard += 1
+            _add(
+                "medium",
+                "AC-6 / AU-6",
+                "WEBHOOK_WILDCARD_EVENTS",
+                f"webhook-{hid}",
+                f"Active outbound webhook #{hid} subscribes to all ('*') platform events.",
+                "Scope webhook subscription to only the specific event types needed.",
+            )
+        hd = deliv_by_hook.get(hid, [])
+        if hd:
+            failed = sum(
+                1
+                for x in hd
+                if str(x.get("status") or "").strip().lower() in ("failed", "error")
+                or (x.get("code") is not None and int(x["code"]) >= 400)
+            )
+            fail_pct = (failed / float(len(hd))) * 100.0
+            if fail_pct > max_webhook_fail_rate_pct:
+                hooks_high_fail += 1
+                _add(
+                    "medium",
+                    "AU-6 / SI-4",
+                    "WEBHOOK_HIGH_FAILURE_RATE",
+                    f"webhook-{hid}",
+                    f"Outbound webhook #{hid} has a {round(fail_pct, 1)}% delivery failure rate ({failed}/{len(hd)}).",
+                    "Verify receiver availability, credentials, and retry/dead-letter queue configuration.",
+                )
+
+    # 3. Inbound Webhook Signing & Replay Defense (SC-23 / IA-3)
+    inbound_unsigned = 0
+    for ih in inbound:
+        if not str(ih.get("secret_enc") or "").strip():
+            inbound_unsigned += 1
+            _add(
+                "critical",
+                "SC-23 / IA-3",
+                "INBOUND_WEBHOOK_UNSIGNED",
+                f"inbound-{ih['id']}:{ih.get('name')}",
+                f"Active inbound webhook '{ih.get('name')}' lacks an encrypted HMAC secret for signature verification.",
+                "Generate and enforce a shared HMAC secret with timestamp/replay-window checks.",
+            )
+
+    score = max(0, min(100, 100 - penalty))
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    sev_counts = {
+        s: sum(1 for f in findings if f["severity"] == s)
+        for s in ("critical", "high", "medium", "low")
+    }
+
+    return {
+        "audited_at": now_iso,
+        "frameworks": [
+            "NIST SP 800-53 IA-5 / AC-6 / SC-8 / SC-23 / AU-6",
+            "SOC 2 CC6.1 & CC6.7",
+            "OWASP API Security Top 10 (API2 / API5)",
+        ],
+        "thresholds": {
+            "max_token_ttl_days": max_token_ttl_days,
+            "max_webhook_fail_rate_pct": max_webhook_fail_rate_pct,
+        },
+        "summary": {
+            "score": score,
+            "grade": grade,
+            "api_tokens_total": len(tokens),
+            "api_tokens_expired": tokens_expired,
+            "api_tokens_excessive_ttl": tokens_excessive_ttl,
+            "api_tokens_wildcard_scope": tokens_wildcard_scope,
+            "webhooks_active": len(hooks),
+            "webhooks_plaintext": hooks_plaintext,
+            "webhooks_unsigned": hooks_unsigned,
+            "webhooks_wildcard_events": hooks_wildcard,
+            "webhooks_high_failure": hooks_high_fail,
+            "inbound_webhooks_active": len(inbound),
+            "inbound_webhooks_unsigned": inbound_unsigned,
+            "findings_total": len(findings),
+            "severity_counts": sev_counts,
+        },
+        "findings": findings,
+    }
+
+
+def _api_token_webhook_markdown(report: dict) -> str:
+    s = report["summary"]
+    lines = [
+        "# API Token Lifecycle & Webhook Security Governance Audit",
+        "",
+        f"- **Audited At:** {report['audited_at']}",
+        f"- **Score:** {s['score']}/100 (Grade {s['grade']})",
+        f"- **API Tokens:** {s['api_tokens_total']} total ({s['api_tokens_expired']} expired, {s['api_tokens_excessive_ttl']} excessive/no TTL, {s['api_tokens_wildcard_scope']} wildcard scope)",
+        f"- **Outbound Webhooks:** {s['webhooks_active']} active ({s['webhooks_plaintext']} plaintext HTTP, {s['webhooks_unsigned']} unsigned, {s['webhooks_wildcard_events']} wildcard events, {s['webhooks_high_failure']} high failure rate)",
+        f"- **Inbound Webhooks:** {s['inbound_webhooks_active']} active ({s['inbound_webhooks_unsigned']} unsigned)",
+        f"- **Findings:** {s['findings_total']} total (critical: {s['severity_counts']['critical']}, high: {s['severity_counts']['high']}, medium: {s['severity_counts']['medium']}, low: {s['severity_counts']['low']})",
+        "",
+        "## Findings",
+        "",
+        "| Severity | Control | Code | Resource | Detail |",
+        "|---|---|---|---|---|",
+    ]
+    for f in report["findings"]:
+        lines.append(f"| {f['severity']} | {f['control']} | {f['code']} | {f['resource']} | {f['detail']} |")
+    if not report["findings"]:
+        lines.append("| clean | IA-5/SC-8/SC-23 | CLEAN | integrations | Zero API token or webhook governance findings |")
+    return chr(10).join(lines) + chr(10)
+
+
+@router.get("/api/v1/compliance/api-token-webhook-audit")
+def api_token_webhook_audit(
+    request: Request,
+    max_token_ttl_days: int = 90,
+    max_webhook_fail_rate_pct: int = 25,
+    format: str = "json",
+):
+    from . import apiq
+
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        u = user(request)
+        require(u, *VIEW)
+
+    report = audit_api_token_webhook(
+        max_token_ttl_days=max_token_ttl_days,
+        max_webhook_fail_rate_pct=max_webhook_fail_rate_pct,
+    )
+    if str(format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_api_token_webhook_markdown(report), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(report)

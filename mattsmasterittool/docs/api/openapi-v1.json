@@ -10828,6 +10828,101 @@
         ]
       }
     },
+    "/api/v1/compliance/api-token-webhook-audit": {
+      "get": {
+        "operationId": "auditApiTokenWebhook",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "max_token_ttl_days",
+            "required": false,
+            "schema": {
+              "default": 90,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_webhook_fail_rate_pct",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit API Token Lifecycle/Scopes & Outbound/Inbound Webhook TLS/HMAC Signing Governance (NIST IA-5/SC-8/SC-23, SOC 2, OWASP API Top 10)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/audit-bundle": {
       "get": {
         "description": "Returns organization-scoped assessor audit bundle generation history (bundle_id, filename, sections, artifact_count, size_bytes, SHA-256 digests, Ed25519 signature status, actor, source) plus a summary rollup. Supports optional org_id query parameter.",
@@ -49727,6 +49822,101 @@
           }
         ],
         "summary": "Unified 25-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Security Posture Index",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/evpn-vxlan-fabric/audit": {
+      "post": {
+        "description": "Audits Cisco NX-OS, Arista EOS, Juniper Junos, Cumulus/SONiC, and VMware NSX Geneve fabrics for authenticated BGP EVPN peering, strict VRF/L3VNI tenant isolation, MACsec/IPsec fabric encryption, VTEP ARP suppression & storm-control, Loopback VTEP/BFD failover, and CoPP/telemetry.",
+        "operationId": "auditEvpnVxlanFabric",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "checks": {
+                      "description": "Per-control EVPN-VXLAN fabric check outcomes",
+                      "type": "array"
+                    },
+                    "dc_fabric_ready": {
+                      "description": "Whether the spine-leaf EVPN-VXLAN fabric meets enterprise security baseline",
+                      "type": "boolean"
+                    },
+                    "fabric_grade": {
+                      "description": "EVPN-VXLAN fabric security letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "fabric_score": {
+                      "description": "NIST SC-7/SC-8 & RFC 7432 EVPN-VXLAN fabric security score (0-100)",
+                      "type": "integer"
+                    },
+                    "generated_at": {
+                      "description": "UTC ISO timestamp of evaluation",
+                      "type": "string"
+                    },
+                    "recommendations": {
+                      "description": "Prioritized data-center fabric hardening actions",
+                      "type": "array"
+                    },
+                    "vendor": {
+                      "description": "Detected or specified data-center fabric vendor",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit data-center spine-leaf, EVPN-VXLAN & overlay fabric security (NIST SC-7/SC-8 / RFC 7432)",
         "tags": [
           "Firewall"
         ]
