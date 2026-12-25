@@ -713,6 +713,31 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/compliance/server-k-k8s-nsa-cisa-clusters-audit` | `compliance:read` | Server Kubernetes NSA/CISA Hardening & Admission Audit on k_k8s_nsa_cisa_clusters. |
 | `GET /api/v1/compliance/server-k-labor-clearance-roster-audit` | `compliance:read` | Server Cleared Labor & SCA Wage Determination Audit on k_labor_clearance_roster. |
 | `GET /api/v1/compliance/server-k-legal-hold-matters-audit` | `compliance:read` | Server Legal Hold WORM Immutability & Spoliation Audit on k_legal_hold_matters. |
+| `GET /api/v1/compliance/server-k-ma-cyber-diligence-targets-audit` | `compliance:read` | Server M&A Cyber Diligence & Day-1 SOC Readiness Audit on k_ma_cyber_diligence_targets. |
+| `GET /api/v1/compliance/server-k-ma-novation-legal-holds-audit` | `compliance:read` | Server M&A Novation & Legal Hold Preservation Audit on k_ma_novation_legal_holds. |
+| `GET /api/v1/compliance/server-k-mods-audit` | `compliance:read` | Server Contract Modification SHA-256 Integrity Audit on k_mods. |
+| `GET /api/v1/compliance/server-k-nara-foia-record-schedules-audit` | `compliance:read` | Server NARA/FOIA WORM Records & Retention Audit on k_nara_foia_record_schedules. |
+| `GET /api/v1/compliance/server-k-ndaa-889-fasc-vendors-audit` | `compliance:read` | Server NDAA Section 889 & FASC Vendor Screening Audit on k_ndaa_889_fasc_vendors. |
+| `GET /api/v1/compliance/server-k-nerc-cip-bes-systems-audit` | `compliance:read` | Server NERC CIP BES ESP/IRA & Patch Mitigation Audit on k_nerc_cip_bes_systems. |
+| `GET /api/v1/compliance/server-k-nhi-secret-vault-domains-audit` | `compliance:read` | Server Non-Human Identity (NHI) & Secret Vault Audit on k_nhi_secret_vault_domains. |
+| `GET /api/v1/compliance/server-k-nis2-ukcaf-entities-audit` | `compliance:read` | Server NIS2 & UK-CAF Critical Entity Controls Audit on k_nis2_ukcaf_entities. |
+| `GET /api/v1/compliance/server-k-nispom-fcl-facilities-audit` | `compliance:read` | Server NISPOM FCL Facility & Badge/Media Control Audit on k_nispom_fcl_facilities. |
+| `GET /api/v1/compliance/server-k-nispom-fcl-foci-facilities-audit` | `compliance:read` | Server NISPOM FCL/FOCI SF-328 & DCSA SVA Audit on k_nispom_fcl_foci_facilities. |
+| `GET /api/v1/compliance/server-k-options-audit` | `compliance:read` | Server Contract Option Period Exercise Audit on k_options. |
+| `GET /api/v1/compliance/server-k-ot-ics-iec62443-zones-audit` | `compliance:read` | Server OT/ICS IEC 62443 Zone & Data-Diode Audit on k_ot_ics_iec62443_zones. |
+| `GET /api/v1/compliance/server-k-ot-ics-purdue-zones-audit` | `compliance:read` | Server OT/ICS Purdue Segmentation & Jump-Host MFA Audit on k_ot_ics_purdue_zones. |
+| `GET /api/v1/compliance/server-k-past-perf-audit` | `compliance:read` | Server Past Performance CPARS Rating Hygiene Audit on k_past_perf. |
+| `GET /api/v1/compliance/server-k-pci-dss-v4-environments-audit` | `compliance:read` | Server PCI DSS v4.0 CDE Segmentation & ASV Audit on k_pci_dss_v4_environments. |
+| `GET /api/v1/compliance/server-k-pci-v4-cde-enclaves-audit` | `compliance:read` | Server PCI v4.0 CDE Script-Integrity & Tamper Alert Audit on k_pci_v4_cde_enclaves. |
+| `GET /api/v1/compliance/server-k-physical-facility-pe-sites-audit` | `compliance:read` | Server Physical & Environmental (PE) Server Room Audit on k_physical_facility_pe_sites. |
+| `GET /api/v1/compliance/server-k-pki-kms-hsm-keystores-audit` | `compliance:read` | Server PKI/KMS/HSM FIPS Backing & Key Rotation Audit on k_pki_kms_hsm_keystores. |
+| `GET /api/v1/compliance/server-k-privacy-data-systems-audit` | `compliance:read` | Server Privacy Data System Residency & Encryption Audit on k_privacy_data_systems. |
+| `GET /api/v1/compliance/server-k-privacy-dsar-breach-programs-audit` | `compliance:read` | Server Privacy DSAR SLA & 72h Breach Playbook Audit on k_privacy_dsar_breach_programs. |
+| `GET /api/v1/compliance/server-k-privacy-ropa-dsar-systems-audit` | `compliance:read` | Server Privacy Art.30 RoPA & Art.35 DPIA System Audit on k_privacy_ropa_dsar_systems. |
+| `GET /api/v1/compliance/server-k-ransomware-cleanroom-vaults-audit` | `compliance:read` | Server Ransomware WORM Cleanroom & 3-2-1-1-0 Vault Audit on k_ransomware_cleanroom_vaults. |
+| `GET /api/v1/compliance/server-k-saas-sspm-tenants-audit` | `compliance:read` | Server SaaS SSPM SSO/SCIM & OAuth Exposure Audit on k_saas_sspm_tenants. |
+| `GET /api/v1/compliance/server-k-sam-license-entitlements-audit` | `compliance:read` | Server SAM Software License True-Up & Audit Notice Audit on k_sam_license_entitlements. |
+| `GET /api/v1/compliance/server-k-sb-subcontracting-plans-audit` | `compliance:read` | Server Small Business Subcontracting Plan & eSRS Audit on k_sb_subcontracting_plans. |
 | `GET /api/v1/compliance/server-lcat-requirements-audit` | `compliance:read` | Audit GovCon LCAT requirements for blank names, negative years, orphans, and corrupt certs JSON. |
 | `GET /api/v1/compliance/server-legal-ack-version-and-ip-audit` | `compliance:read` | Audit user legal and AUP acknowledgements for policy version and source IP |
 | `GET /api/v1/compliance/server-lib-items-audit` | `compliance:read` | Audit proposal library items for blank titles, invalid versions, missing approvers, and corrupt tags. |
@@ -1261,6 +1286,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/bgp-llgr-send-hold-dos-sec/audit` | `compliance:read` | Enterprise BGP Long-Lived Graceful Restart (RFC 9494 LLGR) & Send-Hold-Timer DoS Resilience Auditor |
 | `POST /api/v1/network/bgp-ls-rfc9552-topology-export-sec/audit` | `compliance:read` | Enterprise BGP-LS (RFC 9552) Link-State Topology-Export Authentication & Internal-Graph Leakage Guard |
 | `POST /api/v1/network/bgp-lu-rfc8277-interas-optionc-label-sec/audit` | `compliance:read` | Enterprise BGP Labeled-Unicast (RFC 8277) Inter-AS Option-C Label-Spoofing & ASBR Boundary Guard |
+| `POST /api/v1/network/bgp-max-med-igp-sync-rfc5443-sec/audit` | `compliance:read` | Audit BGP max-med on-startup & IGP-BGP synchronization (RFC 5443 / RFC 6138) cold-boot blackhole guard |
 | `POST /api/v1/network/bgp-med-rfc4451-deterministic-sec/audit` | `compliance:read` | Enterprise BGP MED (RFC 4451) Deterministic-Comparison, Oscillation-Prevention & Inbound-Reset Guard |
 | `POST /api/v1/network/bgp-multipath-relax-ecmp-sec/audit` | `compliance:read` | Audit BGP as-path multipath-relax multi-ISP ECMP asymmetric-return & policy-parity guard |
 | `POST /api/v1/network/bgp-mvpn-rfc6514-pmsi-tenant-leak-sec/audit` | `compliance:read` | Enterprise Next-Gen BGP MVPN (RFC 6513/6514) PMSI Tunnel, Route-Type 1-7 & Multicast-VRF Leak Guard |
@@ -1449,6 +1475,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/healthcare-iomt-medical-vlan/audit` | `compliance:read` | Audit clinical IoMT VLANs for isolation, HL7/DICOM TLS, inline IPS virtual-patching & zero lateral SMB/RDP |
 | `POST /api/v1/network/host-microseg-illumio-ringfence-sec/audit` | `compliance:read` | Audit host-based microsegmentation (Illumio/Guardicore) for enforced crown-jewel ringfencing, blocked peer RDP/WinRM/SMB, tamper-locked agents & auto-quarantine |
 | `POST /api/v1/network/hsm-kms-transport/audit` | `compliance:read` | Audit Network-Attached HSM & KMS transport configs against FIPS 140-3 L3 & NIST SP 800-57 |
+| `POST /api/v1/network/http-xff-rfc7239-proxy-spoof-sec/audit` | `compliance:read` | Audit reverse-proxy X-Forwarded-For / Forwarded (RFC 7239) IP-spoofing & trusted-proxy CIDR guard |
 | `POST /api/v1/network/http2-rapid-reset-stream-flood-sec/audit` | `compliance:read` | Audit HTTP/2 Rapid-Reset (CVE-2023-44487) & stream-concurrency / RST_STREAM WAF flood guard |
 | `POST /api/v1/network/http3-quic-udp443-inspection-bypass/audit` | `compliance:read` | Audit egress NGFW/SWG policies for QUIC/UDP-443 decryption or fallback block, DoH/DoQ blocking, ECH governance & scoped UDP exceptions |
 | `POST /api/v1/network/hw-secure-boot-firmware/audit` | `compliance:read` | Audit network hardware Secure-Boot, TPM/TAM root-of-trust & firmware integrity against NIST SP 800-193 |
@@ -1499,6 +1526,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/ipip-rfc2003-6in4-tunnel-block-sec/audit` | `compliance:read` | Enterprise IP-in-IP (RFC 2003) & 6in4/SIT (RFC 4213) Unauthenticated Protocol-4/41 Tunnel Anti-Spoofing Guard |
 | `POST /api/v1/network/ips-ids-signature-tuning/audit` | `compliance:read` | Audit NGFW IPS/IDS inline block mode, <=24h signature currency, bypass exceptions & fail-open alerts |
 | `POST /api/v1/network/ips-threat-prev/audit` | `compliance:read` | Audit NGFW IDS/IPS, threat-prevention & C2 DNS sinkhole posture (NIST SI-3/SI-4 / PCI-DSS 4.0) |
+| `POST /api/v1/network/ipsec-df-bit-rfc4301-ecn-sec/audit` | `compliance:read` | Audit IPsec tunnel-mode DF-bit (RFC 4301 Sec 8.1) & outer-header ECN (RFC 6040) fragmentation guard |
 | `POST /api/v1/network/ipsec-esp-esn-rfc4303-sec/audit` | `compliance:read` | Audit IPsec ESP Anti-Replay Window RFC 4303 & 64-bit ESN RFC 4304 sequence-wrap hardening |
 | `POST /api/v1/network/ipsec-ikev2-crypto-pfs-dpd-audit/audit` | `compliance:read` | Audit site-to-site IPsec VPN fleets for IKEv2-only enforcement, AES-256-GCM + DH19/20/21 PFS, X.509 cert peer auth & scoped Phase-2 proxy-IDs |
 | `POST /api/v1/network/ipsec-pqc-ikev2-ppk-rfc8784-sec/audit` | `compliance:read` | Post-Quantum IPsec / IKEv2 PPK (RFC 8784 & ML-KEM-1024 RFC 9370) & SD-WAN Overlay Crypto Auditor |
@@ -1799,6 +1827,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/network/tcp-mss-clamping-rfc6691-sec/audit` | `compliance:read` | Audit TCP MSS clamping RFC 6691 & overlay tunnel (IPsec/GRE/VXLAN) Path-MTU blackhole guard |
 | `POST /api/v1/network/tcp-paws-timestamps-rfc7323-sec/audit` | `compliance:read` | Audit TCP Timestamps RFC 7323 / PAWS window-scaling & ECN RFC 3168 covert-flag scrubbing |
 | `POST /api/v1/network/tcp-rfc5961-blind-reset-ack-sec/audit` | `compliance:read` | Audit TCP Blind In-Window Reset/SYN Injection (RFC 5961) & Challenge-ACK (CVE-2016-5696) guard |
+| `POST /api/v1/network/tcp-stateful-timeout-rfc5382-sec/audit` | `compliance:read` | Audit stateful firewall TCP/UDP session-timeout alignment (RFC 5382 / RFC 7857) & zombie-flow guard |
 | `POST /api/v1/network/tcp-syn-cookie-rfc4987-sack-sec/audit` | `compliance:read` | Enterprise TCP SYN-Cookies (RFC 4987), SACK-Panic / Low-MSS Exhaustion & TCP-Reset Spoofing Perimeter Guard |
 | `POST /api/v1/network/telecom-sctp-diameter-gtp-sepp-fw-sec/audit` | `compliance:read` | Telecom & Private-5G Signaling Firewall (SCTP Multi-Homing, Diameter, GTP-U/C & HTTP/2 SEPP Roaming) Auditor |
 | `POST /api/v1/network/threat-intel-edl-security/audit` | `compliance:read` | Audit NGFW External Dynamic Lists (EDL) & Threat-Intel Feed Security (NIST SI-4 / CISA AIS) |

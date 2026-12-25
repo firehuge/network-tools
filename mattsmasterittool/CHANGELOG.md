@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 22.5.0-beta.1 (2026-12-25) — Ed25519-Signed Landmark Milestone: 950 Combined Posture (850 Server + 100 Network), 1,000+ Single-Object APIs, Cert Pack v20, ZTA/SSDF & FWV115A–D
+
+### Highlights
+- **Enterprise Server Posture 850P / 950 Combined Milestone (`v2240-server-posture-850p-k-enterprise`):**
+  - Added 25 new `k_*` Enterprise posture audit pillars (`826`–`850`), advancing MMIT to **950 combined posture domains & pillars (`850 Server + 100 Network`)** and crossing **1,000+ single-object OpenAPI v1 endpoints (`SINGLE_OBJECTS=1013`)**.
+- **Enterprise Firewall Landmark 22.5 Mega-Suite `FWV115A`–`FWV115D` (`v2250-fw-milestone-225-mega-suite`):**
+  - Added BGP `max-med on-startup` & IGP-BGP Synchronization (RFC 5443 / RFC 6138 / RFC 6987) Cold-Boot Blackhole Guard (`FWV115A`), IPsec Tunnel-Mode DF-Bit (RFC 4301 Sec 8.1) & Outer-Header ECN (RFC 6040) Guard (`FWV115B`), Stateful Firewall TCP/UDP Session-Timeout Alignment (RFC 5382 / RFC 7857) & Zombie-Flow Guard (`FWV115C`), and Reverse-Proxy `X-Forwarded-For` / `Forwarded` (RFC 7239) IP-Spoofing & Trusted-Proxy CIDR Guard (`FWV115D`).
+- **Cumulative `22.1.0`–`22.5.0-beta.1` Landmark Highlights:**
+  - **950 Combined Posture Domains & Pillars (`850 Server + 100 Network`)**, Enterprise Certification Pack v20 + all 4 Buyer GTM & Testing Matrix doc refreshes, Zero-Trust Architecture (NIST SP 800-207 / CISA ZTMM v2.0 / OMB M-22-09), Software Supply-Chain (NIST SP 800-218 SSDF / EO 14028 / CISA Self-Attestation / SLSA Level-3), and Firewall Suites `FWV111A`–`FWV115D`.
+
 ## 22.4.0-beta.1 (2026-12-25)
 
 ### Highlights
