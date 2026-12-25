@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 9.4.0-beta.1 (2026-12-25)
+- **Secrets Vault/KMS Perimeter, ERP Financial Enclave, OTel/Prometheus Observability & IPv6 RA-Guard Suite (`v930-fw-vault-erp-otel-v6ra-suite`):** Added 4 enterprise network/security auditors (`fw_secrets_vault_kms_network_perimeter_auditor`, `fw_erp_sap_oracle_financial_enclave_auditor`, `fw_observability_otel_prometheus_telemetry_auditor`, `fw_ipv6_ndp_ra_guard_slaac_hardening_auditor`).
+
 ## 9.3.0-beta.1 (2026-12-25)
 - **GSA MAS PRC / MFC & IFF/TDR Pricing Compliance Auditor (`v910-gsa-prc-mfc-pricing-audit`):** Added `GET /api/v1/contracts/gsa-prc-mfc-pricing-audit` (+ `?format=md`), `k_gsa_prc_pricing_schedules`, and seeded demo data.
 - **Cache TLS/ACL, IdP/SSO/RADIUS Proxy, AI/ML GPU Egress Isolation & Retail/Kiosk CDE Suite (`v920-fw-redis-idp-aigpu-kiosk-suite`):** Added 4 enterprise network auditors (`fw_redis_memcached_cache_tls_auth_auditor`, `fw_idp_sso_federation_radius_proxy_auditor`, `fw_ai_inference_gpu_cluster_egress_isolation_auditor`, `fw_branch_retail_kiosk_pos_pci_vlan_auditor`).

@@ -208,6 +208,10 @@ from . import fw_redis_memcached_cache_tls_auth_auditor as FWREDS
 from . import fw_idp_sso_federation_radius_proxy_auditor as FWIDPP
 from . import fw_ai_inference_gpu_cluster_egress_isolation_auditor as FWAIGP
 from . import fw_branch_retail_kiosk_pos_pci_vlan_auditor as FWKIOS
+from . import fw_secrets_vault_kms_network_perimeter_auditor as FWVLTK
+from . import fw_erp_sap_oracle_financial_enclave_auditor as FWERPF
+from . import fw_observability_otel_prometheus_telemetry_auditor as FWOTEL
+from . import fw_ipv6_ndp_ra_guard_slaac_hardening_auditor as FWV6RA
 from . import fw_macsec_link_encryption as FWMAC
 from . import fw_api_gateway_mtls as FWAGW
 from . import fw_snmp_telemetry_security as FWSNMP
@@ -723,6 +727,10 @@ PUBLIC = {
     ("POST", "/api/v1/network/idp-sso-radius-proxy-perimeter/audit"): _I("auditIdpSsoRadiusProxyPerimeter", "Audit IdP/SSO/RADIUS proxy edges for DMZ WAF rate limits, legacy auth block, RadSec TLS & cert expiry", "compliance:read", "Firewall", FWIDPP.COLS_IDP_PROXY, desc="Evaluates identity federation proxy network security against CISA Identity Guidance and OMB M-22-09."),
     ("POST", "/api/v1/network/ai-gpu-cluster-egress-isolation/audit"): _I("auditAiGpuClusterEgressIsolation", "Audit AI/ML GPU inference clusters for zero direct internet egress, private registries, prompt-DLP & SSRF block", "compliance:read", "Firewall", FWAIGP.COLS_AI_GPU_NET, desc="Evaluates AI GPU cluster network isolation against NIST AI RMF and OWASP LLM Top 10."),
     ("POST", "/api/v1/network/retail-kiosk-cde-network-guard/audit"): _I("auditRetailKioskCdeNetworkGuard", "Audit lobby kiosk/signage/CDE VLANs for zero corp routing, FQDN egress, 802.1X lobby jacks & <=90d ASV scans", "compliance:read", "Firewall", FWKIOS.COLS_KIOSK_CDE, desc="Evaluates kiosk and cardholder CDE micro-VLAN isolation against PCI-DSS 4.0 Req 1.3 and 11.3."),
+    ("POST", "/api/v1/network/secrets-vault-kms-perimeter/audit"): _I("auditSecretsVaultKmsPerimeter", "Audit secrets vault and KMS clusters for zero public IP, TLS 1.3/mTLS, PrivateLink & immutable SIEM audit stream", "compliance:read", "Firewall", FWVLTK.COLS_VAULT_NET, desc="Evaluates secrets vault network perimeter security against NIST SC-12 and CISA Zero Trust."),
+    ("POST", "/api/v1/network/erp-sap-financial-enclave/audit"): _I("auditErpSapFinancialEnclave", "Audit SOX financial ERP enclaves for dedicated zone, SNC/TLS RFC encryption, zero internet, DMZ MFT & PAM bastion", "compliance:read", "Firewall", FWERPF.COLS_ERP_ENCLAVE, desc="Evaluates financial ERP enclave segmentation against SOX ITGC and NIST SC-7."),
+    ("POST", "/api/v1/network/observability-otel-metrics-perimeter/audit"): _I("auditObservabilityOtelMetricsPerimeter", "Audit OTel/Prometheus/Grafana pipelines for zero unauth public UI, collector mTLS, scrape VLAN & PII redaction", "compliance:read", "Firewall", FWOTEL.COLS_OTEL_NET, desc="Evaluates observability pipeline network security against NIST AU-9 and OWASP."),
+    ("POST", "/api/v1/network/ipv6-ra-guard-ndp-hardening/audit"): _I("auditIpv6RaGuardNdpHardening", "Audit L2/L3 switches for IPv6 RA-Guard, DHCPv6-Guard, NDP cache rate limits & RH0 extension-header drops", "compliance:read", "Firewall", FWV6RA.COLS_IPV6_FHS, desc="Evaluates IPv6 first-hop security against NIST SP 800-119, RFC 6105 and DISA IPv6 STIG."),
     ("POST", "/api/v1/network/enterprise-posture/audit"): _I("auditEnterpriseNetworkPosture", "Unified 100-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Security Posture Index", "compliance:read", "Firewall", FWEP.COLS_ENTERPRISE_NET_POSTURE, desc="Aggregates up to 100 multi-vendor network and firewall security auditors into a single boardroom posture index."),
     ("POST", "/api/v1/network/enterprise-posture/audit"): _I("auditEnterpriseNetworkPosture", "Unified 70-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Security Posture Index", "compliance:read", "Firewall", FWEP.COLS_ENTERPRISE_NET_POSTURE, desc="Aggregates up to 70 multi-vendor network and firewall security auditors into a single boardroom posture index."),
     ("POST", "/api/v1/network/enterprise-posture/audit"): _I("auditEnterpriseNetworkPosture", "Unified 68-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Security Posture Index", "compliance:read", "Firewall", FWEP.COLS_ENTERPRISE_NET_POSTURE, desc="Aggregates up to 68 multi-vendor network and firewall security auditors into a single boardroom posture index."),
@@ -1573,6 +1581,10 @@ _EXTRA_TREES = {
     ("POST", "/api/v1/network/idp-sso-radius-proxy-perimeter/audit"): {c[0]: True for c in FWIDPP.COLS_IDP_PROXY},
     ("POST", "/api/v1/network/ai-gpu-cluster-egress-isolation/audit"): {c[0]: True for c in FWAIGP.COLS_AI_GPU_NET},
     ("POST", "/api/v1/network/retail-kiosk-cde-network-guard/audit"): {c[0]: True for c in FWKIOS.COLS_KIOSK_CDE},
+    ("POST", "/api/v1/network/secrets-vault-kms-perimeter/audit"): {c[0]: True for c in FWVLTK.COLS_VAULT_NET},
+    ("POST", "/api/v1/network/erp-sap-financial-enclave/audit"): {c[0]: True for c in FWERPF.COLS_ERP_ENCLAVE},
+    ("POST", "/api/v1/network/observability-otel-metrics-perimeter/audit"): {c[0]: True for c in FWOTEL.COLS_OTEL_NET},
+    ("POST", "/api/v1/network/ipv6-ra-guard-ndp-hardening/audit"): {c[0]: True for c in FWV6RA.COLS_IPV6_FHS},
     ("POST", "/api/v1/network/split-tunnel-local-breakout/audit"): {c[0]: True for c in FWST.COLS_SPLIT_TUNNEL_BREAKOUT},
     ("POST", "/api/v1/network/macsec-link-encryption/audit"): {c[0]: True for c in FWMAC.COLS_MACSEC_LINK_ENCRYPTION},
     ("POST", "/api/v1/network/api-gateway-mtls/audit"): {c[0]: True for c in FWAGW.COLS_API_GATEWAY_MTLS},

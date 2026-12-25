@@ -63213,6 +63213,113 @@
         ]
       }
     },
+    "/api/v1/network/erp-sap-financial-enclave/audit": {
+      "post": {
+        "description": "Evaluates financial ERP enclave segmentation against SOX ITGC and NIST SC-7.",
+        "operationId": "auditErpSapFinancialEnclave",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "admin_via_pam_bastion": {
+                      "description": "Basis/DBA privileged admin access strictly via PAM bastion",
+                      "type": "boolean"
+                    },
+                    "dedicated_sox_fw_zone": {
+                      "description": "Isolated in dedicated SOX financial firewall zone",
+                      "type": "boolean"
+                    },
+                    "edi_via_dmz_mft_only": {
+                      "description": "External bank/EDI batch feeds brokered via DMZ MFT only",
+                      "type": "boolean"
+                    },
+                    "erp_enclave": {
+                      "description": "Financial ERP enclave or SOX network zone name",
+                      "type": "string"
+                    },
+                    "erp_platform": {
+                      "description": "ERP platform (SAP S/4HANA, Oracle EBS, Dynamics)",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "Identified ERP financial-enclave findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "SOX network posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "snc_tls_rfc_encrypted": {
+                      "description": "ERP GUI/RFC/DIAG application ports encrypted via SNC/TLS",
+                      "type": "boolean"
+                    },
+                    "zero_direct_internet": {
+                      "description": "ERP app and DB tiers have zero direct internet routing",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit SOX financial ERP enclaves for dedicated zone, SNC/TLS RFC encryption, zero internet, DMZ MFT & PAM bastion",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/evpn-vxlan-fabric/audit": {
       "post": {
         "description": "Audits Cisco NX-OS, Arista EOS, Juniper Junos, Cumulus/SONiC, and VMware NSX Geneve fabrics for authenticated BGP EVPN peering, strict VRF/L3VNI tenant isolation, MACsec/IPsec fabric encryption, VTEP ARP suppression & storm-control, Loopback VTEP/BFD failover, and CoPP/telemetry.",
@@ -67560,6 +67667,113 @@
         ]
       }
     },
+    "/api/v1/network/ipv6-ra-guard-ndp-hardening/audit": {
+      "post": {
+        "description": "Evaluates IPv6 first-hop security against NIST SP 800-119, RFC 6105 and DISA IPv6 STIG.",
+        "operationId": "auditIpv6RaGuardNdpHardening",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "dhcpv6_guard_enabled": {
+                      "description": "DHCPv6-Guard blocks rogue IPv6 DHCP servers on access ports",
+                      "type": "boolean"
+                    },
+                    "ext_header_rh0_dropped": {
+                      "description": "Deprecated IPv6 RH0 and anomalous extension headers dropped",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified IPv6 first-hop security findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "ipv4_only_vlans_block_v6": {
+                      "description": "IPv4-only VLANs explicitly drop rogue IPv6 link-local traffic",
+                      "type": "boolean"
+                    },
+                    "ndp_cache_rate_limited": {
+                      "description": "NDP neighbor-discovery cache rate limits prevent DoS exhaustion",
+                      "type": "boolean"
+                    },
+                    "ra_guard_enabled": {
+                      "description": "IPv6 RA-Guard active on all non-router access ports",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "switch_domain": {
+                      "description": "Campus or DC L2/L3 switch domain name",
+                      "type": "string"
+                    },
+                    "switch_vendor": {
+                      "description": "Switch platform (Cisco Catalyst, Arista EOS, Juniper EX)",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit L2/L3 switches for IPv6 RA-Guard, DHCPv6-Guard, NDP cache rate limits & RH0 extension-header drops",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/ipv6-transition-tunnel/audit": {
       "post": {
         "description": "Audits PAN-OS, FortiGate, Cisco IOS-XE/FTD, and Juniper Junos for perimeter drops of proto 41/Teredo UDP 3544, IPv6 RH0/fragment extension-header filtering, L2 RA-Guard/DHCPv6-Guard, ICMPv6 RFC 4890 rate-limiting, and SIEM logging.",
@@ -71809,6 +72023,113 @@
           }
         ],
         "summary": "Audit unused, duplicate, and overly broad firewall address/service objects across vendors",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/observability-otel-metrics-perimeter/audit": {
+      "post": {
+        "description": "Evaluates observability pipeline network security against NIST AU-9 and OWASP.",
+        "operationId": "auditObservabilityOtelMetricsPerimeter",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "findings": {
+                      "description": "Identified observability network findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "otel_grpc_mtls": {
+                      "description": "OTel collectors (4317/4318) enforce mTLS and bearer auth",
+                      "type": "boolean"
+                    },
+                    "pii_secret_redacted_egress": {
+                      "description": "PII/tokens scrubbed before exporting traces to external SaaS",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "scrape_vlan_isolated": {
+                      "description": "Prometheus scrape targets restricted to management/metrics VLAN",
+                      "type": "boolean"
+                    },
+                    "sso_rbac_proxy": {
+                      "description": "Dashboards fronted by SSO/MFA identity-aware reverse proxy",
+                      "type": "boolean"
+                    },
+                    "telemetry_stack": {
+                      "description": "Observability or metrics pipeline name",
+                      "type": "string"
+                    },
+                    "tooling": {
+                      "description": "Stack (OpenTelemetry, Prometheus, Grafana, OpenSearch)",
+                      "type": "string"
+                    },
+                    "zero_public_unauth_ui": {
+                      "description": "Zero unauthenticated public Grafana/Kibana/metrics endpoints",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit OTel/Prometheus/Grafana pipelines for zero unauth public UI, collector mTLS, scrape VLAN & PII redaction",
         "tags": [
           "Firewall"
         ]
@@ -76888,6 +77209,113 @@
           }
         ],
         "summary": "Audit SD-WAN branch overlays for AES-256-GCM IPsec, VRF segmentation, DIA inspection & dual-underlay SLA",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/secrets-vault-kms-perimeter/audit": {
+      "post": {
+        "description": "Evaluates secrets vault network perimeter security against NIST SC-12 and CISA Zero Trust.",
+        "operationId": "auditSecretsVaultKmsPerimeter",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "audit_stream_to_siem": {
+                      "description": "Immutable Vault audit device streams every lease/read to SIEM",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified secrets-vault perimeter findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "mtls_tls13_enforced": {
+                      "description": "TLS 1.3 and mTLS enforced on API and Raft/cluster ports",
+                      "type": "boolean"
+                    },
+                    "platform": {
+                      "description": "Secrets platform (HashiCorp Vault, Conjur, Cloud KMS)",
+                      "type": "string"
+                    },
+                    "private_autounseal_kms": {
+                      "description": "Auto-unseal KMS traffic traverses private endpoint only",
+                      "type": "boolean"
+                    },
+                    "private_no_public_ip": {
+                      "description": "Zero public IP exposure; reachable only via private VPC/LAN",
+                      "type": "boolean"
+                    },
+                    "privatelink_per_vpc": {
+                      "description": "Workload VPCs consume secrets via scoped PrivateLink endpoints",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "vault_cluster": {
+                      "description": "Secrets vault or KMS cluster name",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit secrets vault and KMS clusters for zero public IP, TLS 1.3/mTLS, PrivateLink & immutable SIEM audit stream",
         "tags": [
           "Firewall"
         ]
