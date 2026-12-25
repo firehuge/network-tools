@@ -532,6 +532,7 @@ def migrate():
         c.executescript(SAM_LICENSE_ENTITLEMENT_SCHEMA)
         c.executescript(CYBER_INSURANCE_POLICY_SCHEMA)
         c.executescript(SBOM_ATTESTATION_SCHEMA)
+        c.executescript(NISPOM_FCL_FACILITY_SCHEMA)
         c.execute("CREATE TABLE IF NOT EXISTS fin_customer_contracts(id INTEGER PRIMARY KEY, org_id INTEGER, opp_id INTEGER, name TEXT, kind TEXT, start TEXT, end_date TEXT, value REAL, status TEXT DEFAULT 'Active', notes TEXT, created TEXT)")
         have = {r[1] for r in c.execute("PRAGMA table_info(fin_customer_contracts)").fetchall()}
         for col, decl in K_COLS:
@@ -14061,3 +14062,396 @@ def api_contracts_sbom_eo14028_assurance_audit(request: Request):
         )
     return JSONResponse(rep)
 
+
+
+NISPOM_FCL_FACILITY_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_nispom_fcl_facilities (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    facility_code TEXT UNIQUE NOT NULL,
+    facility_name TEXT NOT NULL,
+    cage_code TEXT NOT NULL,
+    facility_type TEXT NOT NULL,
+    clearance_level TEXT NOT NULL,
+    contract_id INTEGER,
+    fcl_status TEXT NOT NULL DEFAULT 'active',
+    fso_certified INTEGER NOT NULL DEFAULT 1,
+    kmp_vetted_complete INTEGER NOT NULL DEFAULT 1,
+    last_dcsa_sva_date TEXT,
+    dcsa_sva_rating TEXT NOT NULL DEFAULT 'satisfactory',
+    ul2050_alarm_certified INTEGER NOT NULL DEFAULT 1,
+    icd705_accreditation_expiry TEXT,
+    last_badge_reconciliation_date TEXT,
+    terminated_badge_overdue_count INTEGER NOT NULL DEFAULT 0,
+    unescorted_visitor_exceptions INTEGER NOT NULL DEFAULT 0,
+    nsa_epl_media_destruction_verified INTEGER NOT NULL DEFAULT 1,
+    annual_security_briefing_pct REAL NOT NULL DEFAULT 100.0,
+    status TEXT NOT NULL DEFAULT 'active',
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+"""
+
+
+NISPOM_FACILITY_TYPES = ("hq_fcl_campus", "scif_annex", "datacenter", "classified_lab", "field_office", "commercial_ops")
+
+
+NISPOM_CLEARANCE_LEVELS = ("top_secret_sci", "top_secret", "secret", "confidential", "unclassified_dc")
+
+
+NISPOM_FACILITY_STATUSES = ("active", "remediation", "restricted", "decommissioned")
+
+
+NISPOM_CLASSIFIED_LEVELS = ("top_secret_sci", "top_secret", "secret")
+
+
+NISPOM_FCL_AT_RISK_STATUSES = ("suspended", "invalidation_pending")
+
+
+NISPOM_REFERENCES = [
+    {"citation": "32 CFR Part 117 NISPOM Facility Clearance & Safeguarding", "title": "National Industrial Security Program Operating Manual", "relevance": "Facility clearance eligibility, key management personnel, security reviews, classified safeguarding and security education for cleared contractors"},
+    {"citation": "ICD 705 Sensitive Compartmented Information Facilities (SCIF)", "title": "Intelligence Community Directive 705 - Sensitive Compartmented Information Facilities", "relevance": "Physical and technical security standards and accreditation of facilities that store, process or discuss SCI"},
+    {"citation": "ISO/IEC 27001 Annex A.7 Physical Security Controls", "title": "ISO/IEC 27001:2022 Annex A.7 Physical Controls", "relevance": "Physical security perimeters, entry controls, securing offices and protecting equipment against physical and environmental threats"},
+    {"citation": "SOC 2 CC6.4 Physical Access Restrictions", "title": "AICPA Trust Services Criteria CC6.4", "relevance": "The entity restricts physical access to facilities and protected information assets to authorized personnel"},
+]
+
+
+NISPOM_REMEDIATION = {
+    "fcl_suspended_or_unsatisfactory": ("Engage the cognizant security agency to resolve the facility clearance suspension, pending invalidation or Unsatisfactory security vulnerability assessment rating and submit a corrective action plan", "32 CFR Part 117 NISPOM Facility Clearance & Safeguarding"),
+    "terminated_badge_not_revoked_24h": ("Revoke every badge held by terminated personnel immediately, disable the associated physical access credentials and document the 24-hour revocation SLA", "SOC 2 CC6.4 Physical Access Restrictions"),
+    "icd705_accreditation_expired": ("Suspend SCI operations in the affected space or obtain a documented waiver, then complete ICD 705 re-accreditation with the accrediting official", "ICD 705 Sensitive Compartmented Information Facilities (SCIF)"),
+    "ul2050_alarm_cert_missing": ("Install or recertify the UL 2050 intrusion detection alarm system for the classified facility and retain the certificate", "32 CFR Part 117 NISPOM Facility Clearance & Safeguarding"),
+    "dcsa_sva_marginal": ("Close the deficiencies cited in the Marginal DCSA security vulnerability assessment and request a follow-up review", "32 CFR Part 117 NISPOM Facility Clearance & Safeguarding"),
+    "fso_or_kmp_vetting_incomplete": ("Complete Facility Security Officer certification and vet all Key Management Personnel, then update the key management personnel list", "32 CFR Part 117 NISPOM Facility Clearance & Safeguarding"),
+    "unescorted_visitor_exceptions": ("Investigate unescorted visitor access log exceptions, escort or remove the visitors and retrain reception and escort staff", "ISO/IEC 27001 Annex A.7 Physical Security Controls"),
+    "icd705_accreditation_expiring_60d": ("Schedule the ICD 705 SCIF re-accreditation inspection before the current accreditation expires", "ICD 705 Sensitive Compartmented Information Facilities (SCIF)"),
+    "badge_reconciliation_overdue": ("Perform the quarterly physical badge reconciliation now and reconcile active badges against the current personnel roster", "SOC 2 CC6.4 Physical Access Restrictions"),
+    "nsa_epl_media_destruction_unverified": ("Verify that classified media destruction uses NSA/CSS Evaluated Products List equipment or approved destruction services and retain the audit record", "32 CFR Part 117 NISPOM Facility Clearance & Safeguarding"),
+    "annual_security_briefing_below_95": ("Complete overdue annual NISPOM security briefings until completion reaches at least 95% of cleared personnel", "32 CFR Part 117 NISPOM Facility Clearance & Safeguarding"),
+    "dcsa_sva_older_than_12_months": ("Request or prepare for the next DCSA security vulnerability assessment and complete the annual self-inspection", "32 CFR Part 117 NISPOM Facility Clearance & Safeguarding"),
+}
+
+
+NISPOM_ORDER = list(NISPOM_REMEDIATION)
+
+
+def ensure_nispom_fcl_facility_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(NISPOM_FCL_FACILITY_SCHEMA)
+    except Exception:
+        pass
+
+
+def _nispom_grade(score: float, crit: int, high: int) -> str:
+    if crit > 0 or score < 60.0:
+        return "FAIL"
+    if score < 85.0 or high > 0:
+        return "WARN"
+    return "PASS"
+
+
+def _nispom_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def _nispom_norm(v) -> str:
+    return str(v or "").strip().lower().replace("-", "_").replace(" ", "_")
+
+
+def build_nispom_fcl_physical_audit(facility_type: str = "", clearance_level: str = "", status: str = "", fcl_risk_only=None, badge_exception_only=None, contract_id: int = 0) -> dict:
+    """Audit enterprise and GovCon physical security, NISPOM facility clearances, ICD 705 SCIF accreditation and badge access."""
+    ensure_nispom_fcl_facility_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    type_filter = _nispom_norm(facility_type)
+    if type_filter not in NISPOM_FACILITY_TYPES:
+        type_filter = ""
+    level_filter = _nispom_norm(clearance_level)
+    if level_filter not in NISPOM_CLEARANCE_LEVELS:
+        level_filter = ""
+    status_filter = _nispom_norm(status)
+    if status_filter not in NISPOM_FACILITY_STATUSES:
+        status_filter = ""
+    fcl_filter = _vt_bool_filter(fcl_risk_only) == 1
+    badge_filter = _vt_bool_filter(badge_exception_only) == 1
+    cid_filter = max(0, _ci_int(contract_id, 0))
+
+    rows = _safe_rows(
+        "SELECT id, facility_code, facility_name, cage_code, facility_type, clearance_level, contract_id, fcl_status, "
+        "fso_certified, kmp_vetted_complete, last_dcsa_sva_date, dcsa_sva_rating, ul2050_alarm_certified, "
+        "icd705_accreditation_expiry, last_badge_reconciliation_date, terminated_badge_overdue_count, "
+        "unescorted_visitor_exceptions, nsa_epl_media_destruction_verified, annual_security_briefing_pct, "
+        "status, notes, created_at, updated_at "
+        "FROM k_nispom_fcl_facilities ORDER BY facility_code, id"
+    )
+    if cid_filter > 0:
+        rows = [r for r in rows if _ci_int(r.get("contract_id"), 0) == cid_filter]
+    if type_filter:
+        rows = [r for r in rows if _nispom_norm(r.get("facility_type")) == type_filter]
+    if level_filter:
+        rows = [r for r in rows if _nispom_norm(r.get("clearance_level")) == level_filter]
+    if status_filter:
+        rows = [r for r in rows if _nispom_norm(r.get("status")) == status_filter]
+
+    findings: list[dict] = []
+    facilities: list[dict] = []
+
+    for r in rows:
+        fid = int(r["id"])
+        raw_cid = r.get("contract_id")
+        cid = _ci_int(raw_cid, 0) if raw_cid is not None else 0
+        code = str(r.get("facility_code") or "").strip()
+        name = str(r.get("facility_name") or "").strip()
+        ftype = _nispom_norm(r.get("facility_type"))
+        level = _nispom_norm(r.get("clearance_level"))
+        fcl = _nispom_norm(r.get("fcl_status")) or "active"
+        rating = _nispom_norm(r.get("dcsa_sva_rating")) or "satisfactory"
+        st = _nispom_norm(r.get("status")) or "active"
+        fso_ok = _bcp_flag(r.get("fso_certified"), 1)
+        kmp_ok = _bcp_flag(r.get("kmp_vetted_complete"), 1)
+        ul_ok = _bcp_flag(r.get("ul2050_alarm_certified"), 1)
+        epl_ok = _bcp_flag(r.get("nsa_epl_media_destruction_verified"), 1)
+        term_badges = max(0, _ci_int(r.get("terminated_badge_overdue_count"), 0))
+        visitors = max(0, _ci_int(r.get("unescorted_visitor_exceptions"), 0))
+        try:
+            briefing = float(r.get("annual_security_briefing_pct") if r.get("annual_security_briefing_pct") not in (None, "") else 100.0)
+        except (TypeError, ValueError):
+            briefing = 100.0
+        sva_raw = str(r.get("last_dcsa_sva_date") or "").strip()
+        sva_date = _vt_date(sva_raw)
+        icd_raw = str(r.get("icd705_accreditation_expiry") or "").strip()
+        icd_date = _vt_date(icd_raw)
+        badge_raw = str(r.get("last_badge_reconciliation_date") or "").strip()
+        badge_date = _vt_date(badge_raw)
+        days_since_sva = (today - sva_date).days if sva_date is not None else None
+        days_to_icd = (icd_date - today).days if icd_date is not None else None
+        days_since_badge = (today - badge_date).days if badge_date is not None else None
+        label = f"{code} {name}".strip()
+        row_findings: list[dict] = []
+
+        def add(severity, fcode, detail):
+            f = {
+                "severity": severity, "code": fcode, "facility_id": fid, "facility_code": code, "facility_name": name,
+                "facility_type": ftype, "clearance_level": level, "status": st, "contract_id": cid or None, "detail": detail,
+                "clause": NISPOM_REMEDIATION[fcode][1],
+            }
+            findings.append(f)
+            row_findings.append(f)
+
+        fcl_at_risk = fcl in NISPOM_FCL_AT_RISK_STATUSES or rating == "unsatisfactory"
+        if fcl_at_risk:
+            if fcl in NISPOM_FCL_AT_RISK_STATUSES:
+                add("CRITICAL", "fcl_suspended_or_unsatisfactory", f"{label}: facility clearance status is {fcl}")
+            else:
+                add("CRITICAL", "fcl_suspended_or_unsatisfactory", f"{label}: DCSA security vulnerability assessment rating is unsatisfactory")
+        if term_badges > 0:
+            add("CRITICAL", "terminated_badge_not_revoked_24h", f"{label}: {term_badges} terminated personnel physical badge(s) not revoked within the 24-hour SLA")
+        if days_to_icd is not None and days_to_icd < 0:
+            add("CRITICAL", "icd705_accreditation_expired", f"{label}: ICD 705 SCIF accreditation expired {abs(days_to_icd)} day(s) ago on {icd_date.isoformat()}")
+        if level in NISPOM_CLASSIFIED_LEVELS and not ul_ok:
+            add("CRITICAL", "ul2050_alarm_cert_missing", f"{label}: UL 2050 intrusion detection alarm certification is missing for a {level} facility")
+
+        if rating == "marginal":
+            add("HIGH", "dcsa_sva_marginal", f"{label}: DCSA security vulnerability assessment rating is marginal")
+        if not fso_ok or not kmp_ok:
+            gaps = [n for n, ok in (("FSO certification", fso_ok), ("Key Management Personnel vetting", kmp_ok)) if not ok]
+            add("HIGH", "fso_or_kmp_vetting_incomplete", f"{label}: {' and '.join(gaps)} incomplete")
+        if visitors > 0:
+            add("HIGH", "unescorted_visitor_exceptions", f"{label}: {visitors} unescorted visitor access log exception(s) detected")
+        if days_to_icd is not None and 0 <= days_to_icd <= 60:
+            add("HIGH", "icd705_accreditation_expiring_60d", f"{label}: ICD 705 SCIF accreditation expires in {days_to_icd} day(s) on {icd_date.isoformat()}")
+        badge_overdue = days_since_badge is None or days_since_badge > 90
+        if badge_overdue:
+            if days_since_badge is None:
+                add("HIGH", "badge_reconciliation_overdue", f"{label}: quarterly physical badge reconciliation date is missing")
+            else:
+                add("HIGH", "badge_reconciliation_overdue", f"{label}: last physical badge reconciliation was {days_since_badge} day(s) ago, beyond the 90-day quarterly cycle")
+
+        if not epl_ok:
+            add("MEDIUM", "nsa_epl_media_destruction_unverified", f"{label}: NSA/CSS Evaluated Products List media destruction audit is unverified")
+        if briefing < 95.0:
+            add("MEDIUM", "annual_security_briefing_below_95", f"{label}: annual NISPOM security briefing completion is {round(briefing, 1)}%, below 95%")
+        if days_since_sva is not None and days_since_sva > 365:
+            add("MEDIUM", "dcsa_sva_older_than_12_months", f"{label}: last DCSA security vulnerability assessment was {days_since_sva} day(s) ago, older than 12 months")
+
+        crit = sum(1 for f in row_findings if f["severity"] == "CRITICAL")
+        high = sum(1 for f in row_findings if f["severity"] == "HIGH")
+        med = sum(1 for f in row_findings if f["severity"] == "MEDIUM")
+        score = round(max(0.0, 100.0 - 25.0 * crit - 12.0 * high - 5.0 * med), 1)
+        grade = _nispom_grade(score, crit, high)
+        badge_exception = term_badges > 0 or visitors > 0 or badge_overdue
+
+        facilities.append({
+            "facility_id": fid, "contract_id": cid or None, "facility_code": code, "facility_name": name,
+            "cage_code": str(r.get("cage_code") or "").strip(), "facility_type": ftype, "clearance_level": level,
+            "fcl_status": fcl, "fso_certified": 1 if fso_ok else 0, "kmp_vetted_complete": 1 if kmp_ok else 0,
+            "last_dcsa_sva_date": sva_raw or None, "days_since_sva": days_since_sva, "dcsa_sva_rating": rating,
+            "ul2050_alarm_certified": 1 if ul_ok else 0,
+            "icd705_accreditation_expiry": icd_raw or None, "days_to_icd705_expiry": days_to_icd,
+            "last_badge_reconciliation_date": badge_raw or None, "days_since_badge_reconciliation": days_since_badge,
+            "badge_reconciliation_overdue": badge_overdue,
+            "terminated_badge_overdue_count": term_badges, "unescorted_visitor_exceptions": visitors,
+            "nsa_epl_media_destruction_verified": 1 if epl_ok else 0, "annual_security_briefing_pct": round(briefing, 1),
+            "status": st, "fcl_at_risk": fcl_at_risk, "badge_exception": badge_exception,
+            "notes": str(r.get("notes") or ""),
+            "created_at": str(r.get("created_at") or "") or None, "updated_at": str(r.get("updated_at") or "") or None,
+            "critical_findings": crit, "high_findings": high, "medium_findings": med,
+            "compliance_score": score, "risk_grade": grade,
+            "has_findings": bool(row_findings), "finding_codes": [f["code"] for f in row_findings],
+        })
+
+    if fcl_filter:
+        facilities = [x for x in facilities if x["fcl_at_risk"]]
+    if badge_filter:
+        facilities = [x for x in facilities if x["badge_exception"]]
+    keep = {x["facility_id"] for x in facilities}
+    findings = [f for f in findings if f["facility_id"] in keep]
+
+    order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2}
+    findings.sort(key=lambda f: (order.get(f["severity"], 9), f["facility_code"], f["facility_id"]))
+    crit = sum(1 for f in findings if f["severity"] == "CRITICAL")
+    high = sum(1 for f in findings if f["severity"] == "HIGH")
+    average = round(sum(x["compliance_score"] for x in facilities) / len(facilities), 1) if facilities else 100.0
+    overall = _nispom_grade(average, crit, high)
+    avg_brief = round(sum(x["annual_security_briefing_pct"] for x in facilities) / len(facilities), 1) if facilities else 100.0
+
+    remediation = []
+    for fcode in NISPOM_ORDER:
+        hits = [f for f in findings if f["code"] == fcode]
+        if hits:
+            action, clause = NISPOM_REMEDIATION[fcode]
+            remediation.append({
+                "priority": 0, "code": fcode, "severity": hits[0]["severity"], "affected_findings": len(hits),
+                "facilities": sorted({h["facility_code"] or h["facility_name"] for h in hits}),
+                "action": action, "clause": clause,
+            })
+    remediation.sort(key=lambda x: order.get(x["severity"], 9))
+    for i, x in enumerate(remediation, 1):
+        x["priority"] = i
+
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "contract_id_filter": cid_filter or None,
+        "facility_type_filter": type_filter or None,
+        "clearance_level_filter": level_filter or None,
+        "status_filter": status_filter or None,
+        "fcl_risk_only_filter": fcl_filter,
+        "badge_exception_only_filter": badge_filter,
+        "filters": {
+            "facility_type": type_filter or None,
+            "clearance_level": level_filter or None,
+            "status": status_filter or None,
+            "fcl_risk_only": fcl_filter,
+            "badge_exception_only": badge_filter,
+            "contract_id": cid_filter or None,
+        },
+        "summary": {
+            "total_facilities": len(facilities),
+            "pass_count": sum(1 for x in facilities if x["risk_grade"] == "PASS"),
+            "warn_count": sum(1 for x in facilities if x["risk_grade"] == "WARN"),
+            "fail_count": sum(1 for x in facilities if x["risk_grade"] == "FAIL"),
+            "overall_grade": overall,
+            "average_score": average,
+            "fcl_at_risk_count": sum(1 for x in facilities if x["fcl_at_risk"]),
+            "terminated_badge_overdue_total": sum(x["terminated_badge_overdue_count"] for x in facilities),
+            "unescorted_visitor_exceptions_total": sum(x["unescorted_visitor_exceptions"] for x in facilities),
+            "expired_or_expiring_scif_count": sum(1 for x in facilities if x["days_to_icd705_expiry"] is not None and x["days_to_icd705_expiry"] <= 60),
+            "badge_reconciliation_overdue_count": sum(1 for x in facilities if x["badge_reconciliation_overdue"]),
+            "average_briefing_pct": avg_brief,
+            "critical_findings": crit,
+            "high_findings": high,
+            "medium_findings": sum(1 for f in findings if f["severity"] == "MEDIUM"),
+        },
+        "facilities": facilities,
+        "findings": findings,
+        "prioritized_remediation": remediation,
+        "standards_references": [dict(x) for x in NISPOM_REFERENCES],
+        "calculation_notes": [
+            "days_since_sva = local date today minus last_dcsa_sva_date; None when the date is missing or invalid",
+            "days_to_icd705_expiry = icd705_accreditation_expiry minus local date today; None when the date is missing or invalid (non-SCIF facilities)",
+            "days_since_badge_reconciliation = local date today minus last_badge_reconciliation_date; None when the date is missing or invalid, which counts as overdue",
+            "fcl_at_risk = fcl_status is suspended or invalidation_pending, or dcsa_sva_rating is unsatisfactory",
+            "badge_exception = terminated badges overdue, unescorted visitor exceptions, or badge reconciliation overdue",
+            "score = max(0, 100 - 25 * critical - 12 * high - 5 * medium); FAIL if any critical or score < 60, WARN if score < 85 or any high, else PASS",
+        ],
+    }
+
+
+def render_nispom_fcl_physical_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    lines = [
+        "# Executive Physical Security, NISPOM Facility Clearance, ICD 705 SCIF & Badge-Access Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Overall grade: **{s['overall_grade']}** (average score {s['average_score']})",
+        f"- Facilities audited: {s['total_facilities']} (PASS {s['pass_count']}, WARN {s['warn_count']}, FAIL {s['fail_count']})",
+        f"- Facilities with facility clearance at risk: {s['fcl_at_risk_count']}",
+        f"- Terminated personnel badges not revoked within 24 hours: {s['terminated_badge_overdue_total']}",
+        f"- Unescorted visitor access log exceptions: {s['unescorted_visitor_exceptions_total']}",
+        f"- SCIF accreditations expired or expiring within 60 days: {s['expired_or_expiring_scif_count']}",
+        f"- Facilities with quarterly badge reconciliation overdue: {s['badge_reconciliation_overdue_count']}",
+        f"- Average annual security briefing completion: {s['average_briefing_pct']}%",
+        "",
+        "## Facilities",
+        "",
+    ]
+    if rep["facilities"]:
+        lines.append("| Facility | Name | Type | Clearance | FCL Status | SVA Rating | Days to ICD 705 Expiry | Days Since Badge Reconciliation | Terminated Badges Overdue | Visitor Exceptions | Briefing % | Score | Grade |")
+        lines.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+        for x in rep["facilities"]:
+            di = x["days_to_icd705_expiry"] if x["days_to_icd705_expiry"] is not None else "n/a"
+            db_ = x["days_since_badge_reconciliation"] if x["days_since_badge_reconciliation"] is not None else "n/a"
+            lines.append(
+                f"| {_nispom_md(x['facility_code'])} | {_nispom_md(x['facility_name'])} | {x['facility_type']} | {x['clearance_level']} | "
+                f"{x['fcl_status']} | {x['dcsa_sva_rating']} | {di} | {db_} | {x['terminated_badge_overdue_count']} | "
+                f"{x['unescorted_visitor_exceptions']} | {x['annual_security_briefing_pct']} | {x['compliance_score']} | {x['risk_grade']} |"
+            )
+    else:
+        lines.append("No facilities matched the selected filters.")
+    lines.extend(["", "## Findings", ""])
+    if rep["findings"]:
+        lines.append("| Severity | Code | Facility | Type | Detail | Reference |")
+        lines.append("|---|---|---|---|---|---|")
+        for f in rep["findings"]:
+            lines.append(f"| {f['severity']} | {f['code']} | {_nispom_md(f['facility_code'])} | {f['facility_type']} | {_nispom_md(f['detail'])} | {f['clause']} |")
+    else:
+        lines.append("No findings. Facilities meet the audited clearance, safeguarding, SCIF accreditation, alarm, badge and briefing checks.")
+    lines.extend(["", "## Prioritized Remediation", ""])
+    if rep["prioritized_remediation"]:
+        for x in rep["prioritized_remediation"]:
+            lines.append(f"- [ ] {x['priority']}. **[{x['severity']}] {x['code']}** ({x['affected_findings']} finding(s), {x['clause']}): {x['action']}")
+    else:
+        lines.append("No remediation required.")
+    lines.extend(["", "## Standards References", ""])
+    for x in rep["standards_references"]:
+        lines.append(f"- **{x['citation']}** \u2014 {x['title']}: {x['relevance']}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/nispom-fcl-physical-audit")
+def api_contracts_nispom_fcl_physical_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    raw_cid = p.get("contract_id")
+    try:
+        cid = int(raw_cid) if raw_cid not in (None, "") else 0
+    except (TypeError, ValueError):
+        cid = 0
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_nispom_fcl_physical_audit(
+        facility_type=p.get("facility_type") or "", clearance_level=p.get("clearance_level") or "", status=p.get("status") or "",
+        fcl_risk_only=p.get("fcl_risk_only"), badge_exception_only=p.get("badge_exception_only"), contract_id=cid,
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_nispom_fcl_physical_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-nispom-fcl-physical-audit.md"'},
+        )
+    return JSONResponse(rep)

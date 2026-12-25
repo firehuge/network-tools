@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 6.6.0-beta.1 (2026-12-25)
+- **150 Combined Posture Domains & Pillars (90 Network + 60 Server) + NISPOM/FCL/ICD 705 SCIF Physical Security:**
+  - **90-Domain Network Posture Milestone:** Added NAT Pool & Session-Table DoS (`fw_nat_pool_session_dos_security`), L7 App-ID & User-ID Identity Firewall (`fw_appid_l7_identity_firewall`), DNS Firewall RPZ & Tunneling Defense (`fw_dns_rpz_tunneling_defense`), K8s Gateway API & Ingress Edge (`fw_k8s_gateway_api_ingress_security`), WebRTC TURN/STUN Media Perimeter (`fw_webrtc_turn_media_perimeter`), and Network DR / Commit-Confirmed Rollback / Golden-Baseline Attestation (`fw_net_dr_golden_rollback_security`).
+  - **NISPOM (32 CFR Part 117) FCL, ICD 705 SCIF & Physical Badge-Access Auditor:** Added `GET /api/v1/contracts/nispom-fcl-physical-audit` (JSON & `?format=md`, `k_nispom_fcl_facilities`).
+
 ## 6.5.0-beta.1 (2026-12-25)
 - **Ed25519-Signed Milestone `6.5.0-beta.1` — 144+ Combined Posture Domains & Pillars (84+ Network + 60 Server):** Upgraded `/api/v1/compliance/enterprise-server-posture` to **60 pillars** (`quarterly_access_review_sod`, `config_baseline_drift`, `security_awareness_training`, `risk_waiver_expiry_sod`, plus `pia_sorn_privacy`, `dr_tabletop_cadence`, `ssp_ato_freshness`, `mcp_tool_governance`), joining **84+ Network Posture Domains**, **SAM/License True-Up**, **Cyber Insurance/Liability Cap**, and **SBOM/EO 14028/OMB M-22-18 Software Assurance**.
 
