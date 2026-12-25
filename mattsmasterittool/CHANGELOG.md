@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 1.3.0-beta.1 (2026-12-24)
+- Added IPv6 & Dual-Stack Firewall Security Auditor (`POST /api/v1/network/ipv6-dualstack/audit` & `.md`, OMB M-21-07 / USGv6 / NIST SP 800-119 / RFC 4890 across PAN-OS, FortiGate, Cisco, pfSense & VyOS).
+- Added FAR Part 30 Cost Accounting Standards (CAS 401–420), Disclosure Statement (DS-1) & FAR 52.216-7 DCAA Incurred Cost Submission (ICS) Readiness Auditor (`GET /api/v1/contracts/cas-ics-audit`, JSON & Markdown, `seed_111_cas_ics_demo`).
+
 ## 1.2.0-beta.1 (2026-12-24)
 - Added ITAR (22 CFR 120–130), EAR (15 CFR 730–774), DFARS CUI/SPRS & DCSA FOCI Compliance Auditor (`GET /api/v1/contracts/export-foci-audit`, JSON & Markdown, `seed_110_export_foci_demo`).
 

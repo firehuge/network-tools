@@ -26708,6 +26708,74 @@
         ]
       }
     },
+    "/api/v1/contracts/cas-ics-audit": {
+      "get": {
+        "description": "Audits k_cas_ics_filings for delinquent, rejected, past-due or soon-due incurred cost submissions, missing, inadequate or pending DS-1 disclosure statements on full CAS segments, open CAS noncompliance notices, CAS 405 unallowable costs not segregated, FAR 31.205-6 executive compensation ceiling breaches, provisional billing rate vs actual indirect rate variance (FAR 42.704), and open DCAA questioned costs; returns CAS/ICS score, grade, DCAA audit risk level, questioned and unallowable dollar totals, ICS on-time and DS-1 compliant percentages (?fiscal_year=&pbr_variance_warn_pct=3.0&format=md).",
+        "operationId": "getCasIcsAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "FAR Part 30 Cost Accounting Standards (CAS 401-420), DS-1 Disclosure Statement & FAR 52.216-7 DCAA incurred cost submission (ICS) readiness auditor (JSON or Markdown)",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/cpars-narratives": {
       "get": {
         "description": "Scores and formats past performance references by 3-year recency, NAICS match, dollar value, and CPARS average, plus flags open CPARS rebuttal deadlines (?naics=&min_value=&format=markdown).",
@@ -51454,6 +51522,101 @@
           }
         ],
         "summary": "Query zero-key urlscan.io public domain sightings, observed IPs, and ASNs",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/ipv6-dualstack/audit": {
+      "post": {
+        "description": "Audits PAN-OS, FortiGate, Cisco, pfSense, and VyOS IPv6/dual-stack policies for unrestricted ::/0 ingress, RFC 4890 ICMPv6 filtering, RA-Guard/DHCPv6-Guard first-hop security, transition tunnel blocking (6to4/Teredo/proto 41), IPv6 uRPF, and dual-stack logging parity.",
+        "operationId": "auditIpv6Dualstack",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "checks": {
+                      "description": "Per-control IPv6 & dual-stack firewall check outcomes",
+                      "type": "array"
+                    },
+                    "generated_at": {
+                      "description": "UTC ISO timestamp of evaluation",
+                      "type": "string"
+                    },
+                    "ipv6_grade": {
+                      "description": "IPv6 security posture letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "ipv6_score": {
+                      "description": "OMB M-21-07 & NIST SP 800-119 IPv6 firewall security score (0-100)",
+                      "type": "integer"
+                    },
+                    "omb_m2107_ready": {
+                      "description": "Whether the firewall meets OMB M-21-07 & RFC 4890 IPv6 security baseline",
+                      "type": "boolean"
+                    },
+                    "recommendations": {
+                      "description": "Prioritized IPv6 hardening actions",
+                      "type": "array"
+                    },
+                    "vendor": {
+                      "description": "Detected or specified firewall/router vendor",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit IPv6 & dual-stack firewall security against OMB M-21-07, NIST SP 800-119 & RFC 4890",
         "tags": [
           "Firewall"
         ]

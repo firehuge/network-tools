@@ -332,9 +332,34 @@ CREATE TABLE IF NOT EXISTS k_export_foci_controls (
 """
 
 
+CAS_ICS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_cas_ics_filings (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    fiscal_year TEXT NOT NULL,
+    segment_name TEXT NOT NULL,
+    cas_tier TEXT NOT NULL DEFAULT 'modified',
+    ds1_status TEXT NOT NULL DEFAULT 'adequate',
+    ds1_last_updated_ts TEXT DEFAULT '',
+    ics_due_ts TEXT DEFAULT '',
+    ics_status TEXT NOT NULL DEFAULT 'submitted',
+    pbr_indirect_rate_pct REAL NOT NULL DEFAULT 0.0,
+    actual_indirect_rate_pct REAL NOT NULL DEFAULT 0.0,
+    unallowable_segregated INTEGER NOT NULL DEFAULT 1,
+    unallowable_flagged_dollars REAL NOT NULL DEFAULT 0.0,
+    exec_comp_cap_breach INTEGER NOT NULL DEFAULT 0,
+    questioned_costs_dollars REAL NOT NULL DEFAULT 0.0,
+    cas_noncompliance_open INTEGER NOT NULL DEFAULT 0,
+    notes TEXT DEFAULT '',
+    created_ts TEXT DEFAULT (datetime('now'))
+);
+"""
+
+
 def migrate():
     with conn() as c:
         c.executescript(SCHEMA)
+        c.executescript(CAS_ICS_SCHEMA)
         c.executescript(EXPORT_FOCI_SCHEMA)
         c.executescript(LABOR_CLEARANCE_SCHEMA)
         c.executescript(SB_PLAN_SCHEMA)
@@ -7281,6 +7306,308 @@ def api_contracts_export_foci_audit(request: Request):
             render_export_foci_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-export-foci-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+CAS_ICS_REFERENCES = [
+    {"citation": "FAR Part 30", "title": "Cost Accounting Standards Administration", "relevance": "CAS applicability (exempt, modified, full), Disclosure Statement (CASB DS-1) submission and adequacy, and CAS noncompliance cost-impact adjustments"},
+    {"citation": "CAS 401 / 402 / 405 / 418", "title": "Consistency in estimating, accumulating and reporting costs; consistency in allocating costs; accounting for unallowable costs; allocation of direct and indirect costs", "relevance": "Core CAS standards governing indirect cost pools, consistent allocation, and identification and exclusion of expressly unallowable costs"},
+    {"citation": "FAR 52.216-7", "title": "Allowable Cost and Payment", "relevance": "Requires the annual incurred cost submission (ICS) within six months after fiscal year end, adequate for DCAA audit"},
+    {"citation": "FAR 31.205", "title": "Selected Costs", "relevance": "Cost principles for allowability, including FAR 31.205-6 compensation and the statutory executive compensation ceiling"},
+    {"citation": "FAR 42.704", "title": "Billing Rates", "relevance": "Provisional billing rates should approximate anticipated final rates; significant variance can trigger a unilateral rate revision or payment withholding"},
+    {"citation": "DFARS 252.242-7006", "title": "Accounting System Administration", "relevance": "Requires an adequate accounting system that identifies and segregates unallowable costs and supports incurred cost submissions"},
+]
+
+
+_CAS_REMEDIATION = {
+    "ics_delinquent_or_rejected": ("Submit (or correct and resubmit) the FAR 52.216-7 incurred cost submission with all required schedules and the adequacy checklist, and notify the Contracting Officer and DCAA.", "FAR 52.216-7"),
+    "ics_past_due": ("Finalize and submit the overdue incurred cost submission immediately to avoid unilateral rate determination or payment withholding.", "FAR 52.216-7"),
+    "ics_due_soon": ("Complete the incurred cost proposal schedules and adequacy checklist before the six-month FAR 52.216-7 due date.", "FAR 52.216-7"),
+    "ds1_missing_or_inadequate": ("Prepare or revise the CASB DS-1 Disclosure Statement and submit it to the cognizant Federal agency official / CFAO for an adequacy determination.", "FAR Part 30"),
+    "cas_noncompliance_cost_impact_open": ("Prepare the CAS noncompliance cost-impact proposal, agree the adjustment with the CFAO, and close the noncompliance notice.", "FAR Part 30"),
+    "ds1_pending_dcaa_review": ("Follow up with DCAA / CFAO on the pending DS-1 adequacy review and respond promptly to any adequacy questions.", "FAR Part 30"),
+    "cas_405_unallowables_not_segregated": ("Identify and segregate expressly unallowable costs in the accounting system and exclude them from billings and incurred cost claims.", "CAS 401 / 402 / 405 / 418"),
+    "far_31_205_6_exec_comp_cap_breach": ("Cap executive compensation at the applicable statutory ceiling and remove the excess from claimed indirect costs.", "FAR 31.205"),
+    "pbr_indirect_rate_variance": ("Request a provisional billing rate revision under FAR 42.704 so billed rates approximate anticipated actual rates, and reconcile over- and under-billings.", "FAR 42.704"),
+    "dcaa_questioned_costs_open": ("Resolve open DCAA questioned costs (support, negotiate, or concede) and adjust billings for conceded amounts.", "DFARS 252.242-7006"),
+}
+
+
+_CAS_ORDER = list(_CAS_REMEDIATION)
+
+
+def ensure_cas_ics_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(CAS_ICS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _cas_date(v):
+    s = str(v or "").strip()
+    if not s:
+        return None
+    try:
+        return dt.date.fromisoformat(s[:10])
+    except ValueError:
+        return None
+
+
+def _cas_int(v, default=0) -> int:
+    try:
+        return int(v if v is not None else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def build_cas_ics_audit(fiscal_year: str = "", pbr_variance_warn_pct: float = 3.0) -> dict:
+    """Audit FAR Part 30 CAS / DS-1 compliance, FAR 52.216-7 incurred cost submission readiness, unallowable segregation, PBR variance and questioned costs."""
+    ensure_cas_ics_table()
+    now_s = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    today = dt.date.today()
+    try:
+        warn = float(pbr_variance_warn_pct)
+    except (TypeError, ValueError):
+        warn = 3.0
+    if warn != warn or warn < 0:
+        warn = 3.0
+    fy_filter = str(fiscal_year or "").strip()
+
+    rows = _safe_rows(
+        "SELECT id, org_id, fiscal_year, segment_name, cas_tier, ds1_status, ds1_last_updated_ts, ics_due_ts, ics_status, "
+        "pbr_indirect_rate_pct, actual_indirect_rate_pct, unallowable_segregated, unallowable_flagged_dollars, exec_comp_cap_breach, "
+        "questioned_costs_dollars, cas_noncompliance_open, notes FROM k_cas_ics_filings ORDER BY fiscal_year, segment_name, id"
+    )
+    if fy_filter:
+        rows = [r for r in rows if str(r.get("fiscal_year") or "").strip().lower() == fy_filter.lower()]
+
+    findings: list[dict] = []
+    filings = []
+    by_segment: dict[str, dict] = {}
+    questioned_total = 0.0
+    unallow_total = 0.0
+    ics_on_time = 0
+    ds1_ok = 0
+
+    for r in rows:
+        fid = int(r["id"])
+        fy = str(r.get("fiscal_year") or "").strip()
+        seg = str(r.get("segment_name") or f"Filing #{fid}").strip()
+        tier = str(r.get("cas_tier") or "modified").strip().lower()
+        ds1 = str(r.get("ds1_status") or "adequate").strip().lower()
+        ics = str(r.get("ics_status") or "submitted").strip().lower()
+        due_d = _cas_date(r.get("ics_due_ts"))
+        days_to_due = (due_d - today).days if due_d else None
+        pbr = _safe_float(r.get("pbr_indirect_rate_pct"))
+        actual = _safe_float(r.get("actual_indirect_rate_pct"))
+        variance = round(actual - pbr, 2)
+        seg_ok = 1 if _cas_int(r.get("unallowable_segregated"), 1) == 1 else 0
+        unallow = _safe_float(r.get("unallowable_flagged_dollars"))
+        exec_breach = 1 if _cas_int(r.get("exec_comp_cap_breach")) == 1 else 0
+        questioned = _safe_float(r.get("questioned_costs_dollars"))
+        noncomp = 1 if _cas_int(r.get("cas_noncompliance_open")) == 1 else 0
+
+        bs = by_segment.setdefault(seg, {
+            "segment_name": seg, "filings": 0, "fiscal_years": [], "questioned_costs_dollars": 0.0,
+            "unallowable_flagged_dollars": 0.0, "critical": 0, "high": 0, "medium": 0,
+        })
+        bs["filings"] += 1
+        if fy and fy not in bs["fiscal_years"]:
+            bs["fiscal_years"].append(fy)
+        bs["questioned_costs_dollars"] += questioned
+        bs["unallowable_flagged_dollars"] += unallow
+        questioned_total += questioned
+        unallow_total += unallow
+        row_findings = []
+
+        def add(severity, code, detail, clause, amount=0.0):
+            findings.append({
+                "severity": severity, "code": code, "filing_id": fid, "fiscal_year": fy, "segment_name": seg,
+                "cas_tier": tier, "detail": detail, "clause": clause, "exposure_dollars": round(amount, 2),
+            })
+            row_findings.append(code)
+
+        label = f"{seg} {fy}".strip()
+        on_time = True
+        if ics in ("overdue", "rejected"):
+            on_time = False
+            add("CRITICAL", "ics_delinquent_or_rejected", f"{label}: incurred cost submission is {ics}", "FAR 52.216-7")
+        elif ics == "in_progress" and days_to_due is not None:
+            if days_to_due < 0:
+                on_time = False
+                add("CRITICAL", "ics_past_due", f"{label}: incurred cost submission still in progress {abs(days_to_due)} day(s) after its due date ({due_d.isoformat()})", "FAR 52.216-7")
+            elif days_to_due <= 45:
+                add("HIGH", "ics_due_soon", f"{label}: incurred cost submission in progress and due in {days_to_due} day(s) ({due_d.isoformat()})", "FAR 52.216-7")
+        if on_time:
+            ics_on_time += 1
+
+        if tier == "full" and ds1 in ("missing", "inadequate"):
+            add("CRITICAL", "ds1_missing_or_inadequate", f"{label}: full CAS segment DS-1 Disclosure Statement is {ds1}", "FAR Part 30")
+        if noncomp:
+            add("CRITICAL", "cas_noncompliance_cost_impact_open", f"{label}: open CAS noncompliance notice with unresolved cost impact", "FAR Part 30")
+        if tier == "full" and ds1 == "pending_review":
+            add("MEDIUM", "ds1_pending_dcaa_review", f"{label}: DS-1 Disclosure Statement pending DCAA / CFAO adequacy review", "FAR Part 30")
+        ds1_compliant = ds1 in ("adequate", "not_required")
+        if ds1_compliant:
+            ds1_ok += 1
+
+        if not seg_ok:
+            add("CRITICAL", "cas_405_unallowables_not_segregated", f"{label}: expressly unallowable costs are not identified and segregated (${unallow:,.2f} flagged)", "CAS 401 / 402 / 405 / 418", unallow)
+        if exec_breach:
+            add("HIGH", "far_31_205_6_exec_comp_cap_breach", f"{label}: executive compensation exceeds the FAR 31.205-6 statutory ceiling", "FAR 31.205")
+
+        if abs(variance) > warn:
+            add("HIGH", "pbr_indirect_rate_variance", f"{label}: actual indirect rate {actual:.2f}% vs provisional billing rate {pbr:.2f}% (variance {variance:+.2f} pts, threshold {warn:.2f})", "FAR 42.704")
+
+        if questioned > 0:
+            add("HIGH", "dcaa_questioned_costs_open", f"{label}: ${questioned:,.2f} of DCAA questioned costs remain open", "DFARS 252.242-7006", questioned)
+
+        filings.append({
+            "filing_id": fid, "fiscal_year": fy, "segment_name": seg, "cas_tier": tier,
+            "ds1_status": ds1, "ds1_last_updated": str(r.get("ds1_last_updated_ts") or ""), "ds1_compliant": ds1_compliant,
+            "ics_status": ics, "ics_due": due_d.isoformat() if due_d else "", "days_to_ics_due": days_to_due, "ics_on_time": on_time,
+            "pbr_indirect_rate_pct": round(pbr, 2), "actual_indirect_rate_pct": round(actual, 2), "pbr_variance_pct": variance,
+            "unallowable_segregated": seg_ok, "unallowable_flagged_dollars": round(unallow, 2),
+            "exec_comp_cap_breach": exec_breach, "questioned_costs_dollars": round(questioned, 2),
+            "cas_noncompliance_open": noncomp, "finding_codes": row_findings,
+        })
+
+    order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2}
+    findings.sort(key=lambda f: (order.get(f["severity"], 9), f["segment_name"], f["fiscal_year"], f["filing_id"]))
+    crit = sum(1 for f in findings if f["severity"] == "CRITICAL")
+    high = sum(1 for f in findings if f["severity"] == "HIGH")
+    med = sum(1 for f in findings if f["severity"] == "MEDIUM")
+    for f in findings:
+        bs = by_segment.get(f["segment_name"])
+        if bs is not None:
+            bs[f["severity"].lower()] += 1
+
+    score = round(max(0.0, min(100.0, 100.0 - 20.0 * crit - 10.0 * high - 4.0 * med)), 1)
+    grade = _letter_grade(score)
+    if crit:
+        risk = "High — Unilateral Rate / Withholding Risk"
+    elif high or med:
+        risk = "Elevated"
+    else:
+        risk = "Low"
+    n = len(rows)
+    ics_pct = round(ics_on_time / n * 100.0, 1) if n else 100.0
+    ds1_pct = round(ds1_ok / n * 100.0, 1) if n else 100.0
+
+    remediation = []
+    for cde in _CAS_ORDER:
+        hits = [f for f in findings if f["code"] == cde]
+        if hits:
+            action, clause = _CAS_REMEDIATION[cde]
+            remediation.append({
+                "priority": 0, "code": cde, "severity": hits[0]["severity"], "affected_findings": len(hits),
+                "segments": sorted({h["segment_name"] for h in hits}),
+                "exposure_dollars": round(sum(h["exposure_dollars"] for h in hits), 2),
+                "action": action, "clause": clause,
+            })
+    remediation.sort(key=lambda x: order.get(x["severity"], 9))
+    for i, x in enumerate(remediation, 1):
+        x["priority"] = i
+
+    segs_out = []
+    for bs in sorted(by_segment.values(), key=lambda x: x["segment_name"]):
+        bs["questioned_costs_dollars"] = round(bs["questioned_costs_dollars"], 2)
+        bs["unallowable_flagged_dollars"] = round(bs["unallowable_flagged_dollars"], 2)
+        segs_out.append(bs)
+
+    return {
+        "generated_at": now_s,
+        "fiscal_year_filter": fy_filter or None,
+        "pbr_variance_warn_pct": warn,
+        "cas_ics_score": score,
+        "grade": grade,
+        "dcaa_audit_risk_level": risk,
+        "total_questioned_costs_dollars": round(questioned_total, 2),
+        "total_unallowable_flagged_dollars": round(unallow_total, 2),
+        "ics_on_time_pct": ics_pct,
+        "ds1_compliant_pct": ds1_pct,
+        "summary": {
+            "filings": n,
+            "segments": len(by_segment),
+            "fiscal_years": sorted({str(r.get("fiscal_year") or "") for r in rows if r.get("fiscal_year")}),
+            "ics_on_time_filings": ics_on_time,
+            "ics_on_time_pct": ics_pct,
+            "ds1_compliant_filings": ds1_ok,
+            "ds1_compliant_pct": ds1_pct,
+            "total_questioned_costs_dollars": round(questioned_total, 2),
+            "total_unallowable_flagged_dollars": round(unallow_total, 2),
+            "cas_ics_score": score,
+            "grade": grade,
+            "dcaa_audit_risk_level": risk,
+            "findings_total": len(findings),
+            "critical_findings": crit,
+            "high_findings": high,
+            "medium_findings": med,
+        },
+        "by_segment": segs_out,
+        "filings": filings,
+        "findings": findings[:300],
+        "remediation_plan": remediation,
+        "references": CAS_ICS_REFERENCES,
+    }
+
+
+def render_cas_ics_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    lines = [
+        f"# CAS, DS-1 & DCAA Incurred Cost Submission Readiness Report — Grade {rep['grade']} ({rep['cas_ics_score']}/100)",
+        f"- Generated: {rep['generated_at']}",
+        f"- Filings: **{s['filings']}** across **{s['segments']}** segment(s) | Fiscal years: {', '.join(s['fiscal_years']) or '-'}" + (f" | Filter: {rep['fiscal_year_filter']}" if rep.get("fiscal_year_filter") else ""),
+        f"- DCAA Audit Risk: **{rep['dcaa_audit_risk_level']}**",
+        f"- ICS On Time: **{rep['ics_on_time_pct']}%** ({s['ics_on_time_filings']}/{s['filings']}) | DS-1 Compliant: **{rep['ds1_compliant_pct']}%** ({s['ds1_compliant_filings']}/{s['filings']})",
+        f"- Questioned Costs: **${rep['total_questioned_costs_dollars']:,.2f}** | Unallowable Costs Flagged: **${rep['total_unallowable_flagged_dollars']:,.2f}**",
+        f"- Findings: **{s['critical_findings']}** critical | **{s['high_findings']}** high | **{s['medium_findings']}** medium | PBR variance warning: {rep['pbr_variance_warn_pct']} pts",
+    ]
+    if rep["by_segment"]:
+        lines.extend(["", "## Segment Breakdown", "", "| Segment | Fiscal Years | Filings | Questioned Costs | Unallowable Flagged | Critical | High | Medium |", "|---|---|---|---|---|---|---|---|"])
+        for b in rep["by_segment"]:
+            lines.append(f"| {b['segment_name']} | {', '.join(b['fiscal_years']) or '-'} | {b['filings']} | ${b['questioned_costs_dollars']:,.2f} | ${b['unallowable_flagged_dollars']:,.2f} | {b['critical']} | {b['high']} | {b['medium']} |")
+    if rep["filings"]:
+        lines.extend(["", "## Filings", "", "| FY | Segment | CAS Tier | DS-1 | ICS | ICS Due | PBR % | Actual % | Variance | Questioned | Findings |", "|---|---|---|---|---|---|---|---|---|---|---|"])
+        for x in rep["filings"]:
+            lines.append(f"| {x['fiscal_year']} | {x['segment_name']} | {x['cas_tier']} | {x['ds1_status']} | {x['ics_status']} | {x['ics_due'] or '-'} | {x['pbr_indirect_rate_pct']} | {x['actual_indirect_rate_pct']} | {x['pbr_variance_pct']:+.2f} | ${x['questioned_costs_dollars']:,.2f} | {', '.join(x['finding_codes']) or 'none'} |")
+    lines.extend(["", "## Findings"])
+    if rep["findings"]:
+        lines.extend(["", "| Severity | Code | FY | Segment | Detail | Clause |", "|---|---|---|---|---|---|"])
+        for f in rep["findings"]:
+            lines.append(f"| {f['severity']} | {f['code']} | {f['fiscal_year']} | {f['segment_name']} | {f['detail']} | {f['clause']} |")
+    else:
+        lines.append("No findings. CAS, DS-1 and incurred cost submissions meet the audited checks.")
+    lines.extend(["", "## Remediation Checklist"])
+    if rep["remediation_plan"]:
+        for x in rep["remediation_plan"]:
+            lines.append(f"- [ ] {x['priority']}. **[{x['severity']}] {x['code']}** ({x['affected_findings']} finding(s), {x['clause']}): {x['action']}")
+    else:
+        lines.append("No remediation required.")
+    lines.extend(["", "## References"])
+    for x in rep["references"]:
+        lines.append(f"- **{x['citation']}** — {x['title']}: {x['relevance']}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/cas-ics-audit")
+def api_contracts_cas_ics_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    fy = str(p.get("fiscal_year") or "").strip()
+    try:
+        warn = float(p.get("pbr_variance_warn_pct") if p.get("pbr_variance_warn_pct") not in (None, "") else 3.0)
+    except Exception:
+        warn = 3.0
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_cas_ics_audit(fiscal_year=fy, pbr_variance_warn_pct=warn)
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_cas_ics_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-cas-ics-audit.md"'},
         )
     return JSONResponse(rep)
 
