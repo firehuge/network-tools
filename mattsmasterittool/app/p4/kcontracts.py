@@ -647,6 +647,7 @@ def migrate():
         ensure_fedramp_conmon_poam_packages_table()
         c.executescript(PCI_V4_CDE_ENCLAVES_SCHEMA)
         ensure_hipaa_ephi_systems_table()
+        ensure_ma_cyber_due_diligence_deals_table()
         ensure_govcon_dcaa_indirect_rate_pools_table()
         ensure_govcon_shipley_proposal_gates_table()
         ensure_cscrm_dfars7012_ndaa889_vendors_table()
@@ -47957,3 +47958,269 @@ def api_contracts_govcon_dcaa_ics_indirect_rate_pool_wrap_audit(request: Request
     tok = apiq.authenticate(request, "compliance:read")
     org_id = tok.get("org_id") if isinstance(tok, dict) else None
     return JSONResponse(build_govcon_dcaa_ics_indirect_rate_pool_wrap_audit(org_id=org_id))
+
+# ---------------- v22.40 enterprise M&A cyber due diligence, target security posture, TSA exit and Day-1/Day-90 post-close integration readiness auditor ----------------
+MA_CYBER_DUE_DILIGENCE_DEALS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_ma_cyber_due_diligence_deals (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    deal_code TEXT NOT NULL,
+    target_name TEXT NOT NULL,
+    deal_stage TEXT NOT NULL,
+    deal_value_usd REAL NOT NULL DEFAULT 0.0,
+    escrow_holdback_usd REAL NOT NULL DEFAULT 0.0,
+    threat_hunt_complete INTEGER NOT NULL DEFAULT 0,
+    active_compromise_found INTEGER NOT NULL DEFAULT 0,
+    network_isolation_verified INTEGER NOT NULL DEFAULT 0,
+    sso_mfa_enforced INTEGER NOT NULL DEFAULT 0,
+    critical_vulns_open INTEGER NOT NULL DEFAULT 0,
+    cfius_foci_cleared INTEGER NOT NULL DEFAULT 1,
+    data_residency_verified INTEGER NOT NULL DEFAULT 1,
+    tsa_end_date TEXT NOT NULL DEFAULT '',
+    tsa_exit_plan_approved INTEGER NOT NULL DEFAULT 0,
+    day90_integration_pct REAL NOT NULL DEFAULT 0.0,
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT DEFAULT (datetime('now'))
+);
+"""
+
+
+MA_DEAL_STAGES = ("diligence", "signed", "day1", "tsa_active", "integrated")
+
+
+MA_POST_CLOSE_STAGES = ("day1", "tsa_active", "integrated")
+
+
+MA_POST_SIGNING_STAGES = ("signed", "day1", "tsa_active", "integrated")
+
+
+MA_PRECLOSE_HUNT_STAGES = ("signed", "day1", "tsa_active")
+
+
+MA_CRITICAL_VULN_THRESHOLD = 5
+
+
+MA_TSA_DUE_SOON_DAYS = 60
+
+
+MA_DAY90_MIN_PCT = 60.0
+
+
+MA_SEVERITY_ORDER = {"critical": 0, "high": 1, "medium": 2}
+
+
+MA_CYBER_DUE_DILIGENCE_FRAMEWORKS = [
+    "NIST SP 800-161 / Enterprise M&A Cyber Due Diligence",
+    "31 CFR Part 800 CFIUS & DCSA FOCI Mitigation",
+    "SEC Form 8-K Item 1.05 Acquired-Entity Cyber Materiality",
+    "ISO/IEC 27001 Post-Close TSA Exit & Identity Integration",
+]
+
+
+def ensure_ma_cyber_due_diligence_deals_table() -> None:
+    """Create k_ma_cyber_due_diligence_deals if missing."""
+    try:
+        with conn() as c:
+            c.executescript(MA_CYBER_DUE_DILIGENCE_DEALS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _ma_org_int(org_id):
+    if org_id is None or str(org_id).strip() == "":
+        return None
+    try:
+        return int(str(org_id).strip())
+    except (TypeError, ValueError):
+        return -1
+
+
+def _ma_flag(v, default: int = 0) -> int:
+    return 1 if _ci_int(v, default) == 1 else 0
+
+
+def _ma_int(v, default: int = 0) -> int:
+    return _ci_int(v, default)
+
+
+def _ma_float(v, default: float = 0.0) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def _ma_strict_date(v):
+    """Parse a strict YYYY-MM-DD date, returning None when empty or invalid."""
+    s = str(v or "").strip()
+    if len(s) != 10 or s[4] != "-" or s[7] != "-":
+        return None
+    try:
+        d = dt.date.fromisoformat(s)
+    except ValueError:
+        return None
+    return d if d.isoformat() == s else None
+
+
+def build_ma_cyber_due_diligence_tsa_post_close_audit(org_id=None) -> dict:
+    """Audit M&A deals for target compromise, network isolation, CFIUS/FOCI clearance, pre-close threat hunts, TSA exit readiness, critical vulnerabilities, SSO/MFA migration, data residency and Day-90 integration progress."""
+    ensure_ma_cyber_due_diligence_deals_table()
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _ma_org_int(org_id)
+    if org_filter is None:
+        rows = []
+    else:
+        rows = _safe_rows(
+            "SELECT id, org_id, deal_code, target_name, deal_stage, deal_value_usd, escrow_holdback_usd, "
+            "threat_hunt_complete, active_compromise_found, network_isolation_verified, sso_mfa_enforced, "
+            "critical_vulns_open, cfius_foci_cleared, data_residency_verified, tsa_end_date, "
+            "tsa_exit_plan_approved, day90_integration_pct, notes, created_at "
+            "FROM k_ma_cyber_due_diligence_deals WHERE org_id = ? ORDER BY deal_code, id",
+            (org_filter,),
+        )
+
+    deals: list[dict] = []
+    flat: list[dict] = []
+    for r in rows:
+        code = str(r.get("deal_code") or "").strip()
+        name = str(r.get("target_name") or "").strip()
+        stage = str(r.get("deal_stage") or "").strip().lower()
+        value = _ma_float(r.get("deal_value_usd"))
+        escrow = _ma_float(r.get("escrow_holdback_usd"))
+        hunt = _ma_flag(r.get("threat_hunt_complete"), 0)
+        compromise = _ma_flag(r.get("active_compromise_found"), 0)
+        isolated = _ma_flag(r.get("network_isolation_verified"), 0)
+        sso = _ma_flag(r.get("sso_mfa_enforced"), 0)
+        vulns = _ma_int(r.get("critical_vulns_open"), 0)
+        cfius = _ma_flag(r.get("cfius_foci_cleared"), 1)
+        residency = _ma_flag(r.get("data_residency_verified"), 1)
+        tsa_raw = str(r.get("tsa_end_date") or "").strip()
+        tsa_due = _ma_strict_date(tsa_raw)
+        exit_plan = _ma_flag(r.get("tsa_exit_plan_approved"), 0)
+        day90 = _ma_float(r.get("day90_integration_pct"))
+        label = f"{code} {name}".strip()
+
+        found: list[dict] = []
+
+        def add(rule_code, severity, message, remediation):
+            found.append({"code": rule_code, "severity": severity, "deal_code": code,
+                          "target_name": name, "message": message, "remediation": remediation})
+
+        if compromise == 1:
+            add("ACTIVE_COMPROMISE_UNCONTAINED", "critical",
+                f"{label}: active adversary persistence or an uncontained breach was detected in the target environment",
+                "Contain and eradicate the intrusion with incident response, then repeat the compromise assessment before any network connection")
+        if stage in MA_POST_CLOSE_STAGES and isolated == 0:
+            add("NETWORK_INTERCONNECT_UNISOLATED", "critical",
+                f"{label}: target is connected to the buyer network at stage {stage} without verified DMZ or Zero-Trust isolation",
+                "Route the interconnect through a monitored DMZ or Zero-Trust access boundary and verify isolation before enabling traffic")
+        if cfius == 0 and stage in MA_POST_SIGNING_STAGES:
+            add("CFIUS_FOCI_CLEARANCE_BLOCKER", "critical",
+                f"{label}: unresolved CFIUS, FOCI or ITAR foreign-ownership clearance blocker after signing",
+                "Complete the CFIUS review and DCSA FOCI mitigation agreement before closing or integrating the target")
+        if hunt == 0 and stage in MA_PRECLOSE_HUNT_STAGES:
+            add("PRECLOSE_THREAT_HUNT_MISSING", "high",
+                f"{label}: deal is at stage {stage} without a completed compromise assessment and threat hunt",
+                "Run a compromise assessment and threat hunt across the target environment and record the results")
+        tsa_overdue = tsa_due is not None and tsa_due.isoformat() < today_s
+        if stage == "tsa_active" and (exit_plan == 0 or tsa_overdue):
+            if exit_plan == 0 and tsa_overdue:
+                why = f"the TSA end date {tsa_raw} has passed and no exit plan is approved"
+            elif tsa_overdue:
+                why = f"the TSA end date {tsa_raw} has passed"
+            else:
+                why = "no TSA exit plan is approved"
+            add("TSA_EXIT_OVERDUE_OR_UNPLANNED", "high",
+                f"{label}: active transition services agreement is overdue or unplanned because {why}",
+                "Approve a TSA exit plan with owners and milestones, and exit or formally extend any overdue TSA")
+        if vulns >= MA_CRITICAL_VULN_THRESHOLD:
+            add("TARGET_CRITICAL_VULNS_EXPOSED", "high",
+                f"{label}: {vulns} open critical CVEs remain on target external or core assets",
+                "Patch or mitigate open critical CVEs on target external and core assets to fewer than 5")
+        if sso == 0 and stage in MA_POST_CLOSE_STAGES:
+            add("TARGET_SSO_MFA_GAP", "medium",
+                f"{label}: target workforce and admin accounts are not migrated to buyer SSO with phishing-resistant MFA",
+                "Migrate target workforce and admin accounts to buyer SSO and enforce phishing-resistant MFA")
+        if residency == 0:
+            add("DATA_RESIDENCY_UNVERIFIED", "medium",
+                f"{label}: target customer and regulated data residency and cross-border transfer obligations are not verified",
+                "Verify where target data is stored and confirm cross-border transfer obligations before integration")
+        days_to_tsa_end = (tsa_due - today).days if tsa_due is not None else None
+        if stage == "tsa_active" and days_to_tsa_end is not None and 0 <= days_to_tsa_end <= MA_TSA_DUE_SOON_DAYS:
+            add("TSA_EXIT_DUE_SOON", "medium",
+                f"{label}: TSA expires on {tsa_raw}, in {days_to_tsa_end} day(s)",
+                "Confirm TSA exit readiness and complete remaining service migrations before the TSA end date")
+        if stage == "tsa_active" and day90 < MA_DAY90_MIN_PCT:
+            add("DAY90_INTEGRATION_LAGGING", "medium",
+                f"{label}: Day-90 IT and cyber integration is at {round(day90, 2)}%, below 60%",
+                "Re-baseline the Day-90 integration plan and close lagging IT and cyber workstreams")
+
+        flat.extend(found)
+        deals.append({
+            "id": int(r["id"]),
+            "org_id": _ma_org_int(r.get("org_id")),
+            "deal_code": code,
+            "target_name": name,
+            "deal_stage": stage,
+            "deal_value_usd": round(value, 2),
+            "escrow_holdback_usd": round(escrow, 2),
+            "threat_hunt_complete": hunt,
+            "active_compromise_found": compromise,
+            "network_isolation_verified": isolated,
+            "sso_mfa_enforced": sso,
+            "critical_vulns_open": vulns,
+            "cfius_foci_cleared": cfius,
+            "data_residency_verified": residency,
+            "tsa_end_date": tsa_raw,
+            "tsa_exit_plan_approved": exit_plan,
+            "day90_integration_pct": round(day90, 2),
+            "notes": str(r.get("notes") or ""),
+            "created_at": r.get("created_at"),
+            "escrow_ratio_pct": round((escrow / value) * 100, 2) if value > 0 else 0.0,
+            "finding_count": len(found),
+            "status": "at_risk" if found else "clean",
+        })
+
+    flat.sort(key=lambda f: (MA_SEVERITY_ORDER.get(f["severity"], 9), f["deal_code"]))
+    crit_n = sum(1 for f in flat if f["severity"] == "critical")
+    high_n = sum(1 for f in flat if f["severity"] == "high")
+    med_n = sum(1 for f in flat if f["severity"] == "medium")
+    clean = sum(1 for d in deals if d["finding_count"] == 0)
+    summary = {
+        "total_deals": len(deals),
+        "clean_deals": clean,
+        "at_risk_deals": len(deals) - clean,
+        "total_deal_value_usd": round(sum(d["deal_value_usd"] for d in deals), 2),
+        "at_risk_deal_value_usd": round(sum(d["deal_value_usd"] for d in deals if d["finding_count"] > 0), 2),
+        "total_escrow_holdback_usd": round(sum(d["escrow_holdback_usd"] for d in deals), 2),
+        "active_compromise_deals": sum(1 for d in deals if d["active_compromise_found"] == 1),
+        "unisolated_deals": sum(
+            1 for d in deals if d["deal_stage"] in MA_POST_CLOSE_STAGES and d["network_isolation_verified"] == 0),
+        "cfius_foci_blockers": sum(
+            1 for d in deals if d["cfius_foci_cleared"] == 0 and d["deal_stage"] in MA_POST_SIGNING_STAGES),
+        "overdue_or_unplanned_tsas": len({f["deal_code"] for f in flat if f["code"] == "TSA_EXIT_OVERDUE_OR_UNPLANNED"}),
+        "total_critical_vulns_open": sum(d["critical_vulns_open"] for d in deals),
+        "critical_findings": crit_n,
+        "high_findings": high_n,
+        "medium_findings": med_n,
+        "total_findings": len(flat),
+        "integration_readiness_score": max(0, 100 - 18 * crit_n - 10 * high_n - 5 * med_n),
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "summary": summary,
+        "deals": deals,
+        "findings": flat,
+        "frameworks": list(MA_CYBER_DUE_DILIGENCE_FRAMEWORKS),
+    }
+
+
+@router.get("/api/v1/contracts/ma-cyber-due-diligence-tsa-post-close-audit")
+def api_contracts_ma_cyber_due_diligence_tsa_post_close_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    return JSONResponse(build_ma_cyber_due_diligence_tsa_post_close_audit(org_id=org_id))

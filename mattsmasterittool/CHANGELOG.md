@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 23.8.0-beta.1 (2026-12-25)
+
+### Highlights
+- **Enterprise Server Posture 1,150P / 1,250 Combined (`v2370-server-posture-1150p-deep-ai-k8s-gitops-sbom`):**
+  - Added 25 AI, Kubernetes, GitOps, and SBOM operational posture pillars (`1126`–`1150`), advancing MMIT to **1,250 combined posture domains & pillars (`1,150 Server + 100 Network`)**.
+- **Enterprise M&A Cyber Due-Diligence, TSA Exit & Post-Close Integration Auditor (`v2240-ma-cyber-due-diligence-tsa-post-close-audit`):**
+  - Added M&A target security posture, Transition Service Agreement (TSA) exit, and Day-1/Day-90 post-close integration readiness auditor (`k_ma_cyber_due_diligence_deals`, demo-seeded `MNA-01`..`MNA-06`, JSON + Markdown).
+- **Enterprise Firewall Suite `FWV127A`–`FWV127D` (`v2370-fw-ffdhe-dnscsync-bgpaigp-irdp-suite`):**
+  - Added TLS `FFDHE` (`RFC 7919`) & `Logjam` DH Guard (`FWV127A`), DNS `CSYNC` (`RFC 7477`) Parent-Zone Sync Guard (`FWV127B`), BGP `AIGP` (`RFC 7311`) Boundary-Scrubbing Guard (`FWV127C`), and ICMPv4 `IRDP` (`RFC 1256`) Type 5/9/10 Spoof Drop Guard (`FWV127D`).
+
 ## 23.7.0-beta.1 (2026-12-25)
 
 ### Highlights
