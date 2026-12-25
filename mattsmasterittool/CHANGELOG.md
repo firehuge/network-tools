@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 3.2.0-beta.1 (2026-12-25)
+- Added DHCP Snooping, DAI, IPSG, IPv6 RA-Guard, DHCP HA & IPAM Governance Auditor (`POST /api/v1/network/dhcp-ipam-security/audit` & `.md`, NIST SC-7 / RFC 6105).
+- Added Privileged/User MFA, FIDO2 Passkey Phishing-Resistance, Tenant MFA Policy & Active Session Lifetime Auditor (`GET /api/v1/compliance/mfa-passkey-session-audit`, NIST SP 800-63B AAL3, EO 14028, CMMC IA.L2-3.5.3).
+- Upgraded Unified Enterprise Server Posture Index (`GET /api/v1/compliance/enterprise-server-posture`) to **26 pillars** (adding `backup_restore_resilience`).
+
 ## 3.1.0-beta.1 (2026-12-25)
 - Added Enterprise & GovCon Vendor TPRM, SOC 2 Type II / Bridge-Letter, FedRAMP/ISO, Cyber Insurance & Fourth-Party SPOF Auditor (`GET /api/v1/contracts/vendor-tprm-soc2-audit`, `k_vendor_tprm_assessments`).
 - Added CDN, Edge WAF, Bot-Management & Origin-Shield Auditor (`POST /api/v1/network/cdn-edge-bot-shield/audit` & `.md`, NIST SC-5/SC-7) and Secure Email Gateway, DMARC/SPF/DKIM, MTA-STS & DANE Auditor (`POST /api/v1/network/email-gateway-dmarc/audit` & `.md`, CISA BOD 18-01).

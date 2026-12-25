@@ -19144,6 +19144,92 @@
         ]
       }
     },
+    "/api/v1/compliance/mfa-passkey-session-audit": {
+      "get": {
+        "operationId": "auditMfaPasskeySessionAssurance",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "max_session_hours",
+            "required": false,
+            "schema": {
+              "default": 24,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Privileged & User MFA Enrollment, FIDO2 Passkey Phishing-Resistance, Tenant MFA Enforcement & Session Lifetimes (NIST 800-63B AAL3, IA-2(1), AC-12, EO 14028)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/monitoring-availability-audit": {
       "get": {
         "operationId": "auditMonitoringAvailability",
@@ -50325,6 +50411,101 @@
           }
         ],
         "summary": "Audit multi-vendor firewall DDoS, zone-protection & flood rate-limiting against NIST SP 800-53 SC-5",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/dhcp-ipam-security/audit": {
+      "post": {
+        "description": "Audits Cisco IOS-XE, Juniper Junos, Infoblox IPAM, and ISC Kea/DHCPd for DHCP snooping trust/rate-limits, Dynamic ARP Inspection, IP Source Guard, IPv6 RA-Guard/DHCPv6-Guard, DHCP HA failover, IPAM conflict governance, and SIEM logging.",
+        "operationId": "auditDhcpIpamSecurity",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "checks": {
+                      "description": "Per-control DHCP snooping, DAI & RA-Guard check outcomes",
+                      "type": "array"
+                    },
+                    "dhcp_ipam_grade": {
+                      "description": "DHCP & IPAM security letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "dhcp_ipam_score": {
+                      "description": "NIST SC-7 / RFC 6105 DHCP & IPAM security score (0-100)",
+                      "type": "integer"
+                    },
+                    "generated_at": {
+                      "description": "UTC ISO timestamp of evaluation",
+                      "type": "string"
+                    },
+                    "recommendations": {
+                      "description": "Prioritized DHCP/IPAM & First-Hop Security hardening actions",
+                      "type": "array"
+                    },
+                    "stig_dhcp_ready": {
+                      "description": "Whether DHCP/IPAM/FHS controls meet DISA STIG & RFC 6105 baseline",
+                      "type": "boolean"
+                    },
+                    "vendor": {
+                      "description": "Detected or specified switch / DHCP / IPAM platform",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit DHCP Snooping, IPAM, DAI, IP Source Guard & IPv6 RA-Guard (NIST SC-7 / RFC 6105)",
         "tags": [
           "Firewall"
         ]

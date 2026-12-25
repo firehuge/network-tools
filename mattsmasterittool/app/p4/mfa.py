@@ -299,3 +299,208 @@ def finish_login(request, u, how="totp", json_ok=False) -> str:
     except Exception:
         pass
     return "/"
+
+
+def audit_mfa_passkey_session_assurance(
+    max_session_hours: int = 24,
+) -> dict:
+    """NIST SP 800-63B AAL2/AAL3, NIST SP 800-53 IA-2(1)/IA-2(6)/AC-12, EO 14028 & CMMC IA.L2-3.5.3 MFA, FIDO2 Passkey & Session Assurance Auditor."""
+    import time as _time
+    from datetime import datetime, timezone
+
+    now_dt = datetime.now(timezone.utc)
+    now_iso = now_dt.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    now_ts = _time.time()
+    max_session_hours = max(1, min(int(max_session_hours or 24), 720))
+
+    def _safe_rows(sql: str) -> list:
+        try:
+            return q(sql) or []
+        except Exception:
+            return []
+
+    users = _safe_rows(
+        "SELECT id, username, COALESCE(platform_admin, 0) AS platform_admin, "
+        "COALESCE(totp_enabled, 0) AS totp_enabled FROM users ORDER BY id"
+    )
+    passkeys = _safe_rows("SELECT user_id FROM webauthn_creds")
+    orgs = _safe_rows("SELECT id, name, COALESCE(require_mfa, 0) AS require_mfa FROM orgs ORDER BY id")
+    sessions = _safe_rows("SELECT sid, uid, created, last_seen, locked_at FROM user_sessions")
+
+    passkey_uids = {int(r["user_id"]) for r in passkeys if r.get("user_id") is not None}
+
+    findings: list[dict] = []
+    penalty = 0
+
+    def _add(severity: str, control: str, code: str, resource: str, detail: str, remediation: str):
+        nonlocal penalty
+        weights = {"critical": 15, "high": 10, "medium": 5, "low": 2}
+        penalty += weights.get(severity, 2)
+        findings.append(
+            {
+                "severity": severity,
+                "control": control,
+                "code": code,
+                "resource": resource,
+                "detail": detail,
+                "remediation": remediation,
+            }
+        )
+
+    # 1. User MFA & FIDO2 Phishing-Resistant Passkey Enrollment (IA-2(1), IA-2(6), EO 14028)
+    priv_no_mfa = 0
+    priv_no_passkey = 0
+    users_no_mfa = 0
+    for u in users:
+        uid = int(u["id"])
+        uname = str(u.get("username") or f"uid-{uid}")
+        is_priv = int(u.get("platform_admin") or 0) == 1
+        has_totp = int(u.get("totp_enabled") or 0) == 1
+        has_pk = uid in passkey_uids
+        if is_priv:
+            if not has_totp and not has_pk:
+                priv_no_mfa += 1
+                _add(
+                    "critical",
+                    "NIST IA-2(1) / CMMC 3.5.3",
+                    "MFA_PRIVILEGED_NO_MFA",
+                    f"user:{uname}",
+                    f"Privileged platform_admin '{uname}' has neither TOTP MFA nor a FIDO2 passkey enrolled.",
+                    "Enroll a FIDO2 hardware security key or WebAuthn passkey immediately for all privileged accounts.",
+                )
+            elif not has_pk:
+                priv_no_passkey += 1
+                _add(
+                    "medium",
+                    "EO 14028 / NIST 800-63B AAL3",
+                    "MFA_PRIVILEGED_NO_PASSKEY",
+                    f"user:{uname}",
+                    f"Privileged platform_admin '{uname}' relies on TOTP without a phishing-resistant FIDO2 passkey.",
+                    "Register a WebAuthn/FIDO2 passkey to meet AAL3 phishing-resistant MFA requirements.",
+                )
+        else:
+            if not has_totp and not has_pk:
+                users_no_mfa += 1
+                _add(
+                    "high",
+                    "NIST IA-2(1) / SOC 2 CC6.1",
+                    "MFA_USER_UNENROLLED",
+                    f"user:{uname}",
+                    f"User '{uname}' has no MFA factor enrolled (TOTP or passkey).",
+                    "Require MFA enrollment at next sign-in or enforce tenant-level require_mfa.",
+                )
+
+    # 2. Tenant Organization Mandatory MFA Policy (IA-2(1))
+    orgs_mfa_off = 0
+    for o in orgs:
+        if int(o.get("require_mfa") or 0) == 0:
+            orgs_mfa_off += 1
+            _add(
+                "medium",
+                "NIST IA-2(1) / AC-2",
+                "MFA_ORG_POLICY_DISABLED",
+                f"org-{o['id']}:{o.get('name') or 'org'}",
+                f"Tenant organization '{o.get('name')}' does not enforce mandatory MFA (require_mfa=0).",
+                "Enable require_mfa on the organization to guarantee 100% member MFA compliance.",
+            )
+
+    # 3. Active Session Lifetime Hygiene (AC-12)
+    stale_sessions = 0
+    for s in sessions:
+        if s.get("locked_at"):
+            continue
+        created = float(s.get("created") or 0.0)
+        if created > 0:
+            age_h = (now_ts - created) / 3600.0
+            if age_h > max_session_hours:
+                stale_sessions += 1
+                _add(
+                    "high",
+                    "NIST AC-12 / 800-63B",
+                    "SESSION_EXCEEDS_MAX_LIFETIME",
+                    f"session:uid-{s.get('uid')}",
+                    f"Active unlocked session for uid {s.get('uid')} is {round(age_h, 1)}h old (max {max_session_hours}h).",
+                    "Revoke long-lived session and enforce bounded re-authentication intervals.",
+                )
+
+    score = max(0, min(100, 100 - penalty))
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    sev_counts = {
+        s: sum(1 for f in findings if f["severity"] == s)
+        for s in ("critical", "high", "medium", "low")
+    }
+
+    return {
+        "audited_at": now_iso,
+        "frameworks": [
+            "NIST SP 800-63B AAL2 / AAL3 (Phishing-Resistant MFA)",
+            "NIST SP 800-53 IA-2(1) / IA-2(6) / AC-12",
+            "EO 14028 & CMMC 2.0 IA.L2-3.5.3",
+        ],
+        "thresholds": {
+            "max_session_hours": max_session_hours,
+        },
+        "summary": {
+            "score": score,
+            "grade": grade,
+            "users_total": len(users),
+            "passkey_enrolled_users": len(passkey_uids),
+            "priv_no_mfa": priv_no_mfa,
+            "priv_no_passkey": priv_no_passkey,
+            "users_no_mfa": users_no_mfa,
+            "orgs_total": len(orgs),
+            "orgs_mfa_off": orgs_mfa_off,
+            "sessions_total": len(sessions),
+            "stale_sessions": stale_sessions,
+            "findings_total": len(findings),
+            "severity_counts": sev_counts,
+        },
+        "findings": findings,
+    }
+
+
+def _mfa_passkey_session_markdown(report: dict) -> str:
+    s = report["summary"]
+    lines = [
+        "# MFA, FIDO2 Passkey & Session Assurance Audit",
+        "",
+        f"- **Audited At:** {report['audited_at']}",
+        f"- **Score:** {s['score']}/100 (Grade {s['grade']})",
+        f"- **Users & FIDO2 Passkeys:** {s['users_total']} users ({s['passkey_enrolled_users']} with passkey, {s['priv_no_mfa']} priv without MFA, {s['priv_no_passkey']} priv without passkey, {s['users_no_mfa']} standard users without MFA)",
+        f"- **Tenant MFA Policy:** {s['orgs_mfa_off']}/{s['orgs_total']} orgs without mandatory MFA",
+        f"- **Sessions:** {s['stale_sessions']}/{s['sessions_total']} active sessions exceeding max lifetime",
+        f"- **Findings:** {s['findings_total']} total (critical: {s['severity_counts']['critical']}, high: {s['severity_counts']['high']}, medium: {s['severity_counts']['medium']}, low: {s['severity_counts']['low']})",
+        "",
+        "## Findings",
+        "",
+        "| Severity | Control | Code | Resource | Detail |",
+        "|---|---|---|---|---|",
+    ]
+    for f in report["findings"]:
+        lines.append(f"| {f['severity']} | {f['control']} | {f['code']} | {f['resource']} | {f['detail']} |")
+    if not report["findings"]:
+        lines.append("| clean | IA-2(1) / AAL3 | CLEAN | identity | Zero MFA, FIDO2 passkey, or session-lifetime assurance findings |")
+    return chr(10).join(lines) + chr(10)
+
+
+@router.get("/api/v1/compliance/mfa-passkey-session-audit")
+def api_mfa_passkey_session_audit(
+    request: Request,
+    max_session_hours: int = 24,
+    format: str = "json",
+):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from ..main import require
+    from . import apiq
+
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        u = user(request)
+        require(u, "Admin", "ISSO", "Auditor", "Server", "Network")
+
+    report = audit_mfa_passkey_session_assurance(max_session_hours=max_session_hours)
+    if str(format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_mfa_passkey_session_markdown(report), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(report)
