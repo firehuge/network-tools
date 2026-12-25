@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 8.0.0-beta.1 (2026-12-25) — Ed25519-Signed Milestone
+- **Enterprise & Federal Technical Debt, EoS Legacy Retirement & FITARA / OMB A-11 Modernization Auditor (`v770-tech-debt-fitara-modernization-audit`):** Added `GET /api/v1/contracts/tech-debt-fitara-modernization-audit` (JSON + `?format=md`), `k_tech_debt_modernization_apps`, and 6 seeded enterprise/federal legacy apps.
+- **Signed Milestone Rollup (`7.6.0-beta.1` → `8.0.0-beta.1`):** Consolidates the 75-Pillar Enterprise Server Posture Milestone (175 combined Network + Server domains & pillars), Sovereign Cloud IL4–IL6 / ITAR Geo-Fencing Auditor, K8s CNI / Enterprise Wi-Fi 802.1X / SOC OMB M-21-31 Telemetry, SASE/SSE/CASB / API WAF OWASP / NSA CNSA 2.0 PQC Crypto-Agility, Campus NAC 802.1X / SD-WAN Overlay / OOB BMC Air-Gap, and IPv6 Dual-Stack / Service Mesh mTLS / Firewall HA Firmware-CVE / Network DR Tabletop Scorer.
+
 ## 7.9.0-beta.1 (2026-12-25)
 - **Enterprise Network Milestone 4-Module Suite (`v780-fw-milestone-800-mega-suite`):** Added IPv6 Dual-Stack Parity (`fw_ipv6_dual_stack_parity_auditor.py`), Service Mesh mTLS East-West (`fw_service_mesh_mtls_east_west_auditor.py`), Firewall HA Firmware & CVE Lifecycle (`fw_firewall_ha_firmware_cve_lifecycle_auditor.py`), and Network Resilience DR Tabletop Scorer (`fw_network_resilience_dr_tabletop_scorer.py`).
 

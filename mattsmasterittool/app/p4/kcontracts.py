@@ -536,6 +536,7 @@ def migrate():
         c.executescript(INSIDER_THREAT_SCHEMA)
         c.executescript(SCRM_FLOWDOWN_SCHEMA)
         c.executescript(SOVEREIGN_CLOUD_ENCLAVE_SCHEMA)
+        c.executescript(TECH_DEBT_SCHEMA)
         c.execute("CREATE TABLE IF NOT EXISTS fin_customer_contracts(id INTEGER PRIMARY KEY, org_id INTEGER, opp_id INTEGER, name TEXT, kind TEXT, start TEXT, end_date TEXT, value REAL, status TEXT DEFAULT 'Active', notes TEXT, created TEXT)")
         have = {r[1] for r in c.execute("PRAGMA table_info(fin_customer_contracts)").fetchall()}
         for col, decl in K_COLS:
@@ -15604,5 +15605,389 @@ def api_contracts_sovereign_cloud_il5_boundary_audit(request: Request):
             render_sovereign_cloud_il5_boundary_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-sovereign-cloud-il5-boundary-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+
+
+TECH_DEBT_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_tech_debt_modernization_apps (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    app_code TEXT UNIQUE NOT NULL,
+    app_name TEXT NOT NULL,
+    business_unit TEXT NOT NULL,
+    app_tier TEXT NOT NULL,
+    contract_id INTEGER,
+    runtime_stack TEXT NOT NULL,
+    eos_date TEXT,
+    security_patches_available INTEGER NOT NULL DEFAULT 1,
+    annual_ktlo_spend_usd REAL NOT NULL DEFAULT 0.0,
+    annual_modernization_spend_usd REAL NOT NULL DEFAULT 0.0,
+    estimated_replatform_cost_usd REAL NOT NULL DEFAULT 0.0,
+    projected_annual_savings_usd REAL NOT NULL DEFAULT 0.0,
+    release_cadence_days INTEGER NOT NULL DEFAULT 30,
+    sme_bus_factor INTEGER NOT NULL DEFAULT 3,
+    runbook_documented INTEGER NOT NULL DEFAULT 1,
+    retirement_plan_approved INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'active',
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+"""
+
+
+TECH_DEBT_TIERS = ("mission_critical", "tier1_erp", "public_portal", "internal_ops", "legacy_mainframe", "analytics_platform")
+
+
+TECH_DEBT_CRITICAL_TIERS = ("mission_critical", "tier1_erp", "legacy_mainframe")
+
+
+TECH_DEBT_STATUSES = ("active", "modernizing", "retiring", "decommissioned")
+
+
+TECH_DEBT_EOS_NEAR_DAYS = 180
+
+
+TECH_DEBT_EOS_YEAR_DAYS = 365
+
+
+TECH_DEBT_CADENCE_LIMIT_DAYS = 180
+
+
+TECH_DEBT_KTLO_RATIO_LIMIT = 80.0
+
+
+TECH_DEBT_KTLO_SPEND_FLOOR = 250000.0
+
+
+TECH_DEBT_REFERENCES = [
+    {"citation": "FITARA \u2014 Federal IT Acquisition Reform Act Incremental Delivery", "title": "Federal Information Technology Acquisition Reform Act incremental development and delivery expectations", "relevance": "Incremental delivery of IT investments, with releases no more than 180 days apart, and agency CIO oversight of IT portfolio spend"},
+    {"citation": "OMB Circular A-11 Capital Planning & Investment Control (CPIC)", "title": "Preparation, Submission, and Execution of the Budget, Capital Programming Guide", "relevance": "Capital planning for IT investments, the balance of operations and maintenance (keep-the-lights-on) spend against development, modernization and enhancement spend"},
+    {"citation": "CISA BOD 26-02 / NIST SA-22 Unsupported System Components", "title": "Mitigating Risk From End-of-Support Edge Devices and NIST SP 800-53 SA-22 unsupported system components", "relevance": "Unsupported components that no longer receive security patches must be replaced, retired or placed under an approved mitigation plan"},
+    {"citation": "Technology Modernization Fund (TMF) Legacy Modernization ROI", "title": "Technology Modernization Fund investment criteria for legacy IT modernization", "relevance": "Business case for replatforming legacy applications, including estimated replatform cost, projected annual savings and payback period"},
+]
+
+
+TECH_DEBT_REMEDIATION = {
+    "unsupported_stack_no_security_patches": ("Replace, replatform or isolate the application running on an unsupported stack that receives no security patches, and apply compensating controls until it is retired", "CISA BOD 26-02 / NIST SA-22 Unsupported System Components"),
+    "eos_passed_no_retirement_plan": ("Approve a retirement or replatform plan with funded milestones for the application that is past its End-of-Support date", "CISA BOD 26-02 / NIST SA-22 Unsupported System Components"),
+    "critical_bus_factor_runbook_missing": ("Cross-train at least one additional maintainer and document the operational and rebuild runbooks for the mission-critical application", "OMB Circular A-11 Capital Planning & Investment Control (CPIC)"),
+    "eos_passed_decommission_pending": ("Execute the approved retirement plan and complete decommission of the application that is past its End-of-Support date", "CISA BOD 26-02 / NIST SA-22 Unsupported System Components"),
+    "eos_within_180_no_retirement_plan": ("Approve a retirement or replatform plan before the End-of-Support date, which falls within 180 days", "CISA BOD 26-02 / NIST SA-22 Unsupported System Components"),
+    "excessive_ktlo_ratio": ("Rebalance the IT budget from keep-the-lights-on maintenance toward modernization and build a modernization business case for capital planning review", "OMB Circular A-11 Capital Planning & Investment Control (CPIC)"),
+    "fitara_release_cadence_breach": ("Shorten the release cadence to 180 days or less to meet the FITARA incremental delivery expectation", "FITARA \u2014 Federal IT Acquisition Reform Act Incremental Delivery"),
+    "bus_factor_one": ("Reduce key-person maintainer concentration by cross-training or assigning a second qualified maintainer", "OMB Circular A-11 Capital Planning & Investment Control (CPIC)"),
+    "runbook_missing": ("Document the operational and rebuild runbooks for the application", "OMB Circular A-11 Capital Planning & Investment Control (CPIC)"),
+    "eos_within_12_months": ("Plan the End-of-Support transition and budget the replatform or retirement within the next capital planning cycle", "Technology Modernization Fund (TMF) Legacy Modernization ROI"),
+}
+
+
+TECH_DEBT_ORDER = list(TECH_DEBT_REMEDIATION)
+
+
+def ensure_tech_debt_modernization_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(TECH_DEBT_SCHEMA)
+    except Exception:
+        pass
+
+
+def _tech_debt_grade(score: float, crit: int, high: int) -> str:
+    if crit > 0 or score < 60.0:
+        return "FAIL"
+    if score < 85.0 or high > 0:
+        return "WARN"
+    return "PASS"
+
+
+def _tech_debt_float(v, default: float) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def _tech_debt_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def build_tech_debt_fitara_modernization_audit(app_tier: str = "", status: str = "", eos_only=None, high_ktlo_only=None, contract_id: int = 0) -> dict:
+    """Audit enterprise and federal technical debt, legacy End-of-Support application retirement and FITARA / OMB A-11 modernization capital planning."""
+    ensure_tech_debt_modernization_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    tier_filter = str(app_tier or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if tier_filter not in TECH_DEBT_TIERS:
+        tier_filter = ""
+    status_filter = str(status or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if status_filter not in TECH_DEBT_STATUSES:
+        status_filter = ""
+    eos_filter = _vt_bool_filter(eos_only) == 1
+    ktlo_filter = _vt_bool_filter(high_ktlo_only) == 1
+    cid_filter = max(0, _ci_int(contract_id, 0))
+
+    rows = _safe_rows(
+        "SELECT id, app_code, app_name, business_unit, app_tier, contract_id, runtime_stack, eos_date, security_patches_available, "
+        "annual_ktlo_spend_usd, annual_modernization_spend_usd, estimated_replatform_cost_usd, projected_annual_savings_usd, "
+        "release_cadence_days, sme_bus_factor, runbook_documented, retirement_plan_approved, status, notes, created_at, updated_at "
+        "FROM k_tech_debt_modernization_apps ORDER BY app_code, id"
+    )
+    if cid_filter > 0:
+        rows = [r for r in rows if _ci_int(r.get("contract_id"), 0) == cid_filter]
+    if tier_filter:
+        rows = [r for r in rows if str(r.get("app_tier") or "").strip().lower() == tier_filter]
+    if status_filter:
+        rows = [r for r in rows if str(r.get("status") or "").strip().lower() == status_filter]
+
+    findings: list[dict] = []
+    apps: list[dict] = []
+
+    for r in rows:
+        aid = int(r["id"])
+        raw_cid = r.get("contract_id")
+        cid = _ci_int(raw_cid, 0) if raw_cid is not None else 0
+        code = str(r.get("app_code") or "").strip()
+        name = str(r.get("app_name") or "").strip()
+        tier = str(r.get("app_tier") or "").strip().lower()
+        st = str(r.get("status") or "").strip().lower()
+        eos_raw = str(r.get("eos_date") or "").strip()
+        eos = _vt_date(eos_raw)
+        days_to_eos = (eos - today).days if eos is not None else None
+        patches = _bcp_flag(r.get("security_patches_available"), 1)
+        ktlo = max(0.0, _tech_debt_float(r.get("annual_ktlo_spend_usd"), 0.0))
+        modern = max(0.0, _tech_debt_float(r.get("annual_modernization_spend_usd"), 0.0))
+        replatform = max(0.0, _tech_debt_float(r.get("estimated_replatform_cost_usd"), 0.0))
+        savings = max(0.0, _tech_debt_float(r.get("projected_annual_savings_usd"), 0.0))
+        cadence = max(0, _ci_int(r.get("release_cadence_days"), 30))
+        bus = max(0, _ci_int(r.get("sme_bus_factor"), 3))
+        runbook = _bcp_flag(r.get("runbook_documented"), 1)
+        plan = _bcp_flag(r.get("retirement_plan_approved"), 0)
+        total = round(ktlo + modern, 2)
+        ratio = round((ktlo / total) * 100.0, 2) if total > 0 else 0.0
+        payback = round((replatform / savings) * 12.0, 1) if savings > 0 else None
+        label = f"{code} {name}".strip()
+        row_findings: list[dict] = []
+        eos_overdue = days_to_eos is not None and days_to_eos < 0
+        high_ktlo = ratio >= TECH_DEBT_KTLO_RATIO_LIMIT and total >= TECH_DEBT_KTLO_SPEND_FLOOR
+
+        def add(severity, fcode, detail):
+            f = {
+                "severity": severity, "code": fcode, "app_id": aid, "app_code": code, "app_name": name,
+                "app_tier": tier, "status": st, "contract_id": cid or None, "detail": detail,
+                "clause": TECH_DEBT_REMEDIATION[fcode][1],
+            }
+            findings.append(f)
+            row_findings.append(f)
+
+        if not patches:
+            add("CRITICAL", "unsupported_stack_no_security_patches", f"{label}: application running on unsupported stack with zero security patches available")
+        if eos_overdue and not plan:
+            add("CRITICAL", "eos_passed_no_retirement_plan", f"{label}: past End-of-Support date by {abs(days_to_eos)} day(s) with no approved retirement or replatform plan")
+        if tier in TECH_DEBT_CRITICAL_TIERS and bus <= 1 and not runbook:
+            add("CRITICAL", "critical_bus_factor_runbook_missing", f"{label}: mission-critical application with bus-factor {bus} and missing operational runbooks")
+
+        if eos_overdue and plan:
+            add("HIGH", "eos_passed_decommission_pending", f"{label}: past End-of-Support date by {abs(days_to_eos)} day(s); retirement plan approved but decommission still pending")
+        if days_to_eos is not None and 0 <= days_to_eos <= TECH_DEBT_EOS_NEAR_DAYS and not plan:
+            add("HIGH", "eos_within_180_no_retirement_plan", f"{label}: End-of-Support approaching in {days_to_eos} day(s), within 180 days, without an approved retirement plan")
+        if high_ktlo:
+            add("HIGH", "excessive_ktlo_ratio", f"{label}: keep-the-lights-on maintenance is {ratio}% of IT spend ({round(total, 2)} USD), at or above the 80% FITARA / OMB A-11 red flag")
+        if cadence > TECH_DEBT_CADENCE_LIMIT_DAYS:
+            add("HIGH", "fitara_release_cadence_breach", f"{label}: release cadence of {cadence} days exceeds the 180-day FITARA incremental delivery threshold")
+
+        if bus <= 1:
+            add("MEDIUM", "bus_factor_one", f"{label}: key-person maintainer concentration risk with bus factor {bus}")
+        if not runbook:
+            add("MEDIUM", "runbook_missing", f"{label}: operational and rebuild runbook documentation missing")
+        if days_to_eos is not None and TECH_DEBT_EOS_NEAR_DAYS < days_to_eos <= TECH_DEBT_EOS_YEAR_DAYS:
+            add("MEDIUM", "eos_within_12_months", f"{label}: End-of-Support approaching in {days_to_eos} day(s), within 12 months")
+
+        crit = sum(1 for f in row_findings if f["severity"] == "CRITICAL")
+        high = sum(1 for f in row_findings if f["severity"] == "HIGH")
+        med = sum(1 for f in row_findings if f["severity"] == "MEDIUM")
+        score = round(max(0.0, 100.0 - 25.0 * crit - 12.0 * high - 5.0 * med), 1)
+        grade = _tech_debt_grade(score, crit, high)
+
+        apps.append({
+            "app_id": aid, "contract_id": cid or None, "app_code": code, "app_name": name,
+            "business_unit": str(r.get("business_unit") or "").strip(), "app_tier": tier, "status": st,
+            "runtime_stack": str(r.get("runtime_stack") or "").strip(),
+            "eos_date": eos_raw or None, "days_to_eos": days_to_eos,
+            "security_patches_available": 1 if patches else 0,
+            "annual_ktlo_spend_usd": round(ktlo, 2), "annual_modernization_spend_usd": round(modern, 2),
+            "total_it_spend_usd": total, "ktlo_ratio_pct": ratio,
+            "estimated_replatform_cost_usd": round(replatform, 2), "projected_annual_savings_usd": round(savings, 2),
+            "payback_months": payback,
+            "release_cadence_days": cadence, "sme_bus_factor": bus,
+            "runbook_documented": 1 if runbook else 0, "retirement_plan_approved": 1 if plan else 0,
+            "eos_overdue": bool(eos_overdue), "high_ktlo": bool(high_ktlo),
+            "fitara_cadence_breach": bool(cadence > TECH_DEBT_CADENCE_LIMIT_DAYS),
+            "notes": str(r.get("notes") or ""),
+            "created_at": str(r.get("created_at") or "") or None, "updated_at": str(r.get("updated_at") or "") or None,
+            "critical_findings": crit, "high_findings": high, "medium_findings": med,
+            "modernization_score": score, "risk_grade": grade,
+            "has_findings": bool(row_findings), "finding_codes": [f["code"] for f in row_findings],
+        })
+
+    if eos_filter:
+        apps = [x for x in apps if x["days_to_eos"] is not None and x["days_to_eos"] <= TECH_DEBT_EOS_YEAR_DAYS]
+    if ktlo_filter:
+        apps = [x for x in apps if x["high_ktlo"]]
+    keep = {x["app_id"] for x in apps}
+    findings = [f for f in findings if f["app_id"] in keep]
+
+    order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2}
+    findings.sort(key=lambda f: (order.get(f["severity"], 9), f["app_code"], f["app_id"]))
+    crit = sum(1 for f in findings if f["severity"] == "CRITICAL")
+    high = sum(1 for f in findings if f["severity"] == "HIGH")
+    med = sum(1 for f in findings if f["severity"] == "MEDIUM")
+    average = round(sum(x["modernization_score"] for x in apps) / len(apps), 1) if apps else 100.0
+    overall = _tech_debt_grade(average, crit, high)
+
+    remediation = []
+    for fcode in TECH_DEBT_ORDER:
+        hits = [f for f in findings if f["code"] == fcode]
+        if hits:
+            action, clause = TECH_DEBT_REMEDIATION[fcode]
+            remediation.append({
+                "priority": 0, "code": fcode, "severity": hits[0]["severity"], "affected_findings": len(hits),
+                "apps": sorted({h["app_code"] or h["app_name"] for h in hits}),
+                "action": action, "clause": clause,
+            })
+    remediation.sort(key=lambda x: order.get(x["severity"], 9))
+    for i, x in enumerate(remediation, 1):
+        x["priority"] = i
+
+    total_ktlo = round(sum(x["annual_ktlo_spend_usd"] for x in apps), 2)
+    total_modern = round(sum(x["annual_modernization_spend_usd"] for x in apps), 2)
+    portfolio_total = round(total_ktlo + total_modern, 2)
+    portfolio_ratio = round((total_ktlo / portfolio_total) * 100.0, 2) if portfolio_total > 0 else 0.0
+
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "app_tier": tier_filter or None,
+            "status": status_filter or None,
+            "eos_only": eos_filter,
+            "high_ktlo_only": ktlo_filter,
+            "contract_id": cid_filter or None,
+        },
+        "summary": {
+            "total_apps": len(apps),
+            "pass_count": sum(1 for x in apps if x["risk_grade"] == "PASS"),
+            "warn_count": sum(1 for x in apps if x["risk_grade"] == "WARN"),
+            "fail_count": sum(1 for x in apps if x["risk_grade"] == "FAIL"),
+            "overall_grade": overall,
+            "average_score": average,
+            "total_ktlo_spend_usd": total_ktlo,
+            "total_modernization_spend_usd": total_modern,
+            "portfolio_ktlo_ratio_pct": portfolio_ratio,
+            "total_replatform_cost_usd": round(sum(x["estimated_replatform_cost_usd"] for x in apps), 2),
+            "total_projected_annual_savings_usd": round(sum(x["projected_annual_savings_usd"] for x in apps), 2),
+            "eos_overdue_count": sum(1 for x in apps if x["eos_overdue"]),
+            "unpatched_stack_count": sum(1 for x in apps if not x["security_patches_available"]),
+            "fitara_cadence_breach_count": sum(1 for x in apps if x["fitara_cadence_breach"]),
+            "bus_factor_one_count": sum(1 for x in apps if x["sme_bus_factor"] <= 1),
+            "critical_findings": crit,
+            "high_findings": high,
+            "medium_findings": med,
+        },
+        "apps": apps,
+        "findings": findings,
+        "prioritized_remediation": remediation,
+        "calculation_notes": [
+            "days_to_eos = eos_date - local date.today(), or null when eos_date is missing or invalid; negative means past End-of-Support",
+            "total_it_spend_usd = annual_ktlo_spend_usd + annual_modernization_spend_usd; ktlo_ratio_pct = annual_ktlo_spend_usd / total_it_spend_usd * 100, or 0 when total IT spend is 0",
+            "payback_months = estimated_replatform_cost_usd / projected_annual_savings_usd * 12, or null when projected annual savings is 0",
+            "eos_only keeps applications past End-of-Support or reaching End-of-Support within 365 days; high_ktlo_only keeps applications with a keep-the-lights-on ratio of at least 80% and total IT spend of at least 250,000 USD",
+            "portfolio_ktlo_ratio_pct = total keep-the-lights-on spend / total IT spend across the filtered applications",
+            "score = max(0, 100 - 25 * critical - 12 * high - 5 * medium); FAIL if any critical or score < 60, WARN if score < 85 or any high, else PASS",
+            "overall_grade applies the same grade rule to average_score and the findings across the filtered applications",
+        ],
+        "standards_references": [dict(x) for x in TECH_DEBT_REFERENCES],
+    }
+
+
+def render_tech_debt_fitara_modernization_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    lines = [
+        "# Executive Technical Debt, Legacy End-of-Support Retirement & FITARA / OMB A-11 Modernization Capital-Planning Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Overall grade: **{s['overall_grade']}** (average score {s['average_score']})",
+        f"- Applications audited: {s['total_apps']} (PASS {s['pass_count']}, WARN {s['warn_count']}, FAIL {s['fail_count']})",
+        f"- Findings: Critical {s['critical_findings']}, High {s['high_findings']}, Medium {s['medium_findings']}",
+        f"- Annual keep-the-lights-on spend: {s['total_ktlo_spend_usd']} USD; annual modernization spend: {s['total_modernization_spend_usd']} USD",
+        f"- Portfolio keep-the-lights-on ratio: {s['portfolio_ktlo_ratio_pct']}%",
+        f"- Estimated replatform cost: {s['total_replatform_cost_usd']} USD; projected annual savings: {s['total_projected_annual_savings_usd']} USD",
+        f"- Past End-of-Support: {s['eos_overdue_count']}; unsupported stacks with no security patches: {s['unpatched_stack_count']}",
+        f"- FITARA release cadence breaches (> 180 days): {s['fitara_cadence_breach_count']}",
+        f"- Applications with bus factor <= 1: {s['bus_factor_one_count']}",
+        "",
+        "## Applications",
+        "",
+    ]
+    if rep["apps"]:
+        lines.append("| Application | Name | Business Unit | Tier | Status | EoS Date | Days to EoS | Patches | KTLO (USD) | Modernization (USD) | KTLO % | Payback (mo) | Cadence (d) | Bus Factor | Runbook | Retirement Plan | Score | Grade |")
+        lines.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+        for x in rep["apps"]:
+            days = x["days_to_eos"] if x["days_to_eos"] is not None else "n/a"
+            pay = x["payback_months"] if x["payback_months"] is not None else "n/a"
+            lines.append(
+                f"| {_tech_debt_md(x['app_code'])} | {_tech_debt_md(x['app_name'])} | {_tech_debt_md(x['business_unit'])} | {x['app_tier']} | {x['status']} | "
+                f"{x['eos_date'] or 'n/a'} | {days} | {'yes' if x['security_patches_available'] else 'none'} | "
+                f"{x['annual_ktlo_spend_usd']} | {x['annual_modernization_spend_usd']} | {x['ktlo_ratio_pct']} | {pay} | "
+                f"{x['release_cadence_days']} | {x['sme_bus_factor']} | {'yes' if x['runbook_documented'] else 'missing'} | "
+                f"{'approved' if x['retirement_plan_approved'] else 'none'} | {x['modernization_score']} | {x['risk_grade']} |"
+            )
+    else:
+        lines.append("No applications matched the selected filters.")
+    lines.extend(["", "## Findings", ""])
+    if rep["findings"]:
+        lines.append("| Severity | Code | Application | Tier | Detail | Reference |")
+        lines.append("|---|---|---|---|---|---|")
+        for f in rep["findings"]:
+            lines.append(f"| {f['severity']} | {f['code']} | {_tech_debt_md(f['app_code'])} | {f['app_tier']} | {_tech_debt_md(f['detail'])} | {f['clause']} |")
+    else:
+        lines.append("No findings. Applications meet the audited End-of-Support, security patch, keep-the-lights-on spend, FITARA release cadence, bus factor and runbook checks.")
+    lines.extend(["", "## Prioritized Remediation", ""])
+    if rep["prioritized_remediation"]:
+        for x in rep["prioritized_remediation"]:
+            lines.append(f"- [ ] {x['priority']}. **[{x['severity']}] {x['code']}** ({x['affected_findings']} finding(s), {x['clause']}): {x['action']}")
+    else:
+        lines.append("No remediation required.")
+    lines.extend(["", "## Standards References", ""])
+    for x in rep["standards_references"]:
+        lines.append(f"- **{x['citation']}** \u2014 {x['title']}: {x['relevance']}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/tech-debt-fitara-modernization-audit")
+def api_contracts_tech_debt_fitara_modernization_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    raw_cid = p.get("contract_id")
+    try:
+        cid = int(raw_cid) if raw_cid not in (None, "") else 0
+    except (TypeError, ValueError):
+        cid = 0
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_tech_debt_fitara_modernization_audit(
+        app_tier=p.get("app_tier") or "", status=p.get("status") or "",
+        eos_only=p.get("eos_only"), high_ktlo_only=p.get("high_ktlo_only"), contract_id=cid,
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_tech_debt_fitara_modernization_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-tech-debt-fitara-modernization-audit.md"'},
         )
     return JSONResponse(rep)
