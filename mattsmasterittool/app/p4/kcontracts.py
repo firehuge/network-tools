@@ -647,6 +647,7 @@ def migrate():
         ensure_fedramp_conmon_poam_packages_table()
         c.executescript(PCI_V4_CDE_ENCLAVES_SCHEMA)
         ensure_hipaa_ephi_systems_table()
+        ensure_ai_rmf_eu_ai_act_systems_table()
         ensure_ma_cyber_due_diligence_deals_table()
         ensure_govcon_dcaa_indirect_rate_pools_table()
         ensure_govcon_shipley_proposal_gates_table()
@@ -48224,3 +48225,235 @@ def api_contracts_ma_cyber_due_diligence_tsa_post_close_audit(request: Request):
     tok = apiq.authenticate(request, "compliance:read")
     org_id = tok.get("org_id") if isinstance(tok, dict) else None
     return JSONResponse(build_ma_cyber_due_diligence_tsa_post_close_audit(org_id=org_id))
+
+# ---------------- v22.50 enterprise AI governance, NIST AI RMF 1.0, EU AI Act high-risk registry, OMB M-24-10 and model-card red-team evaluation auditor ----------------
+AI_RMF_EU_AI_ACT_SYSTEMS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_ai_rmf_eu_ai_act_systems (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    system_code TEXT NOT NULL,
+    system_name TEXT NOT NULL,
+    business_owner TEXT NOT NULL,
+    risk_tier TEXT NOT NULL,
+    deployment_env TEXT NOT NULL,
+    model_provider TEXT NOT NULL,
+    omb_m2410_safety_impacting INTEGER NOT NULL DEFAULT 0,
+    model_card_published INTEGER NOT NULL DEFAULT 0,
+    human_oversight_enabled INTEGER NOT NULL DEFAULT 0,
+    red_team_eval_date TEXT NOT NULL DEFAULT '',
+    red_team_passed INTEGER NOT NULL DEFAULT 0,
+    training_data_provenance_ok INTEGER NOT NULL DEFAULT 1,
+    bias_fairness_tested INTEGER NOT NULL DEFAULT 1,
+    incident_kill_switch_tested INTEGER NOT NULL DEFAULT 1,
+    eu_ai_act_registered INTEGER NOT NULL DEFAULT 0,
+    monthly_inference_calls INTEGER NOT NULL DEFAULT 0,
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT DEFAULT (datetime('now'))
+);
+"""
+
+
+AI_RMF_RISK_TIERS = ("prohibited", "high_risk", "limited_risk", "minimal_risk")
+
+
+AI_RMF_DEPLOYMENT_ENVS = ("production", "staging", "pilot", "retired")
+
+
+AI_RMF_RED_TEAM_STALE_DAYS = 180
+
+
+AI_RMF_SEVERITY_ORDER = {"critical": 0, "high": 1, "medium": 2}
+
+
+AI_RMF_EU_AI_ACT_FRAMEWORKS = [
+    "NIST AI RMF 1.0 (AI 100-1)",
+    "EU AI Act (Regulation 2024/1689) Art. 5 & Annex III",
+    "OMB Memorandum M-24-10 Federal AI Governance",
+    "ISO/IEC 42001:2023 AI Management System",
+]
+
+
+def ensure_ai_rmf_eu_ai_act_systems_table() -> None:
+    """Create k_ai_rmf_eu_ai_act_systems if missing."""
+    try:
+        with conn() as c:
+            c.executescript(AI_RMF_EU_AI_ACT_SYSTEMS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _ai_rmf_org_int(org_id):
+    if org_id is None or str(org_id).strip() == "":
+        return None
+    try:
+        return int(str(org_id).strip())
+    except (TypeError, ValueError):
+        return -1
+
+
+def _ai_rmf_flag(v, default: int = 0) -> int:
+    return 1 if _ci_int(v, default) == 1 else 0
+
+
+def _ai_rmf_iso_date(v):
+    """Parse a strict YYYY-MM-DD date string; return None when empty or invalid."""
+    s = str(v or "").strip()
+    if len(s) != 10 or s[4] != "-" or s[7] != "-":
+        return None
+    try:
+        d = dt.date.fromisoformat(s)
+    except ValueError:
+        return None
+    return d if d.isoformat() == s else None
+
+
+def build_ai_rmf_eu_ai_act_model_governance_audit(org_id=None) -> dict:
+    """Audit enterprise and federal AI systems for NIST AI RMF 1.0 governance, EU AI Act Art. 5 prohibited practices and Annex III high-risk registration, OMB M-24-10 safety-impacting and rights-impacting minimum risk practices, human oversight, adversarial red-team safety evaluations, model cards, training-data provenance, bias and fairness testing and emergency kill-switch testing."""
+    ensure_ai_rmf_eu_ai_act_systems_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _ai_rmf_org_int(org_id)
+    if org_filter is None:
+        rows = []
+    else:
+        rows = _safe_rows(
+            "SELECT id, org_id, system_code, system_name, business_owner, risk_tier, deployment_env, model_provider, "
+            "omb_m2410_safety_impacting, model_card_published, human_oversight_enabled, red_team_eval_date, "
+            "red_team_passed, training_data_provenance_ok, bias_fairness_tested, incident_kill_switch_tested, "
+            "eu_ai_act_registered, monthly_inference_calls, notes, created_at "
+            "FROM k_ai_rmf_eu_ai_act_systems WHERE org_id = ? ORDER BY system_code, id",
+            (org_filter,),
+        )
+
+    systems: list[dict] = []
+    findings: list[dict] = []
+    for r in rows:
+        code = str(r.get("system_code") or "").strip()
+        name = str(r.get("system_name") or "").strip()
+        label = f"{code} {name}".strip()
+        tier = str(r.get("risk_tier") or "").strip().lower()
+        env = str(r.get("deployment_env") or "").strip().lower()
+        omb = _ai_rmf_flag(r.get("omb_m2410_safety_impacting"), 0)
+        card = _ai_rmf_flag(r.get("model_card_published"), 0)
+        oversight = _ai_rmf_flag(r.get("human_oversight_enabled"), 0)
+        rt_raw = str(r.get("red_team_eval_date") or "").strip()
+        rt_d = _ai_rmf_iso_date(rt_raw)
+        rt_passed = _ai_rmf_flag(r.get("red_team_passed"), 0)
+        provenance_ok = _ai_rmf_flag(r.get("training_data_provenance_ok"), 1)
+        bias_ok = _ai_rmf_flag(r.get("bias_fairness_tested"), 1)
+        kill_ok = _ai_rmf_flag(r.get("incident_kill_switch_tested"), 1)
+        registered = _ai_rmf_flag(r.get("eu_ai_act_registered"), 0)
+        calls = _ci_int(r.get("monthly_inference_calls"), 0)
+        active = env != "retired"
+        prod = env == "production"
+        elevated = tier == "high_risk" or omb == 1
+
+        found: list[dict] = []
+
+        def add(rule_code, severity, message, remediation):
+            found.append({"code": rule_code, "severity": severity, "system_code": code, "system_name": name,
+                          "message": message, "remediation": remediation})
+
+        if tier == "prohibited" and active:
+            add("EU_AI_ACT_PROHIBITED_PRACTICE_ACTIVE", "critical",
+                f"{label}: EU AI Act Art. 5 prohibited AI practice is still active in {env}",
+                "Decommission or retire the prohibited AI practice immediately and record the retirement decision.")
+        if elevated and prod and oversight == 0:
+            add("HIGH_RISK_HUMAN_OVERSIGHT_MISSING", "critical",
+                f"{label}: production high-risk or OMB M-24-10 safety-impacting AI is missing human-in-the-loop oversight",
+                "Enable human-in-the-loop review with authority to override, intervene in or halt AI decisions before production use continues.")
+        if elevated and prod and rt_passed == 0:
+            add("RED_TEAM_SAFETY_EVAL_FAILED", "critical",
+                f"{label}: production high-risk or safety-impacting AI failed or lacks a passing adversarial red-team safety evaluation",
+                "Run an adversarial red-team safety evaluation, remediate the findings and record a passing result with its evaluation date.")
+        if tier == "high_risk" and prod and registered == 0:
+            add("EU_AI_ACT_HIGH_RISK_UNREGISTERED", "high",
+                f"{label}: production EU AI Act Annex III high-risk system is not registered in the EU database",
+                "Complete the EU AI Act high-risk registration in the EU database before placing the system on the EU market or putting it into service.")
+        if active and provenance_ok == 0:
+            add("TRAINING_DATA_PROVENANCE_UNVERIFIED", "high",
+                f"{label}: training-data lineage, copyright clearance or sensitive-data sanitization is unverified",
+                "Document training-data lineage, verify copyright and licensing, and sanitize sensitive or personal data before further use.")
+        if elevated and prod and kill_ok == 0:
+            add("INCIDENT_KILL_SWITCH_UNTESTED", "high",
+                f"{label}: production high-risk or safety-impacting AI lacks a tested emergency stop or fallback kill switch",
+                "Implement and test an emergency stop and fallback procedure, and record the test results.")
+        if active and card == 0:
+            add("MODEL_CARD_MISSING", "medium",
+                f"{label}: active AI system is missing a NIST AI RMF / ISO 42001 model card and system documentation",
+                "Publish a model card describing intended use, limitations, evaluation results and governance ownership.")
+        if (tier in ("high_risk", "limited_risk") or omb == 1) and active and bias_ok == 0:
+            add("BIAS_FAIRNESS_TESTING_MISSING", "medium",
+                f"{label}: demographic bias and fairness impact assessment is missing",
+                "Run demographic bias and fairness testing and document the impact assessment and mitigations.")
+        if elevated and prod and rt_passed == 1 and (
+                not rt_raw or rt_d is None or (today - rt_d).days > AI_RMF_RED_TEAM_STALE_DAYS):
+            add("RED_TEAM_EVAL_STALE", "medium",
+                f"{label}: adversarial red-team safety evaluation is missing a valid date or is older than 180 days",
+                "Repeat the adversarial red-team safety evaluation and record the new evaluation date in YYYY-MM-DD format.")
+
+        findings.extend(found)
+        systems.append({
+            "id": int(r["id"]),
+            "org_id": _ai_rmf_org_int(r.get("org_id")),
+            "system_code": code,
+            "system_name": name,
+            "business_owner": str(r.get("business_owner") or ""),
+            "risk_tier": tier,
+            "deployment_env": env,
+            "model_provider": str(r.get("model_provider") or ""),
+            "omb_m2410_safety_impacting": omb,
+            "model_card_published": card,
+            "human_oversight_enabled": oversight,
+            "red_team_eval_date": rt_raw,
+            "red_team_passed": rt_passed,
+            "training_data_provenance_ok": provenance_ok,
+            "bias_fairness_tested": bias_ok,
+            "incident_kill_switch_tested": kill_ok,
+            "eu_ai_act_registered": registered,
+            "monthly_inference_calls": calls,
+            "notes": str(r.get("notes") or ""),
+            "created_at": r.get("created_at"),
+            "finding_count": len(found),
+            "status": "at_risk" if found else "compliant",
+        })
+
+    findings.sort(key=lambda f: (AI_RMF_SEVERITY_ORDER.get(f["severity"], 9), f["system_code"], f["code"]))
+    crit_n = sum(1 for f in findings if f["severity"] == "critical")
+    high_n = sum(1 for f in findings if f["severity"] == "high")
+    med_n = sum(1 for f in findings if f["severity"] == "medium")
+    compliant = sum(1 for s in systems if s["finding_count"] == 0)
+    n = len(systems)
+    summary = {
+        "total_systems": n,
+        "active_systems": sum(1 for s in systems if s["deployment_env"] != "retired"),
+        "compliant_systems": compliant,
+        "noncompliant_systems": n - compliant,
+        "prohibited_active_systems": sum(
+            1 for s in systems if s["risk_tier"] == "prohibited" and s["deployment_env"] != "retired"),
+        "high_risk_production_systems": sum(
+            1 for s in systems if s["risk_tier"] == "high_risk" and s["deployment_env"] == "production"),
+        "omb_m2410_safety_systems": sum(1 for s in systems if s["omb_m2410_safety_impacting"] == 1),
+        "total_monthly_inference_calls": sum(s["monthly_inference_calls"] for s in systems),
+        "critical_findings": crit_n,
+        "high_findings": high_n,
+        "medium_findings": med_n,
+        "total_findings": len(findings),
+        "governance_readiness_score": max(0, 100 - 18 * crit_n - 10 * high_n - 5 * med_n),
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "org_id": org_filter,
+        "summary": summary,
+        "systems": systems,
+        "findings": findings,
+        "frameworks": list(AI_RMF_EU_AI_ACT_FRAMEWORKS),
+    }
+
+
+@router.get("/api/v1/contracts/ai-rmf-eu-ai-act-model-governance-audit")
+def api_contracts_ai_rmf_eu_ai_act_model_governance_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    return JSONResponse(build_ai_rmf_eu_ai_act_model_governance_audit(org_id=org_id))

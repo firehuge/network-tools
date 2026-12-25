@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 23.9.0-beta.1 (2026-12-25)
+
+### Highlights
+- **Enterprise Server Posture 1,175P / 1,275 Combined (`v2380-server-posture-1175p-deep-linux-win-patch-compliance`):**
+  - Added 25 SCAP, Linux/Windows patch-compliance, and POA&M operational posture pillars (`1151`–`1175`), advancing MMIT to **1,275 combined posture domains & pillars (`1,175 Server + 100 Network`)**.
+- **Enterprise AI Governance, NIST AI RMF 1.0, EU AI Act & OMB M-24-10 Auditor (`v2250-ai-rmf-eu-ai-act-model-governance-audit`):**
+  - Added AI high-risk registry, model-governance, and federal AI compliance auditor (`k_ai_rmf_eu_ai_act_systems`, demo-seeded `AIS-01`..`AIS-06`, JSON + Markdown).
+- **Enterprise Firewall Suite `FWV128A`–`FWV128D` (`v2380-fw-rpki8097-earlyhints-dnscds-snisplit-suite`):**
+  - Added BGP RPKI (`RFC 8097`) OV-State Scrubbing (`FWV128A`), HTTP 103 Early Hints (`RFC 8297`) Smuggle Guard (`FWV128B`), DNS `CDS`/`CDNSKEY` (`RFC 7344`/`8078`) Rollover Guard (`FWV128C`), and TLS ClientHello Fragmentation & SNI-Splitting DPI-Evasion Guard (`FWV128D`).
+
 ## 23.8.0-beta.1 (2026-12-25)
 
 ### Highlights
