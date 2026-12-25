@@ -3030,6 +3030,16 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("server_mk_networks", "Server Meraki Cloud Network Inventory Audit", "Network & Telemetry", "/api/v1/compliance/server-mk-networks-audit", lambda: audit_server_mk_networks()),
         ("server_ms_schedules", "Server Milestone Reminder Schedule Hygiene Audit", "Infrastructure & Operations", "/api/v1/compliance/server-ms-schedules-audit", lambda: audit_server_ms_schedules()),
         ("server_net_intel_cloud_prefixes", "Server Cloud IP Prefix Feed Integrity Audit", "Network & Telemetry", "/api/v1/compliance/server-net-intel-cloud-prefixes-audit", lambda: audit_server_net_intel_cloud_prefixes()),
+        ("server_net_intel_ipinfo_cache", "Server Network Intel IPinfo Cache Integrity Audit", "Security & Threat Intel", "/api/v1/compliance/server-net-intel-ipinfo-cache-audit", lambda: audit_server_net_intel_ipinfo_cache()),
+        ("server_net_intel_peeringdb_cache", "Server Network Intel PeeringDB Cache Governance Audit", "Security & Threat Intel", "/api/v1/compliance/server-net-intel-peeringdb-cache-audit", lambda: audit_server_net_intel_peeringdb_cache()),
+        ("server_net_intel_rdap_cache", "Server Network Intel RDAP Cache Integrity Audit", "Security & Threat Intel", "/api/v1/compliance/server-net-intel-rdap-cache-audit", lambda: audit_server_net_intel_rdap_cache()),
+        ("server_net_intel_urlscan_cache", "Server Network Intel URLScan Cache Governance Audit", "Security & Threat Intel", "/api/v1/compliance/server-net-intel-urlscan-cache-audit", lambda: audit_server_net_intel_urlscan_cache()),
+        ("server_network_patch_audit", "Server Network Patch Audit Trail Integrity Audit", "Infrastructure & Operations", "/api/v1/compliance/server-network-patch-audit-audit", lambda: audit_server_network_patch_audit()),
+        ("server_network_patch_group_members", "Server Network Patch Group Membership Audit", "Infrastructure & Operations", "/api/v1/compliance/server-network-patch-group-members-audit", lambda: audit_server_network_patch_group_members()),
+        ("server_network_patch_managers", "Server Network Patch Manager Assignment Audit", "Infrastructure & Operations", "/api/v1/compliance/server-network-patch-managers-audit", lambda: audit_server_network_patch_managers()),
+        ("server_note_history", "Server Operational Note History Attribution Audit", "Governance & Risk", "/api/v1/compliance/server-note-history-audit", lambda: audit_server_note_history()),
+        ("server_ocr_expectations", "Server Evidence OCR Expectation Rule Audit", "Governance & Risk", "/api/v1/compliance/server-ocr-expectations-audit", lambda: audit_server_ocr_expectations()),
+        ("server_ocr_support", "Server Evidence OCR Verification Support Audit", "Governance & Risk", "/api/v1/compliance/server-ocr-support-audit", lambda: audit_server_ocr_support()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -24961,4 +24971,341 @@ async def api_server_net_intel_cloud_prefixes_audit(request: Request, format: st
     data = audit_server_net_intel_cloud_prefixes()
     if format == "md":
         return PlainTextResponse(_render_core_ops_md("Server Cloud IP Prefixes Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_net_intel_ipinfo_cache() -> dict:
+    """Pillar 611: Audit net_intel_ipinfo_cache for missing org/country metadata or stale timestamps."""
+    rows = _q580("SELECT ip, org, country, checked_at FROM net_intel_ipinfo_cache")
+    findings = []
+    for r in rows:
+        ip = (r.get("ip") or "").strip()
+        if not (r.get("org") or "").strip() or not (r.get("country") or "").strip():
+            findings.append({"severity": "medium", "code": "IPINFO_METADATA_MISSING", "resource": f"ipinfo:{ip}",
+                             "detail": f"IPinfo cache entry {ip} is missing org or country metadata."})
+        if not (r.get("checked_at") or "").strip():
+            findings.append({"severity": "high", "code": "IPINFO_CHECKED_AT_MISSING", "resource": f"ipinfo:{ip}",
+                             "detail": f"IPinfo cache entry {ip} has no checked_at timestamp."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_net_intel_ipinfo_cache",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_entries": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-net-intel-ipinfo-cache-audit")
+async def api_server_net_intel_ipinfo_cache_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_net_intel_ipinfo_cache()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Network Intel IPinfo Cache Integrity Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_net_intel_peeringdb_cache() -> dict:
+    """Pillar 612: Audit net_intel_peeringdb_cache for invalid ASNs, missing org names, or negative counts."""
+    rows = _q580("SELECT asn, name, policy_general, ix_count, fac_count, checked_at FROM net_intel_peeringdb_cache")
+    findings = []
+    for r in rows:
+        asn = r.get("asn")
+        if asn is None or int(asn) <= 0:
+            findings.append({"severity": "high", "code": "PEERINGDB_INVALID_ASN", "resource": f"peeringdb:{asn}",
+                             "detail": f"PeeringDB cache entry has invalid ASN {asn}."})
+        if not (r.get("name") or "").strip() or not (r.get("checked_at") or "").strip():
+            findings.append({"severity": "medium", "code": "PEERINGDB_INCOMPLETE", "resource": f"peeringdb:AS{asn}",
+                             "detail": f"PeeringDB cache entry AS{asn} is missing name or checked_at."})
+        if (r.get("ix_count") or 0) < 0 or (r.get("fac_count") or 0) < 0:
+            findings.append({"severity": "medium", "code": "PEERINGDB_NEGATIVE_COUNTS", "resource": f"peeringdb:AS{asn}",
+                             "detail": f"PeeringDB cache entry AS{asn} has negative IX or facility counts."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_net_intel_peeringdb_cache",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_asns": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-net-intel-peeringdb-cache-audit")
+async def api_server_net_intel_peeringdb_cache_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_net_intel_peeringdb_cache()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Network Intel PeeringDB Cache Governance Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_net_intel_rdap_cache() -> dict:
+    """Pillar 613: Audit net_intel_rdap_cache for invalid CIDR JSON, missing handles, or missing timestamps."""
+    import json as _json
+    rows = _q580("SELECT ip, handle, name, cidrs_json, checked_at FROM net_intel_rdap_cache")
+    findings = []
+    for r in rows:
+        ip = (r.get("ip") or "").strip()
+        if not (r.get("handle") or "").strip() or not (r.get("checked_at") or "").strip():
+            findings.append({"severity": "medium", "code": "RDAP_METADATA_MISSING", "resource": f"rdap:{ip}",
+                             "detail": f"RDAP cache entry {ip} is missing handle or checked_at."})
+        try:
+            parsed = _json.loads(r.get("cidrs_json") or "[]")
+            if not isinstance(parsed, list):
+                raise ValueError("not list")
+        except Exception:
+            findings.append({"severity": "high", "code": "RDAP_INVALID_CIDRS_JSON", "resource": f"rdap:{ip}",
+                             "detail": f"RDAP cache entry {ip} has invalid cidrs_json payload."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_net_intel_rdap_cache",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_entries": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-net-intel-rdap-cache-audit")
+async def api_server_net_intel_rdap_cache_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_net_intel_rdap_cache()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Network Intel RDAP Cache Integrity Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_net_intel_urlscan_cache() -> dict:
+    """Pillar 614: Audit net_intel_urlscan_cache for invalid JSON arrays, negative hit counts, or missing timestamps."""
+    import json as _json
+    rows = _q580("SELECT domain, total_hits, recent_scans_json, unique_ips_json, unique_asns_json, checked_at FROM net_intel_urlscan_cache")
+    findings = []
+    for r in rows:
+        dom = (r.get("domain") or "").strip()
+        if (r.get("total_hits") or 0) < 0:
+            findings.append({"severity": "medium", "code": "URLSCAN_NEGATIVE_HITS", "resource": f"urlscan:{dom}",
+                             "detail": f"URLScan cache entry {dom} has negative total_hits."})
+        if not (r.get("checked_at") or "").strip():
+            findings.append({"severity": "medium", "code": "URLSCAN_CHECKED_AT_MISSING", "resource": f"urlscan:{dom}",
+                             "detail": f"URLScan cache entry {dom} has no checked_at timestamp."})
+        for col in ("recent_scans_json", "unique_ips_json", "unique_asns_json"):
+            try:
+                parsed = _json.loads(r.get(col) or "[]")
+                if not isinstance(parsed, list):
+                    raise ValueError("not list")
+            except Exception:
+                findings.append({"severity": "high", "code": "URLSCAN_INVALID_JSON", "resource": f"urlscan:{dom}",
+                                 "detail": f"URLScan cache entry {dom} has invalid {col} payload."})
+                break
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_net_intel_urlscan_cache",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_domains": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-net-intel-urlscan-cache-audit")
+async def api_server_net_intel_urlscan_cache_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_net_intel_urlscan_cache()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Network Intel URLScan Cache Governance Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_network_patch_audit() -> dict:
+    """Pillar 615: Audit network_patch_audit for missing actor, action, timestamp, or plan reference."""
+    rows = _q580("SELECT id, plan_id, ts, who, action FROM network_patch_audit")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        if not r.get("plan_id"):
+            findings.append({"severity": "high", "code": "NET_PATCH_AUDIT_NO_PLAN", "resource": f"net_patch_audit:{rid}",
+                             "detail": f"Network patch audit record {rid} has no plan_id."})
+        if not (r.get("who") or "").strip() or not (r.get("action") or "").strip() or not (r.get("ts") or "").strip():
+            findings.append({"severity": "medium", "code": "NET_PATCH_AUDIT_INCOMPLETE", "resource": f"net_patch_audit:{rid}",
+                             "detail": f"Network patch audit record {rid} is missing actor, action, or timestamp."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_network_patch_audit",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_events": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-network-patch-audit-audit")
+async def api_server_network_patch_audit_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_network_patch_audit()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Network Patch Audit Trail Integrity Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_network_patch_group_members() -> dict:
+    """Pillar 616: Audit network_patch_group_members for invalid group_id or asset_id mappings."""
+    rows = _q580("SELECT group_id, asset_id FROM network_patch_group_members")
+    findings = []
+    for r in rows:
+        gid, aid = r.get("group_id"), r.get("asset_id")
+        if not gid or int(gid) <= 0 or not aid or int(aid) <= 0:
+            findings.append({"severity": "high", "code": "NET_PATCH_MEMBER_INVALID_ID", "resource": f"net_patch_member:{gid}:{aid}",
+                             "detail": f"Network patch group membership ({gid}, {aid}) has non-positive group_id or asset_id."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high"))
+    return {
+        "pillar": "server_network_patch_group_members",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_memberships": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-network-patch-group-members-audit")
+async def api_server_network_patch_group_members_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_network_patch_group_members()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Network Patch Group Membership Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_network_patch_managers() -> dict:
+    """Pillar 617: Audit network_patch_managers for self-managing loops, missing manager, or missing attribution."""
+    rows = _q580("SELECT asset_id, manager_asset_id, who, ts FROM network_patch_managers")
+    findings = []
+    for r in rows:
+        aid, mid = r.get("asset_id"), r.get("manager_asset_id")
+        if not mid or int(mid) <= 0:
+            findings.append({"severity": "high", "code": "NET_PATCH_MANAGER_MISSING", "resource": f"net_patch_mgr:{aid}",
+                             "detail": f"Network asset {aid} has no valid manager_asset_id assigned."})
+        elif aid == mid:
+            findings.append({"severity": "high", "code": "NET_PATCH_MANAGER_SELF_LOOP", "resource": f"net_patch_mgr:{aid}",
+                             "detail": f"Network asset {aid} is assigned as its own patch manager."})
+        if not (r.get("who") or "").strip() or not (r.get("ts") or "").strip():
+            findings.append({"severity": "medium", "code": "NET_PATCH_MANAGER_NO_ATTRIBUTION", "resource": f"net_patch_mgr:{aid}",
+                             "detail": f"Network patch manager assignment for asset {aid} is missing who or ts."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_network_patch_managers",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_assignments": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-network-patch-managers-audit")
+async def api_server_network_patch_managers_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_network_patch_managers()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Network Patch Manager Assignment Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_note_history() -> dict:
+    """Pillar 618: Audit note_history for missing note_id, actor, or timestamp."""
+    rows = _q580("SELECT id, note_id, who, ts FROM note_history")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        if not r.get("note_id"):
+            findings.append({"severity": "high", "code": "NOTE_HISTORY_ORPHAN", "resource": f"note_history:{rid}",
+                             "detail": f"Note history record {rid} has no parent note_id."})
+        if not (r.get("who") or "").strip() or not (r.get("ts") or "").strip():
+            findings.append({"severity": "medium", "code": "NOTE_HISTORY_NO_ATTRIBUTION", "resource": f"note_history:{rid}",
+                             "detail": f"Note history record {rid} is missing actor or timestamp."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_note_history",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_revisions": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-note-history-audit")
+async def api_server_note_history_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_note_history()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Operational Note History Attribution Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ocr_expectations() -> dict:
+    """Pillar 619: Audit ocr_expectations for empty terms, missing labels, or missing setter attribution."""
+    rows = _q580("SELECT id, key, label, mode, terms, required, set_by, ts FROM ocr_expectations")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        if not (r.get("terms") or "").strip():
+            findings.append({"severity": "high", "code": "OCR_EXPECTATION_EMPTY_TERMS", "resource": f"ocr_exp:{rid}",
+                             "detail": f"OCR expectation {rid} ({r.get('key')}) has empty match terms."})
+        if not (r.get("label") or "").strip() or not (r.get("set_by") or "").strip() or not (r.get("ts") or "").strip():
+            findings.append({"severity": "medium", "code": "OCR_EXPECTATION_INCOMPLETE", "resource": f"ocr_exp:{rid}",
+                             "detail": f"OCR expectation {rid} is missing label, set_by, or timestamp."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_ocr_expectations",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_expectations": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-ocr-expectations-audit")
+async def api_server_ocr_expectations_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ocr_expectations()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Evidence OCR Expectation Rule Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_ocr_support() -> dict:
+    """Pillar 620: Audit ocr_support for missing SHA-256 input digest, missing verdict, or missing attribution."""
+    rows = _q580("SELECT id, subject_kind, subject_ref, ts, who, inputs_sha256, verdict FROM ocr_support")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        if not (r.get("inputs_sha256") or "").strip():
+            findings.append({"severity": "high", "code": "OCR_SUPPORT_NO_SHA256", "resource": f"ocr_support:{rid}",
+                             "detail": f"OCR support record {rid} is missing inputs_sha256 integrity hash."})
+        if not (r.get("verdict") or "").strip() or not (r.get("who") or "").strip() or not (r.get("ts") or "").strip():
+            findings.append({"severity": "medium", "code": "OCR_SUPPORT_INCOMPLETE", "resource": f"ocr_support:{rid}",
+                             "detail": f"OCR support record {rid} is missing verdict, actor, or timestamp."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_ocr_support",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_records": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-ocr-support-audit")
+async def api_server_ocr_support_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_ocr_support()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Evidence OCR Verification Support Audit", data), media_type="text/markdown")
     return JSONResponse(data)

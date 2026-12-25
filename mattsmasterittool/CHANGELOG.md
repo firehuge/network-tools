@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 20.8.0-beta.1 (2026-12-25) — 720 Combined Posture (620 Server + 100 Network), Cert Pack v18 & Century-100 Firewall Suite
+
+### Highlights
+- **Enterprise Server Posture 620-Pillar Milestone (`v2050-server-posture-620p-milestone`):**
+  - Added Server Posture Pillars 611–620, advancing MMIT to **720 Combined Posture Domains & Pillars (620 Server + 100 Network)**.
+- **Enterprise Certification Pack v18 & Buyer GTM / Testing Matrix Refresh (`v2000-cert-pack-v18-sovereign-cloud-cscrm-rollup`):**
+  - Extended `GET /api/v1/exec/enterprise-certification-pack` with `v18_sovereign_cloud_resilience_cscrm_rollups` across 5 live auditors (`v1930`–`v1970`) and refreshed all 4 Buyer GTM / Testing Matrix docs.
+- **Century-100 Enterprise Firewall Suite (`v2080-fw-century-100-suite`, `FWV100A`–`FWV100D`):**
+  - Added four landmark enterprise network/firewall auditors reaching **100 waves (`400` auditors)** in the enterprise firewall suite.
+
 ## 20.7.0-beta.1 (2026-12-25) — BGP Add-Path/PIC, MPLS PHP/Explicit-Null, BGP ORF/Route-Refresh & MT-ISIS Suite
 
 ### Highlights

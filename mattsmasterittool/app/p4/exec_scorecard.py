@@ -3505,6 +3505,120 @@ def v17_workforce_endpoint_nhi_rollups():
     return out
 
 
+V18_MILESTONE = "20.5.0-beta.1"
+V18_POSTURE_LANDMARK = "700+ Combined Posture Domains & Pillars (600+ Server + 100 Network)"
+V18_ROLLUP_KEYS = (
+    "data_residency_sovereign", "cloud_cspm_governance", "ransomware_cleanroom",
+    "iot_edge_firmware", "cscrm_ndaa889_hardware",
+)
+V18_TABLES = (
+    "k_data_residency_sovereign_zones", "k_cloud_cspm_accounts", "k_ransomware_cleanroom_vaults",
+    "k_iot_edge_device_fleets", "k_cscrm_hardware_lots",
+)
+V18_AUDITOR_ENDPOINTS = (
+    "GET /api/v1/contracts/data-residency-sovereign-cmek-audit",
+    "GET /api/v1/contracts/cloud-cspm-imds-bucket-drift-audit",
+    "GET /api/v1/contracts/ransomware-immutable-cleanroom-audit",
+    "GET /api/v1/contracts/iot-edge-firmware-sb327-cra-audit",
+    "GET /api/v1/contracts/cscrm-ndaa889-counterfeit-hw-audit",
+)
+V18_BUILDERS = (
+    "build_data_residency_sovereign_cmek_audit",
+    "build_cloud_cspm_imds_bucket_drift_audit",
+    "build_ransomware_immutable_cleanroom_audit",
+    "build_iot_edge_firmware_sb327_cra_audit",
+    "build_cscrm_ndaa889_counterfeit_hw_audit",
+)
+V18_HEADINGS = (
+    "Data Residency & Sovereign Cloud (ITAR / IL5 / CMEK-HYOK)",
+    "Multi-Cloud CSPM Governance (CIS Benchmarks / IMDSv2 / Public Buckets / IaC Drift)",
+    "Ransomware Resilience Clean-Room (3-2-1-1-0 Immutable WORM Vaults / AD Tier-0)",
+    "IoT & Edge Firmware (NIST SP 800-213 / EU CRA / CA SB-327)",
+    "C-SCRM Hardware Provenance (NDAA Section 889 / DFARS 252.246-7007 Counterfeit Prevention)",
+)
+V18_SEED_CODES = ("SOV-01..SOV-06", "CSP-01..CSP-06", "RNW-01..RNW-06", "IOT-01..IOT-06", "SCM-01..SCM-06")
+
+
+def _v18_status(fail_count, warn_count):
+    if fail_count:
+        return "fail"
+    if warn_count:
+        return "warn"
+    return "pass"
+
+
+def v18_sovereign_cloud_resilience_cscrm_rollups():
+    """Live 19.8.0-20.4.0 sovereign cloud, multi-cloud CSPM, ransomware clean-room, IoT / edge firmware and C-SCRM hardware provenance rollups. Each domain reuses the verdicts of its live auditor; a register that is not provisioned yet counts as zero and is never created here."""
+    out = {}
+    kc = None
+    for i, key in enumerate(V18_ROLLUP_KEYS):
+        present = _table_present(V18_TABLES[i])
+        summ = {}
+        if present:
+            try:
+                if kc is None:
+                    from . import kcontracts as kc_mod
+                    kc = kc_mod
+                summ = (getattr(kc, V18_BUILDERS[i])() or {}).get("summary") or {}
+            except Exception:
+                summ = {}
+        p = int(summ.get("pass_count") or 0)
+        w = int(summ.get("warn_count") or 0)
+        f = int(summ.get("fail_count") or 0)
+        out[key] = {
+            "heading": V18_HEADINGS[i],
+            "domain": V18_HEADINGS[i],
+            "endpoint": V18_AUDITOR_ENDPOINTS[i],
+            "table": V18_TABLES[i],
+            "demo_seed_codes": V18_SEED_CODES[i],
+            "table_present": present,
+            "total": p + w + f,
+            "record_count": p + w + f,
+            "pass_count": p,
+            "warn_count": w,
+            "fail_count": f,
+            "overall_status": _v18_status(f, w),
+        }
+    total = sum(out[k]["total"] for k in V18_ROLLUP_KEYS)
+    tp = sum(out[k]["pass_count"] for k in V18_ROLLUP_KEYS)
+    tw = sum(out[k]["warn_count"] for k in V18_ROLLUP_KEYS)
+    tf = sum(out[k]["fail_count"] for k in V18_ROLLUP_KEYS)
+    net = _network_posture_domains()
+    srv = _server_posture_pillars()
+    out.update({
+        "v18_milestone": V18_MILESTONE,
+        "cert_pack_version": "v18",
+        "total_auditors": len(V18_ROLLUP_KEYS),
+        "auditors_present": sum(1 for k in V18_ROLLUP_KEYS if out[k]["table_present"]),
+        "domains_with_data": sum(1 for k in V18_ROLLUP_KEYS if out[k]["total"] > 0),
+        "total_records": total,
+        "total_v18_tracked_records": total,
+        "total_pass": tp,
+        "total_warn": tw,
+        "total_fail": tf,
+        "overall_status": _v18_status(tf, tw),
+        "v18_auditor_endpoints": list(V18_AUDITOR_ENDPOINTS),
+        "network_posture_domains": net,
+        "server_posture_pillars": srv,
+        "combined_posture_domains_and_pillars": net + srv,
+        "posture_scale_label": f"{net + srv} Combined Posture Domains & Pillars ({srv} Server + {net} Network)",
+        "milestone_posture_target": V18_POSTURE_LANDMARK,
+    })
+    out["v18_summary"] = {
+        "milestone": V18_MILESTONE,
+        "cert_pack_version": "v18",
+        "total_auditors": len(V18_ROLLUP_KEYS),
+        "auditors_present": out["auditors_present"],
+        "total_records": total,
+        "total_pass": tp,
+        "total_warn": tw,
+        "total_fail": tf,
+        "overall_status": out["overall_status"],
+        "combined_posture_landmark": V18_POSTURE_LANDMARK,
+    }
+    return out
+
+
 def build_enterprise_certification_pack(org_label=None):
     now = dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -3535,6 +3649,7 @@ def build_enterprise_certification_pack(org_label=None):
     v15 = v15_enterprise_assurance_rollups()
     v16 = v16_modern_cloud_zt_ot_api_rollups()
     v17 = v17_workforce_endpoint_nhi_rollups()
+    v18 = v18_sovereign_cloud_resilience_cscrm_rollups()
     milestone.update({
         "v5_milestone": V5_MILESTONE,
         "finops_cloud_accounts": v5["finops_cloud_accounts"],
@@ -3588,6 +3703,7 @@ def build_enterprise_certification_pack(org_label=None):
         "v15_milestone": V15_MILESTONE,
         "v16_milestone": V16_MILESTONE,
         "v17_milestone": V17_MILESTONE,
+        "v18_milestone": V18_MILESTONE,
         "cert_pack_version": CERT_PACK_VERSION,
         "org_label": label,
         "certification_score": score,
@@ -3628,6 +3744,8 @@ def build_enterprise_certification_pack(org_label=None):
         "total_v16_tracked_records": v16["total_v16_tracked_records"],
         "v17_workforce_endpoint_nhi_rollups": v17,
         "total_v17_tracked_records": v17["total_v17_tracked_records"],
+        "v18_sovereign_cloud_resilience_cscrm_rollups": v18,
+        "total_v18_tracked_records": v18["total_v18_tracked_records"],
         "v8_summary": {
             "v8_milestone": V8_MILESTONE,
             "cert_pack_version": "v8",
@@ -3706,6 +3824,7 @@ def render_certification_pack_markdown(rep):
         f"**Certification Pack v15 Milestone:** {rep.get('v15_milestone', V15_MILESTONE)} (Ed25519-Signed Milestone 17.5.0-beta.1, 470+ Combined Posture Domains & Pillars: 370+ Server + 100 Network)",
         f"**Certification Pack v16 Milestone:** {rep.get('v16_milestone', V16_MILESTONE)} (Ed25519-Signed Milestone 18.5.0-beta.1, 540+ Combined Posture Domains & Pillars: 440+ Server + 100 Network)",
         f"**Certification Pack v17 Milestone:** {rep.get('v17_milestone', V17_MILESTONE)} (Ed25519-Signed Milestone 19.0.0-beta.1, 600+ Combined Posture Domains & Pillars: 520+ Server + 100 Network)",
+        f"**Certification Pack v18 Milestone:** {rep.get('v18_milestone', V18_MILESTONE)} (Ed25519-Signed Milestone 20.5.0-beta.1, 700+ Combined Posture Domains & Pillars: 600+ Server + 100 Network)",
         "",
         f"Pillars: {s['pillars_total']} | Certified ready: {s['certified_ready']} | Remediation required: {s['remediation_required']} | "
         f"Critical blockers: {s['critical_blocker']} | Evidence records: {s['evidence_total']}",
@@ -4226,6 +4345,30 @@ def render_certification_pack_markdown(rep):
                   f"| Combined posture landmark (v17) | {v17s.get('combined_posture_landmark', V17_POSTURE_LANDMARK)} |",
                   "",
                   "**v17 crosswalks:** " + ", ".join(v17.get("v17_crosswalk_ids") or [])]
+    v18 = rep.get("v18_sovereign_cloud_resilience_cscrm_rollups") or {}
+    if v18:
+        lines += ["", f"## Enterprise Certification Pack v18 ({rep.get('v18_milestone', V18_MILESTONE)} — Sovereign Cloud, Cloud Resilience & C-SCRM Rollup)", "",
+                  f"Target milestone: **{v18.get('milestone_posture_target', V18_POSTURE_LANDMARK)}**. "
+                  f"Live posture scale: **{v18.get('posture_scale_label', '')}**.", "",
+                  "| Auditor | Register | Records | Pass | Warn | Fail | Status |", "|---|---|---|---|---|---|---|"]
+        for key in V18_ROLLUP_KEYS:
+            e = v18.get(key) or {}
+            note = "live" if e.get("table_present") else "not yet provisioned"
+            lines.append(f"| {_md(e.get('heading', key))} | {BT}{e.get('table', '')}{BT} ({note}) | {e.get('total', 0)} | "
+                         f"{e.get('pass_count', 0)} | {e.get('warn_count', 0)} | {e.get('fail_count', 0)} | {e.get('overall_status', 'pass')} |")
+        lines += [""]
+        for key in V18_ROLLUP_KEYS:
+            e = v18.get(key) or {}
+            lines += [f"### {e.get('heading', key)}", "",
+                      f"- Endpoint: {BT}{e.get('endpoint', '')}{BT}; demo seed codes {e.get('demo_seed_codes', '')}",
+                      f"- Records: {e.get('total', 0)} (pass {e.get('pass_count', 0)}, warn {e.get('warn_count', 0)}, fail {e.get('fail_count', 0)}); status: **{e.get('overall_status', 'pass')}**", ""]
+        lines += ["| v18 Aggregate | Value |", "|---|---|",
+                  f"| Total auditors (v18) | {v18.get('total_auditors', 0)} |",
+                  f"| Auditors present (v18) | {v18.get('auditors_present', 0)} of {v18.get('total_auditors', 0)} |",
+                  f"| Total v18 tracked records | {v18.get('total_records', 0)} |",
+                  f"| Total pass / warn / fail (v18) | {v18.get('total_pass', 0)} / {v18.get('total_warn', 0)} / {v18.get('total_fail', 0)} |",
+                  f"| Overall v18 status | **{v18.get('overall_status', 'pass')}** |",
+                  f"| Combined posture landmark (v18) | {v18.get('milestone_posture_target', V18_POSTURE_LANDMARK)} |"]
     lines += ["", "## Attestation Manifest", "", "| Evidence Endpoint | Domain | Frameworks |", "|---|---|---|"]
     for a in rep["attestation_manifest"]:
         lines.append(f"| {BT}{a['endpoint']}{BT} | {_md(a['domain'])} | {_md(', '.join(a['frameworks']))} |")
