@@ -1024,3 +1024,193 @@ def api_change_blast_radius(request: Request, cid: int):
     res = change_blast_radius(cid, allowed_orgs=allowed, max_depth=int(md_raw))
     apiq.log_read(tok, f"change blast-radius {cid}", res["total_downstream_count"])
     return _blast_api_payload(res)
+
+
+def audit_service_dependency_spof(
+    spof_fanin_threshold: int = 3,
+) -> dict:
+    """NIST SP 800-53 CP-2 / CP-10 / SC-5, ISO 22301 & SOC 2 A1.2 Service Dependency SPOF, Blast-Radius & Cycle Resilience Auditor."""
+    from datetime import datetime, timezone
+
+    now_iso = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    spof_fanin_threshold = max(2, min(int(spof_fanin_threshold or 3), 100))
+
+    try:
+        edges = q(
+            "SELECT id, org_id, source_type, source_id, target_type, target_id, rel_type, criticality, notes FROM service_dependencies"
+        )
+    except Exception:
+        edges = []
+
+    findings: list[dict] = []
+    penalty = 0
+
+    def _add(severity: str, control: str, code: str, resource: str, detail: str, remediation: str):
+        nonlocal penalty
+        weights = {"critical": 15, "high": 10, "medium": 5, "low": 2}
+        penalty += weights.get(severity, 2)
+        findings.append(
+            {
+                "severity": severity,
+                "control": control,
+                "code": code,
+                "resource": resource,
+                "detail": detail,
+                "remediation": remediation,
+            }
+        )
+
+    crit_fanin: dict[str, set[str]] = {}
+    backed_up_targets: set[str] = set()
+    critical_targets: set[str] = set()
+    adj: dict[str, list[str]] = {}
+
+    for e in edges:
+        src = f"{e.get('source_type')}:{e.get('source_id')}"
+        dst = f"{e.get('target_type')}:{e.get('target_id')}"
+        rel = str(e.get("rel_type") or "depends_on").strip().lower()
+        crit = str(e.get("criticality") or "Medium").strip()
+        notes = str(e.get("notes") or "").strip()
+
+        adj.setdefault(src, []).append(dst)
+        if rel == "backs_up":
+            backed_up_targets.add(dst)
+            continue
+
+        if crit in ("Critical", "High"):
+            crit_fanin.setdefault(dst, set()).add(src)
+        if crit == "Critical":
+            critical_targets.add(dst)
+            if not notes:
+                _add(
+                    "low",
+                    "NIST CP-2 / CM-8",
+                    "SVCDEP_CRITICAL_UNDOCUMENTED",
+                    f"dep:{e.get('id')}:{src}->{dst}",
+                    f"Critical dependency edge {src} -[{rel}]-> {dst} has no failover or runbook notes.",
+                    "Document failover architecture, RTO/RPO, and contact ownership in the dependency notes.",
+                )
+
+    for dst, callers in sorted(crit_fanin.items()):
+        if len(callers) >= spof_fanin_threshold:
+            _add(
+                "high",
+                "NIST CP-10 / SC-5 / ISO 22301",
+                "SVCDEP_CRITICAL_SPOF_FANIN",
+                dst,
+                f"Target '{dst}' is a high-blast-radius SPOF with {len(callers)} Critical/High inbound dependencies (threshold {spof_fanin_threshold}).",
+                "Introduce active-active clustering, redundant upstream nodes, or regional failover to eliminate single-node cascade risk.",
+            )
+
+    # Cycle detection (3-color DFS)
+    color: dict[str, int] = {}
+    cycle_nodes: set[str] = set()
+
+    def _dfs(u: str):
+        color[u] = 1
+        for v in adj.get(u, ()):
+            st = color.get(v, 0)
+            if st == 1:
+                cycle_nodes.add(v)
+            elif st == 0:
+                _dfs(v)
+        color[u] = 2
+
+    for node in list(adj.keys()):
+        if color.get(node, 0) == 0:
+            _dfs(node)
+
+    for cnode in sorted(cycle_nodes):
+        _add(
+            "critical",
+            "NIST CP-10 / SOC 2 A1.2",
+            "SVCDEP_CIRCULAR_DEPENDENCY",
+            cnode,
+            f"Circular service dependency cycle detected involving '{cnode}', risking cold-start / DR recovery deadlock.",
+            "Break the dependency cycle by introducing an asynchronous queue, static fallback, or bootstrap tier.",
+        )
+
+    for ctarget in sorted(critical_targets):
+        if ctarget not in backed_up_targets:
+            _add(
+                "medium",
+                "NIST CP-9 / CP-2",
+                "SVCDEP_CRITICAL_NO_BACKUP_EDGE",
+                ctarget,
+                f"Critical dependency target '{ctarget}' has no mapped 'backs_up' recovery dependency.",
+                "Map the authoritative backup/replication asset with a 'backs_up' relationship for DR completeness.",
+            )
+
+    score = max(0, min(100, 100 - penalty))
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    sev_counts = {
+        s: sum(1 for f in findings if f["severity"] == s)
+        for s in ("critical", "high", "medium", "low")
+    }
+
+    return {
+        "audited_at": now_iso,
+        "frameworks": [
+            "NIST SP 800-53 CP-2 / CP-10 / SC-5",
+            "ISO 22301 Business Continuity & Blast-Radius Resilience",
+            "SOC 2 A1.2 Availability & Recovery Dependencies",
+        ],
+        "thresholds": {
+            "spof_fanin_threshold": spof_fanin_threshold,
+        },
+        "summary": {
+            "score": score,
+            "grade": grade,
+            "edges_audited": len(edges),
+            "critical_targets": len(critical_targets),
+            "spof_targets": sum(1 for c in crit_fanin.values() if len(c) >= spof_fanin_threshold),
+            "cycle_nodes": len(cycle_nodes),
+            "findings_total": len(findings),
+            "severity_counts": sev_counts,
+        },
+        "findings": findings,
+    }
+
+
+def _service_dependency_spof_markdown(report: dict) -> str:
+    s = report["summary"]
+    lines = [
+        "# Service Dependency SPOF, Blast-Radius & Cycle Resilience Audit",
+        "",
+        f"- **Audited At:** {report['audited_at']}",
+        f"- **Score:** {s['score']}/100 (Grade {s['grade']})",
+        f"- **Topology:** edges={s['edges_audited']}, critical_targets={s['critical_targets']}, spof_targets={s['spof_targets']}, cycle_nodes={s['cycle_nodes']}",
+        f"- **Findings:** {s['findings_total']} total (critical: {s['severity_counts']['critical']}, high: {s['severity_counts']['high']}, medium: {s['severity_counts']['medium']}, low: {s['severity_counts']['low']})",
+        "",
+        "## Findings",
+        "",
+        "| Severity | Control | Code | Resource | Detail |",
+        "|---|---|---|---|---|",
+    ]
+    for f in report["findings"]:
+        lines.append(f"| {f['severity']} | {f['control']} | {f['code']} | {f['resource']} | {f['detail']} |")
+    if not report["findings"]:
+        lines.append("| clean | CP-10 / ISO 22301 | CLEAN | service_dependencies | Zero SPOF fan-in, circular dependency, or unbacked critical target findings |")
+    return chr(10).join(lines) + chr(10)
+
+
+@router.get("/api/v1/compliance/service-dependency-spof-audit")
+def api_service_dependency_spof_audit(
+    request: Request,
+    spof_fanin_threshold: int = 3,
+    format: str = "json",
+):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import apiq
+
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        u = user(request)
+        require(u, "Admin", "ISSO", "Auditor", "Server", "Network")
+
+    report = audit_service_dependency_spof(spof_fanin_threshold=spof_fanin_threshold)
+    if str(format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_service_dependency_spof_markdown(report), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(report)

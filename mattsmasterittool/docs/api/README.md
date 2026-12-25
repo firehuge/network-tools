@@ -201,6 +201,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `POST /api/v1/compliance/security-training` | `compliance:write` | Record a security awareness or role-based training completion (NIST AT-2 / AT-3) |
 | `GET /api/v1/compliance/self-backup-resilience-audit` | `compliance:read` | Audit Platform Self-Backup Schedule, Snapshot Retention, Artifact Size & Recent Failure Telemetry (NIST CP-9/CP-9(1), SOC 2 A1.2, ISO 27001 A.8.13) |
 | `GET /api/v1/compliance/server-readiness-bundle` | `compliance:read` | Unified 5-pillar CISO/ISSO server & infrastructure audit readiness bundle (Fleet, PKI/TLS, Containers 800-190, Zero Trust Identity, CP-9 Backups) |
+| `GET /api/v1/compliance/service-dependency-spof-audit` | `compliance:read` | Audit Service Dependency Single Points of Failure (SPOF), Circular Recovery Deadlocks & Unbacked Critical Nodes (NIST CP-2/CP-10, ISO 22301) |
 | `GET /api/v1/compliance/siem-syslog-forwarding-audit` | `compliance:read` | Audit SIEM Syslog Forwarding TLS Transport, Delivery Health & Off-Box Audit Log Backlog Lag (NIST AU-4/AU-5/AU-9(2), SC-8, OMB M-21-31) |
 | `GET /api/v1/compliance/ssp-workbench` | `compliance:read` | List System Security Plan control narratives, system profile, and optional OSCAL 1.2.3 preview |
 | `POST /api/v1/compliance/ssp-workbench` | `compliance:write` | Create or update a versioned SSP control narrative and append an immutable revision |

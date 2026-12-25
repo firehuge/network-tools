@@ -2388,12 +2388,12 @@ def _extract_pillar_metrics(raw: dict) -> tuple[int, list[dict]]:
 
 
 def audit_enterprise_server_posture(top_n: int = 15) -> dict:
-    """Unified 36-Pillar Enterprise Server & Compliance Executive Posture Scorecard
+    """Unified 37-Pillar Enterprise Server & Compliance Executive Posture Scorecard
     aggregating Fleet Drift, PKI/TLS, Containers 800-190, Zero Trust Identity,
     Change Control, Incident/Vuln SLA, Vendor SCRM, Audit-Log Retention,
     Cryptographic Posture, DR RTO/RPO, OS Hardening Baseline, and Access Review/Policy/CAPA."""
     from . import sbom as _sbom
-    from . import tenancy as _tenancy, backup_verify as _bv, mfa as _mfa, ir_runbooks as _ir, pwpolicy as _pw, atrest as _atrest, ntp as _ntp, agentupdate as _au, selfbackup as _sb, kev_priority as _kev, inbound_webhooks as _inwh
+    from . import tenancy as _tenancy, backup_verify as _bv, mfa as _mfa, ir_runbooks as _ir, pwpolicy as _pw, atrest as _atrest, ntp as _ntp, agentupdate as _au, selfbackup as _sb, kev_priority as _kev, inbound_webhooks as _inwh, servicedep as _sdep
 
     limit_n = max(5, min(int(top_n or 15), 50))
     now_dt = datetime.now(timezone.utc)
@@ -2435,6 +2435,7 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("self_backup_resilience", "Platform Self-Backup Schedule & Retention", "CP-9 / CP-9(1) / A1.2", "/api/v1/compliance/self-backup-resilience-audit", lambda: _sb.audit_self_backup_resilience()),
         ("kev_patch_sla_compliance", "CISA BOD 22-01 KEV Patch-SLA & POA&M", "BOD 22-01 / RA-5 / SI-2", "/api/v1/compliance/kev-patch-sla-audit", lambda: _kev.audit_kev_patch_sla_compliance()),
         ("inbound_webhook_security", "Inbound HMAC Webhook Secret & Replay Hygiene", "IA-3 / SC-8 / OWASP API2", "/api/v1/compliance/inbound-webhook-security-audit", lambda: _inwh.audit_inbound_webhook_security()),
+        ("service_dependency_spof", "Service Dependency SPOF & Blast-Radius", "CP-2 / CP-10 / ISO 22301", "/api/v1/compliance/service-dependency-spof-audit", lambda: _sdep.audit_service_dependency_spof()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -2515,7 +2516,7 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
 def _enterprise_server_posture_markdown(report: dict) -> str:
     s = report["summary"]
     lines = [
-        "# 36-Pillar Enterprise Server & Compliance Executive Posture Scorecard",
+        "# 37-Pillar Enterprise Server & Compliance Executive Posture Scorecard",
         "",
         f"- **Audited At:** {report['audited_at']}",
         f"- **Overall Enterprise Score:** {s['overall_score']}/100 (Grade {s['overall_grade']})",

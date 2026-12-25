@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 4.5.0-beta.1 (2026-12-25)
+- **Ed25519-Signed Milestone `4.5.0-beta.1` (`mmit-v4.5.0-beta.1`):**
+- Upgraded **Unified Enterprise Network & Firewall Security Posture Index** to **56 domains** (folding `multicast_pim_igmp`, `netdevops_gitops`, `mpls_vrf_l3vpn`, and `private_5g_gtp`).
+- Milestone rollup includes **36-Pillar Enterprise Server Posture Index** (Agent Update Integrity, Self-Backup Resilience, CISA BOD 22-01 KEV Patch-SLA, Inbound HMAC Webhook Security), **Enterprise & GovCon Privacy/PIA/SORN/Data Residency Auditor**, **BCP/COOP/Tabletop/MEF Resilience Auditor**, **MPLS L3VPN Isolation**, **Private 5G/LTE APN & GTP/PFCP Firewall**, **Multicast PIM/IGMP**, and **NetDevOps GitOps Security**.
+
 ## 4.4.0-beta.1 (2026-12-25)
 - Added **Inbound HMAC Webhook Security & Secret Hygiene Auditor** (`GET /api/v1/compliance/inbound-webhook-security-audit`) and upgraded **Unified Enterprise Server & Infrastructure Posture Index** to **36 pillars**.
 

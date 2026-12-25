@@ -1,6 +1,6 @@
-"""Unified 54-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Posture Index.
+"""Unified 56-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Posture Index.
 
-Aggregates all 54 MMIT multi-vendor network and firewall security auditors into a single
+Aggregates all 56 MMIT multi-vendor network and firewall security auditors into a single
 boardroom-ready executive posture index (supporting either a unified config export,
 a domain subset, or per-domain exports via `configs_by_domain`):
 1. Zero-Trust Micro-Segmentation (NIST SP 800-207)
@@ -55,6 +55,8 @@ from . import (
     fw_wireguard_mesh_vpn,
     fw_multicast_pim_igmp_security,
     fw_net_automation_gitops_drift,
+    fw_mpls_vrf_l3vpn_isolation,
+    fw_cellular_5g_private_apn_security,
     fw_wifi_wpa3,
     fw_aaa_radius_tacacs,
     fw_adc_loadbalancer,
@@ -174,6 +176,8 @@ _DOMAIN_REGISTRY: list[tuple[str, str, Callable[[str, str], dict[str, Any]], str
     ("wireguard_mesh_vpn", "WireGuard & Overlay Mesh VPN Security (NIST SP 800-77r1 / CISA ZTMM)", lambda t, v: fw_wireguard_mesh_vpn.audit_wireguard_mesh_vpn(t, vendor=v), "mesh_vpn_score", "ztmm_mesh_ready"),
     ("multicast_pim_igmp", "IP Multicast, PIM-SM/SSM & IGMP Snooping Security (DISA STIG / RFC 4607)", lambda t, v: fw_multicast_pim_igmp_security.audit_multicast_pim_igmp_security(t, vendor=v), "multicast_score", "stig_multicast_ready"),
     ("netdevops_gitops", "Network Automation, IaC/GitOps & NetDevOps Pipeline Security (NIST CM-3)", lambda t, v: fw_net_automation_gitops_drift.audit_net_automation_gitops_drift(t, vendor=v), "netdevops_score", "nist_cm3_gitops_ready"),
+    ("mpls_vrf_l3vpn", "MPLS L3VPN, VRF-Lite Route-Leaking & PE-CE Isolation (NIST SC-7 / RFC 4364)", lambda t, v: fw_mpls_vrf_l3vpn_isolation.audit_mpls_vrf_l3vpn_isolation(t, vendor=v), "mpls_vrf_score", "stig_mpls_ready"),
+    ("private_5g_gtp", "Private 5G / LTE APN, MEC & GTP/PFCP Firewall Security (NIST SP 1800-33 / CISA 5G)", lambda t, v: fw_cellular_5g_private_apn_security.audit_private_5g_gtp_firewall(t, vendor=v), "private_5g_score", "cisa_5g_ready"),
 ]
 
 _DOMAIN_MAP = {row[0]: row for row in _DOMAIN_REGISTRY}
@@ -186,7 +190,7 @@ def build_enterprise_network_posture(
     domains: list[str] | None = None,
     configs_by_domain: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    """Run up to 54 multi-vendor network/firewall security auditors and return a unified posture index."""
+    """Run up to 56 multi-vendor network/firewall security auditors and return a unified posture index."""
     base_text = (config_text or "").strip()
     by_dom = {str(k).strip().lower(): str(v or "").strip() for k, v in (configs_by_domain or {}).items() if str(v or "").strip()}
 
@@ -254,7 +258,7 @@ def build_enterprise_network_posture(
 
 def render_enterprise_network_posture_markdown(res: dict[str, Any]) -> str:
     lines = [
-        "# Unified 54-Domain Enterprise Network & Firewall Security Posture Index",
+        "# Unified 56-Domain Enterprise Network & Firewall Security Posture Index",
         "",
         f"- **Overall Posture Score:** **{res['overall_score']} / 100 ({res['overall_grade']})** across `{res['domains_evaluated']}` domains",
         f"- **Enterprise Ready:** `{'YES' if res['enterprise_ready'] else 'NO'}` | **Passing Domains:** `{res['ready_domains']}` | **At-Risk (<80):** `{res['at_risk_domains']}`",
@@ -306,7 +310,7 @@ async def ui_network_enterprise_posture_md(request: Request, u=Depends(user)):
         str(form.get("config_text") or ""),
         vendor=str(form.get("vendor") or ""),
     )
-    audit(u, f"Exported 54-Domain Enterprise Network Posture Index ({res['overall_score']}/100, {res['domains_evaluated']} domains)")
+    audit(u, f"Exported 56-Domain Enterprise Network Posture Index ({res['overall_score']}/100, {res['domains_evaluated']} domains)")
     return Response(
         render_enterprise_network_posture_markdown(res),
         media_type="text/markdown; charset=utf-8",
