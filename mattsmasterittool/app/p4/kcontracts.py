@@ -570,6 +570,8 @@ def migrate():
         c.executescript(ISO22301_BCMS_SCHEMA)
         c.executescript(FINOPS_FOCUS_CLOUD_SCHEMA)
         _ensure_cyber_insurance_underwriting_columns(c)
+        c.executescript(TPRM_VENDOR_RISK_SCHEMA)
+        c.executescript(ESG_CSRD_IT_CARBON_SCHEMA)
         c.executescript(AI_RMF_ISO42001_SCHEMA)
         c.execute("CREATE TABLE IF NOT EXISTS fin_customer_contracts(id INTEGER PRIMARY KEY, org_id INTEGER, opp_id INTEGER, name TEXT, kind TEXT, start TEXT, end_date TEXT, value REAL, status TEXT DEFAULT 'Active', notes TEXT, created TEXT)")
         have = {r[1] for r in c.execute("PRAGMA table_info(fin_customer_contracts)").fetchall()}
@@ -30490,6 +30492,7 @@ def ensure_ai_rmf_iso42001_table() -> None:
     try:
         with conn() as c:
             c.executescript(AI_RMF_ISO42001_SCHEMA)
+        c.executescript(TPRM_VENDOR_RISK_SCHEMA)
     except Exception:
         pass
 
@@ -30744,5 +30747,632 @@ def api_contracts_nist_ai_rmf_iso42001_audit(request: Request):
             render_nist_ai_rmf_iso42001_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-nist-ai-rmf-iso42001-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+TPRM_VENDOR_RISK_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_tprm_vendor_risk_assessments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER,
+    vendor_code TEXT NOT NULL,
+    vendor_name TEXT NOT NULL,
+    service_category TEXT NOT NULL DEFAULT 'saas_crm',
+    criticality_tier TEXT NOT NULL DEFAULT 'tier3_standard',
+    soc2_type2_expiry_date TEXT,
+    bridge_letter_valid INTEGER NOT NULL DEFAULT 0,
+    sig_lite_review_date TEXT,
+    dpa_baa_executed INTEGER NOT NULL DEFAULT 0,
+    fourth_party_subprocessor TEXT,
+    fourth_party_single_region_risk INTEGER NOT NULL DEFAULT 0,
+    open_critical_findings INTEGER NOT NULL DEFAULT 0,
+    annual_spend_usd REAL NOT NULL DEFAULT 0.0,
+    owner_name TEXT,
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (org_id, vendor_code)
+);
+"""
+
+
+TPRM_SERVICE_CATEGORIES = ("saas_crm", "cloud_paas", "payment_processor", "managed_soc", "payroll_hr")
+
+
+TPRM_CRITICALITY_TIERS = ("tier1_critical", "tier2_high", "tier3_standard")
+
+
+TPRM_STATUSES = ("pass", "warn", "fail")
+
+
+TPRM_CROSSWALK_IDS = [
+    "NIST-SP-800-161-Rev1-C-SCRM",
+    "Shared-Assessments-SIG-Lite",
+    "AICPA-SOC2-Type-II-Bridge",
+    "OCC-2023-17-TPRM",
+    "ISO-27001-A5.19-Supplier",
+]
+
+
+TPRM_SIG_REVIEW_MAX_DAYS = 365
+TPRM_SOC2_EXPIRING_DAYS = 60
+
+
+def ensure_tprm_vendor_risk_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(TPRM_VENDOR_RISK_SCHEMA)
+        c.executescript(ESG_CSRD_IT_CARBON_SCHEMA)
+    except Exception:
+        pass
+
+
+def _tprm_num(v, default: float = 0.0) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def _tprm_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def build_tprm_sig_soc2_fourthparty_audit(criticality_tier: str = "", service_category: str = "", status: str = "",
+                                          dpa_baa_executed=None, fourth_party_single_region_risk=None, q: str = "") -> dict:
+    """Audit third-party vendors against SOC 2 Type II / ISO 27001 attestation currency and 90-day bridge letters, annual Shared Assessments SIG-Lite / HECVAT reviews, executed DPA / BAA with breach-notice SLA, fourth-party subprocessor single-region concentration and unresolved critical TPRM or vendor penetration-test findings."""
+    ensure_tprm_vendor_risk_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    tier_filter = str(criticality_tier or "").strip().lower()
+    if tier_filter not in TPRM_CRITICALITY_TIERS:
+        tier_filter = ""
+    cat_filter = str(service_category or "").strip().lower()
+    if cat_filter not in TPRM_SERVICE_CATEGORIES:
+        cat_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in TPRM_STATUSES:
+        status_filter = ""
+    dpa_filter = _vt_bool_filter(dpa_baa_executed)
+    fp_filter = _vt_bool_filter(fourth_party_single_region_risk)
+    q_filter = str(q or "").strip().lower()
+
+    rows = _safe_rows(
+        "SELECT id, org_id, vendor_code, vendor_name, service_category, criticality_tier, soc2_type2_expiry_date, "
+        "bridge_letter_valid, sig_lite_review_date, dpa_baa_executed, fourth_party_subprocessor, "
+        "fourth_party_single_region_risk, open_critical_findings, annual_spend_usd, owner_name, notes, created_at "
+        "FROM k_tprm_vendor_risk_assessments ORDER BY vendor_code, id"
+    )
+
+    vendors: list[dict] = []
+    for r in rows:
+        code = str(r.get("vendor_code") or "").strip()
+        name = str(r.get("vendor_name") or "").strip()
+        cat = str(r.get("service_category") or "").strip().lower()
+        tier = str(r.get("criticality_tier") or "").strip().lower()
+        label = f"{code} {name}".strip()
+        found: list[dict] = []
+
+        def add(severity, fcode, crosswalk, penalty, detail):
+            found.append({"severity": severity, "code": fcode, "crosswalk_id": crosswalk, "penalty": penalty, "detail": detail})
+
+        bridge = 1 if _bcp_flag(r.get("bridge_letter_valid"), 0) else 0
+        dpa = 1 if _bcp_flag(r.get("dpa_baa_executed"), 0) else 0
+        fp_single = 1 if _bcp_flag(r.get("fourth_party_single_region_risk"), 0) else 0
+        open_crit = max(0, _ci_int(r.get("open_critical_findings"), 0))
+        spend = round(_tprm_num(r.get("annual_spend_usd")), 2)
+        fourth = str(r.get("fourth_party_subprocessor") or "").strip()
+
+        if open_crit > 0:
+            add("critical", "tprm_open_critical_findings", "NIST-SP-800-161-Rev1-C-SCRM", 35,
+                f"{label}: unresolved critical TPRM or vendor penetration-test findings ({open_crit} open)")
+
+        soc2_raw = str(r.get("soc2_type2_expiry_date") or "").strip()
+        soc2_d = _vt_date(soc2_raw)
+        days_soc2 = (soc2_d - today).days if soc2_d is not None else None
+        soc2_expired = days_soc2 is not None and days_soc2 < 0
+        expired_no_bridge = days_soc2 is None or (soc2_expired and bridge == 0)
+        bridge_active = bool(soc2_expired and bridge == 1)
+        expiring_60d = days_soc2 is not None and 0 <= days_soc2 <= TPRM_SOC2_EXPIRING_DAYS
+        if expired_no_bridge:
+            if days_soc2 is None:
+                add("critical", "tprm_soc2_attestation_expired_no_bridge_letter", "AICPA-SOC2-Type-II-Bridge", 30,
+                    f"{label}: SOC 2 Type II / ISO 27001 attestation expiry missing and no valid bridge letter")
+            else:
+                add("critical", "tprm_soc2_attestation_expired_no_bridge_letter", "AICPA-SOC2-Type-II-Bridge", 30,
+                    f"{label}: SOC 2 Type II / ISO 27001 attestation expired with no valid bridge letter (expired {-days_soc2} days ago)")
+        elif bridge_active:
+            add("high", "tprm_soc2_expired_bridge_letter_active", "AICPA-SOC2-Type-II-Bridge", 15,
+                f"{label}: SOC 2 report expired {-days_soc2} days ago, operating on temporary bridge letter, renewal required")
+        elif expiring_60d:
+            add("medium", "tprm_soc2_attestation_expires_within_60d", "AICPA-SOC2-Type-II-Bridge", 10,
+                f"{label}: SOC 2 Type II attestation expires within 60 days ({days_soc2} days remaining)")
+
+        if dpa == 0 and tier == "tier1_critical":
+            add("critical", "tprm_dpa_baa_missing_tier1_critical", "ISO-27001-A5.19-Supplier", 25,
+                f"{label}: executed DPA/BAA with breach-notice SLA missing on Tier 1 critical vendor")
+        elif dpa == 0:
+            add("high", "tprm_dpa_baa_missing", "ISO-27001-A5.19-Supplier", 15,
+                f"{label}: executed DPA/BAA missing")
+
+        sig_raw = str(r.get("sig_lite_review_date") or "").strip()
+        sig_d = _vt_date(sig_raw)
+        days_sig = (today - sig_d).days if sig_d is not None else None
+        sig_overdue = days_sig is None or days_sig > TPRM_SIG_REVIEW_MAX_DAYS
+        if days_sig is None:
+            add("high", "tprm_sig_lite_review_overdue", "Shared-Assessments-SIG-Lite", 20,
+                f"{label}: annual SIG-Lite / HECVAT security questionnaire review overdue > 365d (review date missing)")
+        elif days_sig > TPRM_SIG_REVIEW_MAX_DAYS:
+            add("high", "tprm_sig_lite_review_overdue", "Shared-Assessments-SIG-Lite", 20,
+                f"{label}: annual SIG-Lite / HECVAT security questionnaire review overdue > 365d (last review {days_sig} days ago)")
+
+        if fp_single == 1:
+            add("high", "tprm_fourth_party_single_region_concentration", "OCC-2023-17-TPRM", 15,
+                f"{label}: single-region fourth-party subprocessor concentration risk ({fourth or 'subprocessor not named'})")
+
+        score = max(0, 100 - sum(f["penalty"] for f in found))
+        crit = sum(1 for f in found if f["severity"] == "critical")
+        high = sum(1 for f in found if f["severity"] == "high")
+        med = sum(1 for f in found if f["severity"] == "medium")
+        if crit > 0 or score < 60:
+            computed = "fail"
+        elif (60 <= score < 85) or high > 0 or med > 0:
+            computed = "warn"
+        else:
+            computed = "pass"
+
+        vendors.append({
+            "vendor_id": int(r["id"]), "org_id": r.get("org_id"),
+            "vendor_code": code, "vendor_name": name,
+            "service_category": cat,
+            "criticality_tier": tier,
+            "soc2_type2_expiry_date": soc2_raw or None,
+            "days_until_soc2_expiry": days_soc2,
+            "bridge_letter_valid": bridge,
+            "soc2_expired_no_bridge": bool(expired_no_bridge),
+            "bridge_letter_active": bridge_active,
+            "soc2_expiring_60d": bool(expiring_60d),
+            "sig_lite_review_date": sig_raw or None,
+            "days_since_sig_review": days_sig,
+            "sig_review_overdue": bool(sig_overdue),
+            "dpa_baa_executed": dpa,
+            "fourth_party_subprocessor": fourth,
+            "fourth_party_single_region_risk": fp_single,
+            "open_critical_findings": open_crit,
+            "annual_spend_usd": spend,
+            "owner_name": str(r.get("owner_name") or "").strip(),
+            "notes": str(r.get("notes") or ""),
+            "created_at": str(r.get("created_at") or "") or None,
+            "critical_findings": crit, "high_findings": high, "medium_findings": med,
+            "score": score, "status": computed,
+            "findings": found,
+        })
+
+    if tier_filter:
+        vendors = [x for x in vendors if x["criticality_tier"] == tier_filter]
+    if cat_filter:
+        vendors = [x for x in vendors if x["service_category"] == cat_filter]
+    if status_filter:
+        vendors = [x for x in vendors if x["status"] == status_filter]
+    if dpa_filter is not None:
+        vendors = [x for x in vendors if x["dpa_baa_executed"] == dpa_filter]
+    if fp_filter is not None:
+        vendors = [x for x in vendors if x["fourth_party_single_region_risk"] == fp_filter]
+    if q_filter:
+        vendors = [x for x in vendors if any(
+            q_filter in str(x.get(k) or "").lower()
+            for k in ("vendor_code", "vendor_name", "fourth_party_subprocessor", "owner_name"))]
+
+    n = len(vendors)
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "criticality_tier": tier_filter or None,
+            "service_category": cat_filter or None,
+            "status": status_filter or None,
+            "dpa_baa_executed": None if dpa_filter is None else bool(dpa_filter),
+            "fourth_party_single_region_risk": None if fp_filter is None else bool(fp_filter),
+            "q": q_filter or None,
+        },
+        "summary": {
+            "total_vendors": n,
+            "pass_count": sum(1 for x in vendors if x["status"] == "pass"),
+            "warn_count": sum(1 for x in vendors if x["status"] == "warn"),
+            "fail_count": sum(1 for x in vendors if x["status"] == "fail"),
+            "total_annual_spend_usd": round(sum(x["annual_spend_usd"] for x in vendors), 2),
+            "expired_soc2_no_bridge_count": sum(1 for x in vendors if x["soc2_expired_no_bridge"]),
+            "bridge_letter_active_count": sum(1 for x in vendors if x["bridge_letter_active"]),
+            "expiring_60d_count": sum(1 for x in vendors if x["soc2_expiring_60d"]),
+            "dpa_gap_count": sum(1 for x in vendors if x["dpa_baa_executed"] == 0),
+            "sig_overdue_count": sum(1 for x in vendors if x["sig_review_overdue"]),
+            "fourth_party_concentration_count": sum(1 for x in vendors if x["fourth_party_single_region_risk"] == 1),
+            "open_critical_findings_total": sum(x["open_critical_findings"] for x in vendors),
+            "avg_tprm_score": round(sum(x["score"] for x in vendors) / n, 1) if n else 100.0,
+        },
+        "vendors": vendors,
+        "crosswalk_ids": list(TPRM_CROSSWALK_IDS),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "days_until_soc2_expiry is the SOC 2 Type II / ISO 27001 attestation expiry date minus today (negative when expired), or null when missing",
+            "days_since_sig_review is today minus the annual SIG-Lite / HECVAT review date, or null when missing",
+            "score starts at 100 and subtracts the penalty of each finding, floored at 0",
+            "status is fail when any critical finding exists or score is below 60, warn when score is 60 to 84 or any high or medium finding exists, else pass",
+            "unresolved critical TPRM or vendor penetration-test findings, a SOC 2 Type II / ISO 27001 attestation missing or expired with no valid bridge letter, and a missing executed DPA/BAA on a Tier 1 critical vendor are critical",
+            "an expired SOC 2 report with a temporary bridge letter, a missing executed DPA/BAA on a non-Tier 1 vendor, a SIG-Lite / HECVAT review missing or more than 365 days old and single-region fourth-party subprocessor concentration are high",
+            "a SOC 2 Type II attestation expiring within 0 to 60 days is medium",
+        ],
+    }
+
+
+def render_tprm_sig_soc2_fourthparty_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _tprm_md
+    lines = [
+        "# Third-Party Vendor Risk Management (TPRM) SIG-Lite, SOC 2 Bridge-Letter & Fourth-Party Concentration Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Vendors audited: {s['total_vendors']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Average TPRM score: {s['avg_tprm_score']} / 100",
+        f"- Total annual spend: ${s['total_annual_spend_usd']:,.2f}",
+        f"- SOC 2 attestations expired or missing with no valid bridge letter: {s['expired_soc2_no_bridge_count']}",
+        f"- Vendors operating on a temporary bridge letter: {s['bridge_letter_active_count']}",
+        f"- SOC 2 attestations expiring within 60 days: {s['expiring_60d_count']}",
+        f"- Vendors missing an executed DPA/BAA: {s['dpa_gap_count']}",
+        f"- Vendors with an overdue or missing SIG-Lite / HECVAT review: {s['sig_overdue_count']}",
+        f"- Vendors with single-region fourth-party concentration: {s['fourth_party_concentration_count']}",
+        f"- Open critical TPRM / vendor penetration-test findings: {s['open_critical_findings_total']}",
+        "",
+        "## Vendors",
+        "",
+        "| Vendor | Name | Category | Tier | Score | Status | SOC 2 expiry | Days until SOC 2 expiry | Bridge letter | SIG-Lite review | Days since SIG review | DPA/BAA | Fourth-party subprocessor | Single region | Open critical | Annual spend USD |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+
+    def dv(v):
+        return md(v) if v is not None else "-"
+
+    for x in rep["vendors"]:
+        lines.append(
+            f"| {md(x['vendor_code'])} | {md(x['vendor_name'])} | {md(x['service_category'])} | {md(x['criticality_tier'])} | "
+            f"{x['score']} | {x['status']} | {dv(x['soc2_type2_expiry_date'])} | {dv(x['days_until_soc2_expiry'])} | "
+            f"{x['bridge_letter_valid']} | {dv(x['sig_lite_review_date'])} | {dv(x['days_since_sig_review'])} | "
+            f"{x['dpa_baa_executed']} | {md(x['fourth_party_subprocessor'])} | {x['fourth_party_single_region_risk']} | "
+            f"{x['open_critical_findings']} | {x['annual_spend_usd']:,.2f} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["vendors"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['vendor_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/tprm-sig-soc2-fourthparty-audit")
+def api_contracts_tprm_sig_soc2_fourthparty_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_tprm_sig_soc2_fourthparty_audit(
+        criticality_tier=p.get("criticality_tier") or "", service_category=p.get("service_category") or "",
+        status=p.get("status") or "", dpa_baa_executed=p.get("dpa_baa_executed"),
+        fourth_party_single_region_risk=p.get("fourth_party_single_region_risk"), q=p.get("q") or "",
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_tprm_sig_soc2_fourthparty_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-tprm-sig-soc2-fourthparty-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+ESG_CSRD_IT_CARBON_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_esg_csrd_it_facilities (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER,
+    facility_code TEXT NOT NULL,
+    facility_name TEXT NOT NULL,
+    facility_type TEXT NOT NULL DEFAULT 'on_prem_dc',
+    reporting_framework TEXT NOT NULL DEFAULT 'EU-CSRD-ESRS-E1',
+    annual_pue REAL NOT NULL DEFAULT 0.0,
+    renewable_energy_pct REAL NOT NULL DEFAULT 0.0,
+    scope1_2_tco2e REAL NOT NULL DEFAULT 0.0,
+    scope3_it_supply_tracked INTEGER NOT NULL DEFAULT 0,
+    ewaste_r2v3_certified INTEGER NOT NULL DEFAULT 0,
+    limited_assurance_date TEXT,
+    water_wue_reported INTEGER NOT NULL DEFAULT 0,
+    owner_name TEXT,
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (org_id, facility_code)
+);
+"""
+
+
+ESG_CSRD_FACILITY_TYPES = ("on_prem_dc", "colocation", "cloud_region", "edge_campus")
+
+
+ESG_CSRD_REPORTING_FRAMEWORKS = ("EU-CSRD-ESRS-E1", "ISSB-IFRS-S2", "GSA-FAR-Green", "GHG-Protocol-Corp")
+
+
+ESG_CSRD_STATUSES = ("pass", "warn", "fail")
+
+
+ESG_CSRD_CROSSWALK_IDS = [
+    "EU-CSRD-ESRS-E1",
+    "ISSB-IFRS-S2",
+    "GHG-Protocol-Scope123",
+    "ISO-30134-2-PUE",
+    "SERI-R2v3-ITAD",
+]
+
+
+ESG_CSRD_PUE_TARGET = 1.40
+ESG_CSRD_PUE_CRITICAL = 1.70
+ESG_CSRD_RENEWABLE_MIN_PCT = 50.0
+ESG_CSRD_ASSURANCE_MAX_DAYS = 365
+
+
+def ensure_esg_csrd_it_carbon_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(ESG_CSRD_IT_CARBON_SCHEMA)
+    except Exception:
+        pass
+
+
+def _esg_csrd_num(v, default: float = 0.0) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def _esg_csrd_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def build_esg_csrd_it_carbon_pue_audit(facility_type: str = "", reporting_framework: str = "", status: str = "",
+                                      scope3_it_supply_tracked=None, ewaste_r2v3_certified=None, q: str = "") -> dict:
+    """Audit enterprise and GovCon IT facilities against ESG / EU CSRD (ESRS E1) / ISSB IFRS S2 Scope 1-2-3 carbon reporting, data-center PUE efficiency, renewable energy share, Scope 3 IT supply-chain inventory, R2v3 / e-Stewards e-waste chain-of-custody, third-party GHG limited assurance and WUE water telemetry."""
+    ensure_esg_csrd_it_carbon_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    type_filter = str(facility_type or "").strip().lower()
+    if type_filter not in ESG_CSRD_FACILITY_TYPES:
+        type_filter = ""
+    fw_raw = str(reporting_framework or "").strip().lower()
+    fw_filter = next((f for f in ESG_CSRD_REPORTING_FRAMEWORKS if f.lower() == fw_raw), "")
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in ESG_CSRD_STATUSES:
+        status_filter = ""
+    scope3_filter = _vt_bool_filter(scope3_it_supply_tracked)
+    ewaste_filter = _vt_bool_filter(ewaste_r2v3_certified)
+    q_filter = str(q or "").strip().lower()
+
+    rows = _safe_rows(
+        "SELECT id, org_id, facility_code, facility_name, facility_type, reporting_framework, annual_pue, "
+        "renewable_energy_pct, scope1_2_tco2e, scope3_it_supply_tracked, ewaste_r2v3_certified, "
+        "limited_assurance_date, water_wue_reported, owner_name, notes, created_at "
+        "FROM k_esg_csrd_it_facilities ORDER BY facility_code, id"
+    )
+
+    facilities: list[dict] = []
+    for r in rows:
+        code = str(r.get("facility_code") or "").strip()
+        name = str(r.get("facility_name") or "").strip()
+        ftype = str(r.get("facility_type") or "").strip().lower()
+        framework = str(r.get("reporting_framework") or "").strip()
+        label = f"{code} {name}".strip()
+        found: list[dict] = []
+
+        def add(severity, fcode, crosswalk, penalty, detail):
+            found.append({"severity": severity, "code": fcode, "crosswalk_id": crosswalk, "penalty": penalty, "detail": detail})
+
+        pue = round(_esg_csrd_num(r.get("annual_pue")), 3)
+        renewable = round(max(0.0, min(100.0, _esg_csrd_num(r.get("renewable_energy_pct")))), 1)
+        tco2e = round(_esg_csrd_num(r.get("scope1_2_tco2e")), 2)
+        scope3 = 1 if _bcp_flag(r.get("scope3_it_supply_tracked"), 0) else 0
+        ewaste = 1 if _bcp_flag(r.get("ewaste_r2v3_certified"), 0) else 0
+        wue = 1 if _bcp_flag(r.get("water_wue_reported"), 0) else 0
+
+        if pue > ESG_CSRD_PUE_CRITICAL:
+            add("critical", "esg_pue_exceeds_1_70", "ISO-30134-2-PUE", 30,
+                f"{label}: data-center PUE exceeds 1.70 efficiency threshold (annual PUE {pue:.2f})")
+        elif pue > ESG_CSRD_PUE_TARGET:
+            add("high", "esg_pue_exceeds_1_40_target", "ISO-30134-2-PUE", 15,
+                f"{label}: data-center PUE exceeds 1.40 target (annual PUE {pue:.2f})")
+        if scope3 == 0:
+            add("critical", "esg_scope3_it_supply_untracked", "GHG-Protocol-Scope123", 25,
+                f"{label}: Scope 3 IT hardware & cloud supply-chain emissions untracked")
+        if ewaste == 0:
+            add("critical", "esg_ewaste_r2v3_not_certified", "SERI-R2v3-ITAD", 25,
+                f"{label}: ITAD e-waste disposal lacks R2v3 / e-Stewards certification")
+
+        assurance_raw = str(r.get("limited_assurance_date") or "").strip()
+        assurance_d = _vt_date(assurance_raw)
+        days_assurance = max(0, (today - assurance_d).days) if assurance_d is not None else None
+        assurance_overdue = days_assurance is None or days_assurance > ESG_CSRD_ASSURANCE_MAX_DAYS
+        if days_assurance is None:
+            add("high", "esg_limited_assurance_missing_or_overdue", "ISSB-IFRS-S2", 20,
+                f"{label}: third-party GHG limited assurance attestation missing or overdue > 365d (assurance date missing)")
+        elif days_assurance > ESG_CSRD_ASSURANCE_MAX_DAYS:
+            add("high", "esg_limited_assurance_missing_or_overdue", "ISSB-IFRS-S2", 20,
+                f"{label}: third-party GHG limited assurance attestation missing or overdue > 365d (last attestation {days_assurance} days ago)")
+        if renewable < ESG_CSRD_RENEWABLE_MIN_PCT:
+            add("high", "esg_renewable_energy_below_50_pct", "EU-CSRD-ESRS-E1", 15,
+                f"{label}: renewable energy share below 50% enterprise sustainability target ({renewable:.1f}%)")
+        if wue == 0:
+            add("medium", "esg_water_wue_not_reported", "EU-CSRD-ESRS-E1", 10,
+                f"{label}: data-center WUE water telemetry not reported")
+
+        score = max(0, 100 - sum(f["penalty"] for f in found))
+        crit = sum(1 for f in found if f["severity"] == "critical")
+        high = sum(1 for f in found if f["severity"] == "high")
+        med = sum(1 for f in found if f["severity"] == "medium")
+        if crit > 0 or score < 60:
+            computed = "fail"
+        elif (60 <= score < 85) or high > 0 or med > 0:
+            computed = "warn"
+        else:
+            computed = "pass"
+
+        facilities.append({
+            "facility_id": int(r["id"]), "org_id": r.get("org_id"),
+            "facility_code": code, "facility_name": name,
+            "facility_type": ftype,
+            "reporting_framework": framework,
+            "annual_pue": pue,
+            "pue_breach": bool(pue > ESG_CSRD_PUE_TARGET),
+            "renewable_energy_pct": renewable,
+            "scope1_2_tco2e": tco2e,
+            "scope3_it_supply_tracked": scope3,
+            "ewaste_r2v3_certified": ewaste,
+            "limited_assurance_date": assurance_raw or None,
+            "days_since_assurance": days_assurance,
+            "assurance_overdue": bool(assurance_overdue),
+            "water_wue_reported": wue,
+            "owner_name": str(r.get("owner_name") or "").strip(),
+            "notes": str(r.get("notes") or ""),
+            "created_at": str(r.get("created_at") or "") or None,
+            "critical_findings": crit, "high_findings": high, "medium_findings": med,
+            "score": score, "status": computed,
+            "findings": found,
+        })
+
+    if type_filter:
+        facilities = [x for x in facilities if x["facility_type"] == type_filter]
+    if fw_filter:
+        facilities = [x for x in facilities if x["reporting_framework"].lower() == fw_filter.lower()]
+    if status_filter:
+        facilities = [x for x in facilities if x["status"] == status_filter]
+    if scope3_filter is not None:
+        facilities = [x for x in facilities if x["scope3_it_supply_tracked"] == scope3_filter]
+    if ewaste_filter is not None:
+        facilities = [x for x in facilities if x["ewaste_r2v3_certified"] == ewaste_filter]
+    if q_filter:
+        facilities = [x for x in facilities if any(
+            q_filter in str(x.get(k) or "").lower()
+            for k in ("facility_code", "facility_name", "reporting_framework", "owner_name"))]
+
+    n = len(facilities)
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "facility_type": type_filter or None,
+            "reporting_framework": fw_filter or None,
+            "status": status_filter or None,
+            "scope3_it_supply_tracked": None if scope3_filter is None else bool(scope3_filter),
+            "ewaste_r2v3_certified": None if ewaste_filter is None else bool(ewaste_filter),
+            "q": q_filter or None,
+        },
+        "summary": {
+            "total_facilities": n,
+            "pass_count": sum(1 for x in facilities if x["status"] == "pass"),
+            "warn_count": sum(1 for x in facilities if x["status"] == "warn"),
+            "fail_count": sum(1 for x in facilities if x["status"] == "fail"),
+            "total_scope1_2_tco2e": round(sum(x["scope1_2_tco2e"] for x in facilities), 2),
+            "avg_pue": round(sum(x["annual_pue"] for x in facilities) / n, 2) if n else 0.0,
+            "avg_renewable_pct": round(sum(x["renewable_energy_pct"] for x in facilities) / n, 1) if n else 0.0,
+            "pue_breach_count": sum(1 for x in facilities if x["pue_breach"]),
+            "scope3_gap_count": sum(1 for x in facilities if x["scope3_it_supply_tracked"] == 0),
+            "ewaste_gap_count": sum(1 for x in facilities if x["ewaste_r2v3_certified"] == 0),
+            "assurance_overdue_count": sum(1 for x in facilities if x["assurance_overdue"]),
+            "wue_gap_count": sum(1 for x in facilities if x["water_wue_reported"] == 0),
+            "avg_esg_score": round(sum(x["score"] for x in facilities) / n, 1) if n else 100.0,
+        },
+        "facilities": facilities,
+        "crosswalk_ids": list(ESG_CSRD_CROSSWALK_IDS),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "days_since_assurance is the number of days since the third-party ESG / GHG limited assurance attestation, or null when the date is missing",
+            "score starts at 100 and subtracts the penalty of each finding, floored at 0",
+            "status is fail when any critical finding exists or score is below 60, warn when score is 60 to 84 or any high or medium finding exists, else pass",
+            "annual PUE above 1.70, untracked Scope 3 IT hardware and cloud supply-chain emissions and ITAD e-waste disposal without R2v3 / e-Stewards certification are critical",
+            "annual PUE above 1.40 and up to 1.70, a third-party GHG limited assurance attestation missing or more than 365 days old and a renewable energy share below 50% are high",
+            "unreported data-center WUE water telemetry is medium",
+            "crosswalk identifiers only; no licensed standard text is stored",
+        ],
+    }
+
+
+def render_esg_csrd_it_carbon_pue_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _esg_csrd_md
+    lines = [
+        "# ESG / EU CSRD (ESRS E1) / ISSB IFRS S2 IT Data-Center Scope 1-2-3 Carbon, PUE & R2v3 E-Waste Disclosure Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Facilities audited: {s['total_facilities']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Average ESG score: {s['avg_esg_score']} / 100",
+        f"- Total annual Scope 1 + Scope 2 emissions: {s['total_scope1_2_tco2e']:,.2f} tCO2e",
+        f"- Average annual PUE: {s['avg_pue']}",
+        f"- Average renewable energy share: {s['avg_renewable_pct']}%",
+        f"- Facilities with annual PUE above the 1.40 target: {s['pue_breach_count']}",
+        f"- Facilities with untracked Scope 3 IT supply-chain emissions: {s['scope3_gap_count']}",
+        f"- Facilities without R2v3 / e-Stewards certified ITAD e-waste disposal: {s['ewaste_gap_count']}",
+        f"- Facilities with missing or overdue third-party GHG limited assurance: {s['assurance_overdue_count']}",
+        f"- Facilities without WUE water telemetry: {s['wue_gap_count']}",
+        "",
+        "## Facilities",
+        "",
+        "| Facility | Name | Type | Framework | Score | Status | PUE | Renewable % | Scope 1+2 tCO2e | Scope 3 tracked | R2v3 certified | Days since assurance | WUE reported |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+
+    def dv(v):
+        return md(v) if v is not None else "-"
+
+    for x in rep["facilities"]:
+        lines.append(
+            f"| {md(x['facility_code'])} | {md(x['facility_name'])} | {md(x['facility_type'])} | {md(x['reporting_framework'])} | "
+            f"{x['score']} | {x['status']} | {x['annual_pue']:.2f} | {x['renewable_energy_pct']:.1f} | {x['scope1_2_tco2e']:,.2f} | "
+            f"{x['scope3_it_supply_tracked']} | {x['ewaste_r2v3_certified']} | {dv(x['days_since_assurance'])} | {x['water_wue_reported']} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["facilities"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['facility_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/esg-csrd-it-carbon-pue-audit")
+def api_contracts_esg_csrd_it_carbon_pue_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_esg_csrd_it_carbon_pue_audit(
+        facility_type=p.get("facility_type") or "", reporting_framework=p.get("reporting_framework") or "",
+        status=p.get("status") or "",
+        scope3_it_supply_tracked=p.get("scope3_it_supply_tracked"),
+        ewaste_r2v3_certified=p.get("ewaste_r2v3_certified"), q=p.get("q") or "",
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_esg_csrd_it_carbon_pue_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-esg-csrd-it-carbon-pue-audit.md"'},
         )
     return JSONResponse(rep)

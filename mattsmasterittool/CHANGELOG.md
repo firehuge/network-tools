@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 15.6.0-beta.1 (2026-12-25) — TPRM SIG-Lite / SOC 2 Bridge-Letter / Fourth-Party Concentration & ESG / EU CSRD / ISSB IFRS S2 IT Carbon & PUE Auditors
+
+### Highlights
+- **Third-Party Vendor Risk Management (TPRM) Auditor (`v1560-tprm-sig-soc2-fourthparty-audit`):**
+  - `GET /api/v1/contracts/tprm-sig-soc2-fourthparty-audit`: SIG-Lite, SOC 2 bridge-letter, and fourth-party concentration governance (`k_tprm_vendor_risk_assessments`, 6 seeded critical vendors `TPR-01`..`TPR-06`).
+- **ESG / EU CSRD (ESRS E1) / ISSB IFRS S2 IT Data-Center Carbon, PUE & R2v3 E-Waste Auditor (`v1570-esg-csrd-it-carbon-pue-audit`):**
+  - Scope 1-2-3 IT data-center carbon disclosure, PUE efficiency, and R2v3 e-waste chain-of-custody governance with seeded demo records.
+
 ## 15.5.0-beta.1 (2026-12-25) — Ed25519-Signed Milestone: 400 Combined Posture Domains & Pillars (300 Server + 100 Network), Cyber Insurance Underwriting, NIST AI RMF / ISO 42001 & FW Milestone 15.5 Mega Suite
 
 ### Highlights
