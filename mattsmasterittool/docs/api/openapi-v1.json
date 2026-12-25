@@ -53493,6 +53493,74 @@
         ]
       }
     },
+    "/api/v1/contracts/sam-license-audit-defense-audit": {
+      "get": {
+        "description": "Audits k_sam_license_entitlements license estates recorded for audit defense (metric_type set) against ISO/IEC 19770-1 software asset management and mega-vendor license audit defense practices for Oracle, VMware-Broadcom, SAP and IBM sub-capacity licensing; stores only standard and crosswalk identifiers, with no licensed text; flags license over-deployment (deployed units above entitled units) with estimated true-up exposure, an unpinned virtualization cluster on a per-core or PVU sub-capacity metric that exposes a full-cluster licensing claim and an expired or missing true-up / EA renewal date as critical, flags an active publisher software-audit notice, missing or stale SAM / ILMT sub-capacity telemetry reporting and 25% or more unused shelfware as high, and flags a true-up / EA renewal due within 60 days as medium; returns per-estate score (starts at 100 minus finding penalties, floor 0), pass/warn/fail status, findings, over-deployed units, estimated true-up exposure USD, days until renewal, summary rollups and crosswalk identifiers (?metric_type=per_core|named_user|pvu_subcapacity|employee_wide|concurrent_seat&status=pass|warn|fail&audit_clause_notice_active=true|false&virtualization_pinning_enforced=true|false&overdeployed_only=true|false&q=&format=md).",
+        "operationId": "getSamLicenseAuditDefenseAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Software Asset Management (SAM) Mega-Vendor License Audit Defense & True-Up Exposure auditor (JSON or Markdown)",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/sam-license-trueup-audit": {
       "get": {
         "description": "Audits k_sam_license_entitlements against ISO/IEC 19770-1 software asset management, OMB M-16-12 category management for federal software licensing, DoD ESI / GSA SmartBUY and SPDX / OpenChain ISO/IEC 5230 open-source license governance; flags over-deployment under an active vendor audit notice, unapproved GPL/AGPL copyleft components, over-deployment with true-up exposure of $100,000 or more, any over-deployment, entitlements not compliant with DoD ESI / GSA SmartBUY, enterprise agreement renewals expired or within 60 days, unverified SBOM licenses, shelfware with 90-day utilization below 65% and renewals within 61-120 days; returns per-entitlement true-up exposure, idle shelfware units, reclaimable savings, utilization, compliance score and PASS/WARN/FAIL risk grade, summary KPIs, overall SAM score and prioritized remediation (?license_metric=PER_USER|PER_CORE|CONCURRENT|SITE_EA|OPEN_SOURCE&status=PASS|WARN|FAIL&trueup_only=1|true|0|false&shelfware_only=1|true|0|false&contract_id=&format=md).",
@@ -77562,6 +77630,113 @@
         ]
       }
     },
+    "/api/v1/network/bgp-bmp-rfc7854-adjribin-hijack-sec/audit": {
+      "post": {
+        "description": "Evaluates enterprise BMP BGP telemetry posture against IETF RFC 7854, RFC 8671, and NIST SP 800-189.",
+        "operationId": "auditBgpBmpRfc7854AdjribinHijackSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "bgp_bmp_domain": {
+                      "description": "Enterprise BGP Monitoring Protocol (BMP / RFC 7854) monitoring domain",
+                      "type": "string"
+                    },
+                    "bgp_forensic_90d_siem_retained": {
+                      "description": "90-day immutable BMP route-change history archived & integrated with SOC SIEM",
+                      "type": "boolean"
+                    },
+                    "bmp_collector_stack": {
+                      "description": "BMP Stack (OpenBMP, pmacct, GoBMP, Kentik BMP over IOS-XR/Junos/EOS)",
+                      "type": "string"
+                    },
+                    "bmp_transport_oob_encrypted": {
+                      "description": "BMP TCP collector sessions restricted to OOB management VRF with IPsec/TLS encryption",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified BGP Monitoring Protocol (BMP / RFC 7854) findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "hijack_leak_subsecond_alerting": {
+                      "description": "Automated sub-second alerts fire on origin-AS hijack, sub-prefix & route-leak anomalies",
+                      "type": "boolean"
+                    },
+                    "pre_post_policy_rib_streamed": {
+                      "description": "Pre-policy Adj-RIB-In, Loc-RIB & Adj-RIB-Out (RFC 8671) streamed in real time",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "rpki_rov_invalid_telemetry": {
+                      "description": "RPKI-invalid rejected prefixes & peer-down reason codes correlated with BMP feed",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit BGP Monitoring Protocol (BMP / RFC 7854 & RFC 8671) pre-policy Adj-RIB-In streaming, encrypted OOB collector transport & real-time route-hijack alerting",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/bgp-flowspec-rtbh-ddos-edge-sec/audit": {
       "post": {
         "description": "Evaluates enterprise BGP FlowSpec and RTBH edge DDoS resilience against RFC 8955, RFC 7999 and BCP 38.",
@@ -90392,6 +90567,113 @@
         ]
       }
     },
+    "/api/v1/network/healthcare-iomt-dicom-hl7-clinical-sec/audit": {
+      "post": {
+        "description": "Evaluates clinical IoMT network isolation against HIPAA Security Rule and NIST SP 1800-8.",
+        "operationId": "auditHealthcareIomtDicomHl7ClinicalSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "clinical_iomt_enclave": {
+                      "description": "Enterprise healthcare / clinical IoMT network enclave",
+                      "type": "string"
+                    },
+                    "clinical_lateral_probe_siem": {
+                      "description": "Unauthorized east-west clinical SMB/RDP scans & rogue IoMT alerts sent to SOC SIEM",
+                      "type": "boolean"
+                    },
+                    "clinical_vlan_vrf_isolated": {
+                      "description": "IoMT devices microsegmented into dedicated clinical VRFs isolated from corp/guest LAN",
+                      "type": "boolean"
+                    },
+                    "dicom_hl7_tls_wrapped": {
+                      "description": "DICOM PACS & HL7/FHIR clinical interfaces enforce TLS encryption & allow-listed peers",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified Healthcare Medical IoMT clinical network isolation findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "iomt_security_stack": {
+                      "description": "IoMT Stack (Claroty Medigate, Armis, Ordr + Palo Alto/FortiGate Clinical VRF)",
+                      "type": "string"
+                    },
+                    "passive_iomt_nac_profiling": {
+                      "description": "Passive IoMT fingerprinting (Medigate/Armis/Ordr) enforces dynamic NAC allow-lists",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "zero_direct_internet_egress": {
+                      "description": "Zero direct internet egress allowed from medical devices (vendor remote via audited PAM)",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Healthcare Medical IoMT (DICOM / HL7 / infusion pumps) clinical VRF microsegmentation, zero direct internet egress, TLS clinical transport & passive NAC profiling",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/healthcare-iomt-medical-vlan/audit": {
       "post": {
         "description": "Evaluates medical device network segmentation against HIPAA Security Rule and NIST SP 1800-8.",
@@ -97736,6 +98018,113 @@
           }
         ],
         "summary": "Audit Layer-2 switches for native VLAN 1, DTP, STP BPDU/Root Guard, storm control & unused ports",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/l2vpn-vpls-evpn-vpws-pseudowire-sec/audit": {
+      "post": {
+        "description": "Evaluates multi-tenant L2VPN pseudowire security against IETF RFC 7432, RFC 4385, and NIST SP 800-53 SC-7.",
+        "operationId": "auditL2vpnVplsEvpnVpwsPseudowireSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "ac_mac_limit_bum_storm_ctrl": {
+                      "description": "Per-Attachment-Circuit MAC-table limits & BUM broadcast storm-control active",
+                      "type": "boolean"
+                    },
+                    "edge_mpls_label_spoof_blocked": {
+                      "description": "Untrusted CE-facing interfaces drop externally injected MPLS-labeled frames",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified L2VPN / VPLS / EVPN-VPWS pseudowire security findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "l2vpn_fabric_domain": {
+                      "description": "Enterprise L2VPN / VPLS / EVPN-VPWS pseudowire domain",
+                      "type": "string"
+                    },
+                    "l2vpn_platform_stack": {
+                      "description": "L2VPN Stack (IOS-XR EVPN-VPWS, Junos VPLS, Nokia SR-OS L2VPN)",
+                      "type": "string"
+                    },
+                    "mac_flap_pw_tamper_siem": {
+                      "description": "MAC-mobility flapping, MAC-limit violations & pseudowire state alerts sent to SIEM",
+                      "type": "boolean"
+                    },
+                    "pw_control_word_rfc4385_on": {
+                      "description": "Pseudowire Control Word (RFC 4385) enforced to prevent payload spoofing & ECMP misordering",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    },
+                    "tenant_split_horizon_isolated": {
+                      "description": "Strict per-tenant EVI/VFI split-horizon & VLAN translation isolation enforced",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit L2VPN / VPLS / EVPN-VPWS pseudowire isolation, RFC 4385 Control Word enforcement, per-AC MAC/BUM storm limits & CE MPLS label-spoofing drops",
         "tags": [
           "Firewall"
         ]
@@ -106252,6 +106641,113 @@
           }
         ],
         "summary": "Audit Network Packet Broker (NPB), Passive TAP/SPAN & Visibility Fabric (NIST SI-4 / TIC 3.0)",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/pacs-lenel-genetec-onvif-vlan-sec/audit": {
+      "post": {
+        "description": "Evaluates cyber-physical PACS and PoE camera network security against NIST SP 800-116.",
+        "operationId": "auditPacsLenelGenetecOnvifVlanSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "dedicated_pacs_vrf_isolated": {
+                      "description": "PACS door controllers & NVR/ONVIF cameras isolated on dedicated security VRF",
+                      "type": "boolean"
+                    },
+                    "exterior_link_flap_siem_alert": {
+                      "description": "Exterior PoE link-down, rogue MAC & 802.1X auth failures alert SOC & physical security",
+                      "type": "boolean"
+                    },
+                    "exterior_poe_dot1x_macsec": {
+                      "description": "Exposed exterior PoE camera/reader switchports enforce 802.1X EAP-TLS or MACsec",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "Identified Physical Security PACS & ONVIF network isolation findings",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Posture grade (A-F)",
+                      "type": "string"
+                    },
+                    "osdpv2_tls_controller_comms": {
+                      "description": "Door-controller & VMS streams enforce OSDP v2 AES-128 & TLS (zero cleartext Wiegand/RTSP)",
+                      "type": "boolean"
+                    },
+                    "pacs_platform_stack": {
+                      "description": "PACS Stack (LenelS2 OnGuard, Genetec Security Center, CCURE, Axis ONVIF)",
+                      "type": "string"
+                    },
+                    "pacs_site_domain": {
+                      "description": "Enterprise Physical Security PACS & ONVIF camera network domain",
+                      "type": "string"
+                    },
+                    "pacs_zero_internet_egress": {
+                      "description": "PACS controllers & ONVIF cameras blocked from all direct internet egress",
+                      "type": "boolean"
+                    },
+                    "risk_score": {
+                      "description": "Computed risk score (0-100)",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Physical Security PACS (LenelS2 / Genetec / CCURE) & exterior ONVIF PoE camera VRF isolation, 802.1X/MACsec cable-tap defense & OSDP v2/TLS comms",
         "tags": [
           "Firewall"
         ]

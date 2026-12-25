@@ -744,7 +744,7 @@ def v6_milestone_metrics():
     )
     sam = _static_rows(
         "SELECT entitled_units, deployed_units, active_90d_units, unit_annual_cost_usd, trueup_penalty_multiplier, "
-        "vendor_audit_notice, copyleft_risk_flag, federal_esi_compliant, sbom_license_verified FROM k_sam_license_entitlements"
+        "vendor_audit_notice, copyleft_risk_flag, federal_esi_compliant, sbom_license_verified FROM k_sam_license_entitlements WHERE metric_type IS NULL OR TRIM(metric_type) = ''"
     )
     ins = _static_rows(
         "SELECT annual_premium_usd, aggregate_limit_usd, contractual_liability_cap_usd, mfa_warranty_met, edr_warranty_met, "

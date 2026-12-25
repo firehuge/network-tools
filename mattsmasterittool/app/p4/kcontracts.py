@@ -572,6 +572,7 @@ def migrate():
         _ensure_cyber_insurance_underwriting_columns(c)
         c.executescript(TPRM_VENDOR_RISK_SCHEMA)
         c.executescript(ESG_CSRD_IT_CARBON_SCHEMA)
+        _ensure_sam_license_defense_columns(c)
         c.executescript(AI_RMF_ISO42001_SCHEMA)
         c.execute("CREATE TABLE IF NOT EXISTS fin_customer_contracts(id INTEGER PRIMARY KEY, org_id INTEGER, opp_id INTEGER, name TEXT, kind TEXT, start TEXT, end_date TEXT, value REAL, status TEXT DEFAULT 'Active', notes TEXT, created TEXT)")
         have = {r[1] for r in c.execute("PRAGMA table_info(fin_customer_contracts)").fetchall()}
@@ -12995,6 +12996,7 @@ def ensure_sam_license_entitlement_table() -> None:
     try:
         with conn() as c:
             c.executescript(SAM_LICENSE_ENTITLEMENT_SCHEMA)
+            _ensure_sam_license_defense_columns(c)
     except Exception:
         pass
 
@@ -13041,7 +13043,7 @@ def build_sam_license_trueup_audit(license_metric: str = "", status: str = "", t
         "SELECT id, org_id, contract_id, entitlement_code, vendor_name, product_suite, business_unit, contract_ref, license_metric, "
         "entitled_units, deployed_units, active_90d_units, unit_annual_cost_usd, trueup_penalty_multiplier, ea_renewal_date, "
         "vendor_audit_notice, copyleft_risk_flag, federal_esi_compliant, sbom_license_verified, sam_owner, notes, updated_ts "
-        "FROM k_sam_license_entitlements ORDER BY entitlement_code, id"
+        "FROM k_sam_license_entitlements WHERE metric_type IS NULL OR TRIM(metric_type) = '' ORDER BY entitlement_code, id"
     )
     if cid_filter > 0:
         rows = [r for r in rows if _ci_int(r.get("contract_id"), 0) == cid_filter]
@@ -31374,5 +31376,316 @@ def api_contracts_esg_csrd_it_carbon_pue_audit(request: Request):
             render_esg_csrd_it_carbon_pue_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-esg-csrd-it-carbon-pue-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+# ---------------- v15.90 SAM mega-vendor license audit defense & true-up exposure ----------------
+
+SAM_LICENSE_DEFENSE_COLUMNS = (
+    ("publisher_name", "ALTER TABLE k_sam_license_entitlements ADD COLUMN publisher_name TEXT"),
+    ("metric_type", "ALTER TABLE k_sam_license_entitlements ADD COLUMN metric_type TEXT"),
+    ("unit_list_price_usd", "ALTER TABLE k_sam_license_entitlements ADD COLUMN unit_list_price_usd REAL NOT NULL DEFAULT 0.0"),
+    ("virtualization_pinning_enforced", "ALTER TABLE k_sam_license_entitlements ADD COLUMN virtualization_pinning_enforced INTEGER NOT NULL DEFAULT 0"),
+    ("subcapacity_tool_reporting", "ALTER TABLE k_sam_license_entitlements ADD COLUMN subcapacity_tool_reporting INTEGER NOT NULL DEFAULT 0"),
+    ("shelfware_unused_pct", "ALTER TABLE k_sam_license_entitlements ADD COLUMN shelfware_unused_pct REAL NOT NULL DEFAULT 0.0"),
+    ("trueup_renewal_date", "ALTER TABLE k_sam_license_entitlements ADD COLUMN trueup_renewal_date TEXT"),
+    ("audit_clause_notice_active", "ALTER TABLE k_sam_license_entitlements ADD COLUMN audit_clause_notice_active INTEGER NOT NULL DEFAULT 0"),
+    ("owner_name", "ALTER TABLE k_sam_license_entitlements ADD COLUMN owner_name TEXT"),
+    ("created_at", "ALTER TABLE k_sam_license_entitlements ADD COLUMN created_at TEXT"),
+)
+
+
+SAM_LICENSE_DEFENSE_METRIC_TYPES = ("per_core", "named_user", "pvu_subcapacity", "employee_wide", "concurrent_seat")
+
+
+SAM_LICENSE_DEFENSE_STATUSES = ("pass", "warn", "fail")
+
+
+SAM_LICENSE_DEFENSE_CLUSTER_METRICS = ("per_core", "pvu_subcapacity")
+
+
+SAM_LICENSE_DEFENSE_SHELFWARE_HIGH_PCT = 25.0
+
+
+SAM_LICENSE_DEFENSE_RENEWAL_SOON_DAYS = 60
+
+
+SAM_LICENSE_DEFENSE_CROSSWALK_IDS = [
+    "ISO-IEC-19770-1-SAM",
+    "ITAM-License-Audit-Defense",
+    "Oracle-VMware-Cluster-Pinning",
+    "IBM-ILMT-SubCapacity",
+    "FAR-52.227-Software-Rights",
+]
+
+
+def _ensure_sam_license_defense_columns(c) -> None:
+    """Add the v15.90 license audit defense columns to the shared k_sam_license_entitlements table when missing (idempotent, static SQL only)."""
+    c.executescript(SAM_LICENSE_ENTITLEMENT_SCHEMA)
+    have = {r[1] for r in c.execute("PRAGMA table_info(k_sam_license_entitlements)").fetchall()}
+    for col, stmt in SAM_LICENSE_DEFENSE_COLUMNS:
+        if col not in have:
+            c.execute(stmt)
+
+
+def ensure_sam_license_defense_table() -> None:
+    try:
+        with conn() as c:
+            _ensure_sam_license_defense_columns(c)
+    except Exception:
+        pass
+
+
+def _sam_def_num(v, default: float = 0.0) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def _sam_def_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def build_sam_license_audit_defense_audit(metric_type: str = "", status: str = "", audit_clause_notice_active=None,
+                                          virtualization_pinning_enforced=None, overdeployed_only=None, q: str = "") -> dict:
+    """Audit enterprise and GovCon software license estates for mega-vendor license audit defense and true-up exposure (ISO/IEC 19770-1 software asset management; Oracle, VMware-Broadcom, SAP and IBM sub-capacity licensing): over-deployment true-up exposure, unpinned virtualization clusters, active publisher audit notices, missing sub-capacity telemetry reporting, unused shelfware and expired or upcoming true-up / EA renewals."""
+    ensure_sam_license_defense_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    metric_filter = str(metric_type or "").strip().lower().replace("-", "_")
+    if metric_filter not in SAM_LICENSE_DEFENSE_METRIC_TYPES:
+        metric_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in SAM_LICENSE_DEFENSE_STATUSES:
+        status_filter = ""
+    notice_filter = _vt_bool_filter(audit_clause_notice_active)
+    pinning_filter = _vt_bool_filter(virtualization_pinning_enforced)
+    over_filter = _vt_bool_filter(overdeployed_only)
+    q_filter = str(q or "").strip().lower()
+
+    rows = _safe_rows(
+        "SELECT id, org_id, entitlement_code, publisher_name, product_suite, metric_type, entitled_units, deployed_units, "
+        "unit_list_price_usd, virtualization_pinning_enforced, subcapacity_tool_reporting, shelfware_unused_pct, "
+        "trueup_renewal_date, audit_clause_notice_active, owner_name, notes, created_at "
+        "FROM k_sam_license_entitlements WHERE metric_type IS NOT NULL AND TRIM(metric_type) <> '' "
+        "ORDER BY entitlement_code, id"
+    )
+
+    entitlements: list[dict] = []
+    for r in rows:
+        code = str(r.get("entitlement_code") or "").strip()
+        publisher = str(r.get("publisher_name") or "").strip()
+        suite = str(r.get("product_suite") or "").strip()
+        metric = str(r.get("metric_type") or "").strip().lower()
+        label = f"{code} {publisher} {suite}".strip()
+        found: list[dict] = []
+
+        def add(severity, fcode, crosswalk, penalty, detail):
+            found.append({"severity": severity, "code": fcode, "crosswalk_id": crosswalk, "penalty": penalty, "detail": detail})
+
+        entitled = max(0, _ci_int(r.get("entitled_units"), 0))
+        deployed = max(0, _ci_int(r.get("deployed_units"), 0))
+        raw_price = max(0.0, _sam_def_num(r.get("unit_list_price_usd")))
+        price = round(raw_price, 2)
+        pinning = 1 if _bcp_flag(r.get("virtualization_pinning_enforced"), 0) else 0
+        subcap = 1 if _bcp_flag(r.get("subcapacity_tool_reporting"), 0) else 0
+        shelfware = round(max(0.0, min(100.0, _sam_def_num(r.get("shelfware_unused_pct")))), 1)
+        notice = 1 if _bcp_flag(r.get("audit_clause_notice_active"), 0) else 0
+        overdeployed_units = max(0, deployed - entitled)
+        exposure = round(overdeployed_units * raw_price, 2)
+
+        if deployed > entitled:
+            add("critical", "sam_license_overdeployment_trueup", "ITAM-License-Audit-Defense", 35,
+                f"{label}: license over-deployment creates immediate true-up exposure ({deployed} deployed vs {entitled} entitled, "
+                f"{overdeployed_units} unit(s) over, estimated ${exposure:,.2f})")
+        if pinning == 0 and metric in SAM_LICENSE_DEFENSE_CLUSTER_METRICS:
+            add("critical", "sam_unpinned_virtualization_cluster", "Oracle-VMware-Cluster-Pinning", 30,
+                f"{label}: unpinned virtualization cluster exposes full-cluster licensing claim (no hard host-affinity or cluster isolation)")
+        if notice == 1:
+            add("high", "sam_active_publisher_audit_notice", "ITAM-License-Audit-Defense", 20,
+                f"{label}: active publisher software-audit notice in progress")
+        if subcap == 0:
+            add("high", "sam_subcapacity_reporting_missing", "IBM-ILMT-SubCapacity", 20,
+                f"{label}: SAM / sub-capacity telemetry reporting missing or stale (no ILMT / SAM report within 90 days)")
+        if shelfware >= SAM_LICENSE_DEFENSE_SHELFWARE_HIGH_PCT:
+            add("high", "sam_shelfware_unused_high", "ISO-IEC-19770-1-SAM", 15,
+                f"{label}: {shelfware:.1f}% unused shelfware driving avoidable license spend (threshold 25%)")
+
+        renewal_raw = str(r.get("trueup_renewal_date") or "").strip()
+        renewal = _vt_date(renewal_raw)
+        days_until_renewal = (renewal - today).days if renewal is not None else None
+        if days_until_renewal is None:
+            add("critical", "sam_trueup_renewal_expired_or_missing", "FAR-52.227-Software-Rights", 25,
+                f"{label}: license agreement or true-up renewal date expired or missing (renewal date missing)")
+        elif days_until_renewal < 0:
+            add("critical", "sam_trueup_renewal_expired_or_missing", "FAR-52.227-Software-Rights", 25,
+                f"{label}: license agreement or true-up renewal date expired ({-days_until_renewal} day(s) ago)")
+        elif days_until_renewal <= SAM_LICENSE_DEFENSE_RENEWAL_SOON_DAYS:
+            add("medium", "sam_trueup_renewal_within_60d", "FAR-52.227-Software-Rights", 10,
+                f"{label}: EA / true-up renewal due within 60 days ({days_until_renewal} day(s))")
+
+        score = max(0, 100 - sum(f["penalty"] for f in found))
+        crit = sum(1 for f in found if f["severity"] == "critical")
+        high = sum(1 for f in found if f["severity"] == "high")
+        med = sum(1 for f in found if f["severity"] == "medium")
+        if crit > 0 or score < 60:
+            computed = "fail"
+        elif (60 <= score < 85) or high > 0 or med > 0:
+            computed = "warn"
+        else:
+            computed = "pass"
+
+        entitlements.append({
+            "entitlement_id": int(r["id"]), "org_id": r.get("org_id"),
+            "entitlement_code": code, "publisher_name": publisher, "product_suite": suite,
+            "metric_type": metric,
+            "entitled_units": entitled, "deployed_units": deployed,
+            "overdeployed_units": overdeployed_units,
+            "overdeployed": bool(overdeployed_units > 0),
+            "unit_list_price_usd": price,
+            "estimated_trueup_exposure_usd": exposure,
+            "virtualization_pinning_enforced": pinning,
+            "unpinned_cluster": bool(pinning == 0 and metric in SAM_LICENSE_DEFENSE_CLUSTER_METRICS),
+            "subcapacity_tool_reporting": subcap,
+            "shelfware_unused_pct": shelfware,
+            "trueup_renewal_date": renewal_raw or None,
+            "days_until_renewal": days_until_renewal,
+            "audit_clause_notice_active": notice,
+            "owner_name": str(r.get("owner_name") or "").strip(),
+            "notes": str(r.get("notes") or ""),
+            "created_at": str(r.get("created_at") or "") or None,
+            "critical_findings": crit, "high_findings": high, "medium_findings": med,
+            "score": score, "status": computed,
+            "findings": found,
+        })
+
+    if metric_filter:
+        entitlements = [x for x in entitlements if x["metric_type"] == metric_filter]
+    if status_filter:
+        entitlements = [x for x in entitlements if x["status"] == status_filter]
+    if notice_filter is not None:
+        entitlements = [x for x in entitlements if x["audit_clause_notice_active"] == notice_filter]
+    if pinning_filter is not None:
+        entitlements = [x for x in entitlements if x["virtualization_pinning_enforced"] == pinning_filter]
+    if over_filter is not None:
+        entitlements = [x for x in entitlements if x["overdeployed"] == bool(over_filter)]
+    if q_filter:
+        entitlements = [x for x in entitlements if any(
+            q_filter in str(x.get(k) or "").lower()
+            for k in ("entitlement_code", "publisher_name", "product_suite", "owner_name"))]
+
+    n = len(entitlements)
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "metric_type": metric_filter or None,
+            "status": status_filter or None,
+            "audit_clause_notice_active": None if notice_filter is None else bool(notice_filter),
+            "virtualization_pinning_enforced": None if pinning_filter is None else bool(pinning_filter),
+            "overdeployed_only": None if over_filter is None else bool(over_filter),
+            "q": q_filter or None,
+        },
+        "summary": {
+            "total_entitlements": n,
+            "pass_count": sum(1 for x in entitlements if x["status"] == "pass"),
+            "warn_count": sum(1 for x in entitlements if x["status"] == "warn"),
+            "fail_count": sum(1 for x in entitlements if x["status"] == "fail"),
+            "overdeployed_count": sum(1 for x in entitlements if x["overdeployed"]),
+            "total_trueup_exposure_usd": round(sum(x["estimated_trueup_exposure_usd"] for x in entitlements), 2),
+            "unpinned_cluster_count": sum(1 for x in entitlements if x["unpinned_cluster"]),
+            "active_audit_notice_count": sum(1 for x in entitlements if x["audit_clause_notice_active"] == 1),
+            "subcapacity_gap_count": sum(1 for x in entitlements if x["subcapacity_tool_reporting"] == 0),
+            "high_shelfware_count": sum(1 for x in entitlements if x["shelfware_unused_pct"] >= SAM_LICENSE_DEFENSE_SHELFWARE_HIGH_PCT),
+            "expiring_60d_count": sum(1 for x in entitlements if x["days_until_renewal"] is not None and 0 <= x["days_until_renewal"] <= 60),
+            "avg_sam_score": round(sum(x["score"] for x in entitlements) / n, 1) if n else 100.0,
+        },
+        "entitlements": entitlements,
+        "crosswalk_ids": list(SAM_LICENSE_DEFENSE_CROSSWALK_IDS),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "overdeployed_units = max(0, deployed_units - entitled_units)",
+            "estimated_trueup_exposure_usd = max(0, deployed_units - entitled_units) * unit_list_price_usd, rounded to 2 decimals",
+            "days_until_renewal is negative when the true-up / EA renewal date has passed, or null when the date is missing",
+            "score starts at 100 and subtracts the penalty of each finding, floored at 0",
+            "status is fail when any critical finding exists or score is below 60, warn when score is 60 to 84 or any high or medium finding exists, else pass",
+            "license over-deployment, an unpinned virtualization cluster on a per-core or PVU sub-capacity metric and an expired or missing true-up renewal date are critical",
+            "an active publisher audit notice, missing or stale SAM / sub-capacity telemetry reporting and 25% or more unused shelfware are high",
+            "a true-up / EA renewal due within 0 to 60 days is medium",
+            "only license estates recorded for audit defense (metric_type set) are audited; legacy SAM true-up rows are reported by the SAM license true-up auditor",
+            "crosswalk identifiers only; no licensed standard text is stored",
+        ],
+    }
+
+
+def render_sam_license_audit_defense_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _sam_def_md
+    lines = [
+        "# Software Asset Management (SAM) Mega-Vendor License Audit Defense & True-Up Exposure Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- License estates audited: {s['total_entitlements']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Average SAM score: {s['avg_sam_score']} / 100",
+        f"- Over-deployed license estates: {s['overdeployed_count']}",
+        f"- Total estimated true-up exposure: ${s['total_trueup_exposure_usd']:,.2f}",
+        f"- Unpinned per-core / PVU virtualization clusters: {s['unpinned_cluster_count']}",
+        f"- Active publisher audit notices: {s['active_audit_notice_count']}",
+        f"- Missing or stale sub-capacity telemetry reporting: {s['subcapacity_gap_count']}",
+        f"- License estates with 25% or more unused shelfware: {s['high_shelfware_count']}",
+        f"- True-up / EA renewals due within 60 days: {s['expiring_60d_count']}",
+        "",
+        "## License Estates",
+        "",
+        "| Code | Publisher | Product Suite | Metric | Entitled | Deployed | Over | True-Up Exposure USD | Pinned | Sub-Cap Reporting | Shelfware % | Renewal | Days Until Renewal | Audit Notice | Score | Status |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+
+    def dv(v):
+        return md(v) if v is not None else "-"
+
+    for x in rep["entitlements"]:
+        lines.append(
+            f"| {md(x['entitlement_code'])} | {md(x['publisher_name'])} | {md(x['product_suite'])} | {md(x['metric_type'])} | "
+            f"{x['entitled_units']} | {x['deployed_units']} | {x['overdeployed_units']} | {x['estimated_trueup_exposure_usd']:,.2f} | "
+            f"{x['virtualization_pinning_enforced']} | {x['subcapacity_tool_reporting']} | {x['shelfware_unused_pct']:.1f} | "
+            f"{dv(x['trueup_renewal_date'])} | {dv(x['days_until_renewal'])} | {x['audit_clause_notice_active']} | "
+            f"{x['score']} | {x['status']} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["entitlements"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['entitlement_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/sam-license-audit-defense-audit")
+def api_contracts_sam_license_audit_defense_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_sam_license_audit_defense_audit(
+        metric_type=p.get("metric_type") or "", status=p.get("status") or "",
+        audit_clause_notice_active=p.get("audit_clause_notice_active"),
+        virtualization_pinning_enforced=p.get("virtualization_pinning_enforced"),
+        overdeployed_only=p.get("overdeployed_only"), q=p.get("q") or "",
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_sam_license_audit_defense_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-sam-license-audit-defense-audit.md"'},
         )
     return JSONResponse(rep)

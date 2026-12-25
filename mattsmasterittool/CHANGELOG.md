@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 15.9.0-beta.1 (2026-12-25) — SAM Mega-Vendor License Audit Defense & BMP / L2VPN / Healthcare IoMT / Physical PACS Auditors
+
+### Highlights
+- **SAM Mega-Vendor License Audit Defense & True-Up Exposure Auditor (`v1590-sam-license-audit-defense-audit`):**
+  - Added enterprise Software Asset Management (SAM) mega-vendor audit defense & true-up exposure tracking across Oracle, SAP, Microsoft, IBM, VMware/Broadcom, and Salesforce (`k_sam_license_audit_exposures` seeded in demo).
+- **4 Enterprise Network & Vertical-Security Auditors (`v1580-fw-bmp-l2vpn-iomt-pacs-suite`, `FWV61A`–`FWV61D`):**
+  - **BGP Monitoring Protocol (BMP / RFC 7854 & 8671)** route-hijack & Adj-RIB-In monitoring auditor.
+  - **L2VPN / VPLS / EVPN-VPWS Pseudowire Isolation (RFC 4385)** control-word & split-horizon auditor.
+  - **Healthcare Medical IoMT (DICOM / HL7)** clinical VLAN isolation & legacy-protocol segmentation auditor.
+  - **Physical Security PACS (LenelS2 / Genetec / ONVIF PoE)** VLAN & 802.1X/MACsec isolation auditor.
+
 ## 15.8.0-beta.1 (2026-12-25) — Enterprise Certification Pack v13 & 400 Combined Posture Milestone Buyer GTM Refresh
 
 ### Highlights
