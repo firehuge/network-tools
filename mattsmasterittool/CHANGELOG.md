@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 1.2.0-beta.1 (2026-12-24)
+- Added ITAR (22 CFR 120–130), EAR (15 CFR 730–774), DFARS CUI/SPRS & DCSA FOCI Compliance Auditor (`GET /api/v1/contracts/export-foci-audit`, JSON & Markdown, `seed_110_export_foci_demo`).
+
 ## 1.1.0-beta.1 (2026-12-24)
 - Added Enterprise Certification & 1.0 Milestone Buyer Release Pack (`v100-govcon-1.0-milestone-release-pack`).
 - Added Software License & CMDB Entitlement Compliance Auditor (`v101-server-software-license-cmdb-audit`).

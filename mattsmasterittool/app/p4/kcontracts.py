@@ -307,9 +307,35 @@ CREATE TABLE IF NOT EXISTS k_labor_clearance_roster (
 """
 
 
+EXPORT_FOCI_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_export_foci_controls (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_id INTEGER NOT NULL,
+    export_regime TEXT NOT NULL DEFAULT 'NONE',
+    usml_or_eccn TEXT DEFAULT '',
+    tcp_in_place INTEGER NOT NULL DEFAULT 0,
+    export_license_id TEXT DEFAULT '',
+    export_license_expiry_ts TEXT DEFAULT '',
+    unscreened_foreign_access INTEGER NOT NULL DEFAULT 0,
+    handles_cui_cdi INTEGER NOT NULL DEFAULT 0,
+    cui_enclave_fedramp_mod INTEGER NOT NULL DEFAULT 0,
+    sprs_score INTEGER DEFAULT NULL,
+    sprs_assessed_ts TEXT DEFAULT '',
+    dibnet_ready INTEGER NOT NULL DEFAULT 0,
+    foreign_ownership_pct REAL NOT NULL DEFAULT 0.0,
+    foci_mitigation_type TEXT NOT NULL DEFAULT 'none',
+    foci_last_review_ts TEXT DEFAULT '',
+    notes TEXT DEFAULT '',
+    created_ts TEXT DEFAULT (datetime('now'))
+);
+"""
+
+
 def migrate():
     with conn() as c:
         c.executescript(SCHEMA)
+        c.executescript(EXPORT_FOCI_SCHEMA)
         c.executescript(LABOR_CLEARANCE_SCHEMA)
         c.executescript(SB_PLAN_SCHEMA)
         c.executescript(GFP_SCHEMA)
@@ -6907,6 +6933,354 @@ def api_contracts_labor_clearance_audit(request: Request):
             render_labor_clearance_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-labor-clearance-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+EXPORT_FOCI_REFERENCES = [
+    {"citation": "ITAR 22 CFR 120-130", "title": "International Traffic in Arms Regulations", "relevance": "USML defense articles, technical data, export licenses, and Technology Control Plans for foreign person access"},
+    {"citation": "EAR 15 CFR 730-774", "title": "Export Administration Regulations", "relevance": "ECCN dual-use items, deemed exports to foreign nationals, and license requirements"},
+    {"citation": "DFARS 252.204-7012", "title": "Safeguarding CUI and Cyber Incident Reporting", "relevance": "Adequate security for CUI/CDI, FedRAMP Moderate equivalent cloud services, and 72-hour incident reporting via DIBNet"},
+    {"citation": "DFARS 252.204-7019 / 7020", "title": "NIST SP 800-171 DoD Assessment Requirements", "relevance": "Current NIST SP 800-171 assessment score posted in SPRS (within 3 years)"},
+    {"citation": "DFARS 252.204-7021", "title": "Cybersecurity Maturity Model Certification Requirements", "relevance": "CMMC level requirements tied to CUI handling"},
+    {"citation": "NIST SP 800-171", "title": "Protecting Controlled Unclassified Information in Nonfederal Systems", "relevance": "110-requirement baseline scored in SPRS (maximum 110)"},
+    {"citation": "NISPOM 32 CFR 117.11", "title": "Foreign Ownership, Control, or Influence (DCSA FOCI)", "relevance": "FOCI reporting and mitigation instruments (board resolution, SCA, SSA, proxy agreement, voting trust) with annual review"},
+]
+
+
+_EXPORT_CONTROLLED = ("ITAR", "EAR", "BOTH")
+
+
+_FOCI_MITIGATIONS = ("board_resolution", "sca", "ssa", "proxy", "voting_trust")
+
+
+_EXPORT_FOCI_ACTIONS = {
+    "missing_technology_control_plan": ("Implement and approve a Technology Control Plan restricting export-controlled technical data to authorized, screened personnel.", "ITAR 22 CFR 120-130 / EAR 15 CFR 730-774"),
+    "unscreened_foreign_national_access": ("Suspend foreign national access to export-controlled data until screening, licensing, or an approved TCP authorization is complete.", "ITAR 22 CFR 120-130 / EAR 15 CFR 734"),
+    "export_license_expired": ("Stop exports under the expired authorization and obtain a renewed or replacement DDTC/BIS license or applicable exemption.", "ITAR 22 CFR 123 / EAR 15 CFR 748"),
+    "export_license_expiring_soon": ("Start the export license renewal or extension with DDTC/BIS before the current authorization expires.", "ITAR 22 CFR 123 / EAR 15 CFR 748"),
+    "cui_enclave_not_fedramp_equivalent": ("Move CUI/CDI to a FedRAMP Moderate authorized or equivalent cloud enclave and document the equivalency evidence.", "DFARS 252.204-7012"),
+    "sprs_score_critical_or_missing": ("Complete a NIST SP 800-171 DoD assessment, post the score in SPRS, and open POA&M items for unmet requirements.", "DFARS 252.204-7019 / 7020"),
+    "sprs_score_below_threshold": ("Close POA&M items to raise the SPRS score to the target threshold and repost the updated assessment.", "DFARS 252.204-7020 / NIST SP 800-171"),
+    "sprs_assessment_stale": ("Perform a new NIST SP 800-171 assessment and post the current score and date in SPRS (assessments must be within 3 years).", "DFARS 252.204-7019"),
+    "dibnet_72h_reporting_unverified": ("Verify DIBNet portal access, medium assurance certificates, and the 72-hour cyber incident reporting procedure.", "DFARS 252.204-7012(c)"),
+    "foci_unmitigated_foreign_interest": ("Report the foreign ownership to DCSA and negotiate a FOCI mitigation instrument before classified or export-controlled work proceeds.", "NISPOM 32 CFR 117.11"),
+    "foci_annual_review_overdue": ("Complete the annual FOCI mitigation compliance review and submit the report to DCSA.", "NISPOM 32 CFR 117.11"),
+}
+
+
+def ensure_export_foci_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(EXPORT_FOCI_SCHEMA)
+    except Exception:
+        pass
+
+
+def _ef_int(v, default: int = 0) -> int:
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return default
+
+
+def _ef_risk_level(crit: int, high: int, med: int) -> str:
+    if crit > 0:
+        return "Severe \u2014 Stop-Work / Debarment Risk"
+    if high > 0 or med > 0:
+        return "Elevated"
+    return "Low"
+
+
+def build_export_foci_audit(contract_id: int = 0, license_warn_days: int = 90, sprs_min_score: int = 80) -> dict:
+    """Audit ITAR/EAR export controls (TCP, licenses, foreign national access), DFARS CUI enclave/SPRS/DIBNet readiness, and DCSA FOCI mitigation."""
+    ensure_export_foci_table()
+    now_s = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    today = dt.datetime.now(dt.timezone.utc).date()
+    warn_days = max(0, _ef_int(license_warn_days, 90))
+    sprs_min = _ef_int(sprs_min_score, 80)
+    cid_filter = max(0, _ef_int(contract_id, 0))
+
+    rows = _safe_rows(
+        "SELECT id, org_id, contract_id, export_regime, usml_or_eccn, tcp_in_place, export_license_id, export_license_expiry_ts, "
+        "unscreened_foreign_access, handles_cui_cdi, cui_enclave_fedramp_mod, sprs_score, sprs_assessed_ts, dibnet_ready, "
+        "foreign_ownership_pct, foci_mitigation_type, foci_last_review_ts, notes "
+        "FROM k_export_foci_controls ORDER BY contract_id, id"
+    )
+    contracts = _safe_rows("SELECT id, name, contract_no, status FROM fin_customer_contracts")
+    cmap = {int(r["id"]): r for r in contracts}
+    if cid_filter > 0:
+        rows = [r for r in rows if _ef_int(r.get("contract_id"), 0) == cid_filter]
+
+    findings: list[dict] = []
+    controls: list[dict] = []
+    by_contract: dict[int, dict] = {}
+
+    def cinfo(cid):
+        c = cmap.get(cid) or {}
+        return {
+            "contract_no": str(c.get("contract_no") or ""),
+            "contract_name": str(c.get("name") or (f"Contract #{cid}" if cid else "Unassigned")),
+        }
+
+    def add(r, severity, code, detail, clause):
+        cid = _ef_int(r.get("contract_id"), 0)
+        f = {
+            "severity": severity,
+            "code": code,
+            "control_id": int(r["id"]),
+            "contract_id": cid or None,
+            "detail": detail,
+            "clause": clause,
+        }
+        f.update(cinfo(cid))
+        findings.append(f)
+
+    export_total = export_tcp = 0
+    cui_total = cui_ready = 0
+    sprs_vals: list[int] = []
+
+    for r in rows:
+        cid = _ef_int(r.get("contract_id"), 0)
+        regime = str(r.get("export_regime") or "NONE").strip().upper() or "NONE"
+        controlled = regime in _EXPORT_CONTROLLED
+        tcp = _ef_int(r.get("tcp_in_place"), 0)
+        unscreened = _ef_int(r.get("unscreened_foreign_access"), 0)
+        lic_id = str(r.get("export_license_id") or "").strip()
+        lic_exp = _parse_iso_date(r.get("export_license_expiry_ts"))
+        lic_days = (lic_exp - today).days if lic_exp else None
+        cui = _ef_int(r.get("handles_cui_cdi"), 0)
+        enclave = _ef_int(r.get("cui_enclave_fedramp_mod"), 0)
+        raw_sprs = r.get("sprs_score")
+        sprs = None
+        if raw_sprs is not None and str(raw_sprs).strip() != "":
+            try:
+                sprs = int(float(raw_sprs))
+            except (TypeError, ValueError):
+                sprs = None
+        assessed = _parse_iso_date(r.get("sprs_assessed_ts"))
+        dibnet = _ef_int(r.get("dibnet_ready"), 0)
+        fown = _safe_float(r.get("foreign_ownership_pct"), 0.0)
+        mitig = str(r.get("foci_mitigation_type") or "none").strip().lower() or "none"
+        review = _parse_iso_date(r.get("foci_last_review_ts"))
+
+        # a) ITAR / EAR export control
+        if controlled:
+            export_total += 1
+            if tcp == 1:
+                export_tcp += 1
+            else:
+                add(r, "CRITICAL", "missing_technology_control_plan", f"{regime}-controlled contract has no Technology Control Plan (TCP) in place", "ITAR 22 CFR 120-130 / EAR 15 CFR 730-774")
+            if unscreened == 1:
+                add(r, "CRITICAL", "unscreened_foreign_national_access", f"Unscreened foreign national access to {regime}-controlled technical data", "ITAR 22 CFR 120-130 / EAR 15 CFR 734")
+            if lic_days is not None:
+                label = f"Export license {lic_id}" if lic_id else "Export license"
+                if lic_days < 0:
+                    add(r, "CRITICAL", "export_license_expired", f"{label} expired {abs(lic_days)} day(s) ago ({lic_exp.isoformat()})", "ITAR 22 CFR 123 / EAR 15 CFR 748")
+                elif lic_days <= warn_days:
+                    add(r, "HIGH", "export_license_expiring_soon", f"{label} expires in {lic_days} day(s) ({lic_exp.isoformat()}), within the {warn_days}-day warning window", "ITAR 22 CFR 123 / EAR 15 CFR 748")
+
+        # b) DFARS CUI enclave & SPRS
+        if cui == 1:
+            cui_total += 1
+            if enclave == 1:
+                cui_ready += 1
+            else:
+                add(r, "CRITICAL", "cui_enclave_not_fedramp_equivalent", "Contract handles CUI/CDI but the enclave is not FedRAMP Moderate authorized or equivalent", "DFARS 252.204-7012")
+            if sprs is None or sprs < 70:
+                add(r, "CRITICAL", "sprs_score_critical_or_missing", "SPRS NIST SP 800-171 score is missing" if sprs is None else f"SPRS NIST SP 800-171 score {sprs} is below 70", "DFARS 252.204-7019 / 7020")
+            elif sprs < sprs_min:
+                add(r, "HIGH", "sprs_score_below_threshold", f"SPRS NIST SP 800-171 score {sprs} is below the target threshold of {sprs_min}", "DFARS 252.204-7020 / NIST SP 800-171")
+            if sprs is not None:
+                sprs_vals.append(sprs)
+            if assessed is None:
+                add(r, "HIGH", "sprs_assessment_stale", "SPRS assessment date is missing or unparseable", "DFARS 252.204-7019")
+            elif (today - assessed).days > 1095:
+                add(r, "HIGH", "sprs_assessment_stale", f"SPRS assessment dated {assessed.isoformat()} is {(today - assessed).days} days old (older than 3 years)", "DFARS 252.204-7019")
+            if dibnet == 0:
+                add(r, "MEDIUM", "dibnet_72h_reporting_unverified", "DIBNet 72-hour cyber incident reporting readiness is not verified", "DFARS 252.204-7012(c)")
+
+        # c) DCSA FOCI
+        if fown >= 5.0 and mitig == "none":
+            add(r, "CRITICAL", "foci_unmitigated_foreign_interest", f"Foreign ownership {fown:.1f}% is at or above 5% with no FOCI mitigation instrument", "NISPOM 32 CFR 117.11")
+        if mitig != "none":
+            if review is None:
+                add(r, "HIGH", "foci_annual_review_overdue", f"FOCI mitigation ({mitig}) has no recorded annual review date", "NISPOM 32 CFR 117.11")
+            elif (today - review).days > 365:
+                add(r, "HIGH", "foci_annual_review_overdue", f"FOCI mitigation ({mitig}) last reviewed {review.isoformat()} ({(today - review).days} days ago; annual review overdue)", "NISPOM 32 CFR 117.11")
+
+        ci = cinfo(cid)
+        bc = by_contract.setdefault(cid, {
+            "contract_id": cid or None, **ci, "controls": 0, "export_regimes": [], "handles_cui_cdi": False,
+            "max_foreign_ownership_pct": 0.0, "critical": 0, "high": 0, "medium": 0,
+        })
+        bc["controls"] += 1
+        if regime not in bc["export_regimes"]:
+            bc["export_regimes"].append(regime)
+        bc["handles_cui_cdi"] = bc["handles_cui_cdi"] or cui == 1
+        bc["max_foreign_ownership_pct"] = max(bc["max_foreign_ownership_pct"], round(fown, 2))
+
+        controls.append({
+            "control_id": int(r["id"]),
+            "contract_id": cid or None,
+            **ci,
+            "export_regime": regime,
+            "usml_or_eccn": str(r.get("usml_or_eccn") or ""),
+            "tcp_in_place": tcp,
+            "export_license_id": lic_id,
+            "export_license_expiry": lic_exp.isoformat() if lic_exp else "",
+            "license_days_remaining": lic_days,
+            "unscreened_foreign_access": unscreened,
+            "handles_cui_cdi": cui,
+            "cui_enclave_fedramp_mod": enclave,
+            "sprs_score": sprs,
+            "sprs_assessed": assessed.isoformat() if assessed else "",
+            "dibnet_ready": dibnet,
+            "foreign_ownership_pct": round(fown, 2),
+            "foci_mitigation_type": mitig,
+            "foci_last_review": review.isoformat() if review else "",
+            "notes": str(r.get("notes") or ""),
+        })
+
+    order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2}
+    findings.sort(key=lambda f: (order.get(f["severity"], 9), f["contract_id"] or 0, f["control_id"]))
+    crit = sum(1 for f in findings if f["severity"] == "CRITICAL")
+    high = sum(1 for f in findings if f["severity"] == "HIGH")
+    med = sum(1 for f in findings if f["severity"] == "MEDIUM")
+    for f in findings:
+        bc = by_contract.get(int(f["contract_id"] or 0))
+        if bc is not None:
+            bc[f["severity"].lower()] += 1
+
+    score = round(max(0.0, min(100.0, 100.0 - 20.0 * crit - 10.0 * high - 4.0 * med)), 1)
+    grade = _letter_grade(score)
+    risk = _ef_risk_level(crit, high, med)
+    cui_pct = round(cui_ready / cui_total * 100.0, 1) if cui_total else 100.0
+    tcp_pct = round(export_tcp / export_total * 100.0, 1) if export_total else 100.0
+    avg_sprs = round(sum(sprs_vals) / len(sprs_vals), 1) if sprs_vals else None
+
+    remediation = []
+    for code, (action, clause) in _EXPORT_FOCI_ACTIONS.items():
+        hits = [f for f in findings if f["code"] == code]
+        if hits:
+            remediation.append({
+                "priority": len(remediation) + 1,
+                "code": code,
+                "severity": hits[0]["severity"],
+                "affected_findings": len(hits),
+                "contract_ids": sorted({h["contract_id"] for h in hits if h["contract_id"]}),
+                "action": action,
+                "clause": clause,
+            })
+    remediation.sort(key=lambda x: order.get(x["severity"], 9))
+    for i, x in enumerate(remediation, 1):
+        x["priority"] = i
+
+    contracts_out = []
+    for bc in sorted(by_contract.values(), key=lambda x: (x["contract_id"] or 0)):
+        bc["risk_level"] = _ef_risk_level(bc["critical"], bc["high"], bc["medium"])
+        contracts_out.append(bc)
+
+    return {
+        "generated_at": now_s,
+        "contract_id_filter": cid_filter or None,
+        "license_warn_days": warn_days,
+        "sprs_min_score": sprs_min,
+        "export_foci_score": score,
+        "grade": grade,
+        "ddtc_dcsa_risk_level": risk,
+        "cui_enclave_ready_pct": cui_pct,
+        "tcp_ready_pct": tcp_pct,
+        "average_sprs_score": avg_sprs,
+        "summary": {
+            "controls_audited": len(rows),
+            "contracts_audited": len([k for k in by_contract if k]),
+            "export_controlled_controls": export_total,
+            "cui_controls": cui_total,
+            "export_foci_score": score,
+            "grade": grade,
+            "ddtc_dcsa_risk_level": risk,
+            "cui_enclave_ready_pct": cui_pct,
+            "tcp_ready_pct": tcp_pct,
+            "average_sprs_score": avg_sprs,
+            "findings_total": len(findings),
+            "critical_findings": crit,
+            "high_findings": high,
+            "medium_findings": med,
+        },
+        "by_contract": contracts_out,
+        "controls": controls,
+        "findings": findings[:300],
+        "remediation_plan": remediation,
+        "references": EXPORT_FOCI_REFERENCES,
+    }
+
+
+def render_export_foci_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    avg = "n/a" if rep["average_sprs_score"] is None else f"{rep['average_sprs_score']:.1f}"
+    lines = [
+        f"# Executive ITAR/EAR, DFARS CUI/SPRS & DCSA FOCI Audit Report \u2014 Grade {rep['grade']} ({rep['export_foci_score']}/100)",
+        f"- Generated: {rep['generated_at']}",
+        f"- DDTC / DCSA Risk Level: **{rep['ddtc_dcsa_risk_level']}**",
+        f"- Controls Audited: **{s['controls_audited']}** across **{s['contracts_audited']}** contract(s) | Export-controlled: **{s['export_controlled_controls']}** | CUI/CDI: **{s['cui_controls']}**",
+        f"- TCP Ready: **{rep['tcp_ready_pct']:.1f}%** | CUI Enclave FedRAMP Moderate Ready: **{rep['cui_enclave_ready_pct']:.1f}%** | Average SPRS Score: **{avg}**",
+        f"- Findings: **{s['critical_findings']}** critical | **{s['high_findings']}** high | **{s['medium_findings']}** medium | License warning window: {rep['license_warn_days']} days | SPRS target: {rep['sprs_min_score']}",
+    ]
+    if rep["by_contract"]:
+        lines.extend(["", "## Contract Breakdown", "", "| Contract | Number | Controls | Regimes | CUI | Max Foreign Ownership % | Risk | Crit | High | Med |", "|---|---|---:|---|---|---:|---|---:|---:|---:|"])
+        for b in rep["by_contract"]:
+            lines.append(f"| {b['contract_name']} | {b['contract_no'] or '-'} | {b['controls']} | {', '.join(b['export_regimes'])} | {'Yes' if b['handles_cui_cdi'] else 'No'} | {b['max_foreign_ownership_pct']:.1f}% | {b['risk_level']} | {b['critical']} | {b['high']} | {b['medium']} |")
+    if rep["controls"]:
+        lines.extend(["", "## Export, CUI & FOCI Controls", "", "| Contract | Regime | USML/ECCN | TCP | License Expiry | CUI | FedRAMP Mod | SPRS | DIBNet | Foreign Own % | FOCI Mitigation |", "|---|---|---|---|---|---|---|---:|---|---:|---|"])
+        for c in rep["controls"]:
+            lines.append(
+                f"| {c['contract_name']} | {c['export_regime']} | {c['usml_or_eccn'] or '-'} | {'Yes' if c['tcp_in_place'] else 'No'} | {c['export_license_expiry'] or '-'} | "
+                f"{'Yes' if c['handles_cui_cdi'] else 'No'} | {'Yes' if c['cui_enclave_fedramp_mod'] else 'No'} | {c['sprs_score'] if c['sprs_score'] is not None else '-'} | "
+                f"{'Yes' if c['dibnet_ready'] else 'No'} | {c['foreign_ownership_pct']:.1f}% | {c['foci_mitigation_type']} |"
+            )
+    lines.extend(["", "## Findings"])
+    if rep["findings"]:
+        lines.extend(["", "| Severity | Code | Contract | Detail | Clause |", "|---|---|---|---|---|"])
+        for f in rep["findings"]:
+            lines.append(f"| {f['severity']} | {f['code']} | {f['contract_name']} | {f['detail']} | {f['clause']} |")
+    else:
+        lines.append("No findings. Export control, CUI/SPRS, and FOCI records meet the audited checks.")
+    lines.extend(["", "## Remediation Checklist"])
+    if rep["remediation_plan"]:
+        for r in rep["remediation_plan"]:
+            lines.append(f"- [ ] {r['priority']}. **[{r['severity']}] {r['code']}** ({r['affected_findings']} finding(s), {r['clause']}): {r['action']}")
+    else:
+        lines.append("No remediation required.")
+    lines.extend(["", "## References"])
+    for r in rep["references"]:
+        lines.append(f"- **{r['citation']}** \u2014 {r['title']}: {r['relevance']}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/export-foci-audit")
+def api_contracts_export_foci_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    try:
+        cid = max(0, int(p.get("contract_id") or 0))
+    except Exception:
+        cid = 0
+    try:
+        warn = int(p.get("license_warn_days") if p.get("license_warn_days") not in (None, "") else 90)
+    except Exception:
+        warn = 90
+    try:
+        smin = int(p.get("sprs_min_score") if p.get("sprs_min_score") not in (None, "") else 80)
+    except Exception:
+        smin = 80
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_export_foci_audit(contract_id=cid, license_warn_days=warn, sprs_min_score=smin)
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_export_foci_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-export-foci-audit.md"'},
         )
     return JSONResponse(rep)
 

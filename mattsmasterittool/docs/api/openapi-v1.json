@@ -26912,6 +26912,74 @@
         ]
       }
     },
+    "/api/v1/contracts/export-foci-audit": {
+      "get": {
+        "description": "Audits k_export_foci_controls for missing Technology Control Plans, unscreened foreign national access, expired or soon-expiring export licenses, CUI enclaves without FedRAMP Moderate equivalency, missing/low/stale SPRS scores, unverified DIBNet 72-hour reporting, unmitigated foreign ownership >= 5%, and overdue annual FOCI reviews; returns export/FOCI score, grade, DDTC/DCSA risk level, TCP and CUI enclave readiness and average SPRS score (?contract_id=&license_warn_days=90&sprs_min_score=80&format=md).",
+        "operationId": "getExportFociAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ITAR / EAR export control (TCP), DFARS 252.204-7012 CUI/SPRS & DCSA FOCI compliance auditor (JSON or Markdown)",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
     "/api/v1/contracts/federal-register": {
       "get": {
         "description": "Returns cached and optionally live-refreshed (?refresh=1&term=FAR+DFARS+CMMC) Federal Register proposed rules, final rules, and notices from www.federalregister.gov.",
