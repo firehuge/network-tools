@@ -57,7 +57,7 @@ def test_180p_milestone_auditors_and_rollup(tmp_path, monkeypatch):
     assert r180["finding_count"] >= 4 and r180["score"] < 100
 
     rollup = grc.audit_enterprise_server_posture()
-    assert len(rollup["pillars"]) == 180
+    assert len(rollup["pillars"]) >= 180
     keys = {p["key"] for p in rollup["pillars"]}
     for k in (
         "change_record_journal",

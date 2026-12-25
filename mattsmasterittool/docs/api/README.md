@@ -188,6 +188,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/compliance/cisco-dnac-sync-hygiene-audit` | `compliance:read` | Cisco Catalyst Center / DNAC inventory & sync hygiene auditor (JSON or Markdown) |
 | `GET /api/v1/compliance/cloud-inventory-posture-audit` | `compliance:read` | Cloud inventory CSPM posture runs & finding hygiene auditor (JSON or Markdown) |
 | `GET /api/v1/compliance/cloud-posture` | `compliance:read` | List deterministic multi-cloud posture findings across AWS, Azure, and GCP inventory |
+| `GET /api/v1/compliance/cmdb-eol-resource-saturation-audit` | `compliance:read` | CMDB asset EOL lifecycle & server resource saturation auditor (JSON or Markdown) |
 | `GET /api/v1/compliance/cmdb-sync-integrity-audit` | `compliance:read` | Audit CIS Control 1 / ITIL CMDB Reconciliation Run Reliability, Weekly Freshness & Per-Asset Sync Errors |
 | `GET /api/v1/compliance/cmmc-sprs-readiness-audit` | `compliance:read` | Audit 32 CFR Part 170 CMMC 2.0 SSP Presence, SPRS Conditional Score Floor, 180-Day POA&M Closeout & Executive Affirmation SoD |
 | `GET /api/v1/compliance/config-baseline-drift-audit` | `compliance:read` | Audit NIST CM-2/CM-3 Golden Configuration Baseline Pinning, Unacknowledged Drift & SHA-256 Digest Integrity |
@@ -200,6 +201,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/compliance/container-workload-security-audit` | `compliance:read` | Container runtime workload & finding security auditor (JSON or Markdown) |
 | `GET /api/v1/compliance/contract-clin-mod-cpars-audit` | `compliance:read` | Contract CLIN funding, modification custody & CPARS SLA auditor (JSON or Markdown) |
 | `GET /api/v1/compliance/control-classification-hygiene-audit` | `compliance:read` | Control classification & inheritance governance hygiene auditor (JSON or Markdown) |
+| `GET /api/v1/compliance/core-platform-auth-ticket-audit` | `compliance:read` | Core platform user auth, ticket SLA & audit trail hygiene auditor (JSON or Markdown) |
 | `GET /api/v1/compliance/crosswalk-attestation-currency-audit` | `compliance:read` | Compliance crosswalk attestation & evidence currency auditor (JSON or Markdown) |
 | `GET /api/v1/compliance/crosswalks` | `compliance:read` | List compliance framework crosswalks (SOC 2, ISO 27001, HIPAA, PCI-DSS 4.0) |
 | `GET /api/v1/compliance/crosswalks/{key}` | `compliance:read` | Evaluate one compliance framework crosswalk |
@@ -269,6 +271,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/compliance/mir-version-custody-audit` | `compliance:read` | Major Incident Report (MIR) custody & delivery hygiene auditor (JSON or Markdown) |
 | `GET /api/v1/compliance/monitoring-availability-audit` | `compliance:read` | Audit Watched Critical Services, Alert Routing, Maintenance Windows & Backup RPO Resilience (NIST SI-4/AU-6/CA-7/CP-9, SOC 2 CC7.2/A1.2, ISO 27001) |
 | `GET /api/v1/compliance/monitoring-suppression-hygiene-audit` | `compliance:read` | Server monitoring thresholds, maintenance & suppression hygiene auditor (JSON or Markdown) |
+| `GET /api/v1/compliance/multicloud-account-finops-audit` | `compliance:read` | Multi-cloud account sync, orphan resource & FinOps hygiene auditor (JSON or Markdown) |
 | `GET /api/v1/compliance/multicloud-posture-hygiene-audit` | `compliance:read` | Multi-cloud CSPM posture & finding remediation auditor (JSON or Markdown) |
 | `GET /api/v1/compliance/net-intel-cache-freshness-audit` | `compliance:read` | Network & cloud prefix / RPKI intelligence freshness auditor (JSON or Markdown) |
 | `GET /api/v1/compliance/netbox-sync-hygiene-audit` | `compliance:read` | NetBox DCIM/IPAM source-of-truth sync hygiene auditor (JSON or Markdown) |
@@ -324,10 +327,12 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/compliance/self-backup-resilience-audit` | `compliance:read` | Audit Platform Self-Backup Schedule, Snapshot Retention, Artifact Size & Recent Failure Telemetry (NIST CP-9/CP-9(1), SOC 2 A1.2, ISO 27001 A.8.13) |
 | `GET /api/v1/compliance/server-catalog-provisioning-audit` | `compliance:read` | Audit NIST CM-2 / AC-2 / IA-5 Self-Service Server Provisioning, CA/PQC TLS Security & Access Grant Expiry/SoD |
 | `GET /api/v1/compliance/server-cert-watch-audit` | `compliance:read` | Server TLS certificate watch, expiry window, weak crypto & self-signed auditor (JSON or Markdown) |
+| `GET /api/v1/compliance/server-cve-kev-sla-audit` | `compliance:read` | CISA KEV due-date & open critical CVE patch SLA auditor (JSON or Markdown) |
 | `GET /api/v1/compliance/server-patching-fleet-audit` | `compliance:read` | Server fleet patching job & SLA compliance hygiene auditor (JSON or Markdown) |
 | `GET /api/v1/compliance/server-readiness-bundle` | `compliance:read` | Unified 5-pillar CISO/ISSO server & infrastructure audit readiness bundle (Fleet, PKI/TLS, Containers 800-190, Zero Trust Identity, CP-9 Backups) |
 | `GET /api/v1/compliance/server-service-watch-audit` | `compliance:read` | Critical server service availability, watchlist health & telemetry freshness auditor (JSON or Markdown) |
 | `GET /api/v1/compliance/server-syslog-hygiene-audit` | `compliance:read` | Server syslog ingestion, disabled alert-rule, RFC 5424 critical burst & host attribution auditor (JSON or Markdown) |
+| `GET /api/v1/compliance/server-tls-cert-inventory-audit` | `compliance:read` | Server TLS certificate expiration, key strength & sig-alg auditor (JSON or Markdown) |
 | `GET /api/v1/compliance/service-dependency-spof-audit` | `compliance:read` | Audit Service Dependency Single Points of Failure (SPOF), Circular Recovery Deadlocks & Unbacked Critical Nodes (NIST CP-2/CP-10, ISO 22301) |
 | `GET /api/v1/compliance/service-restarter-sod-audit` | `compliance:read` | Audit Service Restarter Two-Person Separation-of-Duties, Critical-Service Allowlists & Change Ticket Coverage (NIST AC-5/CM-3, SOC 2 CC8.1) |
 | `GET /api/v1/compliance/servicenow-sync-audit` | `compliance:read` | Audit NIST CM-8 / IR-6 / ITIL ServiceNow CMDB & Incident Integration Transport, Auth & Sync Reliability |
@@ -366,6 +371,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/contracts/bcp-coop-resilience-audit` | `compliance:read` | Enterprise & GovCon business continuity, COOP, tabletop exercise & mission-essential function (MEF) resilience auditor (JSON or Markdown) |
 | `GET /api/v1/contracts/burn-runway-forecast` | `compliance:read` | DCAA monthly CLIN burn-rate, funding runway (months) & FAR 52.232-22 Limitation-of-Funds exhaustion forecaster (JSON or Markdown) |
 | `GET /api/v1/contracts/cas-ics-audit` | `compliance:read` | FAR Part 30 Cost Accounting Standards (CAS 401-420), DS-1 Disclosure Statement & FAR 52.216-7 DCAA incurred cost submission (ICS) readiness auditor (JSON or Markdown) |
+| `GET /api/v1/contracts/cjis-irs1075-stateramp-audit` | `compliance:read` | CJIS Security Policy v5.9.5, IRS Publication 1075 (FTI) & StateRAMP / GovRAMP Public-Sector Assurance auditor (JSON or Markdown) |
 | `GET /api/v1/contracts/closeout-claims-audit` | `compliance:read` | FAR 4.804 contract closeout, fee-holdback receivables, release of claims & DCMA quick-closeout auditor (JSON or Markdown) |
 | `GET /api/v1/contracts/cloud-exit-portability-audit` | `compliance:read` | Enterprise & Federal Cloud Exit-Strategy, DORA Article 28/30 ICT Portability, Vendor Lock-In & Egress Cost-Shock auditor (JSON or Markdown) |
 | `GET /api/v1/contracts/cmmc-sprs-cui-enclave-audit` | `compliance:read` | CMMC SPRS Score, Annual Affirmation, CUI Enclave Certification & Conditional POA&M auditor (JSON or Markdown) |

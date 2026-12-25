@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 12.1.0-beta.1 (2026-12-25) — Double-Bot Sweep (285 Combined Posture Domains & Pillars + CJIS/IRS-1075/StateRAMP)
+
+### Highlights (285 Combined Posture Domains & Pillars — 100 Network + 185 Server)
+- **185-Pillar Enterprise Server Posture Milestone (`v1200-server-posture-185p-milestone`, Pillars 181–185):**
+  - Expanded core server telemetry, TLS certificate inventory, CVE KEV SLA, CMDB EOL & cloud cost/account hygiene posture checks (`app/p4/grc.py`).
+- **CJIS v5.9.5, IRS Publication 1075 (FTI) & StateRAMP / GovRAMP Auditor (`v1180-cjis-irs1075-stateramp-audit`):**
+  - Added public-sector assurance auditor (`GET /api/v1/contracts/cjis-irs1075-stateramp-audit` + `?format=md`), backed by `k_cjis_irs1075_stateramp_enclaves` and demo seed data.
+
 ## 12.0.0-beta.1 (2026-12-25) — Ed25519-Signed Milestone Release (280 Combined Posture Domains & Pillars)
 
 ### Highlights (280 Combined Posture Domains & Pillars — 100 Network + 180 Server)

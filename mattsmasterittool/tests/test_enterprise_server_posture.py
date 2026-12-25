@@ -202,6 +202,11 @@ def test_enterprise_server_posture_aggregates_all_12_pillars_and_markdown(monkey
         "rfp_shred_review_custody",
         "ipam_switchport_hygiene",
         "circuit_entitlement_vendor_case",
+        "server_tls_cert_inventory",
+        "server_cve_kev_sla",
+        "cmdb_eol_resource_saturation",
+        "multicloud_account_finops",
+        "core_platform_auth_ticket",
         } == keys
 
         md = grc._enterprise_server_posture_markdown(rep)

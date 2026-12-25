@@ -549,6 +549,7 @@ def migrate():
         c.executescript(FEDRAMP_CONMON_SCHEMA)
         c.executescript(CMMC_SPRS_SCHEMA)
         c.executescript(ISO27001_SOC2_ISMS_SCHEMA)
+        c.executescript(CJIS_IRS_SR_SCHEMA)
         c.execute("CREATE TABLE IF NOT EXISTS fin_customer_contracts(id INTEGER PRIMARY KEY, org_id INTEGER, opp_id INTEGER, name TEXT, kind TEXT, start TEXT, end_date TEXT, value REAL, status TEXT DEFAULT 'Active', notes TEXT, created TEXT)")
         have = {r[1] for r in c.execute("PRAGMA table_info(fin_customer_contracts)").fetchall()}
         for col, decl in K_COLS:
@@ -20944,5 +20945,395 @@ def api_contracts_iso27001_soc2_isms_audit(request: Request):
             render_iso27001_soc2_isms_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-iso27001-soc2-isms-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+CJIS_IRS_SR_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_cjis_irs1075_stateramp_enclaves (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER,
+    contract_id INTEGER,
+    enclave_code TEXT NOT NULL,
+    enclave_name TEXT NOT NULL,
+    jurisdiction_tier TEXT NOT NULL DEFAULT 'state_justice',
+    regime_scope TEXT NOT NULL DEFAULT 'cjis',
+    cjis_security_addendum_signed INTEGER NOT NULL DEFAULT 1,
+    cjis_fingerprint_cleared_pct REAL NOT NULL DEFAULT 100.0,
+    cjis_last_triennial_audit_date TEXT,
+    cjis_next_audit_due TEXT,
+    cjis_fips_140_encrypted INTEGER NOT NULL DEFAULT 1,
+    irs1075_handles_fti INTEGER NOT NULL DEFAULT 0,
+    irs1075_ssr_submitted_date TEXT,
+    irs1075_cap_open_findings INTEGER NOT NULL DEFAULT 0,
+    irs1075_cap_overdue_findings INTEGER NOT NULL DEFAULT 0,
+    irs1075_us_only_personnel INTEGER NOT NULL DEFAULT 1,
+    stateramp_impact_level TEXT NOT NULL DEFAULT 'n/a',
+    stateramp_status TEXT NOT NULL DEFAULT 'n/a',
+    stateramp_last_conmon_date TEXT,
+    stateramp_pmo_score INTEGER NOT NULL DEFAULT 100,
+    incident_sla_hours INTEGER NOT NULL DEFAULT 24,
+    enclave_owner TEXT,
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+"""
+
+
+CJIS_IRS_SR_REGIMES = ("cjis", "irs1075", "stateramp", "cjis_irs1075", "full_sled")
+
+
+CJIS_IRS_SR_TIERS = ("state_justice", "state_revenue_fti", "sled_cloud_govramp", "multi_regime")
+
+
+CJIS_IRS_SR_STATUSES = ("pass", "warn", "fail")
+
+
+CJIS_IRS_SR_CJIS_SCOPES = ("cjis", "cjis_irs1075", "full_sled")
+
+
+CJIS_IRS_SR_IRS_SCOPES = ("irs1075", "cjis_irs1075", "full_sled")
+
+
+CJIS_IRS_SR_SR_SCOPES = ("stateramp", "full_sled")
+
+
+CJIS_IRS_SR_CROSSWALK_IDS = [
+    "FBI CJIS Security Policy v5.9.5",
+    "IRS Publication 1075 (FTI)",
+    "StateRAMP / GovRAMP",
+    "NIST SP 800-53 Rev 5",
+    "FIPS 140-3",
+]
+
+
+CJIS_IRS_SR_FAIL_PENALTY = 25
+
+
+CJIS_IRS_SR_WARN_PENALTY = 8
+
+
+CJIS_IRS_SR_AUDIT_WARN_DAYS = 60
+
+
+CJIS_IRS_SR_SSR_FAIL_DAYS = 365
+
+
+CJIS_IRS_SR_SSR_WARN_DAYS = 300
+
+
+CJIS_IRS_SR_CONMON_FAIL_DAYS = 35
+
+
+CJIS_IRS_SR_CONMON_WARN_DAYS = 25
+
+
+CJIS_IRS_SR_PMO_FAIL = 70
+
+
+CJIS_IRS_SR_PMO_WARN = 85
+
+
+CJIS_IRS_SR_INCIDENT_SLA_HOURS = 24
+
+
+def ensure_cjis_irs1075_stateramp_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(CJIS_IRS_SR_SCHEMA)
+    except Exception:
+        pass
+
+
+def _cjis_irs_sr_float(v, default: float = 0.0) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def _cjis_irs_sr_age(raw, today):
+    d = _vt_date(raw)
+    if d is None:
+        return None
+    return max(0, (today - d).days)
+
+
+def _cjis_irs_sr_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def build_cjis_irs1075_stateramp_audit(regime_scope: str = "", jurisdiction_tier: str = "", status: str = "",
+                                       fti_only=None, conmon_overdue_only=None, contract_id: int = 0) -> dict:
+    """Audit public-sector enclaves against CJIS Security Policy v5.9.5, IRS Publication 1075 FTI safeguards and StateRAMP / GovRAMP assurance."""
+    ensure_cjis_irs1075_stateramp_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    regime_filter = str(regime_scope or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if regime_filter not in CJIS_IRS_SR_REGIMES:
+        regime_filter = ""
+    tier_filter = str(jurisdiction_tier or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if tier_filter not in CJIS_IRS_SR_TIERS:
+        tier_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in CJIS_IRS_SR_STATUSES:
+        status_filter = ""
+    fti_filter = _vt_bool_filter(fti_only) == 1
+    conmon_filter = _vt_bool_filter(conmon_overdue_only) == 1
+    cid_filter = max(0, _ci_int(contract_id, 0))
+
+    rows = _safe_rows(
+        "SELECT id, org_id, contract_id, enclave_code, enclave_name, jurisdiction_tier, regime_scope, "
+        "cjis_security_addendum_signed, cjis_fingerprint_cleared_pct, cjis_last_triennial_audit_date, cjis_next_audit_due, "
+        "cjis_fips_140_encrypted, irs1075_handles_fti, irs1075_ssr_submitted_date, irs1075_cap_open_findings, "
+        "irs1075_cap_overdue_findings, irs1075_us_only_personnel, stateramp_impact_level, stateramp_status, "
+        "stateramp_last_conmon_date, stateramp_pmo_score, incident_sla_hours, enclave_owner, notes, created_at, updated_at "
+        "FROM k_cjis_irs1075_stateramp_enclaves ORDER BY enclave_code, id"
+    )
+
+    enclaves: list[dict] = []
+    for r in rows:
+        eid = int(r["id"])
+        raw_cid = r.get("contract_id")
+        cid = _ci_int(raw_cid, 0) if raw_cid is not None else 0
+        code = str(r.get("enclave_code") or "").strip()
+        name = str(r.get("enclave_name") or "").strip()
+        tier = str(r.get("jurisdiction_tier") or "").strip().lower()
+        regime = str(r.get("regime_scope") or "").strip().lower()
+        handles_fti = 1 if _bcp_flag(r.get("irs1075_handles_fti"), 0) else 0
+        cjis_in = regime in CJIS_IRS_SR_CJIS_SCOPES
+        irs_in = handles_fti == 1 or regime in CJIS_IRS_SR_IRS_SCOPES
+        sr_in = regime in CJIS_IRS_SR_SR_SCOPES
+        label = f"{code} {name}".strip()
+        found: list[dict] = []
+
+        def add(severity, fcode, regime_id, detail):
+            found.append({"severity": severity, "code": fcode, "regime": regime_id, "detail": detail})
+
+        addendum = 1 if _bcp_flag(r.get("cjis_security_addendum_signed"), 1) else 0
+        fp_pct = round(_cjis_irs_sr_float(r.get("cjis_fingerprint_cleared_pct"), 100.0), 2)
+        fips = 1 if _bcp_flag(r.get("cjis_fips_140_encrypted"), 1) else 0
+        next_raw = str(r.get("cjis_next_audit_due") or "").strip()
+        next_date = _vt_date(next_raw)
+        days_to_audit = (next_date - today).days if next_date is not None else None
+        if cjis_in:
+            if addendum == 0:
+                add("fail", "cjis_security_addendum_unsigned", "cjis", f"{label}: CJIS Security Addendum is not signed")
+            if fp_pct < 100.0:
+                add("fail", "cjis_fingerprint_clearance_gap", "cjis", f"{label}: fingerprint-based background clearance is {fp_pct}% of personnel with CJI access, below 100%")
+            if fips == 0:
+                add("fail", "cjis_fips_140_encryption_gap", "cjis", f"{label}: CJI is not protected with FIPS 140 validated encryption")
+            if next_date is None:
+                add("fail", "cjis_triennial_audit_overdue", "cjis", f"{label}: next CJIS triennial audit due date is missing or invalid")
+            elif days_to_audit < 0:
+                add("fail", "cjis_triennial_audit_overdue", "cjis", f"{label}: CJIS triennial audit was due on {next_date.isoformat()}, {abs(days_to_audit)} day(s) ago")
+            elif days_to_audit <= CJIS_IRS_SR_AUDIT_WARN_DAYS:
+                add("warn", "cjis_triennial_audit_due_soon", "cjis", f"{label}: CJIS triennial audit is due in {days_to_audit} day(s), within 60 days")
+
+        ssr_raw = str(r.get("irs1075_ssr_submitted_date") or "").strip()
+        days_since_ssr = _cjis_irs_sr_age(ssr_raw, today)
+        cap_open = max(0, _ci_int(r.get("irs1075_cap_open_findings"), 0))
+        cap_overdue = max(0, _ci_int(r.get("irs1075_cap_overdue_findings"), 0))
+        us_only = 1 if _bcp_flag(r.get("irs1075_us_only_personnel"), 1) else 0
+        if irs_in:
+            if days_since_ssr is None:
+                add("fail", "irs1075_ssr_overdue", "irs1075", f"{label}: annual Safeguard Security Report submission date is missing or invalid")
+            elif days_since_ssr > CJIS_IRS_SR_SSR_FAIL_DAYS:
+                add("fail", "irs1075_ssr_overdue", "irs1075", f"{label}: annual Safeguard Security Report was submitted {days_since_ssr} days ago, more than 365 days")
+            elif days_since_ssr > CJIS_IRS_SR_SSR_WARN_DAYS:
+                add("warn", "irs1075_ssr_due_soon", "irs1075", f"{label}: annual Safeguard Security Report was submitted {days_since_ssr} days ago, more than 300 days")
+            if cap_overdue > 0:
+                add("fail", "irs1075_cap_overdue_findings", "irs1075", f"{label}: {cap_overdue} Corrective Action Plan finding(s) are overdue")
+            elif cap_open > 0:
+                add("warn", "irs1075_cap_open_findings", "irs1075", f"{label}: {cap_open} Corrective Action Plan finding(s) are open, none overdue")
+            if us_only == 0:
+                add("fail", "irs1075_non_us_personnel_access", "irs1075", f"{label}: FTI access is not restricted to personnel located in the United States")
+
+        sr_status = str(r.get("stateramp_status") or "").strip().lower()
+        conmon_raw = str(r.get("stateramp_last_conmon_date") or "").strip()
+        days_since_conmon = _cjis_irs_sr_age(conmon_raw, today)
+        pmo = _ci_int(r.get("stateramp_pmo_score"), 0)
+        conmon_overdue = sr_in and (days_since_conmon is None or days_since_conmon > CJIS_IRS_SR_CONMON_FAIL_DAYS)
+        if sr_in:
+            if sr_status == "expired":
+                add("fail", "stateramp_status_expired", "stateramp", f"{label}: StateRAMP / GovRAMP status is expired")
+            elif sr_status in ("in_process", "provisional"):
+                add("warn", "stateramp_status_pending", "stateramp", f"{label}: StateRAMP / GovRAMP status is {sr_status}, not yet authorized or ready")
+            if days_since_conmon is None:
+                add("fail", "stateramp_conmon_overdue", "stateramp", f"{label}: monthly continuous monitoring report date is missing or invalid")
+            elif days_since_conmon > CJIS_IRS_SR_CONMON_FAIL_DAYS:
+                add("fail", "stateramp_conmon_overdue", "stateramp", f"{label}: last monthly continuous monitoring report is {days_since_conmon} days old, more than 35 days")
+            elif days_since_conmon > CJIS_IRS_SR_CONMON_WARN_DAYS:
+                add("warn", "stateramp_conmon_due_soon", "stateramp", f"{label}: last monthly continuous monitoring report is {days_since_conmon} days old, more than 25 days")
+            if pmo < CJIS_IRS_SR_PMO_FAIL:
+                add("fail", "stateramp_pmo_score_low", "stateramp", f"{label}: StateRAMP / GovRAMP PMO score {pmo} is below 70")
+            elif pmo < CJIS_IRS_SR_PMO_WARN:
+                add("warn", "stateramp_pmo_score_watch", "stateramp", f"{label}: StateRAMP / GovRAMP PMO score {pmo} is below 85")
+
+        sla = _ci_int(r.get("incident_sla_hours"), 24)
+        if sla > CJIS_IRS_SR_INCIDENT_SLA_HOURS:
+            add("fail", "incident_reporting_sla_breach", "incident", f"{label}: incident reporting SLA is {sla} hours, above the 24-hour unauthorized disclosure reporting expectation")
+
+        fails = sum(1 for f in found if f["severity"] == "fail")
+        warns = sum(1 for f in found if f["severity"] == "warn")
+        score = max(0, 100 - CJIS_IRS_SR_FAIL_PENALTY * fails - CJIS_IRS_SR_WARN_PENALTY * warns)
+        computed = "fail" if fails else ("warn" if warns else "pass")
+
+        enclaves.append({
+            "enclave_id": eid, "org_id": r.get("org_id"), "contract_id": cid or None,
+            "enclave_code": code, "enclave_name": name,
+            "jurisdiction_tier": tier, "regime_scope": regime,
+            "cjis_in_scope": cjis_in, "irs1075_in_scope": irs_in, "stateramp_in_scope": sr_in,
+            "cjis_security_addendum_signed": addendum,
+            "cjis_fingerprint_cleared_pct": fp_pct,
+            "cjis_last_triennial_audit_date": str(r.get("cjis_last_triennial_audit_date") or "").strip() or None,
+            "cjis_next_audit_due": next_raw or None,
+            "days_to_cjis_audit": days_to_audit,
+            "cjis_fips_140_encrypted": fips,
+            "irs1075_handles_fti": handles_fti,
+            "irs1075_ssr_submitted_date": ssr_raw or None,
+            "days_since_ssr": days_since_ssr,
+            "irs1075_cap_open_findings": cap_open,
+            "irs1075_cap_overdue_findings": cap_overdue,
+            "irs1075_us_only_personnel": us_only,
+            "stateramp_impact_level": str(r.get("stateramp_impact_level") or "").strip().lower() or None,
+            "stateramp_status": sr_status or None,
+            "stateramp_last_conmon_date": conmon_raw or None,
+            "days_since_conmon": days_since_conmon,
+            "conmon_overdue": bool(conmon_overdue),
+            "stateramp_pmo_score": pmo,
+            "incident_sla_hours": sla,
+            "sla_breach": bool(sla > CJIS_IRS_SR_INCIDENT_SLA_HOURS),
+            "enclave_owner": str(r.get("enclave_owner") or "").strip(),
+            "notes": str(r.get("notes") or ""),
+            "updated_at": str(r.get("updated_at") or "") or None,
+            "fail_findings": fails, "warn_findings": warns,
+            "score": score, "status": computed,
+            "findings": found,
+        })
+
+    if cid_filter > 0:
+        enclaves = [x for x in enclaves if _ci_int(x.get("contract_id"), 0) == cid_filter]
+    if regime_filter:
+        enclaves = [x for x in enclaves if x["regime_scope"] == regime_filter]
+    if tier_filter:
+        enclaves = [x for x in enclaves if x["jurisdiction_tier"] == tier_filter]
+    if status_filter:
+        enclaves = [x for x in enclaves if x["status"] == status_filter]
+    if fti_filter:
+        enclaves = [x for x in enclaves if x["irs1075_handles_fti"] == 1]
+    if conmon_filter:
+        enclaves = [x for x in enclaves if x["conmon_overdue"]]
+
+    n = len(enclaves)
+    breakdown = {k: sum(1 for x in enclaves if x["regime_scope"] == k) for k in CJIS_IRS_SR_REGIMES}
+    other = sum(1 for x in enclaves if x["regime_scope"] not in CJIS_IRS_SR_REGIMES)
+    if other:
+        breakdown["other"] = other
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "regime_scope": regime_filter or None,
+            "jurisdiction_tier": tier_filter or None,
+            "status": status_filter or None,
+            "fti_only": fti_filter,
+            "conmon_overdue_only": conmon_filter,
+            "contract_id": cid_filter or None,
+        },
+        "summary": {
+            "total_enclaves": n,
+            "pass_count": sum(1 for x in enclaves if x["status"] == "pass"),
+            "warn_count": sum(1 for x in enclaves if x["status"] == "warn"),
+            "fail_count": sum(1 for x in enclaves if x["status"] == "fail"),
+            "avg_score": round(sum(x["score"] for x in enclaves) / n, 1) if n else 100.0,
+            "fti_enclave_count": sum(1 for x in enclaves if x["irs1075_handles_fti"] == 1),
+            "unsigned_cjis_addendum_count": sum(1 for x in enclaves if x["cjis_in_scope"] and x["cjis_security_addendum_signed"] == 0),
+            "overdue_cap_total": sum(x["irs1075_cap_overdue_findings"] for x in enclaves),
+            "conmon_overdue_count": sum(1 for x in enclaves if x["conmon_overdue"]),
+            "sla_breach_count": sum(1 for x in enclaves if x["sla_breach"]),
+            "regime_breakdown": breakdown,
+        },
+        "enclaves": enclaves,
+        "crosswalk_ids": list(CJIS_IRS_SR_CROSSWALK_IDS),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "score starts at 100, subtracts 25 per fail finding and 8 per warn finding, floored at 0",
+            "status is fail when any fail finding exists, warn when only warn findings exist, else pass",
+            "CJIS checks apply when regime_scope is cjis, cjis_irs1075 or full_sled",
+            "IRS Publication 1075 checks apply when irs1075_handles_fti is 1 or regime_scope is irs1075, cjis_irs1075 or full_sled",
+            "StateRAMP / GovRAMP checks apply when regime_scope is stateramp or full_sled",
+            "incident reporting SLA above 24 hours is a fail for every enclave",
+        ],
+    }
+
+
+def render_cjis_irs1075_stateramp_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _cjis_irs_sr_md
+    lines = [
+        "# Executive CJIS, IRS Publication 1075 & StateRAMP / GovRAMP Assurance Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Enclaves in scope: {s['total_enclaves']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Average score: {s['avg_score']} / 100",
+        f"- FTI enclaves: {s['fti_enclave_count']}",
+        f"- Unsigned CJIS Security Addenda: {s['unsigned_cjis_addendum_count']}",
+        f"- Overdue IRS 1075 CAP findings: {s['overdue_cap_total']}",
+        f"- Overdue monthly ConMon reports: {s['conmon_overdue_count']}",
+        f"- Incident reporting SLA breaches: {s['sla_breach_count']}",
+        "- Regime breakdown: " + ", ".join(f"{k} {v}" for k, v in s["regime_breakdown"].items()),
+        "",
+        "## Enclaves",
+        "",
+        "| Enclave | Name | Regime | Tier | Score | Status | Days since SSR | Days since ConMon | Days to CJIS audit |",
+        "|---|---|---|---|---|---|---|---|---|",
+    ]
+    for x in rep["enclaves"]:
+        lines.append(
+            f"| {md(x['enclave_code'])} | {md(x['enclave_name'])} | {md(x['regime_scope'])} | {md(x['jurisdiction_tier'])} | "
+            f"{x['score']} | {x['status']} | {md(x['days_since_ssr']) if x['days_since_ssr'] is not None else '-'} | "
+            f"{md(x['days_since_conmon']) if x['days_since_conmon'] is not None else '-'} | "
+            f"{md(x['days_to_cjis_audit']) if x['days_to_cjis_audit'] is not None else '-'} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["enclaves"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['enclave_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/cjis-irs1075-stateramp-audit")
+def api_contracts_cjis_irs1075_stateramp_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    raw_cid = p.get("contract_id")
+    try:
+        cid = int(raw_cid) if raw_cid not in (None, "") else 0
+    except (TypeError, ValueError):
+        cid = 0
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_cjis_irs1075_stateramp_audit(
+        regime_scope=p.get("regime_scope") or "", jurisdiction_tier=p.get("jurisdiction_tier") or "",
+        status=p.get("status") or "", fti_only=p.get("fti_only"), conmon_overdue_only=p.get("conmon_overdue_only"),
+        contract_id=cid,
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_cjis_irs1075_stateramp_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-cjis-irs1075-stateramp-audit.md"'},
         )
     return JSONResponse(rep)

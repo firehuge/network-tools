@@ -2600,6 +2600,11 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("rfp_shred_review_custody", "RFP Shred, Color-Team Review & Submission Receipt Custody", "FAR 15.208 / Shipley Color Teams / Proposal Custody", "/api/v1/compliance/rfp-shred-review-custody-audit", lambda: _rfpshred.audit_rfp_shred_review_custody()),
         ("ipam_switchport_hygiene", "IPAM Subnet Allocation & Switch-Port Hygiene", "DISA L2 Switch STIG / CIS Control 1 / IPAM", "/api/v1/compliance/ipam-switchport-hygiene-audit", lambda: audit_ipam_switchport_hygiene()),
         ("circuit_entitlement_vendor_case", "Telecom Circuit, Entitlement & Automation Run Hygiene", "NIST SA-22 / ITIL Supplier & Capacity Management", "/api/v1/compliance/circuit-entitlement-vendor-case-audit", lambda: audit_circuit_entitlement_vendor_case()),
+        ("server_tls_cert_inventory", "Server TLS Certificate Expiration, Key Strength & Sig-Alg", "NIST SP 800-52r2 / FIPS 140-3 / ACME Lifecycle", "/api/v1/compliance/server-tls-cert-inventory-audit", lambda: audit_server_tls_cert_inventory()),
+        ("server_cve_kev_sla", "CISA KEV Due-Date & Open Critical CVE Patch SLA", "CISA BOD 22-01 / FedRAMP RA-5 / NIST SI-2", "/api/v1/compliance/server-cve-kev-sla-audit", lambda: audit_server_cve_kev_sla()),
+        ("cmdb_eol_resource_saturation", "CMDB Asset EOL Lifecycle & Server Resource Saturation", "NIST CM-8 / SA-22 / CIS Control 1", "/api/v1/compliance/cmdb-eol-resource-saturation-audit", lambda: audit_cmdb_eol_resource_saturation()),
+        ("multicloud_account_finops", "Multi-Cloud Account Sync, Orphan Resource & FinOps Hygiene", "FinOps FOCUS / CIS Cloud Foundations / NIST CM-8", "/api/v1/compliance/multicloud-account-finops-audit", lambda: audit_multicloud_account_finops()),
+        ("core_platform_auth_ticket", "Core Platform User Auth, Ticket SLA & Audit Trail Hygiene", "NIST IA-5 / AU-3 / ITIL Incident SLA", "/api/v1/compliance/core-platform-auth-ticket-audit", lambda: audit_core_platform_auth_ticket()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -4756,4 +4761,486 @@ def api_circuit_entitlement_vendor_case_audit(request: Request, format: str = "j
     res = audit_circuit_entitlement_vendor_case()
     if format.lower() in ("md", "markdown"):
         return PlainTextResponse(_render_circuit_entitlement_vendor_case_md(res), media_type="text/markdown")
+    return JSONResponse(res)
+
+
+# ── Pillar 181: Server TLS Certificate Expiration, Key Strength & Sig-Alg ───
+def audit_server_tls_cert_inventory() -> dict:
+    from ..db import q as _q
+    from datetime import datetime, timezone, timedelta
+
+    now_dt = datetime.now(timezone.utc)
+    today = now_dt.strftime("%Y-%m-%d")
+    warn_30d = (now_dt + timedelta(days=30)).strftime("%Y-%m-%d")
+    findings = []
+
+    try:
+        certs = _q("SELECT id, name, host, key_type, key_size, sig_alg, not_after, auto_renew FROM certs")
+    except Exception:
+        certs = []
+
+    expired = [c for c in certs if str(c.get("not_after") or "").strip() and str(c.get("not_after"))[:10] < today]
+    expiring_soon = [
+        c for c in certs
+        if str(c.get("not_after") or "").strip()
+        and today <= str(c.get("not_after"))[:10] <= warn_30d
+        and not int(c.get("auto_renew") or 0)
+    ]
+    weak_keys = [
+        c for c in certs
+        if (str(c.get("key_type") or "").strip().upper() == "RSA" and int(c.get("key_size") or 0) < 2048)
+        or "sha1" in str(c.get("sig_alg") or "").lower()
+        or "md5" in str(c.get("sig_alg") or "").lower()
+    ]
+
+    if expired:
+        findings.append({
+            "id": "CERT-001", "severity": "critical",
+            "title": f"{len(expired)} managed TLS certificates are already expired",
+            "detail": f"Certs: {', '.join(str(c.get('name') or c.get('host') or c.get('id')) for c in expired[:5])}",
+            "recommendation": "Renew and redeploy expired TLS certificates immediately via ACR/ACME.",
+        })
+    if weak_keys:
+        findings.append({
+            "id": "CERT-002", "severity": "high",
+            "title": f"{len(weak_keys)} TLS certificates use weak RSA (<2048-bit) keys or SHA-1/MD5 signatures",
+            "detail": f"Certs: {', '.join(str(c.get('name') or c.get('host') or c.get('id')) for c in weak_keys[:5])}",
+            "recommendation": "Re-issue certificates with RSA >=2048 or ECDSA P-256/P-384 and SHA-256+ per NIST SP 800-52r2.",
+        })
+    if expiring_soon:
+        findings.append({
+            "id": "CERT-003", "severity": "medium",
+            "title": f"{len(expiring_soon)} TLS certificates expire within 30 days without auto_renew enabled",
+            "detail": f"Certs: {', '.join(str(c.get('name') or c.get('host') or c.get('id')) for c in expiring_soon[:5])}",
+            "recommendation": "Enable automated certificate renewal (auto_renew=1) before expiration causes outages.",
+        })
+
+    pen = sum({"critical": 25, "high": 15, "medium": 8, "low": 4}.get(f["severity"], 0) for f in findings)
+    score = max(0, 100 - pen)
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    return {
+        "pillar": "server_tls_cert_inventory",
+        "title": "Server TLS Certificate Expiration, Key Strength & Sig-Alg",
+        "framework": "NIST SP 800-52r2 / FIPS 140-3 / ACME Lifecycle",
+        "score": score, "grade": grade,
+        "summary": {
+            "certs_total": len(certs),
+            "expired_certs": len(expired),
+            "weak_crypto_certs": len(weak_keys),
+            "expiring_30d_manual": len(expiring_soon),
+        },
+        "findings": findings,
+        "finding_count": len(findings),
+    }
+
+
+def _render_server_tls_cert_inventory_md(res: dict) -> str:
+    lines = [f"# {res['title']}", f"- **Score:** {res['score']}/100 (Grade {res['grade']})", f"- **Framework:** {res['framework']}", "", "## Summary"]
+    for k, v in res.get("summary", {}).items():
+        lines.append(f"- **{k}:** {v}")
+    lines += ["", "## Findings"]
+    if not res["findings"]:
+        lines.append("- None. Managed server TLS certificate inventory is clean.")
+    for f in res["findings"]:
+        lines.append(f"- **[{f['severity'].upper()}] {f['id']}** — {f['title']}: {f['detail']} *(Action: {f['recommendation']})*")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/compliance/server-tls-cert-inventory-audit")
+def api_server_tls_cert_inventory_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    res = audit_server_tls_cert_inventory()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_server_tls_cert_inventory_md(res), media_type="text/markdown")
+    return JSONResponse(res)
+
+
+# ── Pillar 182: CISA KEV Due-Date & Open Critical CVE Patch SLA ─────────────
+def audit_server_cve_kev_sla() -> dict:
+    from ..db import q as _q
+    from datetime import datetime, timezone
+
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    findings = []
+
+    try:
+        rows = _q(
+            "SELECT ac.asset_id, ac.cve_id, ac.status, c.cvss, c.severity, c.kev, c.kev_due "
+            "FROM asset_cves ac LEFT JOIN cves c ON c.cve_id = ac.cve_id"
+        )
+    except Exception:
+        rows = []
+
+    open_rows = [r for r in rows if str(r.get("status") or "Open").strip().lower() not in ("patched", "mitigated", "closed", "resolved")]
+    overdue_kev = [
+        r for r in open_rows
+        if int(r.get("kev") or 0) == 1
+        and str(r.get("kev_due") or "").strip() and str(r.get("kev_due"))[:10] < today
+    ]
+    open_crit = [
+        r for r in open_rows
+        if float(r.get("cvss") or 0) >= 9.0 or str(r.get("severity") or "").strip().lower() == "critical"
+    ]
+    open_high = [
+        r for r in open_rows
+        if 7.0 <= float(r.get("cvss") or 0) < 9.0 or str(r.get("severity") or "").strip().lower() == "high"
+    ]
+
+    if overdue_kev:
+        findings.append({
+            "id": "KEV-001", "severity": "critical",
+            "title": f"{len(overdue_kev)} open CISA KEV vulnerabilities are past their BOD 22-01 due date",
+            "detail": f"CVEs: {', '.join(sorted({str(r.get('cve_id')) for r in overdue_kev})[:5])}",
+            "recommendation": "Remediate overdue CISA KEV findings immediately per CISA BOD 22-01.",
+        })
+    if open_crit:
+        findings.append({
+            "id": "KEV-002", "severity": "high",
+            "title": f"{len(open_crit)} open Critical (CVSS >= 9.0) asset CVE exposures remain unpatched",
+            "detail": f"CVEs: {', '.join(sorted({str(r.get('cve_id')) for r in open_crit})[:5])}",
+            "recommendation": "Prioritize emergency patch windows for all Critical CVEs within 15 days.",
+        })
+    if open_high:
+        findings.append({
+            "id": "KEV-003", "severity": "medium",
+            "title": f"{len(open_high)} open High (CVSS 7.0-8.9) asset CVE exposures require scheduled patching",
+            "detail": f"CVEs: {', '.join(sorted({str(r.get('cve_id')) for r in open_high})[:5])}",
+            "recommendation": "Track High CVEs to remediation within 30-day FedRAMP/NIST RA-5 SLA.",
+        })
+
+    pen = sum({"critical": 25, "high": 15, "medium": 8, "low": 4}.get(f["severity"], 0) for f in findings)
+    score = max(0, 100 - pen)
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    return {
+        "pillar": "server_cve_kev_sla",
+        "title": "CISA KEV Due-Date & Open Critical CVE Patch SLA",
+        "framework": "CISA BOD 22-01 / FedRAMP RA-5 / NIST SI-2",
+        "score": score, "grade": grade,
+        "summary": {
+            "open_asset_cves": len(open_rows),
+            "overdue_kev": len(overdue_kev),
+            "open_critical_cves": len(open_crit),
+            "open_high_cves": len(open_high),
+        },
+        "findings": findings,
+        "finding_count": len(findings),
+    }
+
+
+def _render_server_cve_kev_sla_md(res: dict) -> str:
+    lines = [f"# {res['title']}", f"- **Score:** {res['score']}/100 (Grade {res['grade']})", f"- **Framework:** {res['framework']}", "", "## Summary"]
+    for k, v in res.get("summary", {}).items():
+        lines.append(f"- **{k}:** {v}")
+    lines += ["", "## Findings"]
+    if not res["findings"]:
+        lines.append("- None. CISA KEV and Critical/High CVE patch SLAs are clean.")
+    for f in res["findings"]:
+        lines.append(f"- **[{f['severity'].upper()}] {f['id']}** — {f['title']}: {f['detail']} *(Action: {f['recommendation']})*")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/compliance/server-cve-kev-sla-audit")
+def api_server_cve_kev_sla_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    res = audit_server_cve_kev_sla()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_server_cve_kev_sla_md(res), media_type="text/markdown")
+    return JSONResponse(res)
+
+
+# ── Pillar 183: CMDB Asset EOL Lifecycle & Server Resource Saturation ───────
+def audit_cmdb_eol_resource_saturation() -> dict:
+    from ..db import q as _q
+    from datetime import datetime, timezone
+
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    findings = []
+
+    try:
+        assets = _q("SELECT id, name, owner_group, eol_date, snmp_community, cpu, mem, disk FROM assets")
+    except Exception:
+        assets = []
+
+    eol_assets = [a for a in assets if str(a.get("eol_date") or "").strip() and str(a.get("eol_date"))[:10] < today]
+    default_snmp = [
+        a for a in assets
+        if str(a.get("snmp_community") or "").strip().lower() in ("public", "private")
+    ]
+    saturated = [
+        a for a in assets
+        if float(a.get("cpu") or 0) >= 90.0 or float(a.get("mem") or 0) >= 90.0 or float(a.get("disk") or 0) >= 90.0
+    ]
+    unowned = [a for a in assets if not str(a.get("owner_group") or "").strip()]
+
+    if default_snmp:
+        findings.append({
+            "id": "CMDB-001", "severity": "critical",
+            "title": f"{len(default_snmp)} CMDB assets use default SNMP community strings ('public'/'private')",
+            "detail": f"Assets: {', '.join(str(a.get('name') or a.get('id')) for a in default_snmp[:5])}",
+            "recommendation": "Migrate to SNMPv3 authPriv with unique per-device credentials immediately.",
+        })
+    if eol_assets:
+        findings.append({
+            "id": "CMDB-002", "severity": "high",
+            "title": f"{len(eol_assets)} active CMDB assets are past vendor End-of-Life (eol_date)",
+            "detail": f"Assets: {', '.join(str(a.get('name') or a.get('id')) for a in eol_assets[:5])}",
+            "recommendation": "Replace or isolate EOL systems under compensating controls per NIST SA-22.",
+        })
+    if saturated:
+        findings.append({
+            "id": "CMDB-003", "severity": "high",
+            "title": f"{len(saturated)} servers report >=90% CPU, memory, or disk saturation",
+            "detail": f"Assets: {', '.join(str(a.get('name') or a.get('id')) for a in saturated[:5])}",
+            "recommendation": "Expand capacity or rebalance workloads to prevent availability outages.",
+        })
+    if unowned:
+        findings.append({
+            "id": "CMDB-004", "severity": "medium",
+            "title": f"{len(unowned)} CMDB assets lack an assigned owner_group",
+            "detail": f"Assets: {', '.join(str(a.get('name') or a.get('id')) for a in unowned[:5])}",
+            "recommendation": "Assign an accountable owner_group to every asset per CIS Control 1 / NIST CM-8.",
+        })
+
+    pen = sum({"critical": 25, "high": 15, "medium": 8, "low": 4}.get(f["severity"], 0) for f in findings)
+    score = max(0, 100 - pen)
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    return {
+        "pillar": "cmdb_eol_resource_saturation",
+        "title": "CMDB Asset EOL Lifecycle & Server Resource Saturation",
+        "framework": "NIST CM-8 / SA-22 / CIS Control 1",
+        "score": score, "grade": grade,
+        "summary": {
+            "assets_total": len(assets),
+            "default_snmp_assets": len(default_snmp),
+            "eol_assets": len(eol_assets),
+            "saturated_assets": len(saturated),
+            "unowned_assets": len(unowned),
+        },
+        "findings": findings,
+        "finding_count": len(findings),
+    }
+
+
+def _render_cmdb_eol_resource_saturation_md(res: dict) -> str:
+    lines = [f"# {res['title']}", f"- **Score:** {res['score']}/100 (Grade {res['grade']})", f"- **Framework:** {res['framework']}", "", "## Summary"]
+    for k, v in res.get("summary", {}).items():
+        lines.append(f"- **{k}:** {v}")
+    lines += ["", "## Findings"]
+    if not res["findings"]:
+        lines.append("- None. CMDB asset lifecycle, SNMP posture, and server capacity are clean.")
+    for f in res["findings"]:
+        lines.append(f"- **[{f['severity'].upper()}] {f['id']}** — {f['title']}: {f['detail']} *(Action: {f['recommendation']})*")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/compliance/cmdb-eol-resource-saturation-audit")
+def api_cmdb_eol_resource_saturation_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    res = audit_cmdb_eol_resource_saturation()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_cmdb_eol_resource_saturation_md(res), media_type="text/markdown")
+    return JSONResponse(res)
+
+
+# ── Pillar 184: Multi-Cloud Account Sync, Orphan Resource & FinOps Hygiene ──
+def audit_multicloud_account_finops() -> dict:
+    from ..db import q as _q
+
+    findings = []
+    try:
+        accts = _q("SELECT id, provider, name, owner_group, status FROM cloud_accounts")
+    except Exception:
+        accts = []
+    try:
+        resources = _q("SELECT id, rid, name, owner, project, attached, est_monthly FROM cloud_resources")
+    except Exception:
+        resources = []
+
+    failed_accts = [a for a in accts if str(a.get("status") or "").strip().lower() in ("error", "failed", "disconnected")]
+    unowned_accts = [a for a in accts if not str(a.get("owner_group") or "").strip()]
+    unattached_res = [r for r in resources if int(r.get("attached") if r.get("attached") is not None else 1) == 0]
+    untagged_res = [r for r in resources if not str(r.get("owner") or "").strip() or not str(r.get("project") or "").strip()]
+
+    if failed_accts:
+        findings.append({
+            "id": "CLDF-001", "severity": "high",
+            "title": f"{len(failed_accts)} cloud accounts are in Failed/Error/Disconnected sync status",
+            "detail": f"Accounts: {', '.join(str(a.get('name') or a.get('id')) for a in failed_accts[:5])}",
+            "recommendation": "Restore read-only IAM/SPN sync credentials so cloud inventory & posture stay current.",
+        })
+    if unattached_res:
+        findings.append({
+            "id": "CLDF-002", "severity": "medium",
+            "title": f"{len(unattached_res)} unattached/orphan cloud resources (volumes/EIPs) are accruing waste",
+            "detail": f"Resources: {', '.join(str(r.get('name') or r.get('rid')) for r in unattached_res[:5])}",
+            "recommendation": "Snapshot and reclaim unattached disks/EIPs per FinOps waste-reduction policy.",
+        })
+    if untagged_res:
+        findings.append({
+            "id": "CLDF-003", "severity": "medium",
+            "title": f"{len(untagged_res)} cloud resources lack owner or project cost-allocation tags",
+            "detail": f"Resources: {', '.join(str(r.get('name') or r.get('rid')) for r in untagged_res[:5])}",
+            "recommendation": "Enforce mandatory owner and project tags via SCP/Azure Policy for FinOps chargeback.",
+        })
+    if unowned_accts:
+        findings.append({
+            "id": "CLDF-004", "severity": "low",
+            "title": f"{len(unowned_accts)} cloud accounts lack an owner_group assignment",
+            "detail": f"Accounts: {', '.join(str(a.get('name') or a.get('id')) for a in unowned_accts[:5])}",
+            "recommendation": "Assign an accountable owner_group to every cloud subscription/account.",
+        })
+
+    pen = sum({"critical": 25, "high": 15, "medium": 8, "low": 4}.get(f["severity"], 0) for f in findings)
+    score = max(0, 100 - pen)
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    return {
+        "pillar": "multicloud_account_finops",
+        "title": "Multi-Cloud Account Sync, Orphan Resource & FinOps Hygiene",
+        "framework": "FinOps FOCUS / CIS Cloud Foundations / NIST CM-8",
+        "score": score, "grade": grade,
+        "summary": {
+            "cloud_accounts": len(accts),
+            "failed_sync_accounts": len(failed_accts),
+            "unattached_resources": len(unattached_res),
+            "untagged_resources": len(untagged_res),
+            "unowned_accounts": len(unowned_accts),
+        },
+        "findings": findings,
+        "finding_count": len(findings),
+    }
+
+
+def _render_multicloud_account_finops_md(res: dict) -> str:
+    lines = [f"# {res['title']}", f"- **Score:** {res['score']}/100 (Grade {res['grade']})", f"- **Framework:** {res['framework']}", "", "## Summary"]
+    for k, v in res.get("summary", {}).items():
+        lines.append(f"- **{k}:** {v}")
+    lines += ["", "## Findings"]
+    if not res["findings"]:
+        lines.append("- None. Multi-cloud account sync and FinOps tagging hygiene are clean.")
+    for f in res["findings"]:
+        lines.append(f"- **[{f['severity'].upper()}] {f['id']}** — {f['title']}: {f['detail']} *(Action: {f['recommendation']})*")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/compliance/multicloud-account-finops-audit")
+def api_multicloud_account_finops_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    res = audit_multicloud_account_finops()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_multicloud_account_finops_md(res), media_type="text/markdown")
+    return JSONResponse(res)
+
+
+# ── Pillar 185: Core Platform User Auth, Ticket SLA & Audit Trail Hygiene ───
+def audit_core_platform_auth_ticket() -> dict:
+    from ..db import q as _q
+    from datetime import datetime, timezone
+
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    findings = []
+
+    try:
+        users = _q("SELECT id, username, pw_hash, email, source FROM users")
+    except Exception:
+        users = []
+    try:
+        tickets = _q("SELECT id, title, assignee, priority, status, due FROM tickets")
+    except Exception:
+        tickets = []
+    try:
+        audit_rows = _q("SELECT id, who, action FROM audit ORDER BY id DESC LIMIT 50")
+    except Exception:
+        audit_rows = []
+
+    local_no_pw = [
+        u for u in users
+        if str(u.get("source") or "local").strip().lower() == "local"
+        and not str(u.get("pw_hash") or "").strip()
+    ]
+    open_tickets = [t for t in tickets if str(t.get("status") or "Open").strip().lower() not in ("closed", "resolved", "done")]
+    overdue_p1 = [
+        t for t in open_tickets
+        if str(t.get("priority") or "").strip().lower() in ("p1", "critical", "urgent", "high")
+        and str(t.get("due") or "").strip() and str(t.get("due"))[:10] < today
+    ]
+    unassigned_tickets = [t for t in open_tickets if not str(t.get("assignee") or "").strip()]
+    unattributed_audit = [a for a in audit_rows if not str(a.get("who") or "").strip()]
+
+    if local_no_pw:
+        findings.append({
+            "id": "PLAT-001", "severity": "critical",
+            "title": f"{len(local_no_pw)} local user accounts have an empty password hash",
+            "detail": f"Users: {', '.join(str(u.get('username')) for u in local_no_pw[:5])}",
+            "recommendation": "Set strong password hashes or disable/migrate accounts to SSO/OIDC.",
+        })
+    if overdue_p1:
+        findings.append({
+            "id": "PLAT-002", "severity": "high",
+            "title": f"{len(overdue_p1)} open High/Critical IT service tickets are past SLA due date",
+            "detail": f"Ticket IDs: {', '.join(str(t.get('id')) for t in overdue_p1[:5])}",
+            "recommendation": "Escalate breached P1/High tickets to on-call engineering immediately.",
+        })
+    if unassigned_tickets:
+        findings.append({
+            "id": "PLAT-003", "severity": "medium",
+            "title": f"{len(unassigned_tickets)} open service desk tickets have no assignee",
+            "detail": f"Ticket IDs: {', '.join(str(t.get('id')) for t in unassigned_tickets[:5])}",
+            "recommendation": "Triage and assign all open tickets to prevent silent queue aging.",
+        })
+    if unattributed_audit:
+        findings.append({
+            "id": "PLAT-004", "severity": "medium",
+            "title": f"{len(unattributed_audit)} recent core platform audit log rows lack actor (who) attribution",
+            "detail": f"Audit IDs: {', '.join(str(a.get('id')) for a in unattributed_audit[:5])}",
+            "recommendation": "Ensure every privileged action logs authenticated actor identity per NIST AU-3.",
+        })
+
+    pen = sum({"critical": 25, "high": 15, "medium": 8, "low": 4}.get(f["severity"], 0) for f in findings)
+    score = max(0, 100 - pen)
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    return {
+        "pillar": "core_platform_auth_ticket",
+        "title": "Core Platform User Auth, Ticket SLA & Audit Trail Hygiene",
+        "framework": "NIST IA-5 / AU-3 / ITIL Incident SLA",
+        "score": score, "grade": grade,
+        "summary": {
+            "users_total": len(users),
+            "local_users_without_pw": len(local_no_pw),
+            "overdue_high_tickets": len(overdue_p1),
+            "unassigned_open_tickets": len(unassigned_tickets),
+            "unattributed_audit_rows": len(unattributed_audit),
+        },
+        "findings": findings,
+        "finding_count": len(findings),
+    }
+
+
+def _render_core_platform_auth_ticket_md(res: dict) -> str:
+    lines = [f"# {res['title']}", f"- **Score:** {res['score']}/100 (Grade {res['grade']})", f"- **Framework:** {res['framework']}", "", "## Summary"]
+    for k, v in res.get("summary", {}).items():
+        lines.append(f"- **{k}:** {v}")
+    lines += ["", "## Findings"]
+    if not res["findings"]:
+        lines.append("- None. Core platform auth, ticket SLAs, and audit trail are clean.")
+    for f in res["findings"]:
+        lines.append(f"- **[{f['severity'].upper()}] {f['id']}** — {f['title']}: {f['detail']} *(Action: {f['recommendation']})*")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/compliance/core-platform-auth-ticket-audit")
+def api_core_platform_auth_ticket_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    res = audit_core_platform_auth_ticket()
+    if format.lower() in ("md", "markdown"):
+        return PlainTextResponse(_render_core_platform_auth_ticket_md(res), media_type="text/markdown")
     return JSONResponse(res)
