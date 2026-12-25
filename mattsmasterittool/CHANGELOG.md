@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 24.8.0-beta.1 (2026-12-25)
+
+### Highlights
+- **Server Posture 1,350P / 1,450 Combined (`v2450-server-posture-1350p-deep-iam-pki-container-ops`):**
+  - Added Server Posture pillars `1326`–`1350` covering deep IAM, PKI, and container operations (`1,350 Server + 100 Network = 1,450 Combined Posture`).
+- **GovCon SCA (FAR 52.222-41) & DBA (FAR 52.222-6) Prevailing-Wage & WH-347 Certified-Payroll Auditor (`v2330-govcon-sca-dba-prevailing-wage-payroll-audit`):**
+  - Added `k_govcon_prevailing_wage_contracts` and `GET /api/v1/contracts/govcon-sca-dba-prevailing-wage-audit` auditing Service Contract Act & Davis-Bacon Act prevailing wages, H&W fringe benefits, and WH-347 certified payrolls.
+- **Enterprise Firewall Suite `FWV136A`–`FWV136D` (`v2460-fw-netconf6242-coap7252-pkce7636-host9110-suite`):**
+  - Added NETCONF/SSH (`RFC 6242`) & NACM (`RFC 8341`), CoAP (`RFC 7252`/`7959`) UDP-5683 Amplification & DTLS-5684, OAuth 2.0 PKCE S256 (`RFC 7636`) & Bearer-in-Query (`RFC 6750`), and HTTP Host Header Injection (`RFC 9110`) WAF guards.
+
 ## 24.7.0-beta.1 (2026-12-25)
 
 ### Highlights

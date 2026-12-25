@@ -647,6 +647,7 @@ def migrate():
         ensure_fedramp_conmon_poam_packages_table()
         c.executescript(PCI_V4_CDE_ENCLAVES_SCHEMA)
         ensure_hipaa_ephi_systems_table()
+        ensure_govcon_prevailing_wage_contracts_table()
         ensure_govcon_nispom_facilities_table()
         ensure_govcon_evms_programs_table()
         ensure_govcon_cpars_evaluations_table()
@@ -49799,3 +49800,314 @@ def api_kcontracts_export_control_itar_ear_audit(request: Request):
     p = request.query_params
     return JSONResponse(build_govcon_export_control_itar_ear_tcp_audit(
         org_id=org_id, regime=p.get("regime") or "", status=p.get("status") or ""))
+
+
+
+# ---------------- v23.30 enterprise GovCon Service Contract Act (SCA / FAR 52.222-41) and Davis-Bacon Act (DBA / FAR 52.222-6) prevailing-wage, fringe-benefit and certified-payroll compliance auditor ----------------
+GOVCON_PREVAILING_WAGE_CONTRACTS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_govcon_prevailing_wage_contracts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    contract_code TEXT NOT NULL,
+    contract_title TEXT NOT NULL,
+    statute TEXT NOT NULL,
+    wage_determination_no TEXT NOT NULL,
+    wd_effective_date TEXT,
+    wd_revision_current INTEGER NOT NULL DEFAULT 1,
+    labor_category TEXT NOT NULL,
+    wd_min_base_rate_usd REAL NOT NULL,
+    actual_base_rate_usd REAL NOT NULL,
+    wd_min_fringe_rate_usd REAL NOT NULL,
+    actual_fringe_rate_usd REAL NOT NULL,
+    certified_payroll_current INTEGER NOT NULL DEFAULT 1,
+    last_payroll_filing_date TEXT,
+    dol_poster_verified INTEGER NOT NULL DEFAULT 1,
+    subcontractor_flowdown_verified INTEGER NOT NULL DEFAULT 1,
+    open_whd_findings INTEGER NOT NULL DEFAULT 0,
+    estimated_back_wage_usd REAL NOT NULL DEFAULT 0.0,
+    compliance_owner TEXT NOT NULL,
+    notes TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_k_govcon_prevailing_wage_contracts_org_code
+    ON k_govcon_prevailing_wage_contracts (org_id, contract_code);
+"""
+
+
+GOVCON_PW_STATUTES = ("SCA", "DBA", "DUAL")
+
+
+GOVCON_PW_STATUSES = ("compliant", "at_risk", "non_compliant")
+
+
+GOVCON_PW_DBA_PAYROLL_DAYS = 14
+
+
+GOVCON_PW_SCA_PAYROLL_DAYS = 30
+
+
+GOVCON_PW_PENALTIES = {
+    "base_wage_underpayment": 30,
+    "fringe_shortfall": 25,
+    "open_whd_inquiry": 20,
+    "certified_payroll_overdue": 20,
+    "wd_revision_outdated": 15,
+    "subcontractor_flowdown_missing": 15,
+    "dol_poster_missing": 10,
+}
+
+
+GOVCON_PW_NONCOMPLIANT_FLAGS = ("base_wage_underpayment", "fringe_shortfall", "open_whd_inquiry")
+
+
+GOVCON_PW_FAR_CLAUSES = [
+    "FAR 52.222-41 (SCA)",
+    "FAR 52.222-6 (DBA)",
+    "FAR 52.222-55 Minimum Wages for Contractor Workers Under Executive Order 14026",
+    "29 CFR Part 4 (SCA labor standards) and 29 CFR Parts 1, 3 and 5 (DBA labor standards)",
+    "WH-347 Statement of Compliance certified payroll",
+]
+
+
+def ensure_govcon_prevailing_wage_contracts_table() -> None:
+    """Create k_govcon_prevailing_wage_contracts if missing."""
+    try:
+        with conn() as c:
+            c.executescript(GOVCON_PREVAILING_WAGE_CONTRACTS_SCHEMA)
+    except Exception:
+        pass
+
+
+def _pw_org_int(org_id):
+    if org_id is None or str(org_id).strip() == "":
+        return None
+    try:
+        return int(str(org_id).strip())
+    except (TypeError, ValueError):
+        return -1
+
+
+def _pw_flag(v, default: int = 0) -> int:
+    return 1 if _ci_int(v, default) == 1 else 0
+
+
+def _pw_float(v, default: float = 0.0) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def _pw_date(v):
+    """Parse a strict YYYY-MM-DD date string; return None when empty or invalid."""
+    s = str(v or "").strip()
+    if len(s) != 10 or s[4] != "-" or s[7] != "-":
+        return None
+    try:
+        d = dt.date.fromisoformat(s)
+    except ValueError:
+        return None
+    return d if d.isoformat() == s else None
+
+
+def build_govcon_sca_dba_prevailing_wage_audit(org_id=None, statute: str = "", status: str = "") -> dict:
+    """Audit GovCon SCA (FAR 52.222-41) and DBA (FAR 52.222-6) contracts for prevailing-wage base-rate underpayment, health and welfare fringe-benefit shortfall, outdated wage determination revisions, overdue certified payroll filings, missing DOL jobsite posters, missing subcontractor labor-standards flow-down and open DOL Wage and Hour Division findings."""
+    ensure_govcon_prevailing_wage_contracts_table()
+    today = dt.date.today()
+    today_s = today.isoformat()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    org_filter = _pw_org_int(org_id)
+    statute_filter = str(statute or "").strip().upper()
+    if statute_filter not in GOVCON_PW_STATUTES:
+        statute_filter = ""
+    status_filter = str(status or "").strip().lower().replace("-", "_")
+    if status_filter not in GOVCON_PW_STATUSES:
+        status_filter = ""
+    if org_filter is None:
+        rows = []
+    else:
+        rows = _safe_rows(
+            "SELECT id, org_id, contract_code, contract_title, statute, wage_determination_no, wd_effective_date, "
+            "wd_revision_current, labor_category, wd_min_base_rate_usd, actual_base_rate_usd, wd_min_fringe_rate_usd, "
+            "actual_fringe_rate_usd, certified_payroll_current, last_payroll_filing_date, dol_poster_verified, "
+            "subcontractor_flowdown_verified, open_whd_findings, estimated_back_wage_usd, compliance_owner, notes, "
+            "updated_at "
+            "FROM k_govcon_prevailing_wage_contracts WHERE org_id = ? ORDER BY contract_code, id",
+            (org_filter,),
+        )
+
+    contracts: list[dict] = []
+    for r in rows:
+        code = str(r.get("contract_code") or "").strip()
+        title = str(r.get("contract_title") or "").strip()
+        stat = str(r.get("statute") or "").strip().upper()
+        label = f"{code} {title}".strip()
+        wd_no = str(r.get("wage_determination_no") or "").strip()
+        wd_eff = str(r.get("wd_effective_date") or "").strip()
+        wd_rev_ok = _pw_flag(r.get("wd_revision_current"), 1)
+        category = str(r.get("labor_category") or "").strip()
+        min_base = _pw_float(r.get("wd_min_base_rate_usd"))
+        act_base = _pw_float(r.get("actual_base_rate_usd"))
+        min_fringe = _pw_float(r.get("wd_min_fringe_rate_usd"))
+        act_fringe = _pw_float(r.get("actual_fringe_rate_usd"))
+        payroll_ok = _pw_flag(r.get("certified_payroll_current"), 1)
+        filing_raw = str(r.get("last_payroll_filing_date") or "").strip()
+        filing_d = _pw_date(filing_raw)
+        poster_ok = _pw_flag(r.get("dol_poster_verified"), 1)
+        flow_ok = _pw_flag(r.get("subcontractor_flowdown_verified"), 1)
+        whd = max(0, _ci_int(r.get("open_whd_findings"), 0))
+        back_wage = max(0.0, _pw_float(r.get("estimated_back_wage_usd")))
+
+        payroll_limit = GOVCON_PW_DBA_PAYROLL_DAYS if stat == "DBA" else GOVCON_PW_SCA_PAYROLL_DAYS
+        days_since_filing = (today - filing_d).days if filing_d is not None else None
+        filing_stale = days_since_filing is not None and days_since_filing > payroll_limit
+        base_delta = round(act_base - min_base, 2)
+        fringe_delta = round(act_fringe - min_fringe, 2)
+
+        flags = {
+            "base_wage_underpayment": bool(act_base < min_base),
+            "fringe_shortfall": bool(act_fringe < min_fringe),
+            "wd_revision_outdated": bool(wd_rev_ok == 0),
+            "certified_payroll_overdue": bool(payroll_ok == 0 or filing_stale),
+            "dol_poster_missing": bool(poster_ok == 0),
+            "subcontractor_flowdown_missing": bool(flow_ok == 0),
+            "open_whd_inquiry": bool(whd > 0),
+        }
+
+        found: list[dict] = []
+
+        def add(flag, severity, message, clause):
+            found.append({"code": flag, "severity": severity, "contract_code": code, "contract_title": title,
+                          "message": message, "far_clause": clause, "penalty": GOVCON_PW_PENALTIES[flag]})
+
+        clause = "FAR 52.222-6 (DBA)" if stat == "DBA" else "FAR 52.222-41 (SCA)"
+        if flags["base_wage_underpayment"]:
+            add("base_wage_underpayment", "critical",
+                f"{label}: {category} paid {act_base:.2f} USD/hr, below wage determination {wd_no} minimum "
+                f"{min_base:.2f} USD/hr (shortfall {-base_delta:.2f} USD/hr)", clause)
+        if flags["fringe_shortfall"]:
+            add("fringe_shortfall", "critical",
+                f"{label}: {category} fringe benefit {act_fringe:.2f} USD/hr, below wage determination {wd_no} health and "
+                f"welfare minimum {min_fringe:.2f} USD/hr (shortfall {-fringe_delta:.2f} USD/hr)", clause)
+        if flags["open_whd_inquiry"]:
+            add("open_whd_inquiry", "high",
+                f"{label}: {whd} open DOL Wage and Hour Division finding(s); estimated back wages {back_wage:,.2f} USD",
+                "29 CFR 4.187 / 29 CFR 5.5")
+        if flags["certified_payroll_overdue"]:
+            if payroll_ok == 0:
+                why = "certified payroll is marked not current"
+            else:
+                why = f"last certified payroll filed {days_since_filing} days ago ({filing_raw})"
+            add("certified_payroll_overdue", "high",
+                f"{label}: {why}; limit is {payroll_limit} days for {stat or 'SCA'} contracts",
+                "FAR 52.222-8 Payrolls and Basic Records" if stat == "DBA" else "FAR 52.222-41 (SCA)")
+        if flags["wd_revision_outdated"]:
+            add("wd_revision_outdated", "medium",
+                f"{label}: wage determination {wd_no} revision incorporated in the contract is outdated",
+                "FAR 52.222-43 / FAR 52.222-30")
+        if flags["subcontractor_flowdown_missing"]:
+            add("subcontractor_flowdown_missing", "medium",
+                f"{label}: SCA / DBA labor-standards clauses not verified as flowed down to subcontractors",
+                "FAR 52.222-41(l) / FAR 52.222-11")
+        if flags["dol_poster_missing"]:
+            add("dol_poster_missing", "medium",
+                f"{label}: required DOL workplace poster (WH-1321 / WH-1321S) not verified at the jobsite",
+                "29 CFR 5.5(a) / 29 CFR 4.6(e)")
+
+        risk = min(100, sum(f["penalty"] for f in found))
+        if any(flags[k] for k in GOVCON_PW_NONCOMPLIANT_FLAGS):
+            comp = "non_compliant"
+        elif found:
+            comp = "at_risk"
+        else:
+            comp = "compliant"
+
+        item = {
+            "id": int(r["id"]),
+            "org_id": _pw_org_int(r.get("org_id")),
+            "contract_code": code,
+            "contract_title": title,
+            "statute": stat,
+            "wage_determination_no": wd_no,
+            "wd_effective_date": wd_eff or None,
+            "wd_revision_current": wd_rev_ok,
+            "labor_category": category,
+            "wd_min_base_rate_usd": min_base,
+            "actual_base_rate_usd": act_base,
+            "base_rate_delta_usd": base_delta,
+            "wd_min_fringe_rate_usd": min_fringe,
+            "actual_fringe_rate_usd": act_fringe,
+            "fringe_rate_delta_usd": fringe_delta,
+            "certified_payroll_current": payroll_ok,
+            "last_payroll_filing_date": filing_raw or None,
+            "days_since_payroll_filing": days_since_filing,
+            "payroll_overdue_after_days": payroll_limit,
+            "dol_poster_verified": poster_ok,
+            "subcontractor_flowdown_verified": flow_ok,
+            "open_whd_findings": whd,
+            "estimated_back_wage_usd": back_wage,
+            "compliance_owner": str(r.get("compliance_owner") or "").strip(),
+            "notes": str(r.get("notes") or ""),
+            "updated_at": r.get("updated_at"),
+        }
+        item.update(flags)
+        item["findings"] = found
+        item["finding_count"] = len(found)
+        item["risk_score"] = risk
+        item["compliance_status"] = comp
+        contracts.append(item)
+
+    if statute_filter:
+        contracts = [p for p in contracts if p["statute"] == statute_filter]
+    if status_filter:
+        contracts = [p for p in contracts if p["compliance_status"] == status_filter]
+
+    findings = [f for p in contracts for f in p["findings"]]
+    n = len(contracts)
+    compliant_n = sum(1 for p in contracts if p["compliance_status"] == "compliant")
+    at_risk_n = sum(1 for p in contracts if p["compliance_status"] == "at_risk")
+    non_compliant_n = sum(1 for p in contracts if p["compliance_status"] == "non_compliant")
+    if non_compliant_n:
+        overall = "non_compliant"
+    elif at_risk_n:
+        overall = "at_risk"
+    else:
+        overall = "compliant"
+    summary = {
+        "total_contracts": n,
+        "compliant_count": compliant_n,
+        "at_risk_count": at_risk_n,
+        "non_compliant_count": non_compliant_n,
+        "sca_count": sum(1 for p in contracts if p["statute"] == "SCA"),
+        "dba_count": sum(1 for p in contracts if p["statute"] == "DBA"),
+        "dual_count": sum(1 for p in contracts if p["statute"] == "DUAL"),
+        "wage_underpayment_count": sum(1 for p in contracts if p["base_wage_underpayment"]),
+        "fringe_shortfall_count": sum(1 for p in contracts if p["fringe_shortfall"]),
+        "wd_outdated_count": sum(1 for p in contracts if p["wd_revision_outdated"]),
+        "payroll_overdue_count": sum(1 for p in contracts if p["certified_payroll_overdue"]),
+        "flowdown_gap_count": sum(1 for p in contracts if p["subcontractor_flowdown_missing"]),
+        "open_whd_findings_total": sum(p["open_whd_findings"] for p in contracts),
+        "total_estimated_back_wage_usd": round(sum(p["estimated_back_wage_usd"] for p in contracts), 2),
+        "overall_readiness_pct": round(sum(100 - p["risk_score"] for p in contracts) / n, 1) if n else 100.0,
+        "overall_status": overall,
+        "far_clauses": list(GOVCON_PW_FAR_CLAUSES),
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today_s,
+        "org_id": org_filter,
+        "filters": {"statute": statute_filter or None, "status": status_filter or None},
+        "summary": summary,
+        "contracts": contracts,
+        "findings": findings,
+        "far_clauses": list(GOVCON_PW_FAR_CLAUSES),
+    }
+
+
+@router.get("/api/v1/contracts/govcon-sca-dba-prevailing-wage-audit")
+def api_contracts_govcon_sca_dba_prevailing_wage_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    p = request.query_params
+    return JSONResponse(build_govcon_sca_dba_prevailing_wage_audit(
+        org_id=org_id, statute=p.get("statute") or "", status=p.get("status") or ""))
