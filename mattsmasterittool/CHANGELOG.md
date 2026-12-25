@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 21.2.0-beta.1 (2026-12-25) — 770 Combined Posture (670 Server + 100 Network) & ISO/IEC 27001:2022 ISMS/SoA/CAPA Audit
+
+### Highlights
+- **Enterprise Server Posture 670-Pillar Milestone (`v2110-server-posture-670p-milestone`):**
+  - Added Server Posture Pillars 661–670, advancing MMIT to **770 Combined Posture Domains & Pillars (670 Server + 100 Network)**.
+- **ISO/IEC 27001:2022 ISMS, Statement of Applicability (SoA) & CAPA Readiness Auditor (`v2040-iso27001-2022-isms-soa-capa-audit`):**
+  - Added `GET /api/v1/contracts/iso27001-2022-isms-soa-capa-audit` (`compliance:read`, JSON + Markdown) with demo-seeded ISMS scopes.
+
 ## 21.1.0-beta.1 (2026-12-25) — 760 Combined Posture (660 Server + 100 Network) & PCI DSS v4.0.1 CDE/ASV/Tokenization Audit
 
 ### Highlights

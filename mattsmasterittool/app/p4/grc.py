@@ -3080,6 +3080,16 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("server_profile_drift", "Server Hardening Profile Drift Finding Audit", "Governance & Risk", "/api/v1/compliance/server-profile-drift-audit", lambda: audit_server_profile_drift()),
         ("server_profile_drift_run", "Server Hardening Profile Drift Scan Execution Audit", "Governance & Risk", "/api/v1/compliance/server-profile-drift-run-audit", lambda: audit_server_profile_drift_run()),
         ("server_pw_blocklist_custom", "Server Custom Password Blocklist Hygiene Audit", "Identity & Access", "/api/v1/compliance/server-pw-blocklist-custom-audit", lambda: audit_server_pw_blocklist_custom()),
+        ("server_pw_history", "Server Password History Retention Integrity Audit", "Identity & Access", "/api/v1/compliance/server-pw-history-audit", lambda: audit_server_pw_history()),
+        ("server_pw_reset_tokens", "Server Password Reset Token Hygiene Audit", "Identity & Access", "/api/v1/compliance/server-pw-reset-tokens-audit", lambda: audit_server_pw_reset_tokens()),
+        ("server_rbac_assign", "Server RBAC Template Assignment Governance Audit", "Identity & Access", "/api/v1/compliance/server-rbac-assign-audit", lambda: audit_server_rbac_assign()),
+        ("server_rbac_idp_map", "Server RBAC Identity Provider Group Mapping Audit", "Identity & Access", "/api/v1/compliance/server-rbac-idp-map-audit", lambda: audit_server_rbac_idp_map()),
+        ("server_rbac_perms", "Server RBAC Direct Permission Grant Audit", "Identity & Access", "/api/v1/compliance/server-rbac-perms-audit", lambda: audit_server_rbac_perms()),
+        ("server_rbac_templates", "Server RBAC Role Template Definition Audit", "Identity & Access", "/api/v1/compliance/server-rbac-templates-audit", lambda: audit_server_rbac_templates()),
+        ("server_report_favorites", "Server Report Favorites Reference Integrity Audit", "Governance & Risk", "/api/v1/compliance/server-report-favorites-audit", lambda: audit_server_report_favorites()),
+        ("server_report_schedules", "Server Scheduled Report Ownership & Delivery Audit", "Governance & Risk", "/api/v1/compliance/server-report-schedules-audit", lambda: audit_server_report_schedules()),
+        ("server_report_views", "Server Saved Report View Governance Audit", "Governance & Risk", "/api/v1/compliance/server-report-views-audit", lambda: audit_server_report_views()),
+        ("server_revoked_session", "Server Revoked Session Ledger Integrity Audit", "Identity & Access", "/api/v1/compliance/server-revoked-session-audit", lambda: audit_server_revoked_session()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -26721,4 +26731,324 @@ async def api_server_pw_blocklist_custom_audit(request: Request, format: str = "
     data = audit_server_pw_blocklist_custom()
     if format == "md":
         return PlainTextResponse(_render_core_ops_md("Server Custom Password Blocklist Hygiene Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+def audit_server_pw_history() -> dict:
+    """Pillar 661: Audit pw_history for blank hashes or missing timestamps."""
+    rows = _q580("SELECT id, user_id, pw_hash, ts FROM pw_history")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        if not (r.get("pw_hash") or "").strip():
+            findings.append({"severity": "high", "code": "PW_HISTORY_BLANK_HASH", "resource": f"pw_hist:{rid}",
+                             "detail": f"Password history row {rid} has a blank pw_hash."})
+        if not (r.get("ts") or "").strip():
+            findings.append({"severity": "medium", "code": "PW_HISTORY_NO_TS", "resource": f"pw_hist:{rid}",
+                             "detail": f"Password history row {rid} is missing timestamp ts."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_pw_history",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_entries": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-pw-history-audit")
+async def api_server_pw_history_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_pw_history()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Password History Retention Integrity Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_pw_reset_tokens() -> dict:
+    """Pillar 662: Audit pw_reset_tokens for unused tokens missing expiry or creator attribution."""
+    rows = _q580("SELECT token_hash, user_id, exp, used, created_by, ts FROM pw_reset_tokens")
+    findings = []
+    for r in rows:
+        th = (r.get("token_hash") or "")[:12] or "blank"
+        if not r.get("used") and not (r.get("exp") or "").strip():
+            findings.append({"severity": "high", "code": "PW_RESET_TOKEN_NO_EXPIRY", "resource": f"pw_reset:{th}",
+                             "detail": f"Unused password reset token {th} has no expiration timestamp."})
+        if not (r.get("created_by") or "").strip() or not (r.get("ts") or "").strip():
+            findings.append({"severity": "medium", "code": "PW_RESET_TOKEN_NO_ATTRIBUTION", "resource": f"pw_reset:{th}",
+                             "detail": f"Password reset token {th} is missing created_by or ts."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_pw_reset_tokens",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_tokens": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-pw-reset-tokens-audit")
+async def api_server_pw_reset_tokens_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_pw_reset_tokens()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Password Reset Token Hygiene Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_rbac_assign() -> dict:
+    """Pillar 663: Audit rbac_assign for missing template_key or actor attribution."""
+    rows = _q580("SELECT username, template_key, scope_mode, source, ts, by_user FROM rbac_assign")
+    findings = []
+    for r in rows:
+        u = r.get("username") or "unknown"
+        if not (r.get("template_key") or "").strip():
+            findings.append({"severity": "high", "code": "RBAC_ASSIGN_NO_TEMPLATE", "resource": f"rbac_assign:{u}",
+                             "detail": f"RBAC assignment for '{u}' has a blank template_key."})
+        if not (r.get("by_user") or "").strip() or not (r.get("ts") or "").strip():
+            findings.append({"severity": "medium", "code": "RBAC_ASSIGN_NO_ATTRIBUTION", "resource": f"rbac_assign:{u}",
+                             "detail": f"RBAC assignment for '{u}' is missing by_user or ts."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_rbac_assign",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_assignments": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-rbac-assign-audit")
+async def api_server_rbac_assign_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_rbac_assign()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server RBAC Template Assignment Governance Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_rbac_idp_map() -> dict:
+    """Pillar 664: Audit rbac_idp_map for blank template_key or missing by_user/ts attribution."""
+    rows = _q580("SELECT idp_group, template_key, ts, by_user, org_id, scope FROM rbac_idp_map")
+    findings = []
+    for r in rows:
+        grp = r.get("idp_group") or "unknown"
+        if not (r.get("template_key") or "").strip():
+            findings.append({"severity": "high", "code": "RBAC_IDP_MAP_NO_TEMPLATE", "resource": f"rbac_idp:{grp}",
+                             "detail": f"IdP group mapping '{grp}' has a blank template_key."})
+        if not (r.get("by_user") or "").strip() or not (r.get("ts") or "").strip():
+            findings.append({"severity": "medium", "code": "RBAC_IDP_MAP_NO_ATTRIBUTION", "resource": f"rbac_idp:{grp}",
+                             "detail": f"IdP group mapping '{grp}' is missing by_user or ts."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_rbac_idp_map",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_mappings": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-rbac-idp-map-audit")
+async def api_server_rbac_idp_map_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_rbac_idp_map()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server RBAC Identity Provider Group Mapping Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_rbac_perms() -> dict:
+    """Pillar 665: Audit rbac_perms for wildcard permissions or missing grantor attribution."""
+    rows = _q580("SELECT username, perm, org_id, ts, by_user FROM rbac_perms")
+    findings = []
+    for r in rows:
+        key = f"{r.get('username')}:{r.get('perm')}"
+        p = (r.get("perm") or "").strip()
+        if p in ("*", "admin:*") or not p:
+            findings.append({"severity": "high", "code": "RBAC_PERM_OVERBROAD_OR_BLANK", "resource": f"rbac_perm:{key}",
+                             "detail": f"Direct RBAC permission '{key}' is blank or wildcard."})
+        if not (r.get("by_user") or "").strip() or not (r.get("ts") or "").strip():
+            findings.append({"severity": "medium", "code": "RBAC_PERM_NO_ATTRIBUTION", "resource": f"rbac_perm:{key}",
+                             "detail": f"Direct RBAC permission '{key}' is missing by_user or ts."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_rbac_perms",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_perms": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-rbac-perms-audit")
+async def api_server_rbac_perms_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_rbac_perms()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server RBAC Direct Permission Grant Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_rbac_templates() -> dict:
+    """Pillar 666: Audit rbac_templates for custom platform_admin templates or missing descriptions."""
+    rows = _q580("SELECT key, name, platform_admin, auditor, builtin, description FROM rbac_templates")
+    findings = []
+    for r in rows:
+        k = r.get("key") or "unknown"
+        if not r.get("builtin") and r.get("platform_admin"):
+            findings.append({"severity": "high", "code": "RBAC_TEMPLATE_CUSTOM_PLATFORM_ADMIN", "resource": f"rbac_tpl:{k}",
+                             "detail": f"Custom RBAC template '{k}' grants platform_admin privileges."})
+        if not (r.get("name") or "").strip() or not (r.get("description") or "").strip():
+            findings.append({"severity": "medium", "code": "RBAC_TEMPLATE_UNDOCUMENTED", "resource": f"rbac_tpl:{k}",
+                             "detail": f"RBAC template '{k}' is missing name or description."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_rbac_templates",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_templates": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-rbac-templates-audit")
+async def api_server_rbac_templates_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_rbac_templates()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server RBAC Role Template Definition Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_report_favorites() -> dict:
+    """Pillar 667: Audit report_favorites for blank report_key or missing created timestamp."""
+    rows = _q580("SELECT username, org_id, report_key, created FROM report_favorites")
+    findings = []
+    for r in rows:
+        key = f"{r.get('username')}:{r.get('report_key')}"
+        if not (r.get("report_key") or "").strip():
+            findings.append({"severity": "high", "code": "REPORT_FAV_BLANK_KEY", "resource": f"report_fav:{key}",
+                             "detail": f"Report favorite '{key}' has a blank report_key."})
+        if not (r.get("created") or "").strip():
+            findings.append({"severity": "medium", "code": "REPORT_FAV_NO_CREATED", "resource": f"report_fav:{key}",
+                             "detail": f"Report favorite '{key}' is missing created timestamp."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_report_favorites",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_favorites": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-report-favorites-audit")
+async def api_server_report_favorites_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_report_favorites()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Report Favorites Reference Integrity Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_report_schedules() -> dict:
+    """Pillar 668: Audit report_schedules for enabled schedules lacking owner or recipient emails."""
+    rows = _q580("SELECT id, view_id, freq, fmt, emails, owner, enabled FROM report_schedules")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        if r.get("enabled") and not (r.get("owner") or "").strip():
+            findings.append({"severity": "high", "code": "REPORT_SCHEDULE_OWNERLESS", "resource": f"report_sched:{rid}",
+                             "detail": f"Enabled report schedule {rid} has no assigned owner."})
+        if r.get("enabled") and not (r.get("emails") or "").strip():
+            findings.append({"severity": "medium", "code": "REPORT_SCHEDULE_NO_RECIPIENTS", "resource": f"report_sched:{rid}",
+                             "detail": f"Enabled report schedule {rid} has no delivery email recipients."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_report_schedules",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_schedules": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-report-schedules-audit")
+async def api_server_report_schedules_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_report_schedules()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Scheduled Report Ownership & Delivery Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_report_views() -> dict:
+    """Pillar 669: Audit report_views for blank report definitions or unowned views."""
+    rows = _q580("SELECT id, name, report, owner, role, created FROM report_views")
+    findings = []
+    for r in rows:
+        rid = r.get("id")
+        if not (r.get("name") or "").strip() or not (r.get("report") or "").strip():
+            findings.append({"severity": "high", "code": "REPORT_VIEW_INCOMPLETE", "resource": f"report_view:{rid}",
+                             "detail": f"Report view {rid} is missing name or report key."})
+        if not (r.get("owner") or "").strip():
+            findings.append({"severity": "medium", "code": "REPORT_VIEW_UNOWNED", "resource": f"report_view:{rid}",
+                             "detail": f"Report view {rid} has no assigned owner."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high") - 7 * sum(1 for f in findings if f["severity"] == "medium"))
+    return {
+        "pillar": "server_report_views",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_views": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-report-views-audit")
+async def api_server_report_views_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_report_views()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Saved Report View Governance Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_revoked_session() -> dict:
+    """Pillar 670: Audit revoked_session for blank session IDs or non-positive expiration epoch."""
+    rows = _q580("SELECT sid, exp FROM revoked_session")
+    findings = []
+    for r in rows:
+        sid = (r.get("sid") or "").strip()
+        if not sid:
+            findings.append({"severity": "high", "code": "REVOKED_SESSION_BLANK_SID", "resource": "revoked_sid:blank",
+                             "detail": "Revoked session ledger contains a blank session ID."})
+        if (r.get("exp") or 0) <= 0:
+            findings.append({"severity": "high", "code": "REVOKED_SESSION_INVALID_EXP", "resource": f"revoked_sid:{sid[:12] or 'blank'}",
+                             "detail": f"Revoked session '{sid[:12]}' has non-positive exp epoch."})
+    score = max(0, 100 - 15 * sum(1 for f in findings if f["severity"] == "high"))
+    return {
+        "pillar": "server_revoked_session",
+        "score": score,
+        "status": "pass" if not findings else ("fail" if score < 70 else "warn"),
+        "summary": {"total_revoked": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-revoked-session-audit")
+async def api_server_revoked_session_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_revoked_session()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Revoked Session Ledger Integrity Audit", data), media_type="text/markdown")
     return JSONResponse(data)

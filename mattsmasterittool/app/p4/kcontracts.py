@@ -647,6 +647,7 @@ def migrate():
         ensure_fedramp_conmon_poam_packages_table()
         c.executescript(PCI_V4_CDE_ENCLAVES_SCHEMA)
         ensure_hipaa_ephi_systems_table()
+        ensure_iso27001_isms_scopes_table()
 
 
 # ---------------- access ----------------
@@ -42953,5 +42954,347 @@ def api_contracts_hipaa_hitech_ephi_baa_breach_audit(request: Request):
             render_hipaa_hitech_ephi_baa_breach_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-hipaa-hitech-ephi-baa-breach-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+
+# ---------------- v20.40 enterprise ISO/IEC 27001:2022 ISMS statement of applicability, Annex A control maturity, internal audit, management review and nonconformity CAPA auditor ----------------
+ISO27001_ISMS_SCOPES_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_iso27001_isms_scopes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    scope_code TEXT NOT NULL,
+    scope_name TEXT NOT NULL,
+    cert_body_stage TEXT NOT NULL,
+    business_unit TEXT NOT NULL,
+    standard_edition TEXT NOT NULL,
+    in_scope_headcount INTEGER NOT NULL DEFAULT 0,
+    soa_signed_current INTEGER NOT NULL DEFAULT 0,
+    risk_treatment_plan_approved INTEGER NOT NULL DEFAULT 0,
+    mgmt_review_completed INTEGER NOT NULL DEFAULT 0,
+    open_major_nonconformities INTEGER NOT NULL DEFAULT 0,
+    overdue_minor_capas INTEGER NOT NULL DEFAULT 0,
+    annex_a_implemented_pct REAL NOT NULL DEFAULT 0.0,
+    last_internal_audit_date TEXT,
+    owner_team TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(org_id, scope_code)
+);
+"""
+
+
+ISO27001_ISMS_CERT_BODY_STAGES = ("stage_1_readiness", "stage_2_cert", "surveillance_y1", "surveillance_y2", "recert_y3")
+
+
+ISO27001_ISMS_STANDARD_EDITIONS = ("iso27001_2022", "iso27001_27017_cloud", "iso27001_27018_pii", "iso27001_27701_pims")
+
+
+ISO27001_ISMS_VERDICTS = ("fail", "warn", "pass")
+
+
+ISO27001_ISMS_ANNEX_FAIL_PCT = 85.0
+
+
+ISO27001_ISMS_ANNEX_PASS_PCT = 95.0
+
+
+ISO27001_ISMS_AUDIT_WARN_DAYS = 330
+
+
+ISO27001_ISMS_AUDIT_FAIL_DAYS = 365
+
+
+ISO27001_ISMS_CROSSWALK = [
+    "ISO-27001-2022-CL6-RISK",
+    "ISO-27001-2022-CL6.1.3-SOA",
+    "ISO-27001-2022-CL9.2-INTAUDIT",
+    "ISO-27001-2022-CL9.3-MGMTREV",
+    "ISO-27001-2022-CL10.2-CAPA",
+    "ISO-27001-2022-ANNEX-A",
+    "ISO-27017-CLOUD",
+    "ISO-27701-PIMS",
+]
+
+
+def ensure_iso27001_isms_scopes_table() -> None:
+    """Create k_iso27001_isms_scopes if missing."""
+    try:
+        with conn() as c:
+            c.executescript(ISO27001_ISMS_SCOPES_SCHEMA)
+    except Exception:
+        pass
+
+
+def _iso27001_isms_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def _iso27001_isms_float(v, default: float = 0.0) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def _iso27001_isms_only_filter(v) -> bool:
+    return str(v if v is not None else "").strip().lower() in ("1", "true", "yes")
+
+
+def build_iso27001_2022_isms_soa_capa_audit(cert_body_stage: str = "", business_unit: str = "", standard_edition: str = "",
+                                           status: str = "", soa_signed_only=None, major_nc_only=None,
+                                           org_id=None) -> dict:
+    """Audit ISO/IEC 27001:2022 information security management system scopes across stage 1 readiness, stage 2 certification, year 1 and year 2 surveillance and year 3 recertification for statement of applicability signature, risk treatment plan approval, management review completion, open major nonconformities, overdue minor corrective actions, Annex A control implementation and internal audit freshness."""
+    ensure_iso27001_isms_scopes_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    stage_filter = str(cert_body_stage or "").strip().lower()
+    if stage_filter not in ISO27001_ISMS_CERT_BODY_STAGES:
+        stage_filter = ""
+    unit_filter = str(business_unit or "").strip().lower()
+    edition_filter = str(standard_edition or "").strip().lower()
+    if edition_filter not in ISO27001_ISMS_STANDARD_EDITIONS:
+        edition_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in ISO27001_ISMS_VERDICTS:
+        status_filter = ""
+    soa_filter = _iso27001_isms_only_filter(soa_signed_only)
+    major_filter = _iso27001_isms_only_filter(major_nc_only)
+    org_filter = None if org_id is None or org_id == "" else str(org_id).strip()
+
+    rows = _safe_rows(
+        "SELECT id, org_id, scope_code, scope_name, cert_body_stage, business_unit, standard_edition, in_scope_headcount, "
+        "soa_signed_current, risk_treatment_plan_approved, mgmt_review_completed, open_major_nonconformities, "
+        "overdue_minor_capas, annex_a_implemented_pct, last_internal_audit_date, "
+        "owner_team, notes FROM k_iso27001_isms_scopes ORDER BY scope_code, id"
+    )
+
+    scopes: list[dict] = []
+    for r in rows:
+        if org_filter is not None and str(r.get("org_id")).strip() != org_filter:
+            continue
+        code = str(r.get("scope_code") or "").strip()
+        name = str(r.get("scope_name") or "").strip()
+        label = f"{code} {name}".strip()
+        stage = str(r.get("cert_body_stage") or "").strip().lower()
+        unit = str(r.get("business_unit") or "").strip()
+        edition = str(r.get("standard_edition") or "").strip().lower()
+        headcount = max(0, _ci_int(r.get("in_scope_headcount"), 0))
+        soa = 1 if _bcp_flag(r.get("soa_signed_current"), 0) else 0
+        rtp = 1 if _bcp_flag(r.get("risk_treatment_plan_approved"), 0) else 0
+        mgmt = 1 if _bcp_flag(r.get("mgmt_review_completed"), 0) else 0
+        major = max(0, _ci_int(r.get("open_major_nonconformities"), 0))
+        minor = max(0, _ci_int(r.get("overdue_minor_capas"), 0))
+        annex = _iso27001_isms_float(r.get("annex_a_implemented_pct"), 0.0)
+
+        audit_raw = str(r.get("last_internal_audit_date") or "").strip()
+        audit_d = _vt_date(audit_raw)
+        audit_age = (today - audit_d).days if audit_d is not None else None
+
+        fail_gaps: list[str] = []
+        warn_gaps: list[str] = []
+        details: dict[str, str] = {}
+        if not soa:
+            fail_gaps.append("soa_unsigned_or_stale")
+            details["soa_unsigned_or_stale"] = f"{label}: the statement of applicability is unsigned or no longer current"
+        if not rtp:
+            fail_gaps.append("risk_treatment_plan_unapproved")
+            details["risk_treatment_plan_unapproved"] = f"{label}: the risk treatment plan has not been approved"
+        if not mgmt:
+            fail_gaps.append("management_review_missing")
+            details["management_review_missing"] = f"{label}: no management review has been completed"
+        if major > 0:
+            fail_gaps.append("major_nonconformity_open")
+            details["major_nonconformity_open"] = f"{label}: {major} major nonconformity(ies) remain open"
+        if annex < ISO27001_ISMS_ANNEX_FAIL_PCT:
+            fail_gaps.append("annex_a_implementation_critical")
+            details["annex_a_implementation_critical"] = f"{label}: Annex A control implementation {annex}% is below 85%"
+        elif annex < ISO27001_ISMS_ANNEX_PASS_PCT:
+            warn_gaps.append("annex_a_implementation_partial")
+            details["annex_a_implementation_partial"] = f"{label}: Annex A control implementation {annex}% is below 95%"
+        if audit_age is None:
+            fail_gaps.append("internal_audit_overdue")
+            details["internal_audit_overdue"] = f"{label}: no internal audit date is recorded"
+        elif audit_age > ISO27001_ISMS_AUDIT_FAIL_DAYS:
+            fail_gaps.append("internal_audit_overdue")
+            details["internal_audit_overdue"] = f"{label}: last internal audit was {audit_age} day(s) ago, more than 365 days"
+        elif audit_age > ISO27001_ISMS_AUDIT_WARN_DAYS:
+            warn_gaps.append("internal_audit_expiring")
+            details["internal_audit_expiring"] = f"{label}: last internal audit was {audit_age} day(s) ago, more than 330 days"
+        if minor > 0:
+            warn_gaps.append("minor_capa_overdue")
+            details["minor_capa_overdue"] = f"{label}: {minor} minor corrective action(s) are overdue"
+
+        if fail_gaps:
+            verdict = "fail"
+        elif warn_gaps:
+            verdict = "warn"
+        else:
+            verdict = "pass"
+        gaps = fail_gaps + warn_gaps
+        findings = [{"severity": "critical", "code": g, "detail": details[g]} for g in fail_gaps]
+        findings += [{"severity": "medium", "code": g, "detail": details[g]} for g in warn_gaps]
+
+        scopes.append({
+            "scope_id": int(r["id"]), "org_id": r.get("org_id"),
+            "scope_code": code, "scope_name": name,
+            "cert_body_stage": stage,
+            "business_unit": unit,
+            "standard_edition": edition,
+            "in_scope_headcount": headcount,
+            "soa_signed_current": soa,
+            "risk_treatment_plan_approved": rtp,
+            "mgmt_review_completed": mgmt,
+            "open_major_nonconformities": major,
+            "overdue_minor_capas": minor,
+            "annex_a_implemented_pct": annex,
+            "last_internal_audit_date": audit_raw or None,
+            "audit_age_days": audit_age,
+            "owner_team": str(r.get("owner_team") or ""),
+            "status": verdict,
+            "verdict": verdict,
+            "gaps": gaps,
+            "fail_gaps": fail_gaps,
+            "warn_gaps": warn_gaps,
+            "findings": findings,
+            "notes": str(r.get("notes") or ""),
+        })
+
+    if stage_filter:
+        scopes = [x for x in scopes if x["cert_body_stage"] == stage_filter]
+    if unit_filter:
+        scopes = [x for x in scopes if x["business_unit"].lower() == unit_filter]
+    if edition_filter:
+        scopes = [x for x in scopes if x["standard_edition"] == edition_filter]
+    if status_filter:
+        scopes = [x for x in scopes if x["status"] == status_filter]
+    if soa_filter:
+        scopes = [x for x in scopes if x["soa_signed_current"] == 1]
+    if major_filter:
+        scopes = [x for x in scopes if x["open_major_nonconformities"] > 0]
+
+    n = len(scopes)
+    pass_n = sum(1 for x in scopes if x["status"] == "pass")
+    warn_n = sum(1 for x in scopes if x["status"] == "warn")
+    fail_n = sum(1 for x in scopes if x["status"] == "fail")
+    if fail_n:
+        overall = "fail"
+    elif warn_n:
+        overall = "warn"
+    else:
+        overall = "pass"
+    summary = {
+        "total_scopes": n,
+        "total_in_scope_headcount": sum(x["in_scope_headcount"] for x in scopes),
+        "pass_count": pass_n,
+        "warn_count": warn_n,
+        "fail_count": fail_n,
+        "soa_unsigned_count": sum(1 for x in scopes if x["soa_signed_current"] != 1),
+        "rtp_unapproved_count": sum(1 for x in scopes if x["risk_treatment_plan_approved"] != 1),
+        "mgmt_review_missing_count": sum(1 for x in scopes if x["mgmt_review_completed"] != 1),
+        "scopes_with_major_nc": sum(1 for x in scopes if x["open_major_nonconformities"] > 0),
+        "total_open_major_nonconformities": sum(x["open_major_nonconformities"] for x in scopes),
+        "total_overdue_minor_capas": sum(x["overdue_minor_capas"] for x in scopes),
+        "avg_annex_a_implemented_pct": round(sum(x["annex_a_implemented_pct"] for x in scopes) / n, 1) if n else 0.0,
+        "overall_status": overall,
+        "compliance_crosswalk": list(ISO27001_ISMS_CROSSWALK),
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "cert_body_stage": stage_filter or None,
+            "business_unit": unit_filter or None,
+            "standard_edition": edition_filter or None,
+            "status": status_filter or None,
+            "soa_signed_only": True if soa_filter else None,
+            "major_nc_only": True if major_filter else None,
+        },
+        "summary": summary,
+        "scopes": scopes,
+        "crosswalk": list(ISO27001_ISMS_CROSSWALK),
+        "crosswalk_ids": list(ISO27001_ISMS_CROSSWALK),
+        "compliance_crosswalk": list(ISO27001_ISMS_CROSSWALK),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "status is fail when the statement of applicability is unsigned or stale, the risk treatment plan is unapproved, management review is missing, a major nonconformity is open, Annex A control implementation is below 85%, or the internal audit date is missing or more than 365 days old",
+            "status is warn when not fail and a minor corrective action is overdue, Annex A control implementation is at least 85% and below 95%, or the internal audit is more than 330 and at most 365 days old; otherwise pass",
+            "warn gap flags are still recorded on a scope whose status is fail",
+            "averages are the unweighted mean across the scopes returned",
+            "overall_status is fail when any scope fails, warn when none fail and any scope warns, otherwise pass",
+            "crosswalk identifiers only; no licensed standard text is stored",
+        ],
+    }
+
+
+def render_iso27001_2022_isms_soa_capa_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _iso27001_isms_md
+    dv = lambda v: v if v is not None and v != "" else "-"
+    lines = [
+        "# Enterprise ISO/IEC 27001:2022 ISMS Statement of Applicability, Annex A Control Maturity, Internal Audit, Management Review & Nonconformity CAPA Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Scopes audited: {s['total_scopes']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Overall status: {s['overall_status']}",
+        f"- Total in-scope headcount: {s['total_in_scope_headcount']}",
+        f"- Scopes with an unsigned or stale statement of applicability: {s['soa_unsigned_count']}",
+        f"- Scopes with an unapproved risk treatment plan: {s['rtp_unapproved_count']}",
+        f"- Scopes missing a management review: {s['mgmt_review_missing_count']}",
+        f"- Scopes with open major nonconformities: {s['scopes_with_major_nc']}",
+        f"- Total open major nonconformities: {s['total_open_major_nonconformities']}",
+        f"- Total overdue minor corrective actions: {s['total_overdue_minor_capas']}",
+        f"- Average Annex A control implementation: {s['avg_annex_a_implemented_pct']}%",
+        "",
+        "## Scopes",
+        "",
+        "| Scope | Name | Certification stage | Business unit | Standard edition | Headcount | SoA signed | RTP approved | Mgmt review | Open major NC | Overdue minor CAPA | Annex A % | Last internal audit | Audit age (days) | Status | Gaps |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+    for x in rep["scopes"]:
+        lines.append(
+            f"| {md(x['scope_code'])} | {md(x['scope_name'])} | {md(x['cert_body_stage'])} | {md(x['business_unit'])} | "
+            f"{md(x['standard_edition'])} | {x['in_scope_headcount']} | {x['soa_signed_current']} | {x['risk_treatment_plan_approved']} | "
+            f"{x['mgmt_review_completed']} | {x['open_major_nonconformities']} | {x['overdue_minor_capas']} | {x['annex_a_implemented_pct']} | "
+            f"{dv(x['last_internal_audit_date'])} | {dv(x['audit_age_days'])} | {x['status']} | {md(', '.join(x['gaps'])) or '-'} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["scopes"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['scope_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings. Scopes meet the audited statement of applicability, risk treatment plan, management review, major nonconformity, minor corrective action, Annex A control implementation and internal audit checks.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/iso27001-2022-isms-soa-capa-audit")
+def api_contracts_iso27001_2022_isms_soa_capa_audit(request: Request):
+    tok = apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    fmt = str(p.get("format") or "json").strip().lower()
+    org_id = tok.get("org_id") if isinstance(tok, dict) else None
+    rep = build_iso27001_2022_isms_soa_capa_audit(
+        cert_body_stage=p.get("cert_body_stage") or "", business_unit=p.get("business_unit") or "",
+        standard_edition=p.get("standard_edition") or "", status=p.get("status") or "",
+        soa_signed_only=p.get("soa_signed_only"),
+        major_nc_only=p.get("major_nc_only"),
+        org_id=org_id,
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_iso27001_2022_isms_soa_capa_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-iso27001-2022-isms-soa-capa-audit.md"'},
         )
     return JSONResponse(rep)
