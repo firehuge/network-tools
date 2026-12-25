@@ -18529,6 +18529,83 @@
         ]
       }
     },
+    "/api/v1/compliance/dr-tabletop-cadence-audit": {
+      "get": {
+        "operationId": "auditDrTabletopCadence",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit NIST CP-4 / ISO 22301 Disaster Recovery Target Site Coverage, Exercise Cadence & RTO/RPO SLA Breaches",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/encryption-at-rest-audit": {
       "get": {
         "operationId": "auditEncryptionAtRestCustody",
@@ -20533,6 +20610,83 @@
           }
         ],
         "summary": "Audit CISA BOD 22-01 Known Exploited Vulnerabilities Patch-SLA, Ransomware Exposure & POA&M Promotion Gaps (NIST RA-5/SI-2/CA-5)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/mcp-tool-governance-audit": {
+      "get": {
+        "operationId": "auditMcpToolGovernance",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit NIST AI RMF / OWASP LLM Enterprise MCP Outbound Server TLS Transport, Authentication & Sync Health",
         "tags": [
           "Compliance"
         ]
@@ -22756,6 +22910,83 @@
           }
         ],
         "summary": "Create a Privacy Impact Assessment and regulated data inventory record",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/pia-sorn-privacy-audit": {
+      "get": {
+        "operationId": "auditPiaSornPrivacy",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit E-Gov Act Sec 208 / GDPR Art. 35 Privacy Impact Assessment Encryption, Review Currency, Risk Mitigations & SoD",
         "tags": [
           "Compliance"
         ]
@@ -25175,6 +25406,83 @@
           }
         ],
         "summary": "Audit SSO OIDC, SAML 2.0, CAC/PIV & SCIM 2.0 Federation Security, TLS Enforcement, IdP Admin Elevation & Replay Hygiene (NIST IA-2/IA-8/SC-8)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/ssp-ato-freshness-audit": {
+      "get": {
+        "operationId": "auditSspAtoFreshness",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit FedRAMP / NIST PL-2 System Security Plan Profile Completeness, Control Narrative Quality & POA&M Traceability",
         "tags": [
           "Compliance"
         ]
@@ -31903,6 +32211,74 @@
           }
         ],
         "summary": "Enterprise & GovCon software asset management (SAM), license true-up, shelfware reclamation & open-source copyleft risk auditor (JSON or Markdown)",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
+    "/api/v1/contracts/sbom-eo14028-assurance-audit": {
+      "get": {
+        "description": "Audits k_sbom_software_attestations against EO 14028 Section 4 software supply chain security, OMB M-22-18 and M-23-16 software self-attestation, NIST SP 800-218 SSDF and the NTIA / CISA minimum elements for an SBOM (CycloneDX / SPDX); flags active CISA KEV vulnerabilities, missing machine-readable SBOMs, missing or expired EO 14028 self-attestations, unverified release signatures, unpatched Critical CVEs, SBOMs older than 90 days, SLSA build provenance below Level 2, self-attestations expiring within 45 days, missing VEX statements, backlogs of 5 or more High CVEs and open SSDF POA&M items; returns per-artifact SBOM age, days to attestation expiry, compliance score and PASS/WARN/FAIL grade, summary KPIs, overall grade and prioritized remediation (?deployment_tier=mission_critical|production|internal|staging&status=active|remediation|blocked|retired&sbom_format=cyclonedx_1_5|spdx_2_3|none&kev_only=1|true|0|false&unattested_only=1|true|0|false&contract_id=&format=md).",
+        "operationId": "getSbomEo14028AssuranceAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Enterprise & GovCon supply-chain SBOM, EO 14028 / OMB M-22-18 / M-23-16 self-attestation & NIST SSDF software assurance auditor (JSON or Markdown)",
         "tags": [
           "Contracts"
         ]
@@ -52343,6 +52719,101 @@
         ]
       }
     },
+    "/api/v1/network/ai-llm-mcp-egress-gateway/audit": {
+      "post": {
+        "description": "Audits Envoy AI Gateway, PAN-OS AI Runtime, Kong AI, and Cloudflare AI Gateway for default-deny AI subnet egress, FQDN/MCP allowlists & SSRF blocks, inline DLP/PII redaction, mTLS/Vault key brokering, token rate-limiting, and SIEM logging.",
+        "operationId": "auditAiLlmMcpEgressGateway",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "ai_egress_hardened": {
+                      "description": "Whether AI/LLM/MCP egress meets NIST AI RMF & OWASP LLM baseline",
+                      "type": "boolean"
+                    },
+                    "critical_count": {
+                      "description": "Count of critical severity findings",
+                      "type": "integer"
+                    },
+                    "findings_count": {
+                      "description": "Total security findings detected",
+                      "type": "integer"
+                    },
+                    "grade": {
+                      "description": "Executive letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "high_count": {
+                      "description": "Count of high severity findings",
+                      "type": "integer"
+                    },
+                    "score": {
+                      "description": "0-100 AI / LLM & MCP Egress Gateway Security posture score",
+                      "type": "integer"
+                    },
+                    "vendor_detected": {
+                      "description": "Detected AI gateway / firewall platform",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit AI/LLM inference & MCP egress gateway micro-perimeter against NIST AI RMF & OWASP LLM Top 10",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/ai-rdma-rocev2-fabric/audit": {
       "post": {
         "description": "Audits NVIDIA Spectrum-X/BlueField, Arista AI Spine, and Cisco Nexus RoCEv2/InfiniBand fabrics for PFC watchdog/ECN, per-tenant VRF/P_Key isolation, PSP/IPsec/MACsec encryption, DPU zero-trust mode, and gNMI SIEM telemetry.",
@@ -54954,6 +55425,101 @@
           }
         ],
         "summary": "Audit model-driven streaming telemetry (gNMI / gRPC) & NETCONF/RESTCONF security against RFC 6242/8040/8341",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/govcloud-privatelink-interconnect/audit": {
+      "post": {
+        "description": "Audits AWS Direct Connect/PrivateLink, Azure ExpressRoute/vWAN, and GCP Cloud Interconnect for MACsec/IPsec encryption overlays, scoped endpoint policies, centralized GWLB/NGFW inspection hubs, BGP auth/BFD, dual-location HA, and Flow Logs.",
+        "operationId": "auditGovcloudPrivatelinkInterconnect",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "critical_count": {
+                      "description": "Count of critical severity findings",
+                      "type": "integer"
+                    },
+                    "findings_count": {
+                      "description": "Total security findings detected",
+                      "type": "integer"
+                    },
+                    "govcloud_interconnect_ready": {
+                      "description": "Whether cloud interconnect meets FedRAMP High & NIST SC-7/SC-8",
+                      "type": "boolean"
+                    },
+                    "grade": {
+                      "description": "Executive letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "high_count": {
+                      "description": "Count of high severity findings",
+                      "type": "integer"
+                    },
+                    "score": {
+                      "description": "0-100 GovCloud PrivateLink / Direct Connect / ExpressRoute posture score",
+                      "type": "integer"
+                    },
+                    "vendor_detected": {
+                      "description": "Detected cloud interconnect platform",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit GovCloud PrivateLink, Direct Connect & ExpressRoute interconnect security against FedRAMP High",
         "tags": [
           "Firewall"
         ]
@@ -58228,6 +58794,101 @@
           }
         ],
         "summary": "Audit IPv6 & dual-stack firewall security against OMB M-21-07, NIST SP 800-119 & RFC 4890",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/ipv6-transition-tunnel/audit": {
+      "post": {
+        "description": "Audits PAN-OS, FortiGate, Cisco IOS-XE/FTD, and Juniper Junos for perimeter drops of proto 41/Teredo UDP 3544, IPv6 RH0/fragment extension-header filtering, L2 RA-Guard/DHCPv6-Guard, ICMPv6 RFC 4890 rate-limiting, and SIEM logging.",
+        "operationId": "auditIpv6TransitionTunnel",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "critical_count": {
+                      "description": "Count of critical severity findings",
+                      "type": "integer"
+                    },
+                    "findings_count": {
+                      "description": "Total security findings detected",
+                      "type": "integer"
+                    },
+                    "grade": {
+                      "description": "Executive letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "high_count": {
+                      "description": "Count of high severity findings",
+                      "type": "integer"
+                    },
+                    "ipv6_transition_hardened": {
+                      "description": "Whether IPv6 transition controls meet RFC 6169/9098 & OMB M-21-07",
+                      "type": "boolean"
+                    },
+                    "score": {
+                      "description": "0-100 IPv6 Transition-Tunnel & Extension-Header Security posture score",
+                      "type": "integer"
+                    },
+                    "vendor_detected": {
+                      "description": "Detected firewall / router vendor",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit IPv6 transition tunneling (6to4/Teredo/ISATAP) & extension-header filtering against RFC 6169/9098",
         "tags": [
           "Firewall"
         ]
@@ -61941,6 +62602,101 @@
           }
         ],
         "summary": "Run a firewall policy diff and pre-flight change impact simulation",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/policy-shadow-any-governance/audit": {
+      "post": {
+        "description": "Audits PAN-OS, FortiGate, Cisco ASA/FTD, and Check Point policies for any-any permits, bottom cleanup default-deny rules, session hit logging, CAB ticket/owner tagging, rule expiration schedules, and shadowed/zero-hit rules.",
+        "operationId": "auditPolicyShadowAnyGovernance",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "critical_count": {
+                      "description": "Count of critical severity findings",
+                      "type": "integer"
+                    },
+                    "findings_count": {
+                      "description": "Total security findings detected",
+                      "type": "integer"
+                    },
+                    "grade": {
+                      "description": "Executive letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "high_count": {
+                      "description": "Count of high severity findings",
+                      "type": "integer"
+                    },
+                    "policy_governed": {
+                      "description": "Whether rulebase meets NIST SP 800-41r1 & PCI-DSS 4.0 Req 1.2.7",
+                      "type": "boolean"
+                    },
+                    "score": {
+                      "description": "0-100 Firewall Policy Shadowing & Rule-Review Governance score",
+                      "type": "integer"
+                    },
+                    "vendor_detected": {
+                      "description": "Detected firewall vendor",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit firewall rulebases for any-any exposure, shadowing & semi-annual review governance against NIST SP 800-41r1",
         "tags": [
           "Firewall"
         ]

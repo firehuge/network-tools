@@ -2388,12 +2388,12 @@ def _extract_pillar_metrics(raw: dict) -> tuple[int, list[dict]]:
 
 
 def audit_enterprise_server_posture(top_n: int = 15) -> dict:
-    """Unified 52-Pillar Enterprise Server & Compliance Executive Posture Scorecard
+    """Unified 56-Pillar Enterprise Server & Compliance Executive Posture Scorecard
     aggregating Fleet Drift, PKI/TLS, Containers 800-190, Zero Trust Identity,
     Change Control, Incident/Vuln SLA, Vendor SCRM, Audit-Log Retention,
     Cryptographic Posture, DR RTO/RPO, OS Hardening Baseline, and Access Review/Policy/CAPA."""
     from . import sbom as _sbom
-    from . import tenancy as _tenancy, backup_verify as _bv, mfa as _mfa, ir_runbooks as _ir, pwpolicy as _pw, atrest as _atrest, ntp as _ntp, agentupdate as _au, selfbackup as _sb, kev_priority as _kev, inbound_webhooks as _inwh, servicedep as _sdep, admgmt as _ad, sso as _sso, eol_radar as _eol, aiprov as _aiprov, pii_guard as _pii, exportctl as _ec, service_restarter as _sr, threat_intel as _ti, dfars as _dfars, agent_scripts as _ascr, bod2602 as _b2602, cmmcprog as _cmmc, bod2604 as _b2604, conmon as _conmon, stigview as _stig
+    from . import tenancy as _tenancy, backup_verify as _bv, mfa as _mfa, ir_runbooks as _ir, pwpolicy as _pw, atrest as _atrest, ntp as _ntp, agentupdate as _au, selfbackup as _sb, kev_priority as _kev, inbound_webhooks as _inwh, servicedep as _sdep, admgmt as _ad, sso as _sso, eol_radar as _eol, aiprov as _aiprov, pii_guard as _pii, exportctl as _ec, service_restarter as _sr, threat_intel as _ti, dfars as _dfars, agent_scripts as _ascr, bod2602 as _b2602, cmmcprog as _cmmc, bod2604 as _b2604, conmon as _conmon, stigview as _stig, pia_register as _pia, dr_exercises as _drex, ssp_workbench as _ssp, mcp_hub as _mcp
 
     limit_n = max(5, min(int(top_n or 15), 50))
     now_dt = datetime.now(timezone.utc)
@@ -2451,6 +2451,10 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("bod2604_ssvc_sla", "CISA BOD 26-04 SSVC Remediation SLA & Due-Date Governance", "CISA BOD 26-04 / SI-2", "/api/v1/compliance/bod2604-ssvc-sla-audit", lambda: _b2604.audit_bod2604_ssvc_sla()),
         ("fedramp_conmon_cadence", "FedRAMP ConMon Monthly Cadence, SLA & DR SoD", "FedRAMP ConMon / CA-7", "/api/v1/compliance/fedramp-conmon-cadence-audit", lambda: _conmon.audit_fedramp_conmon_cadence()),
         ("disa_stig_cat1_hygiene", "DISA STIG CAT I Zero-Tolerance & Checklist Currency", "DISA STIG / CM-6", "/api/v1/compliance/disa-stig-cat1-audit", lambda: _stig.audit_disa_stig_cat1_hygiene()),
+        ("pia_sorn_privacy", "Privacy Impact Assessment (PIA) & SORN Governance", "E-Gov Sec 208 / GDPR Art 35", "/api/v1/compliance/pia-sorn-privacy-audit", lambda: _pia.audit_pia_sorn_privacy()),
+        ("dr_tabletop_cadence", "Disaster Recovery Tabletop & RTO/RPO SLA Cadence", "NIST CP-4 / ISO 22301", "/api/v1/compliance/dr-tabletop-cadence-audit", lambda: _drex.audit_dr_tabletop_cadence()),
+        ("ssp_ato_freshness", "System Security Plan (SSP) & ATO Package Readiness", "NIST PL-2 / CA-6 / FedRAMP", "/api/v1/compliance/ssp-ato-freshness-audit", lambda: _ssp.audit_ssp_ato_freshness()),
+        ("mcp_tool_governance", "Enterprise MCP Server & AI Tool Integration Governance", "NIST AI RMF / OWASP LLM", "/api/v1/compliance/mcp-tool-governance-audit", lambda: _mcp.audit_mcp_tool_governance()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -2531,7 +2535,7 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
 def _enterprise_server_posture_markdown(report: dict) -> str:
     s = report["summary"]
     lines = [
-        "# 52-Pillar Enterprise Server & Compliance Executive Posture Scorecard",
+        "# 56-Pillar Enterprise Server & Compliance Executive Posture Scorecard",
         "",
         f"- **Audited At:** {report['audited_at']}",
         f"- **Overall Enterprise Score:** {s['overall_score']}/100 (Grade {s['overall_grade']})",

@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 6.4.0-beta.1 (2026-12-25)
+- **Enterprise & GovCon Supply-Chain SBOM, EO 14028 / OMB M-22-18 / M-23-16 Self-Attestation & NIST SSDF Software Assurance Auditor:** Added `GET /api/v1/contracts/sbom-eo14028-assurance-audit` (JSON & `?format=md`, `k_sbom_software_attestations`).
+
 ## 6.3.0-beta.1 (2026-12-25)
 - **Enterprise & GovCon Cyber Insurance, Contractual Liability Cap & Indemnification Auditor:** Folded `v600-cyber-insurance-liability-audit` (JSON & `?format=md` audit endpoint, schema migration, and demo seed records).
 

@@ -1520,3 +1520,101 @@ def api_create_pia_record(
 
 
 migrate()
+
+
+def audit_pia_sorn_privacy() -> dict:
+    """E-Gov Act Sec 208, GDPR Art. 35 & NIST Privacy Framework PIA / SORN Governance Auditor."""
+    from datetime import date, datetime, timezone
+    from ..db import q as _q
+
+    now_dt = datetime.now(timezone.utc)
+    now_iso = now_dt.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    today = now_dt.date()
+
+    try:
+        rows = _q(
+            "SELECT id, pia_code, system_name, encryption_at_rest, encryption_in_transit, "
+            "privacy_risk_level, mitigations, next_review_due, status, submitted_by, decided_by FROM pia_records"
+        )
+    except Exception:
+        rows = []
+
+    findings: list[dict] = []
+    penalty = 0
+
+    def _add(severity: str, control: str, code: str, resource: str, detail: str, remediation: str):
+        nonlocal penalty
+        weights = {"critical": 15, "high": 10, "medium": 5, "low": 2}
+        penalty += weights.get(severity, 2)
+        findings.append({"severity": severity, "control": control, "code": code, "resource": resource, "detail": detail, "remediation": remediation})
+
+    for r in rows:
+        rid = r.get("id")
+        sys_name = str(r.get("system_name") or f"pia-{rid}")
+        ear = str(r.get("encryption_at_rest") or "yes").strip().lower()
+        eit = str(r.get("encryption_in_transit") or "yes").strip().lower()
+        if ear in ("no", "false", "0", "none") or eit in ("no", "false", "0", "none"):
+            _add("critical", "NIST SC-8 / SC-28 / GDPR Art. 32", "PIA_ENCRYPTION_MISSING", f"pia_record:{rid}:{sys_name}",
+                 f"PIA '{sys_name}' lacks encryption (at_rest={ear}, in_transit={eit}).",
+                 "Enforce FIPS 140-3 encryption at rest and TLS 1.2+/1.3 in transit for all PII systems.")
+        due = str(r.get("next_review_due") or "").strip()[:10]
+        if due:
+            try:
+                if today > date.fromisoformat(due):
+                    _add("high", "E-Gov Act Sec 208 / NIST PT-2", "PIA_REVIEW_OVERDUE", f"pia_record:{rid}:{sys_name}",
+                         f"PIA '{sys_name}' periodic privacy review expired on {due}.",
+                         "Complete and re-attest the Privacy Impact Assessment review with the Privacy Officer.")
+            except Exception:
+                pass
+        if str(r.get("privacy_risk_level") or "").strip().lower() in ("high", "critical") and not str(r.get("mitigations") or "").strip():
+            _add("high", "GDPR Art. 35 / NIST Privacy", "PIA_HIGH_RISK_NO_MITIGATIONS", f"pia_record:{rid}:{sys_name}",
+                 f"High-risk PIA '{sys_name}' has no documented privacy risk mitigations.",
+                 "Document compensating technical and administrative mitigations before production collection.")
+        sub = str(r.get("submitted_by") or "").strip().lower()
+        dec = str(r.get("decided_by") or "").strip().lower()
+        if sub and dec and sub == dec and sub != "system":
+            _add("critical", "NIST AC-5 / Privacy SoD", "PIA_SOD_SELF_APPROVAL", f"pia_record:{rid}:{sys_name}",
+                 f"PIA '{sys_name}' was self-approved by submitter '{sub}'.",
+                 "Require an independent Senior Agency Official for Privacy (SAOP) / DPO sign-off.")
+
+    score = max(0, min(100, 100 - penalty))
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    sev_counts = {s: sum(1 for f in findings if f["severity"] == s) for s in ("critical", "high", "medium", "low")}
+    return {
+        "audited_at": now_iso,
+        "frameworks": ["E-Government Act Sec 208 (PIA)", "GDPR Article 35 DPIA", "NIST Privacy Framework / SP 800-53 PT"],
+        "summary": {"score": score, "grade": grade, "pia_records_audited": len(rows), "findings_total": len(findings), "severity_counts": sev_counts},
+        "findings": findings,
+    }
+
+
+def _pia_sorn_privacy_markdown(report: dict) -> str:
+    s = report["summary"]
+    lines = [
+        "# Privacy Impact Assessment (PIA) & SORN Governance Audit",
+        "",
+        f"- **Audited At:** {report['audited_at']}",
+        f"- **Score:** {s['score']}/100 (Grade {s['grade']})",
+        f"- **Scope:** pia_records={s['pia_records_audited']}",
+        f"- **Findings:** {s['findings_total']} total (critical: {s['severity_counts']['critical']}, high: {s['severity_counts']['high']}, medium: {s['severity_counts']['medium']}, low: {s['severity_counts']['low']})",
+        "", "| Severity | Control | Code | Resource | Detail |", "|---|---|---|---|---|",
+    ]
+    for f in report["findings"]:
+        lines.append(f"| {f['severity']} | {f['control']} | {f['code']} | {f['resource']} | {f['detail']} |")
+    if not report["findings"]:
+        lines.append("| clean | E-Gov Sec 208 / PT | CLEAN | pia_records | Zero unencrypted PII systems, overdue PIA reviews, or self-approved PIAs |")
+    return chr(10).join(lines) + chr(10)
+
+
+@router.get("/api/v1/compliance/pia-sorn-privacy-audit")
+def api_pia_sorn_privacy_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import apiq
+    if (request.headers.get("authorization") or "").lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        require(user(request), "Admin", "ISSO", "Auditor", "Server", "Network")
+    report = audit_pia_sorn_privacy()
+    if str(format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_pia_sorn_privacy_markdown(report), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(report)

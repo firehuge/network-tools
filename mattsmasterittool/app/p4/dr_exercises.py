@@ -1524,3 +1524,115 @@ def api_create_dr_exercise(
 
 
 migrate()
+
+
+def audit_dr_tabletop_cadence() -> dict:
+    """NIST SP 800-53 CP-4, ISO 22301 & SOC 2 A1.3 Disaster Recovery Tabletop & RTO/RPO SLA Auditor."""
+    from datetime import datetime, timezone
+    from ..db import q as _q
+
+    now_dt = datetime.now(timezone.utc)
+    now_iso = now_dt.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+    try:
+        targets = _q("SELECT id, service_name, tier, target_rto_minutes, target_rpo_minutes, test_cadence_days, recovery_site, status FROM dr_service_targets WHERE LOWER(COALESCE(status,'active'))='active'")
+    except Exception:
+        targets = []
+    try:
+        exercises = _q("SELECT id, target_id, exercise_type, executed_at, actual_rto_minutes, actual_rpo_minutes, sla_status, outcome FROM dr_exercises ORDER BY id DESC")
+    except Exception:
+        exercises = []
+
+    latest_by_target = {}
+    for ex_row in exercises:
+        tid = ex_row.get("target_id")
+        if tid not in latest_by_target:
+            latest_by_target[tid] = ex_row
+
+    findings: list[dict] = []
+    penalty = 0
+
+    def _add(severity: str, control: str, code: str, resource: str, detail: str, remediation: str):
+        nonlocal penalty
+        weights = {"critical": 15, "high": 10, "medium": 5, "low": 2}
+        penalty += weights.get(severity, 2)
+        findings.append({"severity": severity, "control": control, "code": code, "resource": resource, "detail": detail, "remediation": remediation})
+
+    for t in targets:
+        tid = t.get("id")
+        sname = str(t.get("service_name") or f"dr-target-{tid}")
+        cadence = int(t.get("test_cadence_days") or 180)
+        if not str(t.get("recovery_site") or "").strip():
+            _add("high", "NIST CP-6 / ISO 22301", "DR_TARGET_NO_RECOVERY_SITE", f"dr_target:{tid}:{sname}",
+                 f"Active DR service target '{sname}' has no alternate recovery_site configured.",
+                 "Assign a geographically separated warm/hot DR recovery site and validate failover connectivity.")
+        latest = latest_by_target.get(tid)
+        if not latest:
+            _add("high", "NIST CP-4 / SOC 2 A1.3", "DR_EXERCISE_OVERDUE", f"dr_target:{tid}:{sname}",
+                 f"Active DR service target '{sname}' has zero recorded DR tabletop or failover exercises.",
+                 "Execute and log a DR failover or tabletop exercise within the configured cadence.")
+        else:
+            ex_at = str(latest.get("executed_at") or "").strip()
+            if ex_at:
+                try:
+                    dt = datetime.fromisoformat(ex_at.replace("Z", "+00:00"))
+                    if dt.tzinfo is None:
+                        dt = dt.replace(tzinfo=timezone.utc)
+                    age = max(0, int((now_dt - dt).total_seconds() // 86400))
+                    if age > cadence:
+                        _add("high", "NIST CP-4 / ISO 22301", "DR_EXERCISE_OVERDUE", f"dr_target:{tid}:{sname}",
+                             f"DR target '{sname}' last exercise was {age} days ago (cadence {cadence}d).",
+                             "Schedule and execute the overdue DR exercise and archive after-action evidence.")
+                except Exception:
+                    pass
+            ar = int(latest.get("actual_rto_minutes") or 0)
+            ap = int(latest.get("actual_rpo_minutes") or 0)
+            tr = int(t.get("target_rto_minutes") or 60)
+            tp = int(t.get("target_rpo_minutes") or 15)
+            if str(latest.get("sla_status") or "met").lower() != "met" or str(latest.get("outcome") or "passed").lower() != "passed" or ar > tr or ap > tp:
+                _add("critical", "NIST CP-4 / SOC 2 A1.3", "DR_RTO_RPO_SLA_BREACH", f"dr_exercise:{latest.get('id')}:{sname}",
+                     f"Latest DR exercise for '{sname}' breached RTO/RPO or failed (actual {ar}m/{ap}m vs target {tr}m/{tp}m, outcome={latest.get('outcome')}).",
+                     "Open a corrective action plan, remediate replication/failover bottlenecks, and re-test.")
+
+    score = max(0, min(100, 100 - penalty))
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    sev_counts = {s: sum(1 for f in findings if f["severity"] == s) for s in ("critical", "high", "medium", "low")}
+    return {
+        "audited_at": now_iso,
+        "frameworks": ["NIST SP 800-53 CP-4 / CP-6", "ISO 22301 Business Continuity", "SOC 2 Availability A1.3"],
+        "summary": {"score": score, "grade": grade, "active_targets": len(targets), "exercises_audited": len(exercises), "findings_total": len(findings), "severity_counts": sev_counts},
+        "findings": findings,
+    }
+
+
+def _dr_tabletop_cadence_markdown(report: dict) -> str:
+    s = report["summary"]
+    lines = [
+        "# Disaster Recovery Tabletop & RTO/RPO SLA Cadence Audit",
+        "",
+        f"- **Audited At:** {report['audited_at']}",
+        f"- **Score:** {s['score']}/100 (Grade {s['grade']})",
+        f"- **Scope:** active_targets={s['active_targets']}, exercises={s['exercises_audited']}",
+        f"- **Findings:** {s['findings_total']} total (critical: {s['severity_counts']['critical']}, high: {s['severity_counts']['high']}, medium: {s['severity_counts']['medium']}, low: {s['severity_counts']['low']})",
+        "", "| Severity | Control | Code | Resource | Detail |", "|---|---|---|---|---|",
+    ]
+    for f in report["findings"]:
+        lines.append(f"| {f['severity']} | {f['control']} | {f['code']} | {f['resource']} | {f['detail']} |")
+    if not report["findings"]:
+        lines.append("| clean | NIST CP-4 / ISO 22301 | CLEAN | dr_exercises | All active DR targets have recovery sites, current exercises, and met RTO/RPO SLAs |")
+    return chr(10).join(lines) + chr(10)
+
+
+@router.get("/api/v1/compliance/dr-tabletop-cadence-audit")
+def api_dr_tabletop_cadence_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from ..main import require
+    from . import apiq
+    if (request.headers.get("authorization") or "").lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        require(user(request), "Admin", "ISSO", "Auditor", "Server", "Network")
+    report = audit_dr_tabletop_cadence()
+    if str(format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_dr_tabletop_cadence_markdown(report), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(report)

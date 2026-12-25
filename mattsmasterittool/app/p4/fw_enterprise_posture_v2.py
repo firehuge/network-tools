@@ -1,6 +1,6 @@
-"""Unified 80-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Posture Index.
+"""Unified 84-Domain Enterprise Network, Perimeter, Cloud, OT & Wireless Posture Index.
 
-Aggregates all 80 MMIT multi-vendor network and firewall security auditors into a single
+Aggregates all 84 MMIT multi-vendor network and firewall security auditors into a single
 boardroom-ready executive posture index (supporting either a unified config export,
 a domain subset, or per-domain exports via `configs_by_domain`):
 1. Zero-Trust Micro-Segmentation (NIST SP 800-207)
@@ -81,6 +81,10 @@ from . import (
     fw_tls_revocation_ocsp_crl_security,
     fw_hw_secure_boot_firmware_integrity,
     fw_branch_pos_pci_segmentation,
+    fw_ipv6_transition_tunnel_security,
+    fw_policy_shadow_any_governance,
+    fw_govcloud_privatelink_interconnect,
+    fw_ai_llm_mcp_egress_gateway,
     fw_wifi_wpa3,
     fw_aaa_radius_tacacs,
     fw_adc_loadbalancer,
@@ -226,6 +230,10 @@ _DOMAIN_REGISTRY: list[tuple[str, str, Callable[[str, str], dict[str, Any]], str
     ("tls_revocation_ocsp_crl", "TLS Certificate Revocation (OCSP Stapling, CRL & CA Pinning) Enforcement (NIST 800-52r2)", lambda t, v: fw_tls_revocation_ocsp_crl_security.audit_tls_revocation_ocsp_crl(t, vendor=v), "score", "revocation_hardened"),
     ("hw_secure_boot_firmware", "Network Hardware Supply-Chain, TPM/Secure-Boot & Firmware Integrity (NIST SP 800-193)", lambda t, v: fw_hw_secure_boot_firmware_integrity.audit_hw_secure_boot_firmware(t, vendor=v), "score", "firmware_resilient"),
     ("branch_pos_pci_segmentation", "Micro-Branch, Retail/POS & PCI-DSS 4.0 CDE Network Segmentation (PCI-DSS 4.0 Req 1/10)", lambda t, v: fw_branch_pos_pci_segmentation.audit_branch_pos_pci_segmentation(t, vendor=v), "score", "pci_cde_ready"),
+    ("ipv6_transition_tunnel", "IPv6 Transition-Tunneling (6to4/Teredo/ISATAP) & Extension-Header Security (RFC 6169/9098)", lambda t, v: fw_ipv6_transition_tunnel_security.audit_ipv6_transition_tunnel(t, vendor=v), "score", "ipv6_transition_hardened"),
+    ("policy_shadow_any_governance", "Firewall Policy Any-Any Exposure, Shadowing & Rule-Review Governance (NIST SP 800-41r1)", lambda t, v: fw_policy_shadow_any_governance.audit_policy_shadow_any_governance(t, vendor=v), "score", "policy_governed"),
+    ("govcloud_privatelink_interconnect", "GovCloud PrivateLink, Direct Connect & ExpressRoute Interconnect Security (FedRAMP High)", lambda t, v: fw_govcloud_privatelink_interconnect.audit_govcloud_privatelink_interconnect(t, vendor=v), "score", "govcloud_interconnect_ready"),
+    ("ai_llm_mcp_egress_gateway", "AI / LLM Inference & MCP Egress Gateway Network Micro-Perimeter (NIST AI RMF / OWASP LLM)", lambda t, v: fw_ai_llm_mcp_egress_gateway.audit_ai_llm_mcp_egress_gateway(t, vendor=v), "score", "ai_egress_hardened"),
 ]
 
 _DOMAIN_MAP = {row[0]: row for row in _DOMAIN_REGISTRY}
@@ -238,7 +246,7 @@ def build_enterprise_network_posture(
     domains: list[str] | None = None,
     configs_by_domain: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    """Run up to 80 multi-vendor network/firewall security auditors and return a unified posture index."""
+    """Run up to 84 multi-vendor network/firewall security auditors and return a unified posture index."""
     base_text = (config_text or "").strip()
     by_dom = {str(k).strip().lower(): str(v or "").strip() for k, v in (configs_by_domain or {}).items() if str(v or "").strip()}
 
@@ -306,7 +314,7 @@ def build_enterprise_network_posture(
 
 def render_enterprise_network_posture_markdown(res: dict[str, Any]) -> str:
     lines = [
-        "# Unified 80-Domain Enterprise Network & Firewall Security Posture Index",
+        "# Unified 84-Domain Enterprise Network & Firewall Security Posture Index",
         "",
         f"- **Overall Posture Score:** **{res['overall_score']} / 100 ({res['overall_grade']})** across `{res['domains_evaluated']}` domains",
         f"- **Enterprise Ready:** `{'YES' if res['enterprise_ready'] else 'NO'}` | **Passing Domains:** `{res['ready_domains']}` | **At-Risk (<80):** `{res['at_risk_domains']}`",
@@ -358,7 +366,7 @@ async def ui_network_enterprise_posture_md(request: Request, u=Depends(user)):
         str(form.get("config_text") or ""),
         vendor=str(form.get("vendor") or ""),
     )
-    audit(u, f"Exported 80-Domain Enterprise Network Posture Index ({res['overall_score']}/100, {res['domains_evaluated']} domains)")
+    audit(u, f"Exported 84-Domain Enterprise Network Posture Index ({res['overall_score']}/100, {res['domains_evaluated']} domains)")
     return Response(
         render_enterprise_network_posture_markdown(res),
         media_type="text/markdown; charset=utf-8",

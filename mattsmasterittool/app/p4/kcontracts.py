@@ -531,6 +531,7 @@ def migrate():
         c.executescript(ESG_SUSTAINABILITY_SCHEMA)
         c.executescript(SAM_LICENSE_ENTITLEMENT_SCHEMA)
         c.executescript(CYBER_INSURANCE_POLICY_SCHEMA)
+        c.executescript(SBOM_ATTESTATION_SCHEMA)
         c.execute("CREATE TABLE IF NOT EXISTS fin_customer_contracts(id INTEGER PRIMARY KEY, org_id INTEGER, opp_id INTEGER, name TEXT, kind TEXT, start TEXT, end_date TEXT, value REAL, status TEXT DEFAULT 'Active', notes TEXT, created TEXT)")
         have = {r[1] for r in c.execute("PRAGMA table_info(fin_customer_contracts)").fetchall()}
         for col, decl in K_COLS:
@@ -13677,6 +13678,386 @@ def api_contracts_cyber_insurance_liability_audit(request: Request):
             render_cyber_insurance_liability_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-cyber-insurance-liability-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+SBOM_ATTESTATION_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_sbom_software_attestations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    artifact_code TEXT UNIQUE NOT NULL,
+    product_name TEXT NOT NULL,
+    vendor_name TEXT NOT NULL,
+    release_version TEXT NOT NULL,
+    contract_id INTEGER,
+    sbom_format TEXT NOT NULL DEFAULT 'cyclonedx_1_5',
+    sbom_generated_date TEXT,
+    component_count INTEGER NOT NULL DEFAULT 0,
+    kev_vuln_count INTEGER NOT NULL DEFAULT 0,
+    critical_cve_count INTEGER NOT NULL DEFAULT 0,
+    high_cve_count INTEGER NOT NULL DEFAULT 0,
+    vex_statement_present INTEGER NOT NULL DEFAULT 1,
+    eo14028_attestation_signed INTEGER NOT NULL DEFAULT 1,
+    eo14028_attestation_expiry TEXT,
+    slsa_provenance_level INTEGER NOT NULL DEFAULT 2,
+    artifact_signature_verified INTEGER NOT NULL DEFAULT 1,
+    ssdf_poam_open_count INTEGER NOT NULL DEFAULT 0,
+    deployment_tier TEXT NOT NULL DEFAULT 'production',
+    status TEXT NOT NULL DEFAULT 'active',
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+"""
+
+
+SBOM_FORMATS = ("cyclonedx_1_5", "spdx_2_3", "none")
+
+
+SBOM_DEPLOYMENT_TIERS = ("mission_critical", "production", "internal", "staging")
+
+
+SBOM_STATUSES = ("active", "remediation", "blocked", "retired")
+
+
+SBOM_STALE_DAYS = 90
+
+
+SBOM_ATTESTATION_EXPIRY_WINDOW_DAYS = 45
+
+
+SBOM_REFERENCES = [
+    {"citation": "EO 14028 Section 4 Enhancing Software Supply Chain Security", "title": "Executive Order 14028 on Improving the Nation's Cybersecurity, Section 4", "relevance": "Secure software development practices, software bill of materials and artifact integrity for software sold to the Federal Government"},
+    {"citation": "OMB M-22-18 & M-23-16 Software Self-Attestation", "title": "Enhancing the Security of the Software Supply Chain through Secure Software Development Practices", "relevance": "Producer self-attestation to secure software development practices, retained artifacts such as SBOMs, and agency collection of attestations or POA&M"},
+    {"citation": "NIST SP 800-218 Secure Software Development Framework (SSDF)", "title": "Secure Software Development Framework (SSDF) Version 1.1", "relevance": "Practices for protecting software, producing well-secured software, responding to vulnerabilities and maintaining provenance and integrity"},
+    {"citation": "NTIA / CISA Minimum Elements for an SBOM (CycloneDX / SPDX)", "title": "The Minimum Elements For a Software Bill of Materials (SBOM)", "relevance": "Machine-readable SBOM formats (CycloneDX, SPDX), component inventory, freshness, known vulnerabilities and VEX exploitability statements"},
+]
+
+
+SBOM_REMEDIATION = {
+    "kev_vulnerability_present": ("Isolate or patch the affected release, remediate every CISA KEV vulnerability and publish an updated SBOM and VEX statement", "CISA Known Exploited Vulnerabilities Catalog"),
+    "missing_machine_readable_sbom": ("Generate a current machine-readable SBOM in CycloneDX 1.5 or SPDX 2.3 with the NTIA minimum elements and record its generation date", "NTIA / CISA Minimum Elements for an SBOM (CycloneDX / SPDX)"),
+    "eo14028_attestation_missing_or_expired": ("Complete and sign the EO 14028 / OMB M-22-18 software producer self-attestation, or renew the expired attestation, and retain the supporting artifacts", "OMB M-22-18 & M-23-16 Software Self-Attestation"),
+    "artifact_signature_unverified": ("Sign the release artifact with the approved signing key, verify the signature and provenance before deployment and record the verification", "EO 14028 Section 4 Enhancing Software Supply Chain Security"),
+    "unpatched_critical_cves": ("Patch or upgrade the third-party dependencies with Critical CVEs, or document a VEX justification, and regenerate the SBOM", "NIST SP 800-218 Secure Software Development Framework (SSDF)"),
+    "stale_sbom": ("Regenerate the SBOM for the deployed release so it is no more than 90 days old", "NTIA / CISA Minimum Elements for an SBOM (CycloneDX / SPDX)"),
+    "slsa_provenance_below_level_2": ("Move the build to a hosted build platform with signed provenance to reach SLSA build provenance Level 2 or higher", "NIST SP 800-218 Secure Software Development Framework (SSDF)"),
+    "eo14028_attestation_expiring_within_45d": ("Start the EO 14028 self-attestation renewal now and re-sign before the current attestation expires", "OMB M-22-18 & M-23-16 Software Self-Attestation"),
+    "missing_vex_statement": ("Publish a VEX statement that records the exploitability status of known vulnerabilities in the release", "NTIA / CISA Minimum Elements for an SBOM (CycloneDX / SPDX)"),
+    "elevated_high_cve_backlog": ("Work down the backlog of 5 or more High CVEs in third-party dependencies and track each item to closure", "NIST SP 800-218 Secure Software Development Framework (SSDF)"),
+    "open_ssdf_poam": ("Close the open NIST SP 800-218 SSDF POA&M items or update their milestones and evidence", "OMB M-22-18 & M-23-16 Software Self-Attestation"),
+}
+
+
+SBOM_ORDER = list(SBOM_REMEDIATION)
+
+
+def ensure_sbom_software_attestation_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(SBOM_ATTESTATION_SCHEMA)
+    except Exception:
+        pass
+
+
+def _sbom_grade(score: float, crit: int, high: int) -> str:
+    if crit > 0 or score < 60.0:
+        return "FAIL"
+    if score < 85.0 or high > 0:
+        return "WARN"
+    return "PASS"
+
+
+def _sbom_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def build_sbom_eo14028_assurance_audit(deployment_tier: str = "", status: str = "", sbom_format: str = "", kev_only=None, unattested_only=None, contract_id: int = 0) -> dict:
+    """Audit enterprise and GovCon software supply-chain SBOMs, EO 14028 / OMB M-22-18 / M-23-16 self-attestations and NIST SSDF software assurance."""
+    ensure_sbom_software_attestation_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    tier_filter = str(deployment_tier or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if tier_filter not in SBOM_DEPLOYMENT_TIERS:
+        tier_filter = ""
+    status_filter = str(status or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if status_filter not in SBOM_STATUSES:
+        status_filter = ""
+    format_filter = str(sbom_format or "").strip().lower().replace("-", "_").replace(" ", "_").replace(".", "_")
+    if format_filter not in SBOM_FORMATS:
+        format_filter = ""
+    kev_filter = _vt_bool_filter(kev_only) == 1
+    unattested_filter = _vt_bool_filter(unattested_only) == 1
+    cid_filter = max(0, _ci_int(contract_id, 0))
+
+    rows = _safe_rows(
+        "SELECT id, artifact_code, product_name, vendor_name, release_version, contract_id, sbom_format, sbom_generated_date, "
+        "component_count, kev_vuln_count, critical_cve_count, high_cve_count, vex_statement_present, eo14028_attestation_signed, "
+        "eo14028_attestation_expiry, slsa_provenance_level, artifact_signature_verified, ssdf_poam_open_count, deployment_tier, "
+        "status, notes, created_at, updated_at FROM k_sbom_software_attestations ORDER BY artifact_code, id"
+    )
+    if cid_filter > 0:
+        rows = [r for r in rows if _ci_int(r.get("contract_id"), 0) == cid_filter]
+    if tier_filter:
+        rows = [r for r in rows if str(r.get("deployment_tier") or "").strip().lower() == tier_filter]
+    if status_filter:
+        rows = [r for r in rows if str(r.get("status") or "").strip().lower() == status_filter]
+    if format_filter:
+        rows = [r for r in rows if str(r.get("sbom_format") or "").strip().lower() == format_filter]
+
+    findings: list[dict] = []
+    artifacts: list[dict] = []
+
+    for r in rows:
+        aid = int(r["id"])
+        raw_cid = r.get("contract_id")
+        cid = _ci_int(raw_cid, 0) if raw_cid is not None else 0
+        code = str(r.get("artifact_code") or "").strip()
+        product = str(r.get("product_name") or "").strip()
+        vendor = str(r.get("vendor_name") or "").strip()
+        version = str(r.get("release_version") or "").strip()
+        fmt_sbom = str(r.get("sbom_format") or "").strip().lower()
+        tier = str(r.get("deployment_tier") or "").strip().lower()
+        st = str(r.get("status") or "").strip().lower()
+        components = max(0, _ci_int(r.get("component_count"), 0))
+        kev = max(0, _ci_int(r.get("kev_vuln_count"), 0))
+        crit_cve = max(0, _ci_int(r.get("critical_cve_count"), 0))
+        high_cve = max(0, _ci_int(r.get("high_cve_count"), 0))
+        vex_ok = _bcp_flag(r.get("vex_statement_present"), 1)
+        signed = _bcp_flag(r.get("eo14028_attestation_signed"), 1)
+        slsa = _ci_int(r.get("slsa_provenance_level"), 2)
+        sig_ok = _bcp_flag(r.get("artifact_signature_verified"), 1)
+        poam = max(0, _ci_int(r.get("ssdf_poam_open_count"), 0))
+        gen_raw = str(r.get("sbom_generated_date") or "").strip()
+        gen = _vt_date(gen_raw)
+        exp_raw = str(r.get("eo14028_attestation_expiry") or "").strip()
+        exp = _vt_date(exp_raw)
+        label = f"{code} {product}".strip()
+        row_findings: list[dict] = []
+
+        sbom_age_days = (today - gen).days if gen is not None else None
+        days_to_expiry = (exp - today).days if exp is not None else None
+        missing_sbom = fmt_sbom == "none" or sbom_age_days is None
+        expired = days_to_expiry is not None and days_to_expiry < 0
+        unattested = (not signed) or expired
+        stale = sbom_age_days is not None and sbom_age_days > SBOM_STALE_DAYS
+
+        def add(severity, fcode, detail):
+            f = {
+                "severity": severity, "code": fcode, "artifact_id": aid, "artifact_code": code, "product_name": product,
+                "vendor_name": vendor, "release_version": version, "deployment_tier": tier, "status": st,
+                "contract_id": cid or None, "detail": detail, "clause": SBOM_REMEDIATION[fcode][1],
+            }
+            findings.append(f)
+            row_findings.append(f)
+
+        if kev > 0:
+            add("CRITICAL", "kev_vulnerability_present", f"{label}: {kev} active CISA KEV vulnerability(ies) in the software supply chain")
+        if missing_sbom:
+            if fmt_sbom == "none":
+                add("CRITICAL", "missing_machine_readable_sbom", f"{label}: no machine-readable CycloneDX/SPDX SBOM is recorded")
+            else:
+                add("CRITICAL", "missing_machine_readable_sbom", f"{label}: SBOM generation date is missing or invalid")
+        if unattested:
+            if not signed:
+                add("CRITICAL", "eo14028_attestation_missing_or_expired", f"{label}: EO 14028 / OMB M-22-18 CISA self-attestation is not signed")
+            else:
+                add("CRITICAL", "eo14028_attestation_missing_or_expired", f"{label}: EO 14028 / OMB M-22-18 CISA self-attestation expired on {exp.isoformat()} ({abs(days_to_expiry)} day(s) ago)")
+        if not sig_ok:
+            add("CRITICAL", "artifact_signature_unverified", f"{label}: cryptographic release signature is unverified")
+
+        if crit_cve > 0:
+            add("HIGH", "unpatched_critical_cves", f"{label}: {crit_cve} unpatched Critical CVE(s) in third-party dependencies")
+        if stale:
+            add("HIGH", "stale_sbom", f"{label}: SBOM generated {gen.isoformat()} is {sbom_age_days} days old, older than 90 days")
+        if slsa < 2:
+            add("HIGH", "slsa_provenance_below_level_2", f"{label}: SLSA build provenance level {slsa} is below Level 2")
+        if days_to_expiry is not None and 0 <= days_to_expiry <= SBOM_ATTESTATION_EXPIRY_WINDOW_DAYS:
+            add("HIGH", "eo14028_attestation_expiring_within_45d", f"{label}: EO 14028 self-attestation expires on {exp.isoformat()} within 45 days ({days_to_expiry} day(s))")
+
+        if not vex_ok:
+            add("MEDIUM", "missing_vex_statement", f"{label}: VEX exploitability assessment is missing")
+        if high_cve >= 5:
+            add("MEDIUM", "elevated_high_cve_backlog", f"{label}: elevated backlog of {high_cve} High CVE(s)")
+        if poam > 0:
+            add("MEDIUM", "open_ssdf_poam", f"{label}: {poam} open NIST SP 800-218 SSDF POA&M item(s)")
+
+        crit = sum(1 for f in row_findings if f["severity"] == "CRITICAL")
+        high = sum(1 for f in row_findings if f["severity"] == "HIGH")
+        med = sum(1 for f in row_findings if f["severity"] == "MEDIUM")
+        score = round(max(0.0, 100.0 - 25.0 * crit - 12.0 * high - 5.0 * med), 1)
+        grade = _sbom_grade(score, crit, high)
+
+        artifacts.append({
+            "artifact_id": aid, "contract_id": cid or None, "artifact_code": code, "product_name": product,
+            "vendor_name": vendor, "release_version": version, "deployment_tier": tier, "status": st,
+            "sbom_format": fmt_sbom, "sbom_generated_date": gen_raw or None, "sbom_age_days": sbom_age_days,
+            "component_count": components, "kev_vuln_count": kev, "critical_cve_count": crit_cve, "high_cve_count": high_cve,
+            "vex_statement_present": 1 if vex_ok else 0,
+            "eo14028_attestation_signed": 1 if signed else 0,
+            "eo14028_attestation_expiry": exp_raw or None, "days_to_attestation_expiry": days_to_expiry,
+            "slsa_provenance_level": slsa, "artifact_signature_verified": 1 if sig_ok else 0,
+            "ssdf_poam_open_count": poam,
+            "missing_sbom": missing_sbom, "unattested": unattested, "stale_sbom": stale,
+            "notes": str(r.get("notes") or ""),
+            "created_at": str(r.get("created_at") or "") or None, "updated_at": str(r.get("updated_at") or "") or None,
+            "critical_findings": crit, "high_findings": high, "medium_findings": med,
+            "compliance_score": score, "risk_grade": grade,
+            "has_findings": bool(row_findings), "finding_codes": [f["code"] for f in row_findings],
+        })
+
+    if kev_filter:
+        artifacts = [x for x in artifacts if x["kev_vuln_count"] > 0]
+    if unattested_filter:
+        artifacts = [x for x in artifacts if x["unattested"]]
+    keep = {x["artifact_id"] for x in artifacts}
+    findings = [f for f in findings if f["artifact_id"] in keep]
+
+    order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2}
+    findings.sort(key=lambda f: (order.get(f["severity"], 9), f["artifact_code"], f["artifact_id"]))
+    crit = sum(1 for f in findings if f["severity"] == "CRITICAL")
+    high = sum(1 for f in findings if f["severity"] == "HIGH")
+    med = sum(1 for f in findings if f["severity"] == "MEDIUM")
+    average = round(sum(x["compliance_score"] for x in artifacts) / len(artifacts), 1) if artifacts else 100.0
+    overall = _sbom_grade(average, crit, high)
+
+    remediation = []
+    for fcode in SBOM_ORDER:
+        hits = [f for f in findings if f["code"] == fcode]
+        if hits:
+            action, clause = SBOM_REMEDIATION[fcode]
+            remediation.append({
+                "priority": 0, "code": fcode, "severity": hits[0]["severity"], "affected_findings": len(hits),
+                "artifacts": sorted({h["artifact_code"] or h["product_name"] for h in hits}),
+                "action": action, "clause": clause,
+            })
+    remediation.sort(key=lambda x: order.get(x["severity"], 9))
+    for i, x in enumerate(remediation, 1):
+        x["priority"] = i
+
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "deployment_tier": tier_filter or None,
+            "status": status_filter or None,
+            "sbom_format": format_filter or None,
+            "kev_only": kev_filter,
+            "unattested_only": unattested_filter,
+            "contract_id": cid_filter or None,
+        },
+        "summary": {
+            "total_artifacts": len(artifacts),
+            "pass_count": sum(1 for x in artifacts if x["risk_grade"] == "PASS"),
+            "warn_count": sum(1 for x in artifacts if x["risk_grade"] == "WARN"),
+            "fail_count": sum(1 for x in artifacts if x["risk_grade"] == "FAIL"),
+            "overall_grade": overall,
+            "average_score": average,
+            "total_components": sum(x["component_count"] for x in artifacts),
+            "total_kev_vulns": sum(x["kev_vuln_count"] for x in artifacts),
+            "total_critical_cves": sum(x["critical_cve_count"] for x in artifacts),
+            "total_high_cves": sum(x["high_cve_count"] for x in artifacts),
+            "missing_sbom_count": sum(1 for x in artifacts if x["missing_sbom"]),
+            "unattested_count": sum(1 for x in artifacts if x["unattested"]),
+            "unsigned_count": sum(1 for x in artifacts if not x["artifact_signature_verified"]),
+            "stale_sbom_count": sum(1 for x in artifacts if x["stale_sbom"]),
+            "open_ssdf_poam_total": sum(x["ssdf_poam_open_count"] for x in artifacts),
+            "critical_findings": crit,
+            "high_findings": high,
+            "medium_findings": med,
+        },
+        "artifacts": artifacts,
+        "findings": findings,
+        "prioritized_remediation": remediation,
+        "calculation_notes": [
+            "sbom_age_days = local date.today() - sbom_generated_date, or null when the date is missing or invalid",
+            "days_to_attestation_expiry = eo14028_attestation_expiry - local date.today(), or null when the date is missing or invalid",
+            "missing SBOM = sbom_format is none or sbom_age_days is null; stale SBOM = sbom_age_days > 90",
+            "unattested = EO 14028 self-attestation not signed or days_to_attestation_expiry < 0",
+            "score = max(0, 100 - 25 * critical - 12 * high - 5 * medium); FAIL if any critical or score < 60, WARN if score < 85 or any high, else PASS",
+            "overall_grade applies the same grade rule to average_score and the findings across the filtered artifacts",
+        ],
+        "standards_references": [dict(x) for x in SBOM_REFERENCES],
+    }
+
+
+def render_sbom_eo14028_assurance_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    lines = [
+        "# Executive SBOM, EO 14028 Self-Attestation & NIST SSDF Software Assurance Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Overall grade: **{s['overall_grade']}** (average score {s['average_score']})",
+        f"- Artifacts audited: {s['total_artifacts']} (PASS {s['pass_count']}, WARN {s['warn_count']}, FAIL {s['fail_count']})",
+        f"- Findings: Critical {s['critical_findings']}, High {s['high_findings']}, Medium {s['medium_findings']}",
+        f"- Total SBOM components: {s['total_components']}",
+        f"- Active CISA KEV vulnerabilities: {s['total_kev_vulns']}",
+        f"- Critical CVEs: {s['total_critical_cves']}; High CVEs: {s['total_high_cves']}",
+        f"- Artifacts missing a machine-readable SBOM: {s['missing_sbom_count']}",
+        f"- Artifacts with a missing or expired EO 14028 self-attestation: {s['unattested_count']}",
+        f"- Artifacts with an unverified release signature: {s['unsigned_count']}",
+        f"- Artifacts with a stale SBOM (older than 90 days): {s['stale_sbom_count']}",
+        f"- Open NIST SSDF POA&M items: {s['open_ssdf_poam_total']}",
+        "",
+        "## Artifacts",
+        "",
+    ]
+    if rep["artifacts"]:
+        lines.append("| Artifact | Product | Vendor | Version | Tier | Status | SBOM Format | SBOM Age (days) | KEV | Critical CVEs | High CVEs | SLSA | Days to Attestation Expiry | Score | Grade |")
+        lines.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+        for x in rep["artifacts"]:
+            age = x["sbom_age_days"] if x["sbom_age_days"] is not None else "n/a"
+            dte = x["days_to_attestation_expiry"] if x["days_to_attestation_expiry"] is not None else "n/a"
+            lines.append(
+                f"| {_sbom_md(x['artifact_code'])} | {_sbom_md(x['product_name'])} | {_sbom_md(x['vendor_name'])} | {_sbom_md(x['release_version'])} | "
+                f"{x['deployment_tier']} | {x['status']} | {x['sbom_format']} | {age} | {x['kev_vuln_count']} | {x['critical_cve_count']} | "
+                f"{x['high_cve_count']} | {x['slsa_provenance_level']} | {dte} | {x['compliance_score']} | {x['risk_grade']} |"
+            )
+    else:
+        lines.append("No artifacts matched the selected filters.")
+    lines.extend(["", "## Findings", ""])
+    if rep["findings"]:
+        lines.append("| Severity | Code | Artifact | Tier | Detail | Reference |")
+        lines.append("|---|---|---|---|---|---|")
+        for f in rep["findings"]:
+            lines.append(f"| {f['severity']} | {f['code']} | {_sbom_md(f['artifact_code'])} | {f['deployment_tier']} | {_sbom_md(f['detail'])} | {f['clause']} |")
+    else:
+        lines.append("No findings. Artifacts meet the audited SBOM, KEV, self-attestation, signature, provenance, VEX and SSDF checks.")
+    lines.extend(["", "## Prioritized Remediation", ""])
+    if rep["prioritized_remediation"]:
+        for x in rep["prioritized_remediation"]:
+            lines.append(f"- [ ] {x['priority']}. **[{x['severity']}] {x['code']}** ({x['affected_findings']} finding(s), {x['clause']}): {x['action']}")
+    else:
+        lines.append("No remediation required.")
+    lines.extend(["", "## Standards References", ""])
+    for x in rep["standards_references"]:
+        lines.append(f"- **{x['citation']}** \u2014 {x['title']}: {x['relevance']}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/sbom-eo14028-assurance-audit")
+def api_contracts_sbom_eo14028_assurance_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    raw_cid = p.get("contract_id")
+    try:
+        cid = int(raw_cid) if raw_cid not in (None, "") else 0
+    except (TypeError, ValueError):
+        cid = 0
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_sbom_eo14028_assurance_audit(
+        deployment_tier=p.get("deployment_tier") or "", status=p.get("status") or "", sbom_format=p.get("sbom_format") or "",
+        kev_only=p.get("kev_only"), unattested_only=p.get("unattested_only"), contract_id=cid,
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_sbom_eo14028_assurance_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-sbom-eo14028-assurance-audit.md"'},
         )
     return JSONResponse(rep)
 

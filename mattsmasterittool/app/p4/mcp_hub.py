@@ -1857,3 +1857,91 @@ async def api_mcp_rpc(request: Request):
 
 
 migrate()
+
+
+def audit_mcp_tool_governance() -> dict:
+    """NIST AI RMF, OWASP LLM Top 10 & Zero-Trust MCP Server / Tool Integration Governance Auditor."""
+    from datetime import datetime, timezone
+    from ..db import q as _q
+
+    now_iso = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+    try:
+        servers = _q("SELECT id, name, endpoint_url, auth_type, enabled, last_status FROM mcp_outbound_servers")
+    except Exception:
+        servers = []
+
+    findings: list[dict] = []
+    penalty = 0
+
+    def _add(severity: str, control: str, code: str, resource: str, detail: str, remediation: str):
+        nonlocal penalty
+        weights = {"critical": 15, "high": 10, "medium": 5, "low": 2}
+        penalty += weights.get(severity, 2)
+        findings.append({"severity": severity, "control": control, "code": code, "resource": resource, "detail": detail, "remediation": remediation})
+
+    enabled_cnt = 0
+    for sv in servers:
+        if not int(sv.get("enabled") or 0):
+            continue
+        enabled_cnt += 1
+        sid = sv.get("id")
+        sname = str(sv.get("name") or f"mcp-{sid}")
+        url = str(sv.get("endpoint_url") or "").strip().lower()
+        atype = str(sv.get("auth_type") or "none").strip().lower()
+        lst = str(sv.get("last_status") or "").strip().lower()
+        if url.startswith("http://") and not (url.startswith("http://127.0.0.1") or url.startswith("http://localhost")):
+            _add("critical", "NIST SC-8 / OWASP LLM07", "MCP_PLAINTEXT_HTTP_ENDPOINT", f"mcp_server:{sid}:{sname}",
+                 f"Enabled MCP server '{sname}' uses unencrypted plaintext HTTP transport ({sv.get('endpoint_url')}).",
+                 "Migrate the MCP server endpoint to HTTPS / mTLS before exchanging tool payloads.")
+        if atype in ("", "none"):
+            _add("critical", "NIST IA-3 / Zero-Trust MCP", "MCP_UNAUTHENTICATED_SERVER", f"mcp_server:{sid}:{sname}",
+                 f"Enabled MCP server '{sname}' is configured with auth_type='none'.",
+                 "Require bearer token, API key, or OAuth/mTLS authentication for every enabled MCP integration.")
+        if lst in ("error", "failed", "timeout"):
+            _add("medium", "NIST AI RMF / SI-4", "MCP_SERVER_SYNC_ERROR", f"mcp_server:{sid}:{sname}",
+                 f"Enabled MCP server '{sname}' last sync status is '{lst}'.",
+                 "Inspect MCP pull run logs, verify credentials/TLS, or disable stale MCP integrations.")
+
+    score = max(0, min(100, 100 - penalty))
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    sev_counts = {s: sum(1 for f in findings if f["severity"] == s) for s in ("critical", "high", "medium", "low")}
+    return {
+        "audited_at": now_iso,
+        "frameworks": ["NIST AI RMF 1.0", "OWASP Top 10 for LLM & Agentic Applications", "NIST SP 800-53 SC-8 / IA-3"],
+        "summary": {"score": score, "grade": grade, "servers_configured": len(servers), "servers_enabled": enabled_cnt, "findings_total": len(findings), "severity_counts": sev_counts},
+        "findings": findings,
+    }
+
+
+def _mcp_tool_governance_markdown(report: dict) -> str:
+    s = report["summary"]
+    lines = [
+        "# Enterprise MCP Server & AI Tool Integration Governance Audit",
+        "",
+        f"- **Audited At:** {report['audited_at']}",
+        f"- **Score:** {s['score']}/100 (Grade {s['grade']})",
+        f"- **Scope:** configured={s['servers_configured']}, enabled={s['servers_enabled']}",
+        f"- **Findings:** {s['findings_total']} total (critical: {s['severity_counts']['critical']}, high: {s['severity_counts']['high']}, medium: {s['severity_counts']['medium']}, low: {s['severity_counts']['low']})",
+        "", "| Severity | Control | Code | Resource | Detail |", "|---|---|---|---|---|",
+    ]
+    for f in report["findings"]:
+        lines.append(f"| {f['severity']} | {f['control']} | {f['code']} | {f['resource']} | {f['detail']} |")
+    if not report["findings"]:
+        lines.append("| clean | NIST AI RMF / SC-8 | CLEAN | mcp_hub | All enabled MCP servers enforce HTTPS transport and authenticated access |")
+    return chr(10).join(lines) + chr(10)
+
+
+@router.get("/api/v1/compliance/mcp-tool-governance-audit")
+def api_mcp_tool_governance_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from ..main import require
+    from . import apiq
+    if (request.headers.get("authorization") or "").lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        require(user(request), "Admin", "ISSO", "Auditor", "Server", "Network")
+    report = audit_mcp_tool_governance()
+    if str(format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_mcp_tool_governance_markdown(report), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(report)

@@ -1654,3 +1654,92 @@ def api_upsert_ssp_narrative(
 
 
 migrate()
+
+
+def audit_ssp_ato_freshness() -> dict:
+    """NIST SP 800-53 PL-2 / CA-6 & FedRAMP System Security Plan (SSP) Control Narrative & ATO Readiness Auditor."""
+    from datetime import datetime, timezone
+    from ..db import q as _q
+
+    now_iso = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+    try:
+        profiles = _q("SELECT id, org_id, system_name, authorization_boundary, isso_owner FROM ssp_system_profiles")
+    except Exception:
+        profiles = []
+    try:
+        narratives = _q("SELECT id, control_id, implementation_status, narrative_text, linked_poam_ids FROM ssp_control_narratives")
+    except Exception:
+        narratives = []
+
+    findings: list[dict] = []
+    penalty = 0
+
+    def _add(severity: str, control: str, code: str, resource: str, detail: str, remediation: str):
+        nonlocal penalty
+        weights = {"critical": 15, "high": 10, "medium": 5, "low": 2}
+        penalty += weights.get(severity, 2)
+        findings.append({"severity": severity, "control": control, "code": code, "resource": resource, "detail": detail, "remediation": remediation})
+
+    for pr in profiles:
+        sname = str(pr.get("system_name") or f"org-{pr.get('org_id')}")
+        if not str(pr.get("authorization_boundary") or "").strip() or not str(pr.get("isso_owner") or "").strip():
+            _add("high", "NIST PL-2 / CA-6", "SSP_PROFILE_INCOMPLETE", f"ssp_profile:{pr.get('id')}:{sname}",
+                 f"SSP profile '{sname}' is missing authorization_boundary or isso_owner.",
+                 "Define the system authorization boundary and assign a named ISSO owner.")
+
+    for n in narratives:
+        cid = str(n.get("control_id") or f"ctrl-{n.get('id')}")
+        st = str(n.get("implementation_status") or "planned").strip().lower()
+        txt = str(n.get("narrative_text") or "").strip()
+        poams = str(n.get("linked_poam_ids") or "[]").strip()
+        if st == "implemented" and len(txt) < 20:
+            _add("high", "FedRAMP SSP / NIST PL-2", "SSP_NARRATIVE_STUB", f"ssp_narrative:{n.get('id')}:{cid}",
+                 f"Control '{cid}' is marked implemented but has an empty or stub narrative ({len(txt)} chars).",
+                 "Author a complete implementation narrative describing how the control is satisfied and evidenced.")
+        if st in ("planned", "partial", "partially_implemented") and poams in ("", "[]", "null"):
+            _add("medium", "NIST CA-5 / FedRAMP POA&M", "SSP_GAP_UNLINKED_POAM", f"ssp_narrative:{n.get('id')}:{cid}",
+                 f"Non-implemented control '{cid}' ({st}) has no linked POA&M item.",
+                 "Link an active POA&M milestone with scheduled completion date for every planned/partial control.")
+
+    score = max(0, min(100, 100 - penalty))
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    sev_counts = {s: sum(1 for f in findings if f["severity"] == s) for s in ("critical", "high", "medium", "low")}
+    return {
+        "audited_at": now_iso,
+        "frameworks": ["NIST SP 800-53 PL-2 / CA-5 / CA-6", "FedRAMP System Security Plan (SSP) & OSCAL", "RMF ATO Package Readiness"],
+        "summary": {"score": score, "grade": grade, "profiles_audited": len(profiles), "narratives_audited": len(narratives), "findings_total": len(findings), "severity_counts": sev_counts},
+        "findings": findings,
+    }
+
+
+def _ssp_ato_freshness_markdown(report: dict) -> str:
+    s = report["summary"]
+    lines = [
+        "# System Security Plan (SSP) & ATO Package Readiness Audit",
+        "",
+        f"- **Audited At:** {report['audited_at']}",
+        f"- **Score:** {s['score']}/100 (Grade {s['grade']})",
+        f"- **Scope:** profiles={s['profiles_audited']}, narratives={s['narratives_audited']}",
+        f"- **Findings:** {s['findings_total']} total (critical: {s['severity_counts']['critical']}, high: {s['severity_counts']['high']}, medium: {s['severity_counts']['medium']}, low: {s['severity_counts']['low']})",
+        "", "| Severity | Control | Code | Resource | Detail |", "|---|---|---|---|---|",
+    ]
+    for f in report["findings"]:
+        lines.append(f"| {f['severity']} | {f['control']} | {f['code']} | {f['resource']} | {f['detail']} |")
+    if not report["findings"]:
+        lines.append("| clean | NIST PL-2 / CA-6 | CLEAN | ssp_workbench | All SSP profiles, control narratives, and POA&M links are complete |")
+    return chr(10).join(lines) + chr(10)
+
+
+@router.get("/api/v1/compliance/ssp-ato-freshness-audit")
+def api_ssp_ato_freshness_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import apiq
+    if (request.headers.get("authorization") or "").lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        require(user(request), "Admin", "ISSO", "Auditor", "Server", "Network")
+    report = audit_ssp_ato_freshness()
+    if str(format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_ssp_ato_freshness_markdown(report), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(report)
