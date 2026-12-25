@@ -1169,3 +1169,160 @@ def ui_approve_script_job(job_id: int, decision_note: str = Form(""), u=Depends(
 def ui_reject_script_job(job_id: int, decision_note: str = Form(""), u=Depends(user)):
     reject_script_job(u, job_id, note=decision_note)
     return go("/agent-scripts", f"Rejected script job #{job_id}")
+
+
+def audit_agent_script_guard(max_timeout_limit: int = 600) -> dict:
+    """NIST SP 800-53 CM-7 / AC-5 / SI-7 & CIS Controls v8 Signed Remote Agent Script Execution & SoD Guardrail Auditor."""
+    from datetime import datetime, timezone
+
+    now_iso = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    max_timeout_limit = max(30, min(int(max_timeout_limit or 600), 3600))
+
+    try:
+        scripts = q("SELECT id, slug, name, risk_tier, body, sha256 FROM agent_scripts")
+    except Exception:
+        scripts = []
+    try:
+        hosts = q("SELECT id, asset_id, enabled, allow_custom, max_timeout_sec FROM agent_script_hosts")
+    except Exception:
+        hosts = []
+    try:
+        jobs = q("SELECT id, asset_id, script_slug, risk_tier, status, requested_by, approved_by FROM agent_script_jobs ORDER BY id DESC LIMIT 200")
+    except Exception:
+        jobs = []
+
+    findings: list[dict] = []
+    penalty = 0
+
+    def _add(severity: str, control: str, code: str, resource: str, detail: str, remediation: str):
+        nonlocal penalty
+        weights = {"critical": 15, "high": 10, "medium": 5, "low": 2}
+        penalty += weights.get(severity, 2)
+        findings.append(
+            {
+                "severity": severity,
+                "control": control,
+                "code": code,
+                "resource": resource,
+                "detail": detail,
+                "remediation": remediation,
+            }
+        )
+
+    for sc in scripts:
+        body = str(sc.get("body") or "")
+        stored = str(sc.get("sha256") or "").strip().lower()
+        actual = hashlib.sha256(body.encode("utf-8")).hexdigest().lower()
+        if stored and actual != stored:
+            _add(
+                "critical",
+                "NIST SI-7 / CM-7",
+                "AGENT_SCRIPT_SHA256_MISMATCH",
+                f"agent_script:{sc.get('id')}:{sc.get('slug')}",
+                f"Agent script '{sc.get('slug')}' body SHA-256 does not match its recorded integrity hash.",
+                "Quarantine the script immediately, verify git/catalog provenance, and re-sign only after review.",
+            )
+
+    for h in hosts:
+        if int(h.get("enabled") or 0):
+            if int(h.get("allow_custom") or 0):
+                _add(
+                    "high",
+                    "NIST CM-7 / AC-6",
+                    "AGENT_SCRIPT_CUSTOM_EXEC_ENABLED",
+                    f"agent_script_host:asset:{h.get('asset_id')}",
+                    f"Asset #{h.get('asset_id')} permits arbitrary ad-hoc custom script execution (allow_custom=1).",
+                    "Restrict host to signed, catalog-approved scripts by setting allow_custom=0.",
+                )
+            if int(h.get("max_timeout_sec") or 120) > max_timeout_limit:
+                _add(
+                    "medium",
+                    "NIST SC-5 / CM-7",
+                    "AGENT_SCRIPT_EXCESSIVE_TIMEOUT",
+                    f"agent_script_host:asset:{h.get('asset_id')}",
+                    f"Asset #{h.get('asset_id')} allows script timeout of {h.get('max_timeout_sec')}s (limit {max_timeout_limit}s).",
+                    f"Cap max_timeout_sec at <= {max_timeout_limit}s to bound runaway remote execution.",
+                )
+
+    for j in jobs:
+        req = str(j.get("requested_by") or "").strip().lower()
+        app = str(j.get("approved_by") or "").strip().lower()
+        if req and app and req == app:
+            _add(
+                "critical",
+                "NIST AC-5 / CM-3",
+                "AGENT_SCRIPT_SOD_SELF_APPROVAL",
+                f"agent_script_job:{j.get('id')}",
+                f"Remote script job #{j.get('id')} ({j.get('script_slug')}) was self-approved by '{req}', violating two-person SoD.",
+                "Enforce distinct requester and approver roles for all mutating remote script executions.",
+            )
+
+    score = max(0, min(100, 100 - penalty))
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    sev_counts = {
+        s: sum(1 for f in findings if f["severity"] == s)
+        for s in ("critical", "high", "medium", "low")
+    }
+
+    return {
+        "audited_at": now_iso,
+        "frameworks": [
+            "NIST SP 800-53 CM-7 / AC-5 / SI-7",
+            "CIS Controls v8 Signed Administrative Execution",
+            "SOC 2 CC8.1 Two-Person Script Approval",
+        ],
+        "thresholds": {
+            "max_timeout_limit": max_timeout_limit,
+        },
+        "summary": {
+            "score": score,
+            "grade": grade,
+            "scripts_audited": len(scripts),
+            "hosts_configured": len(hosts),
+            "jobs_audited": len(jobs),
+            "findings_total": len(findings),
+            "severity_counts": sev_counts,
+        },
+        "findings": findings,
+    }
+
+
+def _agent_script_guard_markdown(report: dict) -> str:
+    s = report["summary"]
+    lines = [
+        "# Signed Remote Agent Script Execution & SoD Guardrail Audit",
+        "",
+        f"- **Audited At:** {report['audited_at']}",
+        f"- **Score:** {s['score']}/100 (Grade {s['grade']})",
+        f"- **Scope:** scripts={s['scripts_audited']}, hosts={s['hosts_configured']}, jobs={s['jobs_audited']}",
+        f"- **Findings:** {s['findings_total']} total (critical: {s['severity_counts']['critical']}, high: {s['severity_counts']['high']}, medium: {s['severity_counts']['medium']}, low: {s['severity_counts']['low']})",
+        "",
+        "## Findings",
+        "",
+        "| Severity | Control | Code | Resource | Detail |",
+        "|---|---|---|---|---|",
+    ]
+    for f in report["findings"]:
+        lines.append(f"| {f['severity']} | {f['control']} | {f['code']} | {f['resource']} | {f['detail']} |")
+    if not report["findings"]:
+        lines.append("| clean | CM-7 / SI-7 | CLEAN | agent_scripts | Zero SHA-256 tamper events, ad-hoc custom-exec hosts, or SoD self-approvals |")
+    return chr(10).join(lines) + chr(10)
+
+
+@router.get("/api/v1/compliance/agent-script-guard-audit")
+def api_agent_script_guard_audit(request: Request, max_timeout_limit: int = 600, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from ..main import require
+    from . import apiq
+
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        u = user(request)
+        require(u, "Admin", "ISSO", "Auditor", "Server", "Network")
+
+    report = audit_agent_script_guard(max_timeout_limit=max_timeout_limit)
+    if str(format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_agent_script_guard_markdown(report), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(report)

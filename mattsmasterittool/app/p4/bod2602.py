@@ -239,3 +239,167 @@ def export(kind: str = "inventory", u=Depends(user)):
 
 def tick():
     pass
+
+
+def audit_bod2602_edge_eos() -> dict:
+    """CISA BOD 26-02, NIST SP 800-53 SA-22 / CM-8 End-of-Support Edge Device Decommission & Reporting Auditor."""
+    from datetime import date, datetime, timezone
+
+    now_dt = datetime.now(timezone.utc)
+    now_iso = now_dt.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    today = now_dt.date()
+
+    try:
+        eos_list = q("SELECT id, vendor, product, version, eos_date FROM bod2602_list")
+    except Exception:
+        eos_list = []
+    try:
+        plans = q("SELECT asset_id, status, plan_date, done_date, reported_ts FROM bod2602_plan")
+    except Exception:
+        plans = []
+    try:
+        assets = q("SELECT id, name, vendor, model, os_version FROM assets")
+    except Exception:
+        assets = []
+
+    findings: list[dict] = []
+    penalty = 0
+
+    def _add(severity: str, control: str, code: str, resource: str, detail: str, remediation: str):
+        nonlocal penalty
+        weights = {"critical": 15, "high": 10, "medium": 5, "low": 2}
+        penalty += weights.get(severity, 2)
+        findings.append(
+            {
+                "severity": severity,
+                "control": control,
+                "code": code,
+                "resource": resource,
+                "detail": detail,
+                "remediation": remediation,
+            }
+        )
+
+    closed_statuses = {"replaced", "decommissioned", "exempt", "done", "completed"}
+    for pl in plans:
+        aid = pl.get("asset_id")
+        st = str(pl.get("status") or "").strip().lower()
+        pdate = str(pl.get("plan_date") or "").strip()
+        ddate = str(pl.get("done_date") or "").strip()
+        rep = str(pl.get("reported_ts") or "").strip()
+
+        if st not in closed_statuses and not ddate and pdate:
+            try:
+                pd = date.fromisoformat(pdate[:10])
+                if today > pd:
+                    _add(
+                        "critical",
+                        "CISA BOD 26-02 / SA-22",
+                        "BOD2602_DECOMMISSION_OVERDUE",
+                        f"bod2602_plan:asset:{aid}",
+                        f"BOD 26-02 edge decommission plan for asset #{aid} is overdue (target {pdate}, status '{pl.get('status')}').",
+                        "Decommission or replace the End-of-Support edge device immediately and update done_date.",
+                    )
+            except Exception:
+                pass
+        if not rep:
+            _add(
+                "high",
+                "CISA BOD 26-02 Reporting",
+                "BOD2602_UNREPORTED_PLAN",
+                f"bod2602_plan:asset:{aid}",
+                f"BOD 26-02 decommission plan for asset #{aid} has no CISA/agency reported_ts recorded.",
+                "Submit required BOD 26-02 inventory & decommission attestation and record reported_ts.",
+            )
+
+    matched_eos = 0
+    for a in assets:
+        blob = f"{a.get('vendor') or ''} {a.get('model') or ''} {a.get('os_version') or ''}".lower()
+        aname = str(a.get("name") or f"asset-{a.get('id')}")
+        for row in eos_list:
+            prod = str(row.get("product") or "").strip().lower()
+            eos_s = str(row.get("eos_date") or "").strip()
+            if not prod or not eos_s:
+                continue
+            if prod in blob:
+                try:
+                    ed = date.fromisoformat(eos_s[:10])
+                    if today > ed:
+                        matched_eos += 1
+                        _add(
+                            "critical",
+                            "CISA BOD 26-02 / CM-8",
+                            "BOD2602_EOS_EDGE_DEVICE_ACTIVE",
+                            f"asset:{a.get('id')}:{aname}",
+                            f"Active asset '{aname}' matches BOD 26-02 End-of-Support product '{row.get('product')}' (EoS {eos_s}).",
+                            "Remove the unsupported edge appliance from production or isolate under a documented mitigation waiver.",
+                        )
+                        break
+                except Exception:
+                    continue
+
+    score = max(0, min(100, 100 - penalty))
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    sev_counts = {
+        s: sum(1 for f in findings if f["severity"] == s)
+        for s in ("critical", "high", "medium", "low")
+    }
+
+    return {
+        "audited_at": now_iso,
+        "frameworks": [
+            "CISA BOD 26-02 End-of-Support Edge Device Decommissioning",
+            "NIST SP 800-53 SA-22 / CM-8",
+            "Federal Civilian Executive Branch (FCEB) Edge Hygiene",
+        ],
+        "summary": {
+            "score": score,
+            "grade": grade,
+            "eos_catalog_entries": len(eos_list),
+            "decommission_plans": len(plans),
+            "active_eos_assets": matched_eos,
+            "findings_total": len(findings),
+            "severity_counts": sev_counts,
+        },
+        "findings": findings,
+    }
+
+
+def _bod2602_edge_eos_markdown(report: dict) -> str:
+    s = report["summary"]
+    lines = [
+        "# CISA BOD 26-02 End-of-Support Edge Device Compliance Audit",
+        "",
+        f"- **Audited At:** {report['audited_at']}",
+        f"- **Score:** {s['score']}/100 (Grade {s['grade']})",
+        f"- **Inventory:** eos_entries={s['eos_catalog_entries']}, plans={s['decommission_plans']}, active_eos_assets={s['active_eos_assets']}",
+        f"- **Findings:** {s['findings_total']} total (critical: {s['severity_counts']['critical']}, high: {s['severity_counts']['high']}, medium: {s['severity_counts']['medium']}, low: {s['severity_counts']['low']})",
+        "",
+        "## Findings",
+        "",
+        "| Severity | Control | Code | Resource | Detail |",
+        "|---|---|---|---|---|",
+    ]
+    for f in report["findings"]:
+        lines.append(f"| {f['severity']} | {f['control']} | {f['code']} | {f['resource']} | {f['detail']} |")
+    if not report["findings"]:
+        lines.append("| clean | BOD 26-02 / SA-22 | CLEAN | bod2602 | Zero overdue BOD 26-02 decommission plans or active End-of-Support edge devices |")
+    return chr(10).join(lines) + chr(10)
+
+
+@router.get("/api/v1/compliance/bod2602-edge-eos-audit")
+def api_bod2602_edge_eos_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import apiq
+
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        u = user(request)
+        require(u, "Admin", "ISSO", "Auditor", "Server", "Network")
+
+    report = audit_bod2602_edge_eos()
+    if str(format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_bod2602_edge_eos_markdown(report), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(report)

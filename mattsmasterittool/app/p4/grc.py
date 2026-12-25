@@ -2388,12 +2388,12 @@ def _extract_pillar_metrics(raw: dict) -> tuple[int, list[dict]]:
 
 
 def audit_enterprise_server_posture(top_n: int = 15) -> dict:
-    """Unified 46-Pillar Enterprise Server & Compliance Executive Posture Scorecard
+    """Unified 50-Pillar Enterprise Server & Compliance Executive Posture Scorecard
     aggregating Fleet Drift, PKI/TLS, Containers 800-190, Zero Trust Identity,
     Change Control, Incident/Vuln SLA, Vendor SCRM, Audit-Log Retention,
     Cryptographic Posture, DR RTO/RPO, OS Hardening Baseline, and Access Review/Policy/CAPA."""
     from . import sbom as _sbom
-    from . import tenancy as _tenancy, backup_verify as _bv, mfa as _mfa, ir_runbooks as _ir, pwpolicy as _pw, atrest as _atrest, ntp as _ntp, agentupdate as _au, selfbackup as _sb, kev_priority as _kev, inbound_webhooks as _inwh, servicedep as _sdep, admgmt as _ad, sso as _sso, eol_radar as _eol, aiprov as _aiprov, pii_guard as _pii, exportctl as _ec, service_restarter as _sr, threat_intel as _ti, dfars as _dfars
+    from . import tenancy as _tenancy, backup_verify as _bv, mfa as _mfa, ir_runbooks as _ir, pwpolicy as _pw, atrest as _atrest, ntp as _ntp, agentupdate as _au, selfbackup as _sb, kev_priority as _kev, inbound_webhooks as _inwh, servicedep as _sdep, admgmt as _ad, sso as _sso, eol_radar as _eol, aiprov as _aiprov, pii_guard as _pii, exportctl as _ec, service_restarter as _sr, threat_intel as _ti, dfars as _dfars, agent_scripts as _ascr, bod2602 as _b2602, cmmcprog as _cmmc, bod2604 as _b2604
 
     limit_n = max(5, min(int(top_n or 15), 50))
     now_dt = datetime.now(timezone.utc)
@@ -2445,6 +2445,10 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("service_restarter_sod", "Service Restarter Two-Person SoD & Critical Allowlist", "AC-5 / CM-3 / SOC 2 CC8.1", "/api/v1/compliance/service-restarter-sod-audit", lambda: _sr.audit_service_restarter_sod()),
         ("threat_intel_ioc_hygiene", "Threat-Intel IOC Correlation & Reputation Hygiene", "SI-4 / SI-5 / CISA AIS", "/api/v1/compliance/threat-intel-ioc-audit", lambda: _ti.audit_threat_intel_ioc_hygiene()),
         ("dfars_cui_reporting", "DFARS 252.204-7012 72h DIBNet & CUI FedRAMP Equivalency", "DFARS 252.204-7012 / 800-171", "/api/v1/compliance/dfars-cui-reporting-audit", lambda: _dfars.audit_dfars_cui_reporting()),
+        ("agent_script_guard", "Signed Remote Agent Script Execution & SoD Guardrails", "CM-7 / AC-5 / SI-7", "/api/v1/compliance/agent-script-guard-audit", lambda: _ascr.audit_agent_script_guard()),
+        ("bod2602_edge_eos", "CISA BOD 26-02 End-of-Support Edge Decommission Compliance", "CISA BOD 26-02 / SA-22", "/api/v1/compliance/bod2602-edge-eos-audit", lambda: _b2602.audit_bod2602_edge_eos()),
+        ("cmmc_sprs_readiness", "CMMC 2.0 & SPRS Annual Affirmation Readiness", "32 CFR 170 / 800-171", "/api/v1/compliance/cmmc-sprs-readiness-audit", lambda: _cmmc.audit_cmmc_sprs_readiness()),
+        ("bod2604_ssvc_sla", "CISA BOD 26-04 SSVC Remediation SLA & Due-Date Governance", "CISA BOD 26-04 / SI-2", "/api/v1/compliance/bod2604-ssvc-sla-audit", lambda: _b2604.audit_bod2604_ssvc_sla()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -2525,7 +2529,7 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
 def _enterprise_server_posture_markdown(report: dict) -> str:
     s = report["summary"]
     lines = [
-        "# 46-Pillar Enterprise Server & Compliance Executive Posture Scorecard",
+        "# 50-Pillar Enterprise Server & Compliance Executive Posture Scorecard",
         "",
         f"- **Audited At:** {report['audited_at']}",
         f"- **Overall Enterprise Score:** {s['overall_score']}/100 (Grade {s['overall_grade']})",

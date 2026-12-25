@@ -182,3 +182,179 @@ def cmmc_xlsx(aid: int, u=Depends(user)):
                       ("Objectives", ["Requirement", "Objective", "Text", "Result", "Method", "Note", "Evidence ids", "Assessed by"], rows)])
     audit(u, f"CMMC: export assessment #{aid}")
     return StreamingResponse(iter([body]), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", headers={"Content-Disposition": f"attachment; filename=cmmc_{aid}.xlsx"})
+
+
+def audit_cmmc_sprs_readiness(min_conditional_score: int = 88) -> dict:
+    """32 CFR Part 170 CMMC 2.0, NIST SP 800-171 Rev 2/3 & SPRS Affirmation Readiness Auditor."""
+    from datetime import date, datetime, timezone
+
+    now_dt = datetime.now(timezone.utc)
+    now_iso = now_dt.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    today = now_dt.date()
+    min_conditional_score = max(-203, min(int(min_conditional_score or 88), 110))
+
+    try:
+        assessments = q(
+            "SELECT id, name, level, status, assessor, score, has_ssp, closeout_due, sprs_id FROM cmmc_assessments"
+        )
+    except Exception:
+        assessments = []
+    try:
+        affirmations = q(
+            "SELECT id, assessment_id, affirming_official, date, next_due, sprs_entry_ref FROM cmmc_affirmations"
+        )
+    except Exception:
+        affirmations = []
+
+    assessor_by_id = {a.get("id"): str(a.get("assessor") or "").strip().lower() for a in assessments}
+    findings: list[dict] = []
+    penalty = 0
+
+    def _add(severity: str, control: str, code: str, resource: str, detail: str, remediation: str):
+        nonlocal penalty
+        weights = {"critical": 15, "high": 10, "medium": 5, "low": 2}
+        penalty += weights.get(severity, 2)
+        findings.append(
+            {
+                "severity": severity,
+                "control": control,
+                "code": code,
+                "resource": resource,
+                "detail": detail,
+                "remediation": remediation,
+            }
+        )
+
+    for a in assessments:
+        aid = a.get("id")
+        aname = str(a.get("name") or f"cmmc-{aid}")
+        if not int(a.get("has_ssp") or 0):
+            _add(
+                "high",
+                "32 CFR 170 / NIST 800-171 3.12.4",
+                "CMMC_MISSING_SSP",
+                f"cmmc_assessment:{aid}:{aname}",
+                f"CMMC assessment '{aname}' has no System Security Plan recorded (has_ssp=0).",
+                "Attach a current, signed System Security Plan (SSP) before SPRS submission.",
+            )
+        sc = a.get("score")
+        if sc is not None and int(sc) < min_conditional_score:
+            _add(
+                "high",
+                "32 CFR 170.21 Conditional 80% Floor",
+                "CMMC_SPRS_BELOW_THRESHOLD",
+                f"cmmc_assessment:{aid}:{aname}",
+                f"CMMC assessment '{aname}' SPRS score is {sc} (below {min_conditional_score} conditional eligibility threshold).",
+                "Close high-weight 5-point and 3-point NIST 800-171 gaps before C3PAO or self-assessment submission.",
+            )
+        cdue = str(a.get("closeout_due") or "").strip()
+        st = str(a.get("status") or "").strip().lower()
+        if cdue and st not in ("final", "closed", "certified", "passed"):
+            try:
+                if today > date.fromisoformat(cdue[:10]):
+                    _add(
+                        "critical",
+                        "32 CFR 170.21 180-Day POA&M Closeout",
+                        "CMMC_POAM_CLOSEOUT_OVERDUE",
+                        f"cmmc_assessment:{aid}:{aname}",
+                        f"CMMC conditional POA&M closeout deadline ({cdue}) for '{aname}' has passed.",
+                        "Complete POA&M closeout verification immediately to prevent Conditional CMMC status expiration.",
+                    )
+            except Exception:
+                pass
+
+    for af in affirmations:
+        afid = af.get("id")
+        aid = af.get("assessment_id")
+        off = str(af.get("affirming_official") or "").strip().lower()
+        ndue = str(af.get("next_due") or "").strip()
+        if off and aid in assessor_by_id and assessor_by_id[aid] and off == assessor_by_id[aid]:
+            _add(
+                "critical",
+                "32 CFR 170.22 Affirming Official SoD",
+                "CMMC_ASSESSOR_SELF_AFFIRMATION",
+                f"cmmc_affirmation:{afid}",
+                f"CMMC affirmation #{afid} was signed by '{off}', who is also the assessment's assessor (SoD violation).",
+                "Have a senior Affirming Official independent of the assessor sign and re-submit the SPRS affirmation.",
+            )
+        if ndue:
+            try:
+                if today > date.fromisoformat(ndue[:10]):
+                    _add(
+                        "high",
+                        "32 CFR 170.22 Annual Affirmation",
+                        "CMMC_ANNUAL_AFFIRMATION_EXPIRED",
+                        f"cmmc_affirmation:{afid}",
+                        f"Annual CMMC SPRS affirmation #{afid} expired on {ndue}.",
+                        "Complete and record the annual executive CMMC affirmation in SPRS.",
+                    )
+            except Exception:
+                pass
+
+    score = max(0, min(100, 100 - penalty))
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    sev_counts = {
+        s: sum(1 for f in findings if f["severity"] == s)
+        for s in ("critical", "high", "medium", "low")
+    }
+
+    return {
+        "audited_at": now_iso,
+        "frameworks": [
+            "32 CFR Part 170 CMMC 2.0 Program",
+            "NIST SP 800-171 Rev 2/3 & SPRS Scoring",
+            "DFARS 252.204-7019 / 7020 / 7021",
+        ],
+        "thresholds": {
+            "min_conditional_score": min_conditional_score,
+        },
+        "summary": {
+            "score": score,
+            "grade": grade,
+            "assessments_audited": len(assessments),
+            "affirmations_audited": len(affirmations),
+            "findings_total": len(findings),
+            "severity_counts": sev_counts,
+        },
+        "findings": findings,
+    }
+
+
+def _cmmc_sprs_readiness_markdown(report: dict) -> str:
+    s = report["summary"]
+    lines = [
+        "# CMMC 2.0 & SPRS Affirmation Readiness Audit",
+        "",
+        f"- **Audited At:** {report['audited_at']}",
+        f"- **Score:** {s['score']}/100 (Grade {s['grade']})",
+        f"- **Scope:** assessments={s['assessments_audited']}, affirmations={s['affirmations_audited']}",
+        f"- **Findings:** {s['findings_total']} total (critical: {s['severity_counts']['critical']}, high: {s['severity_counts']['high']}, medium: {s['severity_counts']['medium']}, low: {s['severity_counts']['low']})",
+        "",
+        "## Findings",
+        "",
+        "| Severity | Control | Code | Resource | Detail |",
+        "|---|---|---|---|---|",
+    ]
+    for f in report["findings"]:
+        lines.append(f"| {f['severity']} | {f['control']} | {f['code']} | {f['resource']} | {f['detail']} |")
+    if not report["findings"]:
+        lines.append("| clean | 32 CFR 170 | CLEAN | cmmc | Zero missing SSPs, overdue 180-day POA&M closeouts, expired affirmations, or assessor self-affirmations |")
+    return chr(10).join(lines) + chr(10)
+
+
+@router.get("/api/v1/compliance/cmmc-sprs-readiness-audit")
+def api_cmmc_sprs_readiness_audit(request: Request, min_conditional_score: int = 88, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import apiq
+
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        u = user(request)
+        require(u, *READ)
+
+    report = audit_cmmc_sprs_readiness(min_conditional_score=min_conditional_score)
+    if str(format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_cmmc_sprs_readiness_markdown(report), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(report)

@@ -293,3 +293,151 @@ def export_csv(u=Depends(user)):
                     r["bod_rule"] or "", "yes" if r["overdue"] else "no", r["kev_due"] or ""])
     audit(u, "BOD 26-04: exported due dates CSV")
     return StreamingResponse(iter([b.getvalue()]), media_type="text/csv", headers={"Content-Disposition": "attachment; filename=bod-26-04-due-dates.csv"})
+
+
+def audit_bod2604_ssvc_sla(max_due_pushbacks: int = 2) -> dict:
+    """CISA BOD 26-04, SSVC Vulnerability Remediation SLA & Due-Date Extension Governance Auditor."""
+    from datetime import date, datetime, timezone
+
+    now_dt = datetime.now(timezone.utc)
+    now_iso = now_dt.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    today = now_dt.date()
+    max_due_pushbacks = max(1, min(int(max_due_pushbacks or 2), 10))
+
+    try:
+        hist = q("SELECT id, ts, kind, item_id, asset_id, cve_id, old_rule, old_due, new_rule, new_due FROM vuln_due_hist ORDER BY id DESC LIMIT 500")
+    except Exception:
+        hist = []
+    try:
+        open_vulns = q("SELECT id, cve_id, severity, status, due_date, bod_due_date FROM vulns WHERE LOWER(COALESCE(status,'')) NOT IN ('fixed','closed','mitigated','resolved','false_positive')")
+    except Exception:
+        try:
+            open_vulns = q("SELECT id, cve_id, severity, status, due_date FROM vulns WHERE LOWER(COALESCE(status,'')) NOT IN ('fixed','closed','mitigated','resolved','false_positive')")
+        except Exception:
+            open_vulns = []
+
+    findings: list[dict] = []
+    penalty = 0
+
+    def _add(severity: str, control: str, code: str, resource: str, detail: str, remediation: str):
+        nonlocal penalty
+        weights = {"critical": 15, "high": 10, "medium": 5, "low": 2}
+        penalty += weights.get(severity, 2)
+        findings.append(
+            {
+                "severity": severity,
+                "control": control,
+                "code": code,
+                "resource": resource,
+                "detail": detail,
+                "remediation": remediation,
+            }
+        )
+
+    pushback_counts: dict[str, int] = {}
+    for h in hist:
+        od = str(h.get("old_due") or "").strip()[:10]
+        nd = str(h.get("new_due") or "").strip()[:10]
+        key = f"{h.get('kind') or 'vuln'}:{h.get('item_id') or h.get('cve_id') or h.get('id')}"
+        if od and nd and nd > od:
+            pushback_counts[key] = pushback_counts.get(key, 0) + 1
+
+    for key, cnt in pushback_counts.items():
+        if cnt >= max_due_pushbacks:
+            _add(
+                "high",
+                "CISA BOD 26-04 / RA-5",
+                "BOD2604_REPEATED_DUE_EXTENSION",
+                f"vuln_due_hist:{key}",
+                f"Vulnerability item '{key}' had its remediation due date extended {cnt} times (threshold {max_due_pushbacks}).",
+                "Escalate recurring due-date extensions to ISSO/AO and require formal risk acceptance or immediate patching.",
+            )
+
+    overdue_count = 0
+    for v in open_vulns:
+        due_s = str(v.get("bod_due_date") or v.get("due_date") or "").strip()[:10]
+        if not due_s:
+            continue
+        try:
+            if today > date.fromisoformat(due_s):
+                overdue_count += 1
+                sev = "critical" if str(v.get("severity") or "").lower() in ("critical", "high") else "high"
+                _add(
+                    sev,
+                    "CISA BOD 26-04 / SI-2",
+                    "BOD2604_SSVC_SLA_OVERDUE",
+                    f"vuln:{v.get('id')}:{v.get('cve_id') or 'unknown'}",
+                    f"Open vulnerability #{v.get('id')} ({v.get('cve_id') or 'n/a'}, {v.get('severity')}) is past BOD 26-04/SSVC due date {due_s}.",
+                    "Patch, mitigate, or isolate the affected host immediately and record closure evidence.",
+                )
+        except Exception:
+            pass
+
+    score = max(0, min(100, 100 - penalty))
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    sev_counts = {
+        s: sum(1 for f in findings if f["severity"] == s)
+        for s in ("critical", "high", "medium", "low")
+    }
+
+    return {
+        "audited_at": now_iso,
+        "frameworks": [
+            "CISA BOD 26-04 SSVC Vulnerability Remediation SLA",
+            "NIST SP 800-53 RA-5 / SI-2",
+            "CISA Stakeholder-Specific Vulnerability Categorization (SSVC)",
+        ],
+        "thresholds": {
+            "max_due_pushbacks": max_due_pushbacks,
+        },
+        "summary": {
+            "score": score,
+            "grade": grade,
+            "due_history_events": len(hist),
+            "open_vulns_audited": len(open_vulns),
+            "overdue_vulns": overdue_count,
+            "findings_total": len(findings),
+            "severity_counts": sev_counts,
+        },
+        "findings": findings,
+    }
+
+
+def _bod2604_ssvc_sla_markdown(report: dict) -> str:
+    s = report["summary"]
+    lines = [
+        "# CISA BOD 26-04 & SSVC Vulnerability Remediation SLA Audit",
+        "",
+        f"- **Audited At:** {report['audited_at']}",
+        f"- **Score:** {s['score']}/100 (Grade {s['grade']})",
+        f"- **Scope:** due_history_events={s['due_history_events']}, open_vulns={s['open_vulns_audited']}, overdue={s['overdue_vulns']}",
+        f"- **Findings:** {s['findings_total']} total (critical: {s['severity_counts']['critical']}, high: {s['severity_counts']['high']}, medium: {s['severity_counts']['medium']}, low: {s['severity_counts']['low']})",
+        "",
+        "## Findings",
+        "",
+        "| Severity | Control | Code | Resource | Detail |",
+        "|---|---|---|---|---|",
+    ]
+    for f in report["findings"]:
+        lines.append(f"| {f['severity']} | {f['control']} | {f['code']} | {f['resource']} | {f['detail']} |")
+    if not report["findings"]:
+        lines.append("| clean | BOD 26-04 / SI-2 | CLEAN | bod2604 | Zero overdue SSVC remediation SLAs or repeated due-date pushbacks |")
+    return chr(10).join(lines) + chr(10)
+
+
+@router.get("/api/v1/compliance/bod2604-ssvc-sla-audit")
+def api_bod2604_ssvc_sla_audit(request: Request, max_due_pushbacks: int = 2, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import apiq
+
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        u = user(request)
+        require(u, *VIEW)
+
+    report = audit_bod2604_ssvc_sla(max_due_pushbacks=max_due_pushbacks)
+    if str(format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_bod2604_ssvc_sla_markdown(report), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(report)

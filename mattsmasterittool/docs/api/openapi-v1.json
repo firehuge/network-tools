@@ -10914,6 +10914,92 @@
         ]
       }
     },
+    "/api/v1/compliance/agent-script-guard-audit": {
+      "get": {
+        "operationId": "auditAgentScriptGuard",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "max_timeout_limit",
+            "required": false,
+            "schema": {
+              "default": 600,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Signed Remote Agent Script SHA-256 Integrity, Ad-Hoc Custom Execution Flags, Timeout Caps & Two-Person SoD (NIST CM-7/AC-5/SI-7)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/agent-update-integrity-audit": {
       "get": {
         "operationId": "auditAgentUpdateIntegrity",
@@ -13564,6 +13650,169 @@
         ]
       }
     },
+    "/api/v1/compliance/bod2602-edge-eos-audit": {
+      "get": {
+        "operationId": "auditBod2602EdgeEos",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit CISA BOD 26-02 End-of-Support Edge Device Decommission Deadlines, Reporting Attestations & Active EoS Appliances (SA-22/CM-8)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/bod2604-ssvc-sla-audit": {
+      "get": {
+        "operationId": "auditBod2604SsvcSla",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "max_due_pushbacks",
+            "required": false,
+            "schema": {
+              "default": 2,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit CISA BOD 26-04 SSVC Vulnerability Remediation SLA Compliance & Repeated Due-Date Pushback Governance (RA-5/SI-2)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/change-control-audit": {
       "get": {
         "operationId": "auditChangeControlCm3",
@@ -14809,6 +15058,92 @@
           }
         ],
         "summary": "List deterministic multi-cloud posture findings across AWS, Azure, and GCP inventory",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
+    "/api/v1/compliance/cmmc-sprs-readiness-audit": {
+      "get": {
+        "operationId": "auditCmmcSprsReadiness",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "min_conditional_score",
+            "required": false,
+            "schema": {
+              "default": 88,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit 32 CFR Part 170 CMMC 2.0 SSP Presence, SPRS Conditional Score Floor, 180-Day POA&M Closeout & Executive Affirmation SoD",
         "tags": [
           "Compliance"
         ]
@@ -31251,6 +31586,74 @@
           }
         ],
         "summary": "Contract-cliff revenue at risk, option deadlines, and recompete lead-time alerts",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
+    "/api/v1/contracts/sam-license-trueup-audit": {
+      "get": {
+        "description": "Audits k_sam_license_entitlements against ISO/IEC 19770-1 software asset management, OMB M-16-12 category management for federal software licensing, DoD ESI / GSA SmartBUY and SPDX / OpenChain ISO/IEC 5230 open-source license governance; flags over-deployment under an active vendor audit notice, unapproved GPL/AGPL copyleft components, over-deployment with true-up exposure of $100,000 or more, any over-deployment, entitlements not compliant with DoD ESI / GSA SmartBUY, enterprise agreement renewals expired or within 60 days, unverified SBOM licenses, shelfware with 90-day utilization below 65% and renewals within 61-120 days; returns per-entitlement true-up exposure, idle shelfware units, reclaimable savings, utilization, compliance score and PASS/WARN/FAIL risk grade, summary KPIs, overall SAM score and prioritized remediation (?license_metric=PER_USER|PER_CORE|CONCURRENT|SITE_EA|OPEN_SOURCE&status=PASS|WARN|FAIL&trueup_only=1|true|0|false&shelfware_only=1|true|0|false&contract_id=&format=md).",
+        "operationId": "getSamLicenseTrueupAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Enterprise & GovCon software asset management (SAM), license true-up, shelfware reclamation & open-source copyleft risk auditor (JSON or Markdown)",
         "tags": [
           "Contracts"
         ]
@@ -54022,6 +54425,101 @@
         ]
       }
     },
+    "/api/v1/network/gnmi-netconf-telemetry/audit": {
+      "post": {
+        "description": "Audits Cisco MDT/NETCONF-YANG, Arista gNMI, Juniper JTI, Nokia SR Linux, and SONiC gNMI configs for TLS/mTLS enforcement, management VRF scoping, strong SSH/TLS crypto, RFC 8341 NACM read-only RBAC, session guardrails, and mutation accounting.",
+        "operationId": "auditGnmiNetconfTelemetry",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "critical_count": {
+                      "description": "Count of critical severity findings",
+                      "type": "integer"
+                    },
+                    "findings_count": {
+                      "description": "Total security findings detected",
+                      "type": "integer"
+                    },
+                    "grade": {
+                      "description": "Executive letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "high_count": {
+                      "description": "Count of high severity findings",
+                      "type": "integer"
+                    },
+                    "score": {
+                      "description": "0-100 gNMI / NETCONF / RESTCONF Telemetry Security posture score",
+                      "type": "integer"
+                    },
+                    "telemetry_hardened": {
+                      "description": "Whether gNMI/NETCONF/RESTCONF meets RFC 6242/8040/8341 & NIST SC-8",
+                      "type": "boolean"
+                    },
+                    "vendor_detected": {
+                      "description": "Detected network OS / telemetry vendor",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit model-driven streaming telemetry (gNMI / gRPC) & NETCONF/RESTCONF security against RFC 6242/8040/8341",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/ha-dr/audit": {
       "post": {
         "description": "Checks PAN-OS, FortiGate, Junos, pfSense, IOS-XE, VyOS, and MikroTik HA configs for stateful session sync, HA link encryption/auth, interface monitoring, backup heartbeat links, and preemption flap-guards.",
@@ -65558,6 +66056,101 @@
           }
         ],
         "summary": "Audit multi-vendor ZTNA, GlobalProtect & remote-access VPN security against CISA ZTMM & NIST SP 800-46r2",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/ztp-secure-bootstrap/audit": {
+      "post": {
+        "description": "Audits Cisco PnP, Arista ZTP, Juniper ZTP, Panorama ZTP, FortiZTP, ONIE/SONiC, and DHCP Option 66/67/150/43 bootstrap configs for HTTPS/TLS SZTP, ownership vouchers, image signatures, IDevID attestation, provisioning VLAN isolation, and post-bootstrap lock.",
+        "operationId": "auditZtpSecureBootstrap",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "critical_count": {
+                      "description": "Count of critical severity findings",
+                      "type": "integer"
+                    },
+                    "findings_count": {
+                      "description": "Total security findings detected",
+                      "type": "integer"
+                    },
+                    "grade": {
+                      "description": "Executive letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "high_count": {
+                      "description": "Count of high severity findings",
+                      "type": "integer"
+                    },
+                    "score": {
+                      "description": "0-100 ZTP & Secure Device Bootstrap posture score",
+                      "type": "integer"
+                    },
+                    "sztp_ready": {
+                      "description": "Whether bootstrap meets RFC 8572 SZTP & NIST IA-3 baseline",
+                      "type": "boolean"
+                    },
+                    "vendor_detected": {
+                      "description": "Detected network OS / ZTP vendor",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit Zero-Touch Provisioning (ZTP / SZTP) & secure device bootstrap configs against RFC 8572 & IEEE 802.1AR",
         "tags": [
           "Firewall"
         ]

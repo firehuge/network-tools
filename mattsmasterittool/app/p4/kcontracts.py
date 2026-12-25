@@ -529,6 +529,7 @@ def migrate():
         c.executescript(SB_PLAN_SCHEMA)
         c.executescript(GFP_SCHEMA)
         c.executescript(ESG_SUSTAINABILITY_SCHEMA)
+        c.executescript(SAM_LICENSE_ENTITLEMENT_SCHEMA)
         c.execute("CREATE TABLE IF NOT EXISTS fin_customer_contracts(id INTEGER PRIMARY KEY, org_id INTEGER, opp_id INTEGER, name TEXT, kind TEXT, start TEXT, end_date TEXT, value REAL, status TEXT DEFAULT 'Active', notes TEXT, created TEXT)")
         have = {r[1] for r in c.execute("PRAGMA table_info(fin_customer_contracts)").fetchall()}
         for col, decl in K_COLS:
@@ -12873,6 +12874,447 @@ def api_contracts_esg_sustainability_audit(request: Request):
             render_esg_sustainability_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-esg-sustainability-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+SAM_LICENSE_ENTITLEMENT_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_sam_license_entitlements (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL DEFAULT 1,
+    contract_id INTEGER,
+    entitlement_code TEXT NOT NULL UNIQUE,
+    vendor_name TEXT NOT NULL,
+    product_suite TEXT,
+    business_unit TEXT,
+    contract_ref TEXT,
+    license_metric TEXT NOT NULL DEFAULT 'PER_USER',
+    entitled_units INTEGER NOT NULL DEFAULT 0,
+    deployed_units INTEGER NOT NULL DEFAULT 0,
+    active_90d_units INTEGER NOT NULL DEFAULT 0,
+    unit_annual_cost_usd REAL NOT NULL DEFAULT 0,
+    trueup_penalty_multiplier REAL NOT NULL DEFAULT 1.25,
+    ea_renewal_date TEXT,
+    vendor_audit_notice INTEGER NOT NULL DEFAULT 0,
+    copyleft_risk_flag INTEGER NOT NULL DEFAULT 0,
+    federal_esi_compliant INTEGER NOT NULL DEFAULT 0,
+    sbom_license_verified INTEGER NOT NULL DEFAULT 0,
+    sam_owner TEXT,
+    notes TEXT,
+    updated_ts TEXT
+);
+"""
+
+
+SAM_LICENSE_METRICS = ("PER_USER", "PER_CORE", "CONCURRENT", "SITE_EA", "OPEN_SOURCE")
+
+
+SAM_RISK_GRADES = ("PASS", "WARN", "FAIL")
+
+
+SAM_WEIGHTS = {"CRITICAL": 25.0, "HIGH": 12.0, "MEDIUM": 5.0, "LOW": 2.0}
+
+
+SAM_TRUEUP_CRITICAL_USD = 100000.0
+
+
+SAM_SHELFWARE_UTIL_PCT = 65.0
+
+
+SAM_SHELFWARE_FILTER_UTIL_PCT = 75.0
+
+
+SAM_REFERENCES = [
+    {"citation": "ISO/IEC 19770-1", "title": "Information technology - IT asset management - Part 1: IT asset management systems - Requirements", "relevance": "Software asset management processes for license entitlement records, deployment reconciliation, true-up and optimization of unused licenses"},
+    {"citation": "OMB M-16-12", "title": "Category Management Policy 16-1: Improving the Acquisition and Management of Common Information Technology: Software Licensing", "relevance": "Federal software license inventory, enterprise license consolidation, tracking of usage against entitlements and reduction of unused licenses"},
+    {"citation": "DoD ESI / GSA SmartBUY", "title": "DoD Enterprise Software Initiative and GSA SmartBUY software purchasing programs", "relevance": "Use of enterprise software agreements and blanket purchase agreements for commercial software, with compliant license metrics and renewal planning"},
+    {"citation": "SPDX / OpenChain ISO/IEC 5230", "title": "Software Package Data Exchange and ISO/IEC 5230 OpenChain Specification for open source license compliance", "relevance": "SBOM license identification, open-source license obligations and governance of copyleft (GPL/AGPL) components in distributed proprietary software"},
+]
+
+
+SAM_REMEDIATION = {
+    "overdeployed_vendor_audit_notice": ("Engage counsel and the SAM owner, reconcile deployment evidence against entitlements, and prepare the true-up response before the vendor audit deadline", "ISO/IEC 19770-1"),
+    "copyleft_risk_unapproved": ("Quarantine the unapproved GPL/AGPL component, obtain open-source review board approval or replace it, and record the license obligation decision", "SPDX / OpenChain ISO/IEC 5230"),
+    "overdeployed_trueup_exposure_critical": ("Reconcile the over-deployment, negotiate a true-up or license reallocation, and budget the exposure of $100,000 or more before the next renewal", "OMB M-16-12"),
+    "overdeployed_units": ("Reconcile deployed units against entitled units and purchase, reallocate or uninstall licenses to remove the over-deployment", "ISO/IEC 19770-1"),
+    "federal_esi_not_compliant": ("Move the entitlement to a DoD ESI or GSA SmartBUY agreement or document the approved exception", "DoD ESI / GSA SmartBUY"),
+    "ea_renewal_expired_or_within_60d": ("Start renewal or renegotiation now, using usage data to right-size the entitlement before the agreement expires", "OMB M-16-12"),
+    "sbom_license_not_verified": ("Generate or refresh the SBOM, verify each component license with SPDX identifiers and record the verification", "SPDX / OpenChain ISO/IEC 5230"),
+    "shelfware_low_utilization": ("Reclaim idle seats or cores that were not active in the last 90 days and reduce the entitlement at renewal", "ISO/IEC 19770-1"),
+    "ea_renewal_within_120d": ("Schedule the renewal review and collect 90-day usage data to size the renewal", "OMB M-16-12"),
+}
+
+
+SAM_ORDER = list(SAM_REMEDIATION)
+
+
+def ensure_sam_license_entitlement_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(SAM_LICENSE_ENTITLEMENT_SCHEMA)
+    except Exception:
+        pass
+
+
+def _sam_float(v, default: float = 0.0) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def _sam_grade(score: float, crit: int, high: int, med: int) -> str:
+    if crit > 0 or score < 60.0:
+        return "FAIL"
+    if high > 0 or med > 0 or score < 85.0:
+        return "WARN"
+    return "PASS"
+
+
+def _sam_risk_level(crit: int, high: int, med: int) -> str:
+    if crit > 0:
+        return "Critical \u2014 License True-Up, Vendor Audit or Copyleft Exposure"
+    if high > 0 or med > 0:
+        return "Elevated"
+    return "Low"
+
+
+def build_sam_license_trueup_audit(license_metric: str = "", status: str = "", trueup_only=None, shelfware_only=None, contract_id: int = 0) -> dict:
+    """Audit enterprise and GovCon software asset management, license true-up exposure, shelfware reclamation and open-source copyleft risk."""
+    ensure_sam_license_entitlement_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    metric_filter = str(license_metric or "").strip().upper().replace("-", "_").replace(" ", "_")
+    if metric_filter not in SAM_LICENSE_METRICS:
+        metric_filter = ""
+    status_filter = str(status or "").strip().upper()
+    if status_filter not in SAM_RISK_GRADES:
+        status_filter = ""
+    trueup_filter = _vt_bool_filter(trueup_only) == 1
+    shelf_filter = _vt_bool_filter(shelfware_only) == 1
+    cid_filter = max(0, _ci_int(contract_id, 0))
+
+    rows = _safe_rows(
+        "SELECT id, org_id, contract_id, entitlement_code, vendor_name, product_suite, business_unit, contract_ref, license_metric, "
+        "entitled_units, deployed_units, active_90d_units, unit_annual_cost_usd, trueup_penalty_multiplier, ea_renewal_date, "
+        "vendor_audit_notice, copyleft_risk_flag, federal_esi_compliant, sbom_license_verified, sam_owner, notes, updated_ts "
+        "FROM k_sam_license_entitlements ORDER BY entitlement_code, id"
+    )
+    if cid_filter > 0:
+        rows = [r for r in rows if _ci_int(r.get("contract_id"), 0) == cid_filter]
+    if metric_filter:
+        rows = [r for r in rows if str(r.get("license_metric") or "").strip().upper() == metric_filter]
+
+    findings: list[dict] = []
+    ents: list[dict] = []
+
+    for r in rows:
+        eid = int(r["id"])
+        raw_cid = r.get("contract_id")
+        cid = _ci_int(raw_cid, 0) if raw_cid is not None else 0
+        code = str(r.get("entitlement_code") or "").strip()
+        vendor = str(r.get("vendor_name") or "").strip()
+        suite = str(r.get("product_suite") or "").strip()
+        bu = str(r.get("business_unit") or "").strip()
+        cref = str(r.get("contract_ref") or "").strip()
+        metric = str(r.get("license_metric") or "").strip().upper()
+        entitled = max(0, _ci_int(r.get("entitled_units"), 0))
+        deployed = max(0, _ci_int(r.get("deployed_units"), 0))
+        active = max(0, _ci_int(r.get("active_90d_units"), 0))
+        unit_cost = max(0.0, _sam_float(r.get("unit_annual_cost_usd"), 0.0))
+        raw_mult = r.get("trueup_penalty_multiplier")
+        mult = _sam_float(raw_mult, 1.25) if raw_mult not in (None, "") else 1.25
+        renewal_raw = str(r.get("ea_renewal_date") or "").strip()
+        renewal = _vt_date(renewal_raw)
+        audit_notice = _bcp_flag(r.get("vendor_audit_notice"), 0)
+        copyleft = _bcp_flag(r.get("copyleft_risk_flag"), 0)
+        esi_ok = _bcp_flag(r.get("federal_esi_compliant"), 0)
+        sbom_ok = _bcp_flag(r.get("sbom_license_verified"), 0)
+        owner = str(r.get("sam_owner") or "").strip()
+        label = f"{code} {vendor} {suite}".strip()
+        row_findings: list[dict] = []
+
+        overdeployed = max(0, deployed - entitled)
+        trueup_exposure = round(overdeployed * unit_cost * mult, 2)
+        if deployed <= entitled:
+            idle_units = max(0, entitled - active)
+        else:
+            idle_units = max(0, deployed - active)
+        # reclaimable_savings_usd = round(max(0, entitled_units - active_90d_units) * unit_annual_cost_usd, 2):
+        # idle deployed seats plus the unused entitled buffer, which sums to entitled minus active.
+        reclaimable = round(max(0, entitled - active) * unit_cost, 2)
+        annual_spend = round(entitled * unit_cost, 2)
+        utilization = round((active / entitled) * 100.0, 1) if entitled > 0 else 0.0
+        days_to_renewal = (renewal - today).days if renewal is not None else None
+        renewal_urgent = days_to_renewal is not None and days_to_renewal <= 60
+        renewal_soon = days_to_renewal is not None and 61 <= days_to_renewal <= 120
+        shelfware_candidate = (entitled - active) > 0 and utilization < SAM_SHELFWARE_FILTER_UTIL_PCT
+        shelfware_waste = entitled > 0 and utilization < SAM_SHELFWARE_UTIL_PCT
+
+        def add(severity, fcode, detail):
+            f = {
+                "severity": severity, "code": fcode, "entitlement_id": eid, "entitlement_code": code,
+                "vendor_name": vendor, "product_suite": suite, "license_metric": metric, "business_unit": bu,
+                "contract_ref": cref, "contract_id": cid or None, "detail": detail, "clause": SAM_REMEDIATION[fcode][1],
+            }
+            findings.append(f)
+            row_findings.append(f)
+
+        if overdeployed > 0 and audit_notice:
+            add("CRITICAL", "overdeployed_vendor_audit_notice",
+                f"{label}: {overdeployed} unit(s) over-deployed while a vendor audit notice is active (true-up exposure ${trueup_exposure:,.2f})")
+        if copyleft:
+            add("CRITICAL", "copyleft_risk_unapproved", f"{label}: unapproved GPL/AGPL copyleft component flagged in proprietary code")
+        if overdeployed > 0 and trueup_exposure >= SAM_TRUEUP_CRITICAL_USD:
+            add("CRITICAL", "overdeployed_trueup_exposure_critical",
+                f"{label}: {overdeployed} unit(s) over-deployed with true-up exposure ${trueup_exposure:,.2f} at or above $100,000")
+
+        if overdeployed > 0:
+            add("HIGH", "overdeployed_units", f"{label}: {deployed} deployed unit(s) exceed {entitled} entitled unit(s) by {overdeployed}")
+        if not esi_ok:
+            add("HIGH", "federal_esi_not_compliant", f"{label}: entitlement is not compliant with DoD ESI / GSA SmartBUY purchasing")
+        if renewal_urgent:
+            if days_to_renewal < 0:
+                add("HIGH", "ea_renewal_expired_or_within_60d", f"{label}: enterprise agreement renewal date {renewal.isoformat()} has expired")
+            else:
+                add("HIGH", "ea_renewal_expired_or_within_60d", f"{label}: enterprise agreement renewal date {renewal.isoformat()} is within 60 days ({days_to_renewal} day(s))")
+        if not sbom_ok:
+            add("HIGH", "sbom_license_not_verified", f"{label}: SBOM license verification is not recorded")
+
+        if shelfware_waste:
+            add("MEDIUM", "shelfware_low_utilization",
+                f"{label}: 90-day utilization {utilization}% is below 65% ({max(0, entitled - active)} idle entitled unit(s), reclaimable ${reclaimable:,.2f})")
+        if renewal_soon:
+            add("MEDIUM", "ea_renewal_within_120d", f"{label}: enterprise agreement renewal date {renewal.isoformat()} is within 61-120 days ({days_to_renewal} day(s))")
+
+        crit = sum(1 for f in row_findings if f["severity"] == "CRITICAL")
+        high = sum(1 for f in row_findings if f["severity"] == "HIGH")
+        med = sum(1 for f in row_findings if f["severity"] == "MEDIUM")
+        low = sum(1 for f in row_findings if f["severity"] == "LOW")
+        score = round(max(0.0, 100.0 - sum(SAM_WEIGHTS.get(f["severity"], 0.0) for f in row_findings)), 1)
+        grade = _sam_grade(score, crit, high, med)
+
+        ents.append({
+            "entitlement_id": eid, "org_id": _ci_int(r.get("org_id"), 0), "contract_id": cid or None,
+            "entitlement_code": code, "vendor_name": vendor, "product_suite": suite, "business_unit": bu, "contract_ref": cref,
+            "license_metric": metric,
+            "entitled_units": entitled, "deployed_units": deployed, "active_90d_units": active,
+            "unit_annual_cost_usd": round(unit_cost, 2), "trueup_penalty_multiplier": mult,
+            "annual_spend_usd": annual_spend,
+            "overdeployed_units": overdeployed, "trueup_exposure_usd": trueup_exposure,
+            "idle_shelfware_units": idle_units, "reclaimable_savings_usd": reclaimable,
+            "utilization_pct": utilization, "shelfware_candidate": shelfware_candidate,
+            "ea_renewal_date": renewal_raw or None, "days_to_renewal": days_to_renewal,
+            "renewal_within_60d": renewal_urgent,
+            "vendor_audit_notice": 1 if audit_notice else 0, "copyleft_risk_flag": 1 if copyleft else 0,
+            "federal_esi_compliant": 1 if esi_ok else 0, "sbom_license_verified": 1 if sbom_ok else 0,
+            "sam_owner": owner, "notes": str(r.get("notes") or ""),
+            "updated_ts": str(r.get("updated_ts") or "") or None,
+            "critical_findings": crit, "high_findings": high, "medium_findings": med, "low_findings": low,
+            "compliance_score": score, "risk_grade": grade,
+            "has_findings": bool(row_findings), "finding_codes": [f["code"] for f in row_findings],
+        })
+
+    if trueup_filter:
+        ents = [x for x in ents if x["deployed_units"] > x["entitled_units"]]
+    if shelf_filter:
+        ents = [x for x in ents if x["shelfware_candidate"]]
+    if status_filter:
+        ents = [x for x in ents if x["risk_grade"] == status_filter]
+    keep = {x["entitlement_id"] for x in ents}
+    findings = [f for f in findings if f["entitlement_id"] in keep]
+
+    order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3}
+    findings.sort(key=lambda f: (order.get(f["severity"], 9), f["entitlement_code"], f["entitlement_id"]))
+    crit = sum(1 for f in findings if f["severity"] == "CRITICAL")
+    high = sum(1 for f in findings if f["severity"] == "HIGH")
+    med = sum(1 for f in findings if f["severity"] == "MEDIUM")
+    low = sum(1 for f in findings if f["severity"] == "LOW")
+    overall = round(sum(x["compliance_score"] for x in ents) / len(ents), 1) if ents else 100.0
+    grade = _sam_grade(overall, crit, high, med)
+    grades = {g: sum(1 for x in ents if x["risk_grade"] == g) for g in SAM_RISK_GRADES}
+
+    remediation = []
+    for fcode in SAM_ORDER:
+        hits = [f for f in findings if f["code"] == fcode]
+        if hits:
+            action, clause = SAM_REMEDIATION[fcode]
+            remediation.append({
+                "priority": 0, "code": fcode, "severity": hits[0]["severity"], "affected_findings": len(hits),
+                "entitlements": sorted({h["entitlement_code"] or h["vendor_name"] for h in hits}),
+                "action": action, "clause": clause,
+            })
+    remediation.sort(key=lambda x: order.get(x["severity"], 9))
+    for i, x in enumerate(remediation, 1):
+        x["priority"] = i
+
+    by_metric: dict[str, dict] = {}
+    for x in ents:
+        val = x["license_metric"] or "UNKNOWN"
+        g = by_metric.setdefault(val, {"license_metric": val, "entitlements": 0, "entitlements_with_findings": 0, "annual_spend_usd": 0.0,
+                                       "trueup_exposure_usd": 0.0, "reclaimable_savings_usd": 0.0, "critical": 0, "high": 0, "medium": 0, "_score_sum": 0.0})
+        g["entitlements"] += 1
+        g["entitlements_with_findings"] += 1 if x["has_findings"] else 0
+        g["annual_spend_usd"] += x["annual_spend_usd"]
+        g["trueup_exposure_usd"] += x["trueup_exposure_usd"]
+        g["reclaimable_savings_usd"] += x["reclaimable_savings_usd"]
+        g["critical"] += x["critical_findings"]
+        g["high"] += x["high_findings"]
+        g["medium"] += x["medium_findings"]
+        g["_score_sum"] += x["compliance_score"]
+    rank = {t: i for i, t in enumerate(SAM_LICENSE_METRICS)}
+    by_metric_out = []
+    for g in sorted(by_metric.values(), key=lambda g: (rank.get(g["license_metric"], 9), g["license_metric"])):
+        g["score"] = round(g.pop("_score_sum") / g["entitlements"], 1) if g["entitlements"] else 100.0
+        g["risk_grade"] = _sam_grade(g["score"], g["critical"], g["high"], g["medium"])
+        for k in ("annual_spend_usd", "trueup_exposure_usd", "reclaimable_savings_usd"):
+            g[k] = round(g[k], 2)
+        by_metric_out.append(g)
+
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "contract_id_filter": cid_filter or None,
+        "license_metric_filter": metric_filter or None,
+        "status_filter": status_filter or None,
+        "trueup_only_filter": trueup_filter,
+        "shelfware_only_filter": shelf_filter,
+        "summary": {
+            "total_entitlements": len(ents),
+            "total_annual_spend_usd": round(sum(x["annual_spend_usd"] for x in ents), 2),
+            "total_overdeployed_count": sum(1 for x in ents if x["overdeployed_units"] > 0),
+            "total_overdeployed_units": sum(x["overdeployed_units"] for x in ents),
+            "total_trueup_exposure_usd": round(sum(x["trueup_exposure_usd"] for x in ents), 2),
+            "total_reclaimable_shelfware_savings_usd": round(sum(x["reclaimable_savings_usd"] for x in ents), 2),
+            "active_vendor_audit_notices": sum(1 for x in ents if x["vendor_audit_notice"]),
+            "copyleft_risk_count": sum(1 for x in ents if x["copyleft_risk_flag"]),
+            "approaching_renewals_60d": sum(1 for x in ents if x["renewal_within_60d"]),
+            "entitlements_passing": grades["PASS"],
+            "entitlements_warning": grades["WARN"],
+            "entitlements_failing": grades["FAIL"],
+            "critical_findings": crit,
+            "high_findings": high,
+            "medium_findings": med,
+            "low_findings": low,
+            "overall_sam_score": overall,
+            "score": overall,
+            "risk_grade": grade,
+            "risk_level": _sam_risk_level(crit, high, med),
+        },
+        "by_license_metric": by_metric_out,
+        "entitlements": ents,
+        "findings": findings[:300],
+        "remediation_plan": remediation,
+        "references": SAM_REFERENCES,
+        "calculation_notes": {
+            "overdeployed_units": "max(0, deployed_units - entitled_units)",
+            "trueup_exposure_usd": "round(overdeployed_units * unit_annual_cost_usd * trueup_penalty_multiplier, 2)",
+            "idle_shelfware_units": "max(0, entitled_units - active_90d_units) when deployed_units <= entitled_units, otherwise max(0, deployed_units - active_90d_units)",
+            "reclaimable_savings_usd": "round(max(0, entitled_units - active_90d_units) * unit_annual_cost_usd, 2)",
+            "utilization_pct": "round(active_90d_units / entitled_units * 100, 1) when entitled_units > 0, otherwise 0.0",
+            "annual_spend_usd": "round(entitled_units * unit_annual_cost_usd, 2)",
+        },
+    }
+
+
+def _sam_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def render_sam_license_trueup_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    lines = [
+        "# Executive Software Asset Management, License True-Up, Shelfware Reclamation & Open-Source Copyleft Risk Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        f"**Risk grade {s['risk_grade']} ({s['overall_sam_score']}/100) \u2014 Risk level: {s['risk_level']}**",
+        "",
+        "## Summary",
+        "",
+        "| Metric | Value |",
+        "| --- | --- |",
+        f"| Total entitlements | {s['total_entitlements']} |",
+        f"| Total annual spend (USD) | {s['total_annual_spend_usd']:,.2f} |",
+        f"| Over-deployed entitlements | {s['total_overdeployed_count']} |",
+        f"| Over-deployed units | {s['total_overdeployed_units']} |",
+        f"| Total true-up exposure (USD) | {s['total_trueup_exposure_usd']:,.2f} |",
+        f"| Total reclaimable shelfware savings (USD) | {s['total_reclaimable_shelfware_savings_usd']:,.2f} |",
+        f"| Active vendor audit notices | {s['active_vendor_audit_notices']} |",
+        f"| Copyleft risk count | {s['copyleft_risk_count']} |",
+        f"| Renewals expired or within 60 days | {s['approaching_renewals_60d']} |",
+        f"| Entitlements PASS / WARN / FAIL | {s['entitlements_passing']} / {s['entitlements_warning']} / {s['entitlements_failing']} |",
+        f"| Critical / High / Medium findings | {s['critical_findings']} / {s['high_findings']} / {s['medium_findings']} |",
+        f"| Overall SAM score | {s['overall_sam_score']} ({s['risk_grade']}) |",
+        "",
+        "## By License Metric",
+        "",
+        "| License Metric | Entitlements | With Findings | Annual Spend (USD) | True-Up Exposure (USD) | Reclaimable (USD) | Critical | High | Medium | Score | Grade |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for g in rep["by_license_metric"]:
+        lines.append(
+            f"| {g['license_metric']} | {g['entitlements']} | {g['entitlements_with_findings']} | {g['annual_spend_usd']:,.2f} | "
+            f"{g['trueup_exposure_usd']:,.2f} | {g['reclaimable_savings_usd']:,.2f} | {g['critical']} | {g['high']} | {g['medium']} | {g['score']} | {g['risk_grade']} |"
+        )
+    if not rep["by_license_metric"]:
+        lines.append("| \u2014 | 0 | 0 | 0.00 | 0.00 | 0.00 | 0 | 0 | 0 | 100.0 | PASS |")
+    lines.extend([
+        "",
+        "## Entitlements",
+        "",
+        "| Entitlement | Vendor | Product Suite | Metric | Entitled | Deployed | Active 90d | Utilization % | Over-Deployed | True-Up Exposure (USD) | Idle Shelfware | Reclaimable (USD) | Renewal | Audit Notice | Copyleft | ESI | SBOM | Score | Grade |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    ])
+    for x in rep["entitlements"]:
+        lines.append(
+            f"| {_sam_md(x['entitlement_code'])} | {_sam_md(x['vendor_name'])} | {_sam_md(x['product_suite'])} | {x['license_metric']} | "
+            f"{x['entitled_units']} | {x['deployed_units']} | {x['active_90d_units']} | {x['utilization_pct']} | {x['overdeployed_units']} | "
+            f"{x['trueup_exposure_usd']:,.2f} | {x['idle_shelfware_units']} | {x['reclaimable_savings_usd']:,.2f} | {x['ea_renewal_date'] or '\u2014'} | "
+            f"{x['vendor_audit_notice']} | {x['copyleft_risk_flag']} | {x['federal_esi_compliant']} | {x['sbom_license_verified']} | "
+            f"{x['compliance_score']} | {x['risk_grade']} |"
+        )
+    if not rep["entitlements"]:
+        lines.append("| \u2014 | No entitlements recorded | | | | | | | | | | | | | | | | 100.0 | PASS |")
+    lines.extend(["", "## Findings", ""])
+    if rep["findings"]:
+        lines.extend(["| Severity | Code | Entitlement | Metric | Detail | Reference |", "| --- | --- | --- | --- | --- | --- |"])
+        for f in rep["findings"]:
+            lines.append(f"| {f['severity']} | {f['code']} | {_sam_md(f['entitlement_code'])} | {f['license_metric']} | {_sam_md(f['detail'])} | {f['clause']} |")
+    else:
+        lines.append("No findings. Entitlements meet the audited deployment, true-up, renewal, ESI, SBOM and utilization checks.")
+    lines.extend(["", "## Remediation Checklist", ""])
+    if rep["remediation_plan"]:
+        for x in rep["remediation_plan"]:
+            lines.append(f"- [ ] {x['priority']}. **[{x['severity']}] {x['code']}** ({x['affected_findings']} finding(s), {x['clause']}): {x['action']}")
+    else:
+        lines.append("No remediation required.")
+    lines.extend(["", "## References", ""])
+    for x in rep["references"]:
+        lines.append(f"- **{x['citation']}** \u2014 {x['title']}: {x['relevance']}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/sam-license-trueup-audit")
+def api_contracts_sam_license_trueup_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    raw_cid = p.get("contract_id")
+    try:
+        cid = int(raw_cid) if raw_cid not in (None, "") else 0
+    except (TypeError, ValueError):
+        cid = 0
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_sam_license_trueup_audit(
+        license_metric=p.get("license_metric") or "", status=p.get("status") or "",
+        trueup_only=p.get("trueup_only"), shelfware_only=p.get("shelfware_only"), contract_id=cid,
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_sam_license_trueup_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-sam-license-trueup-audit.md"'},
         )
     return JSONResponse(rep)
 

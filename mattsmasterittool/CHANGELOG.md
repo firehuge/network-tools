@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 6.1.0-beta.1 (2026-12-25)
+- **124 Combined Posture Domains & Pillars (74 Network + 50 Server) + Enterprise SAM/License True-Up Auditor:**
+  - **50-Pillar Server Posture Milestone:** Upgraded `/api/v1/compliance/enterprise-server-posture` from 46 to **50 pillars** with **Agent Script Guard (`agent_script_guard`)**, **CISA BOD 26-02 End-of-Support Edge Decommission (`bod2602_edge_eos`)**, **32 CFR Part 170 CMMC 2.0 / SPRS Readiness (`cmmc_sprs_readiness`)**, and **CISA BOD 26-04 SSVC Remediation SLA (`bod2604_ssvc_sla`)**.
+  - **74-Domain Network Posture Index:** Added **RFC 8572 SZTP Secure Zero-Touch Bootstrap Security Auditor** (`fw_ztp_secure_bootstrap_security.py`) and **RFC 6242/8040/8341 gNMI & NETCONF Telemetry Security Auditor** (`fw_gnmi_netconf_telemetry_security.py`).
+  - **Enterprise & GovCon SAM / License True-Up / Shelfware & Open-Source Copyleft Risk Auditor:** Added `GET /api/v1/contracts/sam-license-trueup-audit` (JSON & `?format=md`, `k_sam_license_entitlements`).
+
 ## 6.0.0-beta.1 (2026-12-25)
 - **Ed25519-Signed Milestone `6.0.0-beta.1`:** Added **Enterprise & Federal Sustainability, GHG Scope 1/2/3, CSRD/ISSB & FAR Part 23 EPEAT Green-IT Procurement Auditor** (`GET /api/v1/contracts/esg-sustainability-audit` JSON & `?format=md`, `k_esg_sustainability_records`), joining **72-Domain Network Posture**, **46-Pillar Server Posture**, **Enterprise Certification Pack v5**, and **M&A / FAR 42.1204 Novation & FRCP 37(e) Legal Hold Auditor**.
 
