@@ -167,6 +167,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `PATCH /api/v1/compliance/crosswalks/{key}` | `compliance:write` | Enable or disable a crosswalk framework for this organization |
 | `GET /api/v1/compliance/crypto-inventory` | `compliance:read` | Get FIPS runtime posture and cryptographic algorithm inventory |
 | `GET /api/v1/compliance/dcim-physical-power-audit` | `compliance:read` | NIST PE-2/PE-9/PE-14, SOC 2 CC6.4/A1.2 & Uptime Tier III/IV DCIM Physical Infrastructure, Rack Power Redundancy & Thermal Readiness Auditor |
+| `GET /api/v1/compliance/dfars-cui-reporting-audit` | `compliance:read` | Audit DFARS 252.204-7012 72-Hour DIBNet Incident Reporting SLA, 90-Day Forensic Preservation & CUI Cloud Vendor FedRAMP Moderate Equivalency |
 | `GET /api/v1/compliance/dr-exercises` | `compliance:read` | List BC/DR exercises and RTO/RPO SLA results (NIST CP-4 / ISO 22301) |
 | `POST /api/v1/compliance/dr-exercises` | `compliance:write` | Log a BC/DR exercise with RTO/RPO SLA evaluation and CP-4 SHA-256 evidence |
 | `GET /api/v1/compliance/dr-readiness-audit` | `compliance:read` | Audit server DR service targets, failover exercises, RTO/RPO attainment, and contingency plan reviews (NIST SP 800-53 CP-2/CP-4/CP-10, ISO 22301, SOC 2 A1.3) |
@@ -213,6 +214,7 @@ Generated from the routes by `python -m app.p4.apispec --write` (with the OpenAP
 | `GET /api/v1/compliance/ssp-workbench` | `compliance:read` | List System Security Plan control narratives, system profile, and optional OSCAL 1.2.3 preview |
 | `POST /api/v1/compliance/ssp-workbench` | `compliance:write` | Create or update a versioned SSP control narrative and append an immutable revision |
 | `GET /api/v1/compliance/tenancy-rbac-isolation-audit` | `compliance:read` | Audit Multi-Tenant Organization Isolation, Platform/Tenant Admin Role-Sprawl & API Client Scoping (NIST AC-2/AC-4/AC-6, SOC 2 CC6.1/CC6.3) |
+| `GET /api/v1/compliance/threat-intel-ioc-audit` | `compliance:read` | Audit Threat-Intel Provider Freshness, High-Risk IP Reputation Hits & Active Asset IOC Correlation (NIST SI-4/SI-5, CISA AIS) |
 | `GET /api/v1/compliance/vendor-risk` | `compliance:read` | List third-party vendor risk & TPRM register entries (NIST SR-6 / SA-9) |
 | `POST /api/v1/compliance/vendor-risk` | `compliance:write` | Create a third-party vendor risk profile with optional initial attestation |
 | `GET /api/v1/compliance/vuln-scan-hostkey-audit` | `compliance:read` | Audit Vulnerability Scanner SLA (CISA KEV, Critical CVSS, High EPSS), Scan Run Coverage & SSH Host-Key Cryptographic Hygiene (NIST RA-5/SI-2/SC-13) |

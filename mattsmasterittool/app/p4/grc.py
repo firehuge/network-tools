@@ -2388,12 +2388,12 @@ def _extract_pillar_metrics(raw: dict) -> tuple[int, list[dict]]:
 
 
 def audit_enterprise_server_posture(top_n: int = 15) -> dict:
-    """Unified 44-Pillar Enterprise Server & Compliance Executive Posture Scorecard
+    """Unified 46-Pillar Enterprise Server & Compliance Executive Posture Scorecard
     aggregating Fleet Drift, PKI/TLS, Containers 800-190, Zero Trust Identity,
     Change Control, Incident/Vuln SLA, Vendor SCRM, Audit-Log Retention,
     Cryptographic Posture, DR RTO/RPO, OS Hardening Baseline, and Access Review/Policy/CAPA."""
     from . import sbom as _sbom
-    from . import tenancy as _tenancy, backup_verify as _bv, mfa as _mfa, ir_runbooks as _ir, pwpolicy as _pw, atrest as _atrest, ntp as _ntp, agentupdate as _au, selfbackup as _sb, kev_priority as _kev, inbound_webhooks as _inwh, servicedep as _sdep, admgmt as _ad, sso as _sso, eol_radar as _eol, aiprov as _aiprov, pii_guard as _pii, exportctl as _ec, service_restarter as _sr
+    from . import tenancy as _tenancy, backup_verify as _bv, mfa as _mfa, ir_runbooks as _ir, pwpolicy as _pw, atrest as _atrest, ntp as _ntp, agentupdate as _au, selfbackup as _sb, kev_priority as _kev, inbound_webhooks as _inwh, servicedep as _sdep, admgmt as _ad, sso as _sso, eol_radar as _eol, aiprov as _aiprov, pii_guard as _pii, exportctl as _ec, service_restarter as _sr, threat_intel as _ti, dfars as _dfars
 
     limit_n = max(5, min(int(top_n or 15), 50))
     now_dt = datetime.now(timezone.utc)
@@ -2443,6 +2443,8 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("pii_dlp_guardrail", "PII Detection, Redaction & DLP Guardrail Hygiene", "PT-2 / SI-10 / GDPR Art. 32", "/api/v1/compliance/pii-dlp-guardrail-audit", lambda: _pii.audit_pii_dlp_guardrail()),
         ("export_control_itar_ear", "ITAR / EAR Export Control & CSL Screening", "ITAR 22 CFR / EAR 15 CFR / AC-3", "/api/v1/compliance/export-control-itar-ear-audit", lambda: _ec.audit_export_control_itar_ear()),
         ("service_restarter_sod", "Service Restarter Two-Person SoD & Critical Allowlist", "AC-5 / CM-3 / SOC 2 CC8.1", "/api/v1/compliance/service-restarter-sod-audit", lambda: _sr.audit_service_restarter_sod()),
+        ("threat_intel_ioc_hygiene", "Threat-Intel IOC Correlation & Reputation Hygiene", "SI-4 / SI-5 / CISA AIS", "/api/v1/compliance/threat-intel-ioc-audit", lambda: _ti.audit_threat_intel_ioc_hygiene()),
+        ("dfars_cui_reporting", "DFARS 252.204-7012 72h DIBNet & CUI FedRAMP Equivalency", "DFARS 252.204-7012 / 800-171", "/api/v1/compliance/dfars-cui-reporting-audit", lambda: _dfars.audit_dfars_cui_reporting()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -2523,7 +2525,7 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
 def _enterprise_server_posture_markdown(report: dict) -> str:
     s = report["summary"]
     lines = [
-        "# 44-Pillar Enterprise Server & Compliance Executive Posture Scorecard",
+        "# 46-Pillar Enterprise Server & Compliance Executive Posture Scorecard",
         "",
         f"- **Audited At:** {report['audited_at']}",
         f"- **Overall Enterprise Score:** {s['overall_score']}/100 (Grade {s['overall_grade']})",

@@ -145,3 +145,176 @@ def fedramp_set(vid: int, u=Depends(user), holds_cui: str = Form(""), equiv_ref:
        (1 if holds_cui == "1" else 0, m["status"] if m else None, m["impact_level"] if m else None, m["package_id"] if m else None, now(), equiv_ref.strip()[:200], vid))
     audit(u, f"FedRAMP: vendor {v['name']} holds_cui={'yes' if holds_cui == '1' else 'no'}, matched {m['impact_level'] if m else 'no marketplace entry'}")
     return go("/dfars/fedramp", f"{v['name']}: " + (f"matched {m['impact_level']}" if m else "no marketplace match (exact name after removing Inc/LLC)"))
+
+
+def audit_dfars_cui_reporting() -> dict:
+    """DFARS 252.204-7012(c)-(g), NIST SP 800-171 & FedRAMP Moderate Equivalency Cyber Incident & CUI Cloud Vendor Auditor."""
+    from datetime import datetime, timezone
+
+    now_dt = datetime.now(timezone.utc)
+    now_iso = now_dt.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+    try:
+        incidents = q(
+            "SELECT id, title, discovered_ts, report_due_ts, dibnet_report_no, reported_ts, "
+            "image_preserved_until, malware_submitted_ts, malware_na, cui_involved, status FROM dfars_incidents"
+        )
+    except Exception:
+        incidents = []
+
+    try:
+        cui_vendors = q(
+            "SELECT id, name, holds_cui, fedramp_status, fedramp_level, fedramp_equiv_ref FROM vendors WHERE COALESCE(holds_cui, 0) = 1"
+        )
+    except Exception:
+        cui_vendors = []
+
+    findings: list[dict] = []
+    penalty = 0
+
+    def _add(severity: str, control: str, code: str, resource: str, detail: str, remediation: str):
+        nonlocal penalty
+        weights = {"critical": 15, "high": 10, "medium": 5, "low": 2}
+        penalty += weights.get(severity, 2)
+        findings.append(
+            {
+                "severity": severity,
+                "control": control,
+                "code": code,
+                "resource": resource,
+                "detail": detail,
+                "remediation": remediation,
+            }
+        )
+
+    open_incidents = 0
+    for inc in incidents:
+        if str(inc.get("status") or "").strip().lower() == "closed":
+            continue
+        open_incidents += 1
+        iid = inc.get("id")
+        title = str(inc.get("title") or f"incident-{iid}")
+        due = str(inc.get("report_due_ts") or "").strip()
+        rep_no = str(inc.get("dibnet_report_no") or "").strip()
+        rep_ts = str(inc.get("reported_ts") or "").strip()
+        preserved = str(inc.get("image_preserved_until") or "").strip()
+        mal_ts = str(inc.get("malware_submitted_ts") or "").strip()
+        mal_na = int(inc.get("malware_na") or 0)
+
+        if not rep_no and not rep_ts and due:
+            try:
+                due_dt = datetime.fromisoformat(due.replace("Z", "+00:00"))
+                if due_dt.tzinfo is None:
+                    due_dt = due_dt.replace(tzinfo=timezone.utc)
+                if now_dt > due_dt:
+                    _add(
+                        "critical",
+                        "DFARS 252.204-7012(c)",
+                        "DFARS_72H_DIBNET_OVERDUE",
+                        f"dfars_incident:{iid}:{title}",
+                        f"Open DFARS cyber incident '{title}' is past its 72-hour DIBNet reporting deadline ({due}) with no report number.",
+                        "Submit the rapid cyber incident report to DoD DIBNet immediately and record the DIBNet report number.",
+                    )
+            except Exception:
+                pass
+
+        if not preserved:
+            _add(
+                "high",
+                "DFARS 252.204-7012(e)",
+                "DFARS_FORENSIC_PRESERVATION_MISSING",
+                f"dfars_incident:{iid}:{title}",
+                f"Open DFARS cyber incident '{title}' has no 90-day forensic media preservation expiration recorded.",
+                "Preserve images of all known affected systems and monitoring/packet data for at least 90 days.",
+            )
+
+        if not mal_na and not mal_ts:
+            _add(
+                "medium",
+                "DFARS 252.204-7012(d)",
+                "DFARS_MALWARE_SUBMISSION_PENDING",
+                f"dfars_incident:{iid}:{title}",
+                f"Open DFARS cyber incident '{title}' has neither a DoD Cyber Crime Center (DC3) malware submission nor N/A attestation.",
+                "Isolate and submit discovered malicious software to DoD DC3 or document malware_na=1 if none was found.",
+            )
+
+    for v in cui_vendors:
+        vid = v.get("id")
+        vname = str(v.get("name") or f"vendor-{vid}")
+        level = str(v.get("fedramp_level") or "").strip()
+        equiv = str(v.get("fedramp_equiv_ref") or "").strip()
+        if level not in OK_LEVELS and not equiv:
+            _add(
+                "critical",
+                "DFARS 252.204-7012(b)(2)(ii)(D)",
+                "DFARS_CUI_VENDOR_UNVERIFIED_FEDRAMP",
+                f"vendor:{vid}:{vname}",
+                f"CUI-holding cloud vendor '{vname}' lacks FedRAMP Moderate/High authorization or documented equivalency.",
+                "Verify FedRAMP Marketplace Moderate/High authorization or attach an independent 3PAO FedRAMP Equivalency body of evidence.",
+            )
+
+    score = max(0, min(100, 100 - penalty))
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    sev_counts = {
+        s: sum(1 for f in findings if f["severity"] == s)
+        for s in ("critical", "high", "medium", "low")
+    }
+
+    return {
+        "audited_at": now_iso,
+        "frameworks": [
+            "DFARS 252.204-7012(b)-(g) Safeguarding CUI & Cyber Incident Reporting",
+            "NIST SP 800-171 / CMMC 2.0 Level 2",
+            "FedRAMP Moderate Equivalency Policy",
+        ],
+        "summary": {
+            "score": score,
+            "grade": grade,
+            "incidents_total": len(incidents),
+            "open_incidents": open_incidents,
+            "cui_vendors_audited": len(cui_vendors),
+            "findings_total": len(findings),
+            "severity_counts": sev_counts,
+        },
+        "findings": findings,
+    }
+
+
+def _dfars_cui_reporting_markdown(report: dict) -> str:
+    s = report["summary"]
+    lines = [
+        "# DFARS 252.204-7012 CUI Cyber Incident Reporting & FedRAMP Equivalency Audit",
+        "",
+        f"- **Audited At:** {report['audited_at']}",
+        f"- **Score:** {s['score']}/100 (Grade {s['grade']})",
+        f"- **Scope:** incidents={s['incidents_total']} (open={s['open_incidents']}), cui_vendors={s['cui_vendors_audited']}",
+        f"- **Findings:** {s['findings_total']} total (critical: {s['severity_counts']['critical']}, high: {s['severity_counts']['high']}, medium: {s['severity_counts']['medium']}, low: {s['severity_counts']['low']})",
+        "",
+        "## Findings",
+        "",
+        "| Severity | Control | Code | Resource | Detail |",
+        "|---|---|---|---|---|",
+    ]
+    for f in report["findings"]:
+        lines.append(f"| {f['severity']} | {f['control']} | {f['code']} | {f['resource']} | {f['detail']} |")
+    if not report["findings"]:
+        lines.append("| clean | DFARS 252.204-7012 | CLEAN | dfars | Zero overdue 72h DIBNet reports, missing forensic holds, or unverified CUI cloud vendors |")
+    return chr(10).join(lines) + chr(10)
+
+
+@router.get("/api/v1/compliance/dfars-cui-reporting-audit")
+def api_dfars_cui_reporting_audit(request: Request, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from . import apiq
+
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        u = user(request)
+        require(u, "Admin", "ISSO", "Auditor")
+
+    report = audit_dfars_cui_reporting()
+    if str(format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_dfars_cui_reporting_markdown(report), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(report)

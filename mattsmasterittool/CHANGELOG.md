@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 5.6.0-beta.1 (2026-12-25)
+- Added **Threat-Intel IOC Hygiene Auditor** (`GET /api/v1/compliance/threat-intel-ioc-audit`, NIST SI-4/SI-5/IR-4 / CISA AIS / MITRE ATT&CK), **DFARS 252.204-7012 CUI Incident Reporting Auditor** (`GET /api/v1/compliance/dfars-cui-reporting-audit`, 72-hr DIBNet / 90-day forensic holds / DC3 / FedRAMP Moderate Equivalency), and upgraded **Unified Enterprise Server & Infrastructure Posture Index** to **46 pillars**.
+
 ## 5.5.0-beta.1 (2026-12-25)
 - **Ed25519-Signed Milestone `5.5.0-beta.1`:** Added **HTTP/3, QUIC (UDP/443) & Encrypted Transport Inspection Security Auditor** (`POST /api/v1/network/quic-http3-transport/audit` & `.md`), **Smart-Building BMS, PACS/CCTV & PoE Campus Network Isolation Auditor** (`POST /api/v1/network/bms-pacs-poe-isolation/audit` & `.md`), and upgraded **Unified Enterprise Network & Firewall Security Posture Index** to **68 domains** (plus **44-Pillar Server Posture Index** including AI Egress Governance, PII/DLP Guardrail, ITAR/EAR Export Control & Service Restarter SoD).
 

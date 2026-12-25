@@ -969,3 +969,155 @@ def api_threat_intel_mitre(request: Request):
     ensure_mitre_schema()
     rows = _db.q("SELECT id, name, description, latest_version, modified, stix_url, synced_at FROM mitre_attack_collections ORDER BY name ASC")
     return JSONResponse({"collections": [dict(r) for r in rows], "count": len(rows)})
+
+
+def audit_threat_intel_ioc_hygiene(max_provider_age_days: int = 180) -> dict:
+    """NIST SP 800-53 SI-4 / SI-5, CISA AIS & MITRE ATT&CK Threat-Intel Provider, IOC Correlation & Malicious IP Exposure Auditor."""
+    from datetime import datetime, timezone
+
+    now_iso = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    max_provider_age_days = max(7, min(int(max_provider_age_days or 180), 730))
+
+    try:
+        providers = q("SELECT id, provider, enabled, max_age_days FROM threat_intel_providers")
+    except Exception:
+        providers = []
+    try:
+        high_risk_ips = q(
+            "SELECT id, ip, provider, risk_level, confidence_score FROM threat_intel_cache "
+            "WHERE LOWER(COALESCE(risk_level, '')) IN ('high', 'critical', 'malicious') AND COALESCE(confidence_score, 0) >= 75"
+        )
+    except Exception:
+        high_risk_ips = []
+    try:
+        iocs = q("SELECT id, feed, ioc_type, ioc_value, malware_family, confidence FROM threat_intel_iocs WHERE COALESCE(confidence, 0) >= 80")
+    except Exception:
+        iocs = []
+    try:
+        asset_ips = {str(r.get("ip") or "").strip(): str(r.get("name") or f"asset-{r.get('id')}") for r in q("SELECT id, name, ip FROM assets WHERE COALESCE(ip, '') != ''")}
+    except Exception:
+        asset_ips = {}
+
+    findings: list[dict] = []
+    penalty = 0
+
+    def _add(severity: str, control: str, code: str, resource: str, detail: str, remediation: str):
+        nonlocal penalty
+        weights = {"critical": 15, "high": 10, "medium": 5, "low": 2}
+        penalty += weights.get(severity, 2)
+        findings.append(
+            {
+                "severity": severity,
+                "control": control,
+                "code": code,
+                "resource": resource,
+                "detail": detail,
+                "remediation": remediation,
+            }
+        )
+
+    for p in providers:
+        if int(p.get("enabled") or 0) and int(p.get("max_age_days") or 90) > max_provider_age_days:
+            _add(
+                "medium",
+                "NIST SI-5 / CISA AIS",
+                "TI_PROVIDER_STALE_WINDOW",
+                f"threat_intel_provider:{p.get('provider')}",
+                f"Threat-intel provider '{p.get('provider')}' allows lookback/cache age of {p.get('max_age_days')}d (threshold {max_provider_age_days}d).",
+                "Tighten threat-intel provider max_age_days to <= 90 days for timely IOC freshness.",
+            )
+
+    if high_risk_ips:
+        _add(
+            "high",
+            "NIST SI-4 / MITRE ATT&CK",
+            "TI_HIGH_RISK_IP_HITS",
+            "threat_intel_cache",
+            f"{len(high_risk_ips)} high-confidence malicious/high-risk IP reputation hit(s) recorded in threat_intel_cache.",
+            "Block confirmed malicious indicators on perimeter firewalls and investigate any internal connections.",
+        )
+
+    matched_assets = 0
+    for ioc in iocs:
+        val = str(ioc.get("ioc_value") or "").strip()
+        if val and val in asset_ips:
+            matched_assets += 1
+            _add(
+                "critical",
+                "NIST SI-4 / IR-4 / CISA AIS",
+                "TI_ASSET_IOC_MATCH",
+                f"asset:{asset_ips[val]}:{val}",
+                f"Active asset '{asset_ips[val]}' ({val}) matches high-confidence IOC from feed '{ioc.get('feed')}' ({ioc.get('malware_family') or ioc.get('ioc_type')}).",
+                "Isolate the affected host immediately and trigger incident response triage.",
+            )
+
+    score = max(0, min(100, 100 - penalty))
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 70 else "D" if score >= 60 else "F"
+    sev_counts = {
+        s: sum(1 for f in findings if f["severity"] == s)
+        for s in ("critical", "high", "medium", "low")
+    }
+
+    return {
+        "audited_at": now_iso,
+        "frameworks": [
+            "NIST SP 800-53 SI-4 / SI-5 / IR-4",
+            "CISA Automated Indicator Sharing (AIS)",
+            "MITRE ATT&CK Threat-Intel Correlation",
+        ],
+        "thresholds": {
+            "max_provider_age_days": max_provider_age_days,
+        },
+        "summary": {
+            "score": score,
+            "grade": grade,
+            "providers_configured": len(providers),
+            "high_risk_ip_hits": len(high_risk_ips),
+            "high_confidence_iocs": len(iocs),
+            "asset_ioc_matches": matched_assets,
+            "findings_total": len(findings),
+            "severity_counts": sev_counts,
+        },
+        "findings": findings,
+    }
+
+
+def _threat_intel_ioc_markdown(report: dict) -> str:
+    s = report["summary"]
+    lines = [
+        "# Threat-Intel IOC Correlation & Reputation Hygiene Audit",
+        "",
+        f"- **Audited At:** {report['audited_at']}",
+        f"- **Score:** {s['score']}/100 (Grade {s['grade']})",
+        f"- **Telemetry:** providers={s['providers_configured']}, high_risk_ips={s['high_risk_ip_hits']}, high_conf_iocs={s['high_confidence_iocs']}, asset_matches={s['asset_ioc_matches']}",
+        f"- **Findings:** {s['findings_total']} total (critical: {s['severity_counts']['critical']}, high: {s['severity_counts']['high']}, medium: {s['severity_counts']['medium']}, low: {s['severity_counts']['low']})",
+        "",
+        "## Findings",
+        "",
+        "| Severity | Control | Code | Resource | Detail |",
+        "|---|---|---|---|---|",
+    ]
+    for f in report["findings"]:
+        lines.append(f"| {f['severity']} | {f['control']} | {f['code']} | {f['resource']} | {f['detail']} |")
+    if not report["findings"]:
+        lines.append("| clean | SI-4 / SI-5 | CLEAN | threat_intel | Zero active asset IOC matches, malicious IP bursts, or stale provider windows |")
+    return chr(10).join(lines) + chr(10)
+
+
+@router.get("/api/v1/compliance/threat-intel-ioc-audit")
+def api_threat_intel_ioc_audit(request: Request, max_provider_age_days: int = 180, format: str = "json"):
+    from fastapi.responses import JSONResponse, PlainTextResponse
+    from ..main import require, user
+    from . import apiq
+
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        u = user(request)
+        require(u, "Admin", "ISSO", "Auditor", "Server", "Network")
+
+    report = audit_threat_intel_ioc_hygiene(max_provider_age_days=max_provider_age_days)
+    if str(format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_threat_intel_ioc_markdown(report), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(report)
