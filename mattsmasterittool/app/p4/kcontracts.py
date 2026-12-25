@@ -621,6 +621,8 @@ def migrate():
 
         c.executescript(ZTA_CISA_ZTMM_ENCLAVES_SCHEMA)
 
+        c.executescript(OT_ICS_IEC62443_ZONES_SCHEMA)
+
 
 # ---------------- access ----------------
 def _gate(u):
@@ -36018,5 +36020,364 @@ def api_contracts_zta_cisa_ztmm_dod_m2209_audit(request: Request):
             render_zta_cisa_ztmm_dod_m2209_markdown(rep),
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="mmit-zta-cisa-ztmm-dod-m2209-audit.md"'},
+        )
+    return JSONResponse(rep)
+
+
+
+
+# ---------------- v18.20 enterprise OT / ICS / Purdue-model segmentation, NERC CIP / IEC 62443 / NIST SP 800-82r3 & safety-instrumented system (SIS) governance ----------------
+
+OT_ICS_IEC62443_ZONES_SCHEMA = """
+CREATE TABLE IF NOT EXISTS k_ot_ics_iec62443_zones (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER,
+    zone_code TEXT NOT NULL,
+    zone_name TEXT NOT NULL,
+    plant_site TEXT,
+    zone_owner TEXT,
+    purdue_level TEXT NOT NULL DEFAULT 'L2',
+    iec62443_target_sl TEXT NOT NULL DEFAULT 'SL1',
+    iec62443_achieved_sl TEXT NOT NULL DEFAULT 'SL0',
+    esp_dmz_enforced INTEGER NOT NULL DEFAULT 0,
+    data_diode_unidirectional INTEGER NOT NULL DEFAULT 0,
+    sis_physically_isolated INTEGER NOT NULL DEFAULT 0,
+    tca_usb_scan_kiosk_enforced INTEGER NOT NULL DEFAULT 0,
+    vendor_remote_mfa_recorded INTEGER NOT NULL DEFAULT 0,
+    ot_passive_ids_enabled INTEGER NOT NULL DEFAULT 0,
+    plc_firmware_inventoried_pct REAL NOT NULL DEFAULT 0,
+    unpatched_kev_ot_assets INTEGER NOT NULL DEFAULT 0,
+    last_cip010_baseline_date TEXT,
+    status TEXT NOT NULL DEFAULT 'active',
+    notes TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (org_id, zone_code)
+);
+"""
+
+
+OT_ICS_IEC62443_SL_RANK = {"SL0": 0, "SL1": 1, "SL2": 2, "SL3": 3, "SL4": 4}
+
+
+OT_ICS_IEC62443_ZONE_STATUSES = ("active", "remediation", "archived")
+
+
+OT_ICS_IEC62443_PURDUE_LEVELS = ("L0-L1", "L2", "L3", "L3.5-DMZ")
+
+
+OT_ICS_IEC62443_BASELINE_MAX_DAYS = 180
+
+
+OT_ICS_IEC62443_PLC_FAIL_PCT = 80.0
+
+
+OT_ICS_IEC62443_PLC_WARN_PCT = 95.0
+
+
+OT_ICS_IEC62443_CROSSWALK_IDS = [
+    "NIST-SP-800-82r3-OT-Security",
+    "IEC-62443-3-3-SL1-SL4",
+    "NERC-CIP-005-ESP",
+    "NERC-CIP-007-Systems-Security",
+    "NERC-CIP-010-Config-Baseline",
+    "CISA-OT-CPGs",
+]
+
+
+def ensure_ot_ics_iec62443_zones_table() -> None:
+    try:
+        with conn() as c:
+            c.executescript(OT_ICS_IEC62443_ZONES_SCHEMA)
+    except Exception:
+        pass
+
+
+def _ot_ics_md(v) -> str:
+    return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+
+def _ot_ics_float(v, default: float = 0.0) -> float:
+    try:
+        return float(v if v is not None and v != "" else default)
+    except (TypeError, ValueError):
+        return default
+
+
+def _ot_ics_sl(v, default: str) -> str:
+    t = str(v or "").strip().upper()
+    return t if t in OT_ICS_IEC62443_SL_RANK else default
+
+
+def build_ot_ics_nerc_cip_iec62443_audit(target_sl: str = "", status: str = "", esp_dmz_gap=None,
+                                        sis_isolation_gap=None, tca_scan_gap=None, vendor_mfa_gap=None) -> dict:
+    """Audit enterprise OT / ICS zones for Purdue-model segmentation, IEC 62443-3-3 security level achieved versus target, NERC CIP-005 Electronic Security Perimeter / L3.5 DMZ enforcement, unidirectional data diodes, Safety-Instrumented System (SIS) physical isolation, Transient Cyber Asset USB scan kiosks, vendor remote access MFA with session recording, passive OT intrusion detection, PLC firmware inventory, unpatched known-exploited OT assets and NERC CIP-010 baseline cadence."""
+    ensure_ot_ics_iec62443_zones_table()
+    today = dt.date.today()
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    sl_filter = str(target_sl or "").strip().upper()
+    if sl_filter not in ("SL1", "SL2", "SL3", "SL4"):
+        sl_filter = ""
+    status_filter = str(status or "").strip().lower()
+    if status_filter not in OT_ICS_IEC62443_ZONE_STATUSES:
+        status_filter = ""
+    esp_filter = _vt_bool_filter(esp_dmz_gap)
+    sis_filter = _vt_bool_filter(sis_isolation_gap)
+    tca_filter = _vt_bool_filter(tca_scan_gap)
+    mfa_filter = _vt_bool_filter(vendor_mfa_gap)
+
+    rows = _safe_rows(
+        "SELECT id, org_id, zone_code, zone_name, plant_site, zone_owner, purdue_level, "
+        "iec62443_target_sl, iec62443_achieved_sl, esp_dmz_enforced, data_diode_unidirectional, "
+        "sis_physically_isolated, tca_usb_scan_kiosk_enforced, vendor_remote_mfa_recorded, "
+        "ot_passive_ids_enabled, plc_firmware_inventoried_pct, unpatched_kev_ot_assets, "
+        "last_cip010_baseline_date, status, notes, created_at, updated_at "
+        "FROM k_ot_ics_iec62443_zones ORDER BY zone_code, id"
+    )
+
+    zones: list[dict] = []
+    for r in rows:
+        code = str(r.get("zone_code") or "").strip()
+        name = str(r.get("zone_name") or "").strip()
+        label = f"{code} {name}".strip()
+        target = _ot_ics_sl(r.get("iec62443_target_sl"), "SL1")
+        achieved = _ot_ics_sl(r.get("iec62443_achieved_sl"), "SL0")
+        purdue = str(r.get("purdue_level") or "").strip() or "L2"
+        esp = 1 if _bcp_flag(r.get("esp_dmz_enforced"), 0) else 0
+        diode = 1 if _bcp_flag(r.get("data_diode_unidirectional"), 0) else 0
+        sis = 1 if _bcp_flag(r.get("sis_physically_isolated"), 0) else 0
+        tca = 1 if _bcp_flag(r.get("tca_usb_scan_kiosk_enforced"), 0) else 0
+        mfa = 1 if _bcp_flag(r.get("vendor_remote_mfa_recorded"), 0) else 0
+        ids = 1 if _bcp_flag(r.get("ot_passive_ids_enabled"), 0) else 0
+        plc = _ot_ics_float(r.get("plc_firmware_inventoried_pct"), 0.0)
+        kev = max(0, _ci_int(r.get("unpatched_kev_ot_assets"), 0))
+        zstatus = str(r.get("status") or "active").strip().lower() or "active"
+
+        base_raw = str(r.get("last_cip010_baseline_date") or "").strip()
+        base_d = _vt_date(base_raw)
+        days_base = (today - base_d).days if base_d is not None else None
+        baseline_overdue = days_base is None or days_base > OT_ICS_IEC62443_BASELINE_MAX_DAYS
+
+        sl_gap = OT_ICS_IEC62443_SL_RANK[achieved] < OT_ICS_IEC62443_SL_RANK[target]
+        esp_gap = esp == 0
+        sis_gap = sis == 0
+        tca_gap = tca == 0
+        mfa_gap = mfa == 0
+        ids_gap = ids == 0
+        diode_gap = diode == 0 and target in ("SL3", "SL4")
+
+        found: list[dict] = []
+
+        def add(severity, fcode, crosswalk, detail):
+            found.append({"severity": severity, "code": fcode, "crosswalk_id": crosswalk, "detail": detail})
+
+        if sl_gap:
+            add("critical", "ot_iec62443_sl_below_target", "IEC-62443-3-3-SL1-SL4",
+                f"{label}: IEC 62443-3-3 achieved security level {achieved} is below the target {target}")
+        if esp_gap:
+            add("critical", "ot_nerc_cip005_esp_dmz_not_enforced", "NERC-CIP-005-ESP",
+                f"{label}: NERC CIP-005 Electronic Security Perimeter / Purdue L3.5 DMZ segmentation is not enforced")
+        if sis_gap:
+            add("critical", "ot_sis_not_physically_isolated", "NIST-SP-800-82r3-OT-Security",
+                f"{label}: Safety-Instrumented System (SIS) is not physically isolated from the process control network")
+        if mfa_gap:
+            add("critical", "ot_vendor_remote_access_mfa_recording_missing", "NERC-CIP-005-ESP",
+                f"{label}: vendor remote access lacks MFA and session recording on the OT jump host")
+        if kev > 0:
+            add("critical", "ot_unpatched_kev_assets_present", "CISA-OT-CPGs",
+                f"{label}: {kev} OT asset(s) remain unpatched against known exploited vulnerabilities")
+        if plc < OT_ICS_IEC62443_PLC_FAIL_PCT:
+            add("critical", "ot_plc_firmware_inventory_below_80_pct", "NERC-CIP-007-Systems-Security",
+                f"{label}: PLC firmware inventory completeness {plc}% is below 80%")
+        if tca_gap:
+            add("high", "ot_tca_usb_scan_kiosk_not_enforced", "NERC-CIP-007-Systems-Security",
+                f"{label}: Transient Cyber Asset USB media is not scanned at an enforced kiosk before use")
+        if ids_gap:
+            add("high", "ot_passive_ids_not_enabled", "CISA-OT-CPGs",
+                f"{label}: passive OT intrusion detection is not enabled on this zone")
+        if OT_ICS_IEC62443_PLC_FAIL_PCT <= plc < OT_ICS_IEC62443_PLC_WARN_PCT:
+            add("medium", "ot_plc_firmware_inventory_below_95_pct", "NERC-CIP-007-Systems-Security",
+                f"{label}: PLC firmware inventory completeness {plc}% is below 95%")
+        if diode_gap:
+            add("medium", "ot_data_diode_not_unidirectional_high_sl", "NIST-SP-800-82r3-OT-Security",
+                f"{label}: no unidirectional data diode protects this {target} zone")
+        if baseline_overdue:
+            if days_base is None:
+                add("medium", "ot_nerc_cip010_baseline_overdue_180d", "NERC-CIP-010-Config-Baseline",
+                    f"{label}: NERC CIP-010 configuration baseline overdue (last baseline date missing; baselines required at least every 180 days)")
+            else:
+                add("medium", "ot_nerc_cip010_baseline_overdue_180d", "NERC-CIP-010-Config-Baseline",
+                    f"{label}: NERC CIP-010 configuration baseline overdue (last baseline {days_base} day(s) ago; baselines required at least every 180 days)")
+
+        fail_hit = (sl_gap or esp_gap or sis_gap or mfa_gap or kev > 0 or plc < OT_ICS_IEC62443_PLC_FAIL_PCT)
+        warn_hit = (tca_gap or ids_gap or plc < OT_ICS_IEC62443_PLC_WARN_PCT or diode_gap or baseline_overdue)
+        if fail_hit:
+            verdict = "fail"
+        elif warn_hit:
+            verdict = "warn"
+        else:
+            verdict = "pass"
+
+        zones.append({
+            "zone_id": int(r["id"]), "org_id": r.get("org_id"),
+            "zone_code": code, "zone_name": name,
+            "plant_site": str(r.get("plant_site") or "").strip(),
+            "zone_owner": str(r.get("zone_owner") or "").strip(),
+            "purdue_level": purdue,
+            "iec62443_target_sl": target,
+            "iec62443_achieved_sl": achieved,
+            "sl_gap": bool(sl_gap),
+            "esp_dmz_enforced": esp,
+            "esp_dmz_gap": bool(esp_gap),
+            "data_diode_unidirectional": diode,
+            "data_diode_gap": bool(diode_gap),
+            "sis_physically_isolated": sis,
+            "sis_isolation_gap": bool(sis_gap),
+            "tca_usb_scan_kiosk_enforced": tca,
+            "tca_scan_gap": bool(tca_gap),
+            "vendor_remote_mfa_recorded": mfa,
+            "vendor_mfa_gap": bool(mfa_gap),
+            "ot_passive_ids_enabled": ids,
+            "passive_ids_gap": bool(ids_gap),
+            "plc_firmware_inventoried_pct": plc,
+            "unpatched_kev_ot_assets": kev,
+            "last_cip010_baseline_date": base_raw or None,
+            "days_since_cip010_baseline": days_base,
+            "baseline_overdue": bool(baseline_overdue),
+            "status": zstatus,
+            "verdict": verdict,
+            "notes": str(r.get("notes") or ""),
+            "created_at": str(r.get("created_at") or "") or None,
+            "updated_at": str(r.get("updated_at") or "") or None,
+            "findings": found,
+        })
+
+    if sl_filter:
+        zones = [x for x in zones if x["iec62443_target_sl"] == sl_filter]
+    if status_filter:
+        zones = [x for x in zones if x["status"] == status_filter]
+    if esp_filter is not None:
+        zones = [x for x in zones if int(x["esp_dmz_gap"]) == esp_filter]
+    if sis_filter is not None:
+        zones = [x for x in zones if int(x["sis_isolation_gap"]) == sis_filter]
+    if tca_filter is not None:
+        zones = [x for x in zones if int(x["tca_scan_gap"]) == tca_filter]
+    if mfa_filter is not None:
+        zones = [x for x in zones if int(x["vendor_mfa_gap"]) == mfa_filter]
+
+    n = len(zones)
+    pass_n = sum(1 for x in zones if x["verdict"] == "pass")
+    warn_n = sum(1 for x in zones if x["verdict"] == "warn")
+    fail_n = sum(1 for x in zones if x["verdict"] == "fail")
+    summary = {
+        "total_zones": n,
+        "pass_count": pass_n,
+        "warn_count": warn_n,
+        "fail_count": fail_n,
+        "sl_gap_count": sum(1 for x in zones if x["sl_gap"]),
+        "esp_dmz_gap_count": sum(1 for x in zones if x["esp_dmz_gap"]),
+        "sis_isolation_gap_count": sum(1 for x in zones if x["sis_isolation_gap"]),
+        "tca_scan_gap_count": sum(1 for x in zones if x["tca_scan_gap"]),
+        "vendor_mfa_gap_count": sum(1 for x in zones if x["vendor_mfa_gap"]),
+        "passive_ids_gap_count": sum(1 for x in zones if x["passive_ids_gap"]),
+        "baseline_overdue_count": sum(1 for x in zones if x["baseline_overdue"]),
+        "unpatched_kev_ot_assets_total": sum(x["unpatched_kev_ot_assets"] for x in zones),
+        "avg_plc_firmware_inventoried_pct": round(sum(x["plc_firmware_inventoried_pct"] for x in zones) / n, 1) if n else 0.0,
+        "compliance_score_pct": round((pass_n + 0.5 * warn_n) * 100.0 / n, 1) if n else 100.0,
+        "crosswalk_ids": list(OT_ICS_IEC62443_CROSSWALK_IDS),
+    }
+    return {
+        "generated_at": now_s,
+        "as_of_date": today.isoformat(),
+        "filters": {
+            "target_sl": sl_filter or None,
+            "status": status_filter or None,
+            "esp_dmz_gap": None if esp_filter is None else bool(esp_filter),
+            "sis_isolation_gap": None if sis_filter is None else bool(sis_filter),
+            "tca_scan_gap": None if tca_filter is None else bool(tca_filter),
+            "vendor_mfa_gap": None if mfa_filter is None else bool(mfa_filter),
+        },
+        "summary": summary,
+        "zones": zones,
+        "crosswalk_ids": list(OT_ICS_IEC62443_CROSSWALK_IDS),
+        "calculation_notes": [
+            "all dates are compared against local date.today()",
+            "IEC 62443-3-3 security levels rank SL0 < SL1 < SL2 < SL3 < SL4",
+            "verdict is fail when the achieved security level is below the target, the NERC CIP-005 ESP / L3.5 DMZ is not enforced, the SIS is not physically isolated, vendor remote access lacks MFA with session recording, any unpatched known-exploited OT asset remains, or PLC firmware inventory is below 80%",
+            "verdict is warn when not fail and the TCA USB scan kiosk is not enforced, passive OT intrusion detection is off, PLC firmware inventory is below 95%, a unidirectional data diode is missing on an SL3 or SL4 target zone, or the last NERC CIP-010 baseline is missing or more than 180 days old; otherwise pass",
+            "compliance_score_pct is pass zones plus half of warn zones, divided by total zones, times 100 (100.0 when no zones match)",
+            "crosswalk identifiers only; no licensed standard text is stored",
+        ],
+    }
+
+
+def render_ot_ics_nerc_cip_iec62443_markdown(rep: dict) -> str:
+    s = rep["summary"]
+    md = _ot_ics_md
+    dv = lambda v: v if v else "-"
+    lines = [
+        "# Enterprise OT / ICS / Purdue-Model Segmentation, NERC CIP / IEC 62443 / NIST SP 800-82r3 & Safety-Instrumented System (SIS) Governance Audit",
+        "",
+        f"Generated: {rep['generated_at']} (as of {rep['as_of_date']})",
+        "",
+        "## Summary",
+        "",
+        f"- Zones audited: {s['total_zones']} (pass {s['pass_count']}, warn {s['warn_count']}, fail {s['fail_count']})",
+        f"- Compliance score: {s['compliance_score_pct']}%",
+        f"- Zones with achieved IEC 62443 security level below target: {s['sl_gap_count']}",
+        f"- Zones without NERC CIP-005 ESP / L3.5 DMZ enforcement: {s['esp_dmz_gap_count']}",
+        f"- Zones with SIS not physically isolated: {s['sis_isolation_gap_count']}",
+        f"- Zones without TCA USB scan kiosk enforcement: {s['tca_scan_gap_count']}",
+        f"- Zones without vendor remote access MFA and session recording: {s['vendor_mfa_gap_count']}",
+        f"- Zones without passive OT intrusion detection: {s['passive_ids_gap_count']}",
+        f"- Zones with NERC CIP-010 baseline missing or older than 180 days: {s['baseline_overdue_count']}",
+        f"- Unpatched known-exploited OT assets: {s['unpatched_kev_ot_assets_total']}",
+        f"- Average PLC firmware inventory completeness: {s['avg_plc_firmware_inventoried_pct']}%",
+        "",
+        "## Zones",
+        "",
+        "| Zone | Name | Site | Purdue | Target SL | Achieved SL | ESP/DMZ | Diode | SIS isolated | TCA kiosk | Vendor MFA | Passive IDS | PLC FW % | KEV OT | Last CIP-010 baseline | Status | Verdict |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+    for x in rep["zones"]:
+        lines.append(
+            f"| {md(x['zone_code'])} | {md(x['zone_name'])} | {md(x['plant_site'])} | {md(x['purdue_level'])} | "
+            f"{x['iec62443_target_sl']} | {x['iec62443_achieved_sl']} | {x['esp_dmz_enforced']} | "
+            f"{x['data_diode_unidirectional']} | {x['sis_physically_isolated']} | {x['tca_usb_scan_kiosk_enforced']} | "
+            f"{x['vendor_remote_mfa_recorded']} | {x['ot_passive_ids_enabled']} | {x['plc_firmware_inventoried_pct']} | "
+            f"{x['unpatched_kev_ot_assets']} | {dv(x['last_cip010_baseline_date'])} | {md(x['status'])} | {x['verdict']} |"
+        )
+    lines.extend(["", "## Findings", ""])
+    any_f = False
+    for x in rep["zones"]:
+        for f in x["findings"]:
+            any_f = True
+            lines.append(f"- **[{f['severity'].upper()}] {md(x['zone_code'])} {f['code']}**: {md(f['detail'])}")
+    if not any_f:
+        lines.append("No findings. Zones meet the audited IEC 62443 security level, NERC CIP-005 ESP / DMZ, SIS isolation, vendor remote access MFA, KEV patching, PLC firmware inventory, TCA kiosk, passive IDS, data diode and NERC CIP-010 baseline checks.")
+    lines.extend(["", "## Crosswalk", ""])
+    for cid in rep["crosswalk_ids"]:
+        lines.append(f"- {cid}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/contracts/ot-ics-nerc-cip-iec62443-audit")
+def api_contracts_ot_ics_nerc_cip_iec62443_audit(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_ot_ics_nerc_cip_iec62443_audit(
+        target_sl=p.get("target_sl") or "", status=p.get("status") or "",
+        esp_dmz_gap=p.get("esp_dmz_gap"),
+        sis_isolation_gap=p.get("sis_isolation_gap"),
+        tca_scan_gap=p.get("tca_scan_gap"),
+        vendor_mfa_gap=p.get("vendor_mfa_gap"),
+    )
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_ot_ics_nerc_cip_iec62443_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-ot-ics-nerc-cip-iec62443-audit.md"'},
         )
     return JSONResponse(rep)

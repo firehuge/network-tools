@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 18.3.0-beta.1 (2026-12-25) — OT/ICS NERC CIP & IEC 62443 Auditor + OCI / EVPN-MPLS / IMDSv2 / MLAG Suite
+
+### Highlights
+- **Enterprise OT / ICS / Purdue-Model Segmentation & NERC CIP / IEC 62443 Auditor (`v1820-ot-ics-nerc-cip-iec62443-audit`):**
+  - Added OT/ICS Purdue-Model zone, NERC CIP, IEC 62443, NIST SP 800-82r3, and Safety-Instrumented System (SIS) governance auditing (`k_ot_ics_iec62443_zones`, `OTZ-01`..`OTZ-06` seeded).
+- **OCI Air-Gapped Registry, BGP EVPN-MPLS, Cloud Serverless IMDSv2 & Data-Center MLAG/vPC Suite (`v1820-fw-oci-evpnmpls-imdsv2-mlag-suite`, `FWV77A`–`FWV77D`):**
+  - Added four enterprise network/firewall auditors covering OCI pull-through registry proxy, EVPN-MPLS ESI multihoming (RFC 7432), serverless VPC egress/PrivateLink/IMDSv2, and MLAG/vPC peer-link split-brain defense.
+
 ## 18.2.0-beta.1 (2026-12-25) — 510 Combined Posture (410 Server + 100 Network) & Zero Trust Architecture (CISA ZTMM v2.0 / DoD ZT / OMB M-22-09)
 
 ### Highlights
