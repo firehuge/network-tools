@@ -1379,3 +1379,115 @@ def api_identity_zero_trust_audit(request: Request, max_token_days: int = 90, fo
     if str(format or "").lower() in ("md", "markdown"):
         return PlainTextResponse(_identity_zero_trust_markdown(report), media_type="text/markdown; charset=utf-8")
     return JSONResponse(report)
+
+
+def build_server_readiness_bundle() -> dict:
+    """Unified CISO/ISSO Server & Infrastructure Audit Readiness Bundle aggregating Fleet Drift, PKI/TLS, Container NIST 800-190, Zero Trust Identity, and CP-9 Backup Verification."""
+    from . import sbom as _sbom
+
+    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    fleet = _sbom.compute_fleet_drift_audit()
+    pki = audit_pki_tls_lifecycle()
+    containers = _sbom.audit_container_nist800190()
+    identity = audit_identity_zero_trust()
+
+    ensure_backup_restore_schema()
+    cp9_rows = [dict(r) for r in q("SELECT * FROM cp9_backup_restore_verifications ORDER BY id DESC LIMIT 10")]
+    cp9_passed = sum(1 for r in cp9_rows if r.get("status") == "pass")
+    cp9_score = int(round((cp9_passed / len(cp9_rows)) * 100)) if cp9_rows else 0
+    cp9_compliant = bool(cp9_rows and cp9_rows[0].get("status") == "pass")
+
+    fleet_score = int((fleet.get("summary") or {}).get("fleet_score", 100))
+    pki_score = int((pki.get("summary") or {}).get("score", 100))
+    container_score = int((containers.get("summary") or {}).get("score", 100))
+    identity_score = int((identity.get("summary") or {}).get("score", 100))
+
+    # Weighted composite readiness score (equal 20% across 5 pillars)
+    composite = int(round((fleet_score + pki_score + container_score + identity_score + cp9_score) / 5.0))
+    grade = "A" if composite >= 90 else ("B" if composite >= 80 else ("C" if composite >= 70 else ("D" if composite >= 60 else "F")))
+    readiness = "READY" if composite >= 85 and cp9_compliant else ("CONDITIONAL" if composite >= 65 else "AT_RISK")
+
+    priorities = []
+    if not cp9_compliant:
+        priorities.append({"pillar": "backup_cp9", "severity": "high", "action": "Run POST /api/v1/compliance/backup-restore-tests to establish NIST CP-9/CP-10 restore evidence"})
+    if (pki.get("summary") or {}).get("expired_count", 0) > 0:
+        priorities.append({"pillar": "pki_tls", "severity": "critical", "action": f"Renew {pki['summary']['expired_count']} expired TLS certificate(s)"})
+    if (pki.get("summary") or {}).get("weak_crypto_count", 0) > 0:
+        priorities.append({"pillar": "pki_tls", "severity": "critical", "action": f"Replace {pki['summary']['weak_crypto_count']} weak-crypto certificate(s) (NIST SP 800-52r2)"})
+    if (containers.get("summary") or {}).get("privileged_count", 0) > 0:
+        priorities.append({"pillar": "containers_800190", "severity": "critical", "action": f"Remove privileged/root flags from {containers['summary']['privileged_count']} container workload(s)"})
+    if (identity.get("summary") or {}).get("orgs_without_mfa", 0) > 0:
+        priorities.append({"pillar": "identity_zt", "severity": "high", "action": f"Enforce mandatory MFA on {identity['summary']['orgs_without_mfa']} organization(s)"})
+    if (identity.get("summary") or {}).get("long_lived_tokens", 0) > 0:
+        priorities.append({"pillar": "identity_zt", "severity": "high", "action": f"Rotate {identity['summary']['long_lived_tokens']} API token(s) exceeding 90-day TTL"})
+
+    return {
+        "generated_at": now_iso,
+        "frameworks": [
+            "NIST SP 800-53 Rev 5 (AC-2, AC-6, CM-2, CP-9, CP-10, IA-2, SC-7, SI-2)",
+            "NIST SP 800-52 Rev 2 & CA/B Forum 47-Day Lifecycle",
+            "NIST SP 800-190 Container Security Guide",
+            "CISA Zero Trust Maturity Model",
+        ],
+        "summary": {
+            "composite_score": composite,
+            "grade": grade,
+            "readiness_status": readiness,
+            "cp9_compliant": cp9_compliant,
+            "priority_count": len(priorities),
+        },
+        "pillars": {
+            "fleet_drift": {"score": fleet_score, "summary": fleet.get("summary") or {}},
+            "pki_tls": {"score": pki_score, "summary": pki.get("summary") or {}},
+            "containers_800190": {"score": container_score, "summary": containers.get("summary") or {}},
+            "identity_zt": {"score": identity_score, "summary": identity.get("summary") or {}},
+            "backup_cp9": {"score": cp9_score, "compliant": cp9_compliant, "tests_recorded": len(cp9_rows)},
+        },
+        "priorities": priorities,
+    }
+
+
+def _server_readiness_bundle_markdown(bundle: dict) -> str:
+    s = bundle["summary"]
+    p = bundle["pillars"]
+    lines = [
+        "# Enterprise Server & Infrastructure Audit Readiness Bundle",
+        "",
+        f"- **Generated At:** {bundle['generated_at']}",
+        f"- **Composite Score:** {s['composite_score']}/100 (Grade {s['grade']}, Status: {s['readiness_status']})",
+        f"- **NIST CP-9 Backup Restore Compliant:** {'yes' if s['cp9_compliant'] else 'no'}",
+        "",
+        "| Pillar | Score |",
+        "|---|---:|",
+        f"| Fleet Patch & Compliance Drift | {p['fleet_drift']['score']}/100 |",
+        f"| PKI / TLS Lifecycle (NIST 800-52r2 & PQC) | {p['pki_tls']['score']}/100 |",
+        f"| Container Runtime & Supply Chain (NIST 800-190) | {p['containers_800190']['score']}/100 |",
+        f"| Zero Trust Identity & Privileged Access | {p['identity_zt']['score']}/100 |",
+        f"| Backup Restore Verification (NIST CP-9/CP-10) | {p['backup_cp9']['score']}/100 |",
+        "",
+        "## Top Remediation Priorities",
+        "",
+    ]
+    if bundle["priorities"]:
+        for pr in bundle["priorities"]:
+            lines.append(f"- **[{pr['severity'].upper()}] ({pr['pillar']})** {pr['action']}")
+    else:
+        lines.append("- None — all five server/infrastructure compliance pillars are clean.")
+    return chr(10).join(lines) + chr(10)
+
+
+@router.get("/api/v1/compliance/server-readiness-bundle")
+def api_server_readiness_bundle(request: Request, format: str = "json"):
+    from . import apiq
+
+    auth_hdr = request.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        apiq.authenticate(request, "compliance:read")
+    else:
+        u = user(request)
+        require(u, *VIEW)
+
+    bundle = build_server_readiness_bundle()
+    if str(format or "").lower() in ("md", "markdown"):
+        return PlainTextResponse(_server_readiness_bundle_markdown(bundle), media_type="text/markdown; charset=utf-8")
+    return JSONResponse(bundle)

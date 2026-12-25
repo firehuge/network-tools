@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 0.90.0-beta.1 (2026-12-24)
+- Added Multi-Vendor BGP & Routing Security Auditor (RFC 7454 / NIST SP 800-189 / MANRS: `POST /api/v1/network/bgp-routing/audit` and `/network/bgp-routing/audit.md`).
+- Added Unified 5-Pillar Server Audit Readiness Bundle (`GET /api/v1/compliance/server-readiness-bundle`, JSON & Markdown).
+- Added Unified 1-Click 5-Pillar Executive Buyer & Audit Readiness Dossier (`GET /api/v1/exec/buyer-readiness-dossier`, JSON & Markdown) and refreshed Buyer GTM documentation (`EXECUTIVE-OVERVIEW`, `GOVCON-CAPTURE-TO-DELIVERY`, `COMPETITIVE-BATTLECARD`).
+
 ## 0.89.1-beta.1 (2026-12-24)
 - Added CISO Multi-Vendor Firewall & Network Security Scorecard (`GET /api/v1/network/ciso-scorecard`).
 - Added NIST AC-2/AC-6/IA-2(1) & CISA ZTMM Identity Zero-Trust Auditor (`GET /api/v1/compliance/identity-zero-trust-audit`).

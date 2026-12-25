@@ -5048,3 +5048,110 @@ def api_exec_enterprise_tco_pack(request: Request):
             headers={"Content-Disposition": 'attachment; filename="mmit-enterprise-tco-pack.md"'},
         )
     return JSONResponse(rep)
+
+
+# ── v0.90: Unified 1-Click Executive Buyer & Audit Readiness Dossier ──
+
+def build_buyer_readiness_dossier(seats: int = 25, firewalls: int = 10, servers: int = 50) -> dict:
+    """Aggregate GovCon scorecard, capture ROI, vehicle ceilings, teaming/OCI, and enterprise TCO into one C-suite dossier."""
+    now_s = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    scorecard = build_govcon_exec_scorecard()
+    capture = build_capture_roi_audit()
+    vehicles = build_vehicle_ceiling_audit()
+    teaming = build_teaming_oci_audit()
+    tco = build_enterprise_tco_pack(seats=seats, firewalls=firewalls, servers=servers)
+
+    scores = [
+        _safe_float(scorecard.get("overall_score")),
+        _safe_float(capture.get("capture_roi_score")),
+        _safe_float(vehicles.get("vehicle_health_score")),
+        _safe_float(teaming.get("teaming_compliance_score")),
+    ]
+    composite = round(sum(scores) / len(scores), 1) if scores else 0.0
+
+    return {
+        "generated_at": now_s,
+        "release_baseline": "0.90.0-beta.1",
+        "overall_readiness_score": composite,
+        "overall_readiness_grade": _letter_grade(composite),
+        "pillars": {
+            "govcon_exec_scorecard": {
+                "score": scorecard.get("overall_score"),
+                "grade": scorecard.get("overall_grade"),
+                "summary": scorecard.get("summary", {}),
+            },
+            "capture_roi": {
+                "score": capture.get("capture_roi_score"),
+                "grade": capture.get("capture_roi_grade"),
+                "summary": capture.get("summary", {}),
+            },
+            "vehicle_ceilings": {
+                "score": vehicles.get("vehicle_health_score"),
+                "grade": vehicles.get("vehicle_health_grade"),
+                "summary": vehicles.get("summary", {}),
+            },
+            "teaming_oci": {
+                "score": teaming.get("teaming_compliance_score"),
+                "grade": teaming.get("teaming_compliance_grade"),
+                "summary": teaming.get("summary", {}),
+            },
+            "enterprise_tco": {
+                "summary": tco.get("summary", {}),
+                "live_instance_proof": tco.get("live_instance_proof", {}),
+            },
+        },
+        "standards_coverage": [
+            "NIST SP 800-53 Rev 5 (LOW/MODERATE/HIGH OSCAL)",
+            "CMMC 2.0 Level 2 & FedRAMP SSP/POA&M",
+            "FAR / DFARS / eCFR Title 48 & Federal Register Watch",
+            "DCAA Provisional Indirect Rates & EIA-748 EVM",
+            "DCMA CPSR Subcontractor Flowdown & FAR 9.5 OCI",
+            "FAR 15.305 CPARS & FAR 15.506 Win/Loss Debriefs",
+            "NIST SP 800-52r2 PKI/TLS, SP 800-190 Containers, SP 800-34 HA/DR, OMB M-21-31 SIEM, CISA BOD 23-02",
+        ],
+    }
+
+
+def render_buyer_readiness_markdown(d: dict) -> str:
+    p = d["pillars"]
+    tco_s = p["enterprise_tco"]["summary"]
+    cap_s = p["capture_roi"]["summary"]
+    veh_s = p["vehicle_ceilings"]["summary"]
+    lines = [
+        f"# MMIT {d['release_baseline']} — Executive Buyer & Audit Readiness Dossier",
+        f"- Generated: {d['generated_at']}",
+        f"- **Composite Enterprise Readiness: Grade {d['overall_readiness_grade']} ({d['overall_readiness_score']}%)**",
+        "",
+        "## Pillar Scorecard",
+        f"- **GovCon Executive Scorecard**: Grade {p['govcon_exec_scorecard']['grade']} ({p['govcon_exec_scorecard']['score']}%)",
+        f"- **Capture ROI & Bid-Gate Discipline**: Grade {p['capture_roi']['grade']} ({p['capture_roi']['score']}%) — Win Rate {cap_s.get('win_rate_count_pct', 0)}%, B&P ROI {cap_s.get('bp_roi_multiple', 0)}x",
+        f"- **GWAC / IDIQ Vehicle Ceiling Health**: Grade {p['vehicle_ceilings']['grade']} ({p['vehicle_ceilings']['score']}%) — {veh_s.get('active_vehicles', 0)} active vehicles, ${veh_s.get('total_headroom', 0):,.2f} headroom",
+        f"- **Teaming & FAR 9.5 OCI Compliance**: Grade {p['teaming_oci']['grade']} ({p['teaming_oci']['score']}%)",
+        f"- **Tool-Consolidation TCO Savings**: **${tco_s.get('estimated_annual_savings_usd', 0):,.2f}/yr** ({tco_s.get('cost_reduction_pct', 0)}% reduction, ${tco_s.get('three_year_savings_usd', 0):,.2f} 3-year savings)",
+        "",
+        "## Federal & Enterprise Standards Coverage",
+    ]
+    for st in d["standards_coverage"]:
+        lines.append(f"- {st}")
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/api/v1/exec/buyer-readiness-dossier")
+def api_exec_buyer_readiness_dossier(request: Request):
+    apiq.authenticate(request, "compliance:read")
+    p = request.query_params
+    def _gi(k: str, d: int) -> int:
+        try:
+            return max(1, min(100000, int(p.get(k) or d)))
+        except Exception:
+            return d
+    fmt = str(p.get("format") or "json").strip().lower()
+    rep = build_buyer_readiness_dossier(seats=_gi("seats", 25), firewalls=_gi("firewalls", 10), servers=_gi("servers", 50))
+    if fmt in ("md", "markdown"):
+        from fastapi.responses import Response
+        return Response(
+            render_buyer_readiness_markdown(rep),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="mmit-v090-buyer-readiness-dossier.md"'},
+        )
+    return JSONResponse(rep)

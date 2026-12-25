@@ -21908,6 +21908,83 @@
         ]
       }
     },
+    "/api/v1/compliance/server-readiness-bundle": {
+      "get": {
+        "operationId": "getServerReadinessBundle",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Unified 5-pillar CISO/ISSO server & infrastructure audit readiness bundle (Fleet, PKI/TLS, Containers 800-190, Zero Trust Identity, CP-9 Backups)",
+        "tags": [
+          "Compliance"
+        ]
+      }
+    },
     "/api/v1/compliance/ssp-workbench": {
       "get": {
         "description": "Returns organization-scoped System Security Plan (SSP) control implementation narratives with version history metadata, inheritance details, live Evidence Vault and POA&M counts, system profile, and summary KPIs. Pass format=oscal to include an offline OSCAL 1.2.3 system-security-plan preview with SHA-256 stamp.",
@@ -31930,6 +32007,74 @@
           }
         ],
         "summary": "Get one executive board pack snapshot with full payload",
+        "tags": [
+          "Executive"
+        ]
+      }
+    },
+    "/api/v1/exec/buyer-readiness-dossier": {
+      "get": {
+        "description": "Aggregates all 5 executive readiness pillars and federal standards coverage into a single exportable dossier (?seats=25&firewalls=10&servers=50&format=markdown).",
+        "operationId": "getBuyerReadinessDossier",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Unified 1-click C-suite Executive Buyer & Audit Readiness Dossier across GovCon, Capture ROI, Vehicle Ceilings, Teaming/OCI & Enterprise TCO (JSON or Markdown)",
         "tags": [
           "Executive"
         ]
@@ -46843,6 +46988,105 @@
         "summary": "Analyze security-relevant network config drift between two versions",
         "tags": [
           "Assets"
+        ]
+      }
+    },
+    "/api/v1/network/bgp-routing/audit": {
+      "post": {
+        "description": "Audits BGP TCP-AO/MD5 peer authentication, RPKI Route Origin Validation, prefix-list/route-map leak guards, maximum-prefix limits, GTSM TTL security, and BFD across 7 router/firewall vendors.",
+        "operationId": "auditBgpRoutingSecurity",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "bgp_detected": {
+                      "description": "Whether BGP routing configuration was detected",
+                      "type": "boolean"
+                    },
+                    "checks": {
+                      "description": "Per-control BGP & routing security check outcomes",
+                      "type": "array"
+                    },
+                    "generated_at": {
+                      "description": "UTC ISO timestamp of evaluation",
+                      "type": "string"
+                    },
+                    "manrs_ready": {
+                      "description": "Whether the BGP config meets MANRS & NIST SP 800-189 baseline",
+                      "type": "boolean"
+                    },
+                    "recommendations": {
+                      "description": "Prioritized BGP hardening actions",
+                      "type": "array"
+                    },
+                    "routing_grade": {
+                      "description": "BGP security letter grade (A-F)",
+                      "type": "string"
+                    },
+                    "routing_score": {
+                      "description": "RFC 7454 / NIST SP 800-189 BGP security score (0-100)",
+                      "type": "integer"
+                    },
+                    "vendor": {
+                      "description": "Detected or specified router/firewall vendor",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit multi-vendor BGP & routing security against RFC 7454, NIST SP 800-189 & MANRS",
+        "tags": [
+          "Firewall"
         ]
       }
     },
