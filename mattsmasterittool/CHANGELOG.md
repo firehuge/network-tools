@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 26.1.0-beta.1 (2026-12-25)
+
+### Highlights
+- **Enterprise Firewall Suite `FWV148A`–`FWV148D` (`v2580-fw-memcache11211-sriperm-coopcoep-clearsitedata-suite`):**
+  - Added Memcached (`UDP/TCP 11211`, 51,000x Amp) & CLDAP (`UDP 389`) FW, SRI SHA-384 & Permissions-Policy Browser WAF, COOP/COEP/Origin-Agent-Cluster XS-Leaks Isolation WAF, and Referrer-Policy / URL-Token Leak & Clear-Site-Data Logout-Wipe WAF guards.
+
 ## 26.0.0-beta.1 (2026-12-25)
 
 ### Highlights (Ed25519-Signed Landmark Release)

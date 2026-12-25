@@ -203267,6 +203267,112 @@
         ]
       }
     },
+    "/api/v1/network/http-coop-coep-xsleaks-sec/audit": {
+      "post": {
+        "operationId": "auditHttpCoopCoepXsleaksSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "coep_require_corp_enforced": {
+                      "description": "True when Cross-Origin-Embedder-Policy: require-corp or credentialless is enforced",
+                      "type": "boolean"
+                    },
+                    "coop_same_origin_enforced": {
+                      "description": "True when Cross-Origin-Opener-Policy: same-origin is enforced",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "List of remediation findings for failing controls",
+                      "type": "array"
+                    },
+                    "gateway_name": {
+                      "description": "Edge WAF or reverse proxy hostname",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Letter grade A through F",
+                      "type": "string"
+                    },
+                    "origin_agent_cluster_enabled": {
+                      "description": "True when Origin-Agent-Cluster: ?1 isolates sensitive subdomains",
+                      "type": "boolean"
+                    },
+                    "risk_level": {
+                      "description": "Calculated risk level (low, medium, high, critical)",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Compliance score from 0 to 100",
+                      "type": "integer"
+                    },
+                    "xs_leaks_fetch_metadata_guard": {
+                      "description": "True when Fetch Metadata rules block cross-site XS-Leaks probes",
+                      "type": "boolean"
+                    },
+                    "xs_leaks_telemetry_logged_siem": {
+                      "description": "True when COOP/COEP reports and XS-Leaks probes are logged to SIEM",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit edge WAFs and reverse proxies for Cross-Origin-Opener-Policy (COOP), Cross-Origin-Embedder-Policy (COEP), Origin-Agent-Cluster, and Fetch Metadata defenses mitigating XS-Leaks and Spectre cross-origin side-channel attacks",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/http-cors-rfc6454-preflight-sec/audit": {
       "post": {
         "operationId": "auditHttpCorsRfc6454PreflightSec",
@@ -205807,6 +205913,112 @@
         ]
       }
     },
+    "/api/v1/network/http-referrer-clear-site-data-sec/audit": {
+      "post": {
+        "operationId": "auditHttpReferrerClearSiteDataSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "clear_site_data_on_logout": {
+                      "description": "True when logout routes emit Clear-Site-Data wipe headers",
+                      "type": "boolean"
+                    },
+                    "findings": {
+                      "description": "List of remediation findings for failing controls",
+                      "type": "array"
+                    },
+                    "gateway_name": {
+                      "description": "Edge WAF or reverse proxy hostname",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Letter grade A through F",
+                      "type": "string"
+                    },
+                    "query_string_tokens_blocked": {
+                      "description": "True when session/API tokens in URL query strings are blocked",
+                      "type": "boolean"
+                    },
+                    "risk_level": {
+                      "description": "Calculated risk level (low, medium, high, critical)",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Compliance score from 0 to 100",
+                      "type": "integer"
+                    },
+                    "sensitive_cache_no_store": {
+                      "description": "True when authenticated responses enforce Cache-Control: no-store",
+                      "type": "boolean"
+                    },
+                    "strict_referrer_policy_enforced": {
+                      "description": "True when strict Referrer-Policy is enforced on all responses",
+                      "type": "boolean"
+                    },
+                    "token_leak_telemetry_logged": {
+                      "description": "True when URL-token leaks and header drift are logged to SIEM",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit edge WAFs and reverse proxies for strict Referrer-Policy (strict-origin-when-cross-origin / no-referrer), blocking bearer/session tokens in query strings, Cache-Control no-store on sensitive responses, and Clear-Site-Data logout wipe",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
     "/api/v1/network/http-sql-injection-cwe89-sec/audit": {
       "post": {
         "operationId": "auditHttpSqlInjectionCwe89Sec",
@@ -205900,6 +206112,112 @@
           }
         ],
         "summary": "Audit edge WAFs and API gateways for CWE-89 SQL injection defenses across query, body, Cookie, and X-Forwarded-For headers, blocking UNION/stacked queries, SLEEP/WAITFOR/pg_sleep blind probes, and inline-comment obfuscation",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/http-sri-permissions-policy-sec/audit": {
+      "post": {
+        "operationId": "auditHttpSriPermissionsPolicySec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "findings": {
+                      "description": "List of remediation findings for failing controls",
+                      "type": "array"
+                    },
+                    "gateway_name": {
+                      "description": "Edge WAF or reverse proxy hostname",
+                      "type": "string"
+                    },
+                    "grade": {
+                      "description": "Letter grade A through F",
+                      "type": "string"
+                    },
+                    "interest_cohort_browsing_topics_off": {
+                      "description": "True when browsing-topics and motion sensors are disabled in Permissions-Policy",
+                      "type": "boolean"
+                    },
+                    "permissions_policy_camera_mic_locked": {
+                      "description": "True when Permissions-Policy locks camera, microphone, and display-capture",
+                      "type": "boolean"
+                    },
+                    "permissions_policy_geo_payment_locked": {
+                      "description": "True when Permissions-Policy locks geolocation, payment, and USB APIs",
+                      "type": "boolean"
+                    },
+                    "risk_level": {
+                      "description": "Calculated risk level (low, medium, high, critical)",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Compliance score from 0 to 100",
+                      "type": "integer"
+                    },
+                    "sri_policy_drift_logged_siem": {
+                      "description": "True when SRI and Permissions-Policy drift alerts feed SOC SIEM",
+                      "type": "boolean"
+                    },
+                    "sri_sha384_required_third_party": {
+                      "description": "True when third-party scripts/styles require SHA-384 SRI hashes",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit edge WAFs and reverse proxies for W3C Subresource Integrity (SRI) SHA-384 enforcement on third-party scripts/styles and restrictive Permissions-Policy headers locking camera, microphone, geolocation, payment, and USB APIs",
         "tags": [
           "Firewall"
         ]
@@ -221663,6 +221981,112 @@
           }
         ],
         "summary": "Audit L2/L3 firewalls and access switches for blocking LLMNR (UDP 5355), scoping mDNS (UDP 5353), and preventing NTLMv2 Responder credential capture",
+        "tags": [
+          "Firewall"
+        ]
+      }
+    },
+    "/api/v1/network/memcached11211-cldap389-amp-fw-sec/audit": {
+      "post": {
+        "operationId": "auditMemcached11211Cldap389AmpFwSec",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "amp_probe_telemetry_logged": {
+                      "description": "True when UDP 11211 and UDP 389 reflection probes are logged to SIEM",
+                      "type": "boolean"
+                    },
+                    "cache_tls_sasl_enforced": {
+                      "description": "True when cache clusters require TLS and SASL authentication",
+                      "type": "boolean"
+                    },
+                    "cldap_udp389_perimeter_blocked": {
+                      "description": "True when CLDAP UDP 389 is blocked at perimeter and DMZ zones",
+                      "type": "boolean"
+                    },
+                    "device_name": {
+                      "description": "Firewall or data-center edge router hostname",
+                      "type": "string"
+                    },
+                    "findings": {
+                      "description": "List of remediation findings for failing controls",
+                      "type": "array"
+                    },
+                    "grade": {
+                      "description": "Letter grade A through F",
+                      "type": "string"
+                    },
+                    "memcached_tcp11211_segmented": {
+                      "description": "True when Memcached TCP 11211 is restricted to app-tier subnets only",
+                      "type": "boolean"
+                    },
+                    "memcached_udp11211_blocked": {
+                      "description": "True when Memcached UDP 11211 is blocked across all zones",
+                      "type": "boolean"
+                    },
+                    "risk_level": {
+                      "description": "Calculated risk level (low, medium, high, critical)",
+                      "type": "string"
+                    },
+                    "score": {
+                      "description": "Compliance score from 0 to 100",
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The record",
+            "headers": {
+              "X-API-Version": {
+                "$ref": "#/components/headers/X-API-Version"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/X-RateLimit-Limit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/X-RateLimit-Reset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "compliance:read"
+            ]
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit perimeter and data-center firewalls for Memcached UDP/TCP 11211 51,000x DDoS amplification blocking, CLDAP UDP 389 reflection filtering, east-west cache-tier segmentation, and SASL/TLS enforcement",
         "tags": [
           "Firewall"
         ]
