@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 19.7.0-beta.1 (2026-12-25) — 650 Combined Posture (550 Server + 100 Network) & PPTP/SAVI/PVLAN/CFM Suite
+
+### Highlights
+- **Enterprise Server Posture 550-Pillar Milestone (`v1960-server-posture-550p-milestone`):**
+  - Added Server Posture Pillars 541–550, advancing MMIT to **650 Combined Posture Domains & Pillars (550 Server + 100 Network)**.
+- **PPTP Sunset, IPv6 SAVI, Private VLAN & IEEE 802.1ag CFM Suite (`v1960-fw-pptp-savi-pvlan-cfm-suite`, `FWV89A`–`FWV89D`):**
+  - Added four enterprise network/firewall auditors covering PPTP (RFC 2637) / MS-CHAPv2 legacy VPN sunset, IPv6 SAVI (RFC 7039), Private VLAN (RFC 5517) port-leakage guard, and IEEE 802.1ag CFM / ITU-T Y.1731 Ethernet OAM guard.
+
 ## 19.6.0-beta.1 (2026-12-25) — 640 Combined Posture (540 Server + 100 Network) & Cert Pack v17 Workforce/Endpoint/NHI Rollup
 
 ### Highlights

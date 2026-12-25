@@ -2960,6 +2960,16 @@ def audit_enterprise_server_posture(top_n: int = 15) -> dict:
         ("server_control_class_hist", "Server Control Classification History & Audit Trail", "Compliance & GRC Governance", "/api/v1/compliance/server-control-class-hist-audit", lambda: audit_server_control_class_hist()),
         ("server_control_evidence_policy", "Server Control Evidence Policy & Max-Age Audit", "Compliance & GRC Governance", "/api/v1/compliance/server-control-evidence-policy-audit", lambda: audit_server_control_evidence_policy()),
         ("server_crosswalk_custom_text", "Server Crosswalk Custom Text Attribution & Integrity Audit", "Compliance & GRC Governance", "/api/v1/compliance/server-crosswalk-custom-text-audit", lambda: audit_server_crosswalk_custom_text()),
+        ("server_crosswalk_org_settings", "Server Crosswalk Org Settings Governance Audit", "Compliance & GRC Governance", "/api/v1/compliance/server-crosswalk-org-settings-audit", lambda: audit_server_crosswalk_org_settings()),
+        ("server_csf_elements", "Server NIST CSF 2.0 Elements Integrity Audit", "Compliance & GRC Governance", "/api/v1/compliance/server-csf-elements-audit", lambda: audit_server_csf_elements()),
+        ("server_csf_import", "Server NIST CSF Import Provenance & SHA-256 Audit", "Compliance & GRC Governance", "/api/v1/compliance/server-csf-import-audit", lambda: audit_server_csf_import()),
+        ("server_csf_profile", "Server NIST CSF Organizational Profile & Tier Gap Audit", "Compliance & GRC Governance", "/api/v1/compliance/server-csf-profile-audit", lambda: audit_server_csf_profile()),
+        ("server_csf_xref", "Server NIST CSF Cross-Reference & Source Hash Audit", "Compliance & GRC Governance", "/api/v1/compliance/server-csf-xref-audit", lambda: audit_server_csf_xref()),
+        ("server_csl_entries", "Server Consolidated Screening List (CSL) Catalog Integrity Audit", "Compliance & GRC Governance", "/api/v1/compliance/server-csl-entries-audit", lambda: audit_server_csl_entries()),
+        ("server_csl_screenings", "Server Denied-Party CSL Screening Hit & Attribution Audit", "Compliance & GRC Governance", "/api/v1/compliance/server-csl-screenings-audit", lambda: audit_server_csl_screenings()),
+        ("server_custom_reports", "Server Custom Report Visibility & Governance Audit", "Compliance & GRC Governance", "/api/v1/compliance/server-custom-reports-audit", lambda: audit_server_custom_reports()),
+        ("server_customer_contact_roles", "Server Customer Contact Role Assignment Audit", "Compliance & GRC Governance", "/api/v1/compliance/server-customer-contact-roles-audit", lambda: audit_server_customer_contact_roles()),
+        ("server_customer_contacts", "Server Customer Contact Directory & Attribution Audit", "Compliance & GRC Governance", "/api/v1/compliance/server-customer-contacts-audit", lambda: audit_server_customer_contacts()),
     ]
 
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -22470,4 +22480,336 @@ async def api_server_crosswalk_custom_text_audit(request: Request, format: str =
     data = audit_server_crosswalk_custom_text()
     if format == "md":
         return PlainTextResponse(_render_core_ops_md("Server Crosswalk Custom Text Attribution & Integrity Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+# ── Enterprise Server Posture Pillars 541-550 (v19.6.0-beta.1: 550p Milestone) ──
+
+
+def audit_server_crosswalk_org_settings() -> dict:
+    """Pillar 541: Crosswalk org pack settings enablement and update attribution audit."""
+    from ..db import q as _q
+    rows = _q("SELECT org_id, kind, pack_key, enabled, updated_by, updated_ts FROM crosswalk_org_settings ORDER BY org_id, kind, pack_key")
+    findings = []
+    for r in rows:
+        res = f"crosswalk_org_settings:{r['org_id']}:{r['kind']}:{r['pack_key']}"
+        if not (r["updated_by"] or "").strip() or not (r["updated_ts"] or "").strip():
+            findings.append({"severity": "medium", "code": "CROSSWALK_ORG_NO_ATTRIB", "resource": res, "detail": f"Crosswalk org setting {r['pack_key']!r} lacks updated_by or updated_ts."})
+        if not (r["pack_key"] or "").strip():
+            findings.append({"severity": "medium", "code": "CROSSWALK_ORG_BLANK_PACK", "resource": res, "detail": "Crosswalk org setting has blank pack_key."})
+    score = max(0, 100 - len(findings) * 10)
+    return {
+        "pillar": "server_crosswalk_org_settings",
+        "score": score,
+        "status": "pass" if not findings else ("warn" if score >= 70 else "fail"),
+        "summary": {"total_settings": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-crosswalk-org-settings-audit")
+async def api_server_crosswalk_org_settings_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_crosswalk_org_settings()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Crosswalk Org Settings Governance Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_csf_elements() -> dict:
+    """Pillar 542: NIST CSF 2.0 catalog element hierarchy, title, text, and source audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, kind, parent, title, text, csf_version, source FROM csf_elements ORDER BY id")
+    findings = []
+    for r in rows:
+        eid = r["id"]
+        if r["kind"] in ("category", "subcategory") and not (r["parent"] or "").strip():
+            findings.append({"severity": "medium", "code": "CSF_ELEMENT_NO_PARENT", "resource": f"csf_element:{eid}", "detail": f"CSF {r['kind']} {eid} has no parent element."})
+        if not (r["title"] or "").strip() and not (r["text"] or "").strip():
+            findings.append({"severity": "medium", "code": "CSF_ELEMENT_EMPTY", "resource": f"csf_element:{eid}", "detail": f"CSF element {eid} has empty title and text."})
+        if not (r["source"] or "").strip():
+            findings.append({"severity": "medium", "code": "CSF_ELEMENT_NO_SOURCE", "resource": f"csf_element:{eid}", "detail": f"CSF element {eid} is missing source attribution."})
+    score = max(0, 100 - len(findings) * 10)
+    return {
+        "pillar": "server_csf_elements",
+        "score": score,
+        "status": "pass" if not findings else ("warn" if score >= 70 else "fail"),
+        "summary": {"total_elements": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-csf-elements-audit")
+async def api_server_csf_elements_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_csf_elements()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server NIST CSF 2.0 Elements Integrity Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_csf_import() -> dict:
+    """Pillar 543: NIST CSF import provenance, SHA-256 digest, row count, and operator audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, fname, sha256, kind, rows, who, ts FROM csf_import ORDER BY id")
+    findings = []
+    for r in rows:
+        iid = r["id"]
+        if not (r["sha256"] or "").strip():
+            findings.append({"severity": "medium", "code": "CSF_IMPORT_NO_SHA256", "resource": f"csf_import:{iid}", "detail": f"CSF import {iid} ({r['fname']!r}) lacks SHA-256 hash."})
+        if (r["rows"] or 0) <= 0:
+            findings.append({"severity": "medium", "code": "CSF_IMPORT_ZERO_ROWS", "resource": f"csf_import:{iid}", "detail": f"CSF import {iid} ({r['fname']!r}) imported zero rows."})
+        if not (r["who"] or "").strip() or not (r["ts"] or "").strip():
+            findings.append({"severity": "medium", "code": "CSF_IMPORT_NO_ATTRIB", "resource": f"csf_import:{iid}", "detail": f"CSF import {iid} lacks operator or timestamp."})
+    score = max(0, 100 - len(findings) * 10)
+    return {
+        "pillar": "server_csf_import",
+        "score": score,
+        "status": "pass" if not findings else ("warn" if score >= 70 else "fail"),
+        "summary": {"total_imports": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-csf-import-audit")
+async def api_server_csf_import_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_csf_import()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server NIST CSF Import Provenance & SHA-256 Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_csf_profile() -> dict:
+    """Pillar 544: NIST CSF organizational profile state, target tier, and review attribution audit."""
+    from ..db import q as _q
+    rows = _q("SELECT org_id, csf_id, current_state, target_state, tier, updated_by, updated_ts FROM csf_profile ORDER BY org_id, csf_id")
+    findings = []
+    for r in rows:
+        res = f"csf_profile:{r['org_id']}:{r['csf_id']}"
+        if not (r["current_state"] or "").strip() or not (r["target_state"] or "").strip():
+            findings.append({"severity": "medium", "code": "CSF_PROFILE_INCOMPLETE_STATE", "resource": res, "detail": f"CSF profile {r['csf_id']} is missing current_state or target_state."})
+        if not (r["tier"] or "").strip():
+            findings.append({"severity": "medium", "code": "CSF_PROFILE_NO_TIER", "resource": res, "detail": f"CSF profile {r['csf_id']} has no implementation tier."})
+        if not (r["updated_by"] or "").strip() or not (r["updated_ts"] or "").strip():
+            findings.append({"severity": "medium", "code": "CSF_PROFILE_NO_ATTRIB", "resource": res, "detail": f"CSF profile {r['csf_id']} lacks updated_by or updated_ts."})
+    score = max(0, 100 - len(findings) * 10)
+    return {
+        "pillar": "server_csf_profile",
+        "score": score,
+        "status": "pass" if not findings else ("warn" if score >= 70 else "fail"),
+        "summary": {"total_profiles": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-csf-profile-audit")
+async def api_server_csf_profile_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_csf_profile()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server NIST CSF Organizational Profile & Tier Gap Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_csf_xref() -> dict:
+    """Pillar 545: NIST CSF informative cross-reference relationship and source hash audit."""
+    from ..db import q as _q
+    rows = _q("SELECT csf_id, ref_doc, ref_id, rel, source_sha FROM csf_xref ORDER BY csf_id, ref_doc, ref_id")
+    findings = []
+    for r in rows:
+        res = f"csf_xref:{r['csf_id']}:{r['ref_doc']}:{r['ref_id']}"
+        if not (r["rel"] or "").strip():
+            findings.append({"severity": "medium", "code": "CSF_XREF_NO_REL", "resource": res, "detail": f"CSF xref {r['csf_id']} -> {r['ref_id']} has blank relationship."})
+        if not (r["source_sha"] or "").strip():
+            findings.append({"severity": "medium", "code": "CSF_XREF_NO_SHA", "resource": res, "detail": f"CSF xref {r['csf_id']} -> {r['ref_id']} has blank source_sha."})
+    score = max(0, 100 - len(findings) * 10)
+    return {
+        "pillar": "server_csf_xref",
+        "score": score,
+        "status": "pass" if not findings else ("warn" if score >= 70 else "fail"),
+        "summary": {"total_xrefs": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-csf-xref-audit")
+async def api_server_csf_xref_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_csf_xref()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server NIST CSF Cross-Reference & Source Hash Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_csl_entries() -> dict:
+    """Pillar 546: Consolidated Screening List (CSL) catalog entry normalization and source audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, name, name_norm, source, etype FROM csl_entries ORDER BY id")
+    findings = []
+    for r in rows:
+        eid = r["id"]
+        if not (r["name"] or "").strip() or not (r["name_norm"] or "").strip():
+            findings.append({"severity": "medium", "code": "CSL_ENTRY_NO_NAME", "resource": f"csl_entry:{eid}", "detail": f"CSL entry {eid} is missing name or normalized name."})
+        if not (r["source"] or "").strip():
+            findings.append({"severity": "medium", "code": "CSL_ENTRY_NO_SOURCE", "resource": f"csl_entry:{eid}", "detail": f"CSL entry {eid} is missing authoritative list source."})
+    score = max(0, 100 - len(findings) * 10)
+    return {
+        "pillar": "server_csl_entries",
+        "score": score,
+        "status": "pass" if not findings else ("warn" if score >= 70 else "fail"),
+        "summary": {"total_entries": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-csl-entries-audit")
+async def api_server_csl_entries_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_csl_entries()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Consolidated Screening List (CSL) Catalog Integrity Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_csl_screenings() -> dict:
+    """Pillar 547: Denied-party CSL screening hit escalation, timestamp, and operator audit."""
+    from ..db import q as _q
+    rows = _q('SELECT id, org_id, subject_kind, subject_id, name, ts, "by", hit_count, csl_ts FROM csl_screenings ORDER BY id')
+    findings = []
+    for r in rows:
+        sid = r["id"]
+        if int(r["hit_count"] or 0) > 0:
+            findings.append({"severity": "high", "code": "CSL_SCREENING_HIT", "resource": f"csl_screening:{sid}", "detail": f"CSL screening {sid} for {r['name']!r} recorded {r['hit_count']} match hit(s)."})
+        if not (r["ts"] or "").strip() or not (r["by"] or "").strip():
+            findings.append({"severity": "medium", "code": "CSL_SCREENING_NO_ATTRIB", "resource": f"csl_screening:{sid}", "detail": f"CSL screening {sid} lacks operator attribution or timestamp."})
+        if not (r["csl_ts"] or "").strip():
+            findings.append({"severity": "medium", "code": "CSL_SCREENING_NO_LIST_TS", "resource": f"csl_screening:{sid}", "detail": f"CSL screening {sid} lacks CSL dataset timestamp."})
+    score = max(0, 100 - len(findings) * 10)
+    return {
+        "pillar": "server_csl_screenings",
+        "score": score,
+        "status": "pass" if not findings else ("warn" if score >= 70 else "fail"),
+        "summary": {"total_screenings": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-csl-screenings-audit")
+async def api_server_csl_screenings_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_csl_screenings()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Denied-Party CSL Screening Hit & Attribution Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_custom_reports() -> dict:
+    """Pillar 548: Custom report definition column, visibility, and ownership governance audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, org_id, name, base_entity, columns_json, visibility, allowed_roles_json, created_by FROM custom_reports ORDER BY id")
+    findings = []
+    for r in rows:
+        rid = r["id"]
+        if (r["columns_json"] or "[]").strip() in ("", "[]"):
+            findings.append({"severity": "medium", "code": "CUSTOM_REPORT_NO_COLUMNS", "resource": f"custom_report:{rid}", "detail": f"Custom report {r['name']!r} defines no columns."})
+        if (r["visibility"] or "").strip().lower() == "roles" and (r["allowed_roles_json"] or "[]").strip() in ("", "[]"):
+            findings.append({"severity": "medium", "code": "CUSTOM_REPORT_ROLES_EMPTY", "resource": f"custom_report:{rid}", "detail": f"Role-scoped custom report {r['name']!r} has empty allowed_roles_json."})
+        if not (r["created_by"] or "").strip():
+            findings.append({"severity": "medium", "code": "CUSTOM_REPORT_NO_OWNER", "resource": f"custom_report:{rid}", "detail": f"Custom report {r['name']!r} lacks created_by."})
+    score = max(0, 100 - len(findings) * 10)
+    return {
+        "pillar": "server_custom_reports",
+        "score": score,
+        "status": "pass" if not findings else ("warn" if score >= 70 else "fail"),
+        "summary": {"total_reports": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-custom-reports-audit")
+async def api_server_custom_reports_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_custom_reports()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Custom Report Visibility & Governance Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_customer_contact_roles() -> dict:
+    """Pillar 549: Customer contact role assignment orphan and primary-designation audit."""
+    from ..db import q as _q
+    rows = _q(
+        "SELECT r.contact_id, r.role_id, r.is_primary, c.id AS cid, d.id AS did "
+        "FROM customer_contact_roles r "
+        "LEFT JOIN customer_contacts c ON c.id = r.contact_id "
+        "LEFT JOIN contact_role_defs d ON d.id = r.role_id "
+        "ORDER BY r.contact_id, r.role_id"
+    )
+    findings = []
+    for r in rows:
+        res = f"customer_contact_role:{r['contact_id']}:{r['role_id']}"
+        if r["cid"] is None:
+            findings.append({"severity": "medium", "code": "CONTACT_ROLE_ORPHAN_CONTACT", "resource": res, "detail": f"Contact role link references missing contact_id={r['contact_id']}."})
+        if r["did"] is None:
+            findings.append({"severity": "medium", "code": "CONTACT_ROLE_ORPHAN_DEF", "resource": res, "detail": f"Contact role link references missing role_id={r['role_id']}."})
+    score = max(0, 100 - len(findings) * 10)
+    return {
+        "pillar": "server_customer_contact_roles",
+        "score": score,
+        "status": "pass" if not findings else ("warn" if score >= 70 else "fail"),
+        "summary": {"total_links": len(rows), "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-customer-contact-roles-audit")
+async def api_server_customer_contact_roles_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_customer_contact_roles()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Customer Contact Role Assignment Audit", data), media_type="text/markdown")
+    return JSONResponse(data)
+
+
+def audit_server_customer_contacts() -> dict:
+    """Pillar 550: Customer contact directory reachability, org scoping, and update attribution audit."""
+    from ..db import q as _q
+    rows = _q("SELECT id, org_id, name, email, phone, active, updated_by, updated_ts FROM customer_contacts ORDER BY id")
+    findings = []
+    active_count = 0
+    for r in rows:
+        cid = r["id"]
+        if int(r["active"] or 0):
+            active_count += 1
+            if not (r["email"] or "").strip() and not (r["phone"] or "").strip():
+                findings.append({"severity": "medium", "code": "CUSTOMER_CONTACT_NO_REACH", "resource": f"customer_contact:{cid}", "detail": f"Active customer contact {r['name']!r} has neither email nor phone."})
+            if not (r["updated_by"] or "").strip() or not (r["updated_ts"] or "").strip():
+                findings.append({"severity": "medium", "code": "CUSTOMER_CONTACT_NO_ATTRIB", "resource": f"customer_contact:{cid}", "detail": f"Active customer contact {r['name']!r} lacks updated_by or updated_ts."})
+    score = max(0, 100 - len(findings) * 10)
+    return {
+        "pillar": "server_customer_contacts",
+        "score": score,
+        "status": "pass" if not findings else ("warn" if score >= 70 else "fail"),
+        "summary": {"total_contacts": len(rows), "active_contacts": active_count, "findings_count": len(findings)},
+        "findings": findings,
+    }
+
+
+@router.get("/api/v1/compliance/server-customer-contacts-audit")
+async def api_server_customer_contacts_audit(request: Request, format: str = "json"):
+    from . import tenancy as _ten
+    _ten.api_auth(request, "compliance:read")
+    data = audit_server_customer_contacts()
+    if format == "md":
+        return PlainTextResponse(_render_core_ops_md("Server Customer Contact Directory & Attribution Audit", data), media_type="text/markdown")
     return JSONResponse(data)
